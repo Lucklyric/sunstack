@@ -20,7 +20,8 @@ For the agent that received a verification task. Do not run the numbered steps o
    `.agents/skills/` symlink, say so in the reply, and work from the moved map. None: create `sunstack/verify/<app>/run.md` (the project data folder Q&A first, when the folder does not exist yet) and commit
    it with the project. It is data this skill reads, not a skill: no frontmatter, five sections
    grounded in this repo, no placeholders: Launch (the exact command from an empty data dir, migrations and seed data
-   included; ready means usable, not that a process answers; teardown), Doctor (one
+   included; ready means usable, not that a process answers; teardown; the revision under test
+   is a value the run sets, the current checkout by default, never a commit written into the map), Doctor (one
    read-only check that the instance is worth driving), Drive (the repo's real commands, routes
    and handles), Evidence (what to capture; each run keeps it in `sunstack/_local/verify/<task message ID>/`,
    never in the committed map), Cleanup (stop only what the run started; evidence survives). Add `features/README.md` and one file per feature this task
@@ -30,7 +31,9 @@ For the agent that received a verification task. Do not run the numbered steps o
    of the delivery never writes or changes its scenarios.
    A feature file that already exists, for example one holding only expected results, gets the
    missing sections added, never recreated.
-   A new or changed run map runs once from launch to cleanup before it counts. If that
+   Its commands run unchanged in `sh` and `zsh` (write `${rev}:path`, not `$rev:path`).
+   A new or changed run map runs once from launch to cleanup before it counts, and every change
+   to it is committed before you reply. If that
    run used a stand-in for the real target (a container for a fresh machine, a local stack for
    a remote one), list each setup step the stand-in did that the target will not; they stay
    unverified until a run on the target.

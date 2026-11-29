@@ -141,11 +141,13 @@ Preconditions:
 
 - **Preconditions** list only what the feature needs beyond the baseline. Each names the
   read-only look that confirms it. A condition may be arranged (seed data, a fixture, a role);
-  the result under test is never injected.
+  the result under test is never injected. One that only some scenarios need names them
+  (`for S5 only`).
 - **A scenario** is one journey: the role, the user's action, the exact command or control, and
   the state a user can then observe. One that changes stored data adds `Second view:`, a
   read-only look at the stored value from somewhere else. `Proves R<n>` only when the feature
-  has expected results.
+  has expected results. Keep the labels `Preconditions:`, `Result:` and `Second view:` and the
+  role in parentheses as the example writes them, so every feature file reads the same way.
 - **`S<n>` is stable** and never reused. A scenario may be made more exact. It is never loosened
   to pass, and one that is removed or reworded is listed in the reply under run-map changes.
 - **Coverage:** every entry point in "How to get to it" has a scenario, or a line saying why it
@@ -305,7 +307,8 @@ Not: Fixing what you find. Real sends from the app (mail, posts, payments), depl
 ```
 
 Show the requirements, the recipient (and a hire or spawn, if any) and the brief together, and
-ask once (send / edit / cancel). That approval covers the send in the send or spawn skill.
+ask once (send / edit / cancel). Print the brief's full text in the conversation before the
+question: a question dialog shows only its own text. That approval covers the send in the send or spawn skill.
 Send with `sunstack send "<verifier>" --type task --file "<brief>"` (add `--from` and `--token`
 when this session holds an agent), or start the verifier with the spawn skill and
 `--brief "<brief>"`.
