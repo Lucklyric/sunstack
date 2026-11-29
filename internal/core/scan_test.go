@@ -80,3 +80,19 @@ func TestNormalizeRemote(t *testing.T) {
 		}
 	}
 }
+
+// A codex process whose transcript is outside this user's Codex home is not
+// one of this host's sessions (a test stand-in, another account).
+func TestInCodexHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
+	in := filepath.Join(home, ".codex", "sessions", "2026", "11", "29", "rollout-a.jsonl")
+	if !inCodexHome(in) {
+		t.Errorf("%s should count", in)
+	}
+	for _, out := range []string{filepath.Join(home, "events", "rollout-1.jsonl"), filepath.Join(home, ".codex-other", "rollout-b.jsonl"), filepath.Join(t.TempDir(), "rollout-c.jsonl")} {
+		if inCodexHome(out) {
+			t.Errorf("%s should not count", out)
+		}
+	}
+}

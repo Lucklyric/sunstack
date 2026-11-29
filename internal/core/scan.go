@@ -217,6 +217,9 @@ func codexSessions() ([]*HostSession, error) {
 		if rollout == "" {
 			continue // a helper process, not a session
 		}
+		if !inCodexHome(rollout) {
+			continue // another Codex home's process, for example a test stand-in: not this user's session
+		}
 		s := &HostSession{Tool: "codex", Kind: "interactive", PID: pid, TTY: strings.TrimPrefix(f[1], "/dev/"), Cwd: cwd, Transcript: rollout}
 		s.SessionID, s.Status, s.Activity = codexRollout(rollout)
 		if s.Cwd == "" {
@@ -295,6 +298,22 @@ func processAlive(pid int) bool {
 
 // mainRollout picks the session's own rollout among the open files, skipping
 // subagent threads (for example the approvals reviewer).
+// inCodexHome reports whether a transcript lies under this user's Codex home
+// ($CODEX_HOME, else ~/.codex). A codex process that writes elsewhere runs
+// with another home and is not one of this host's sessions.
+func inCodexHome(rollout string) bool {
+	home := os.Getenv("CODEX_HOME")
+	if home == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return true
+		}
+		home = filepath.Join(h, ".codex")
+	}
+	rel, err := filepath.Rel(realPath(home), realPath(rollout))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 func mainRollout(files []string) string {
 	var cands []string
 	for _, f := range files {
