@@ -5,7 +5,7 @@
 #   1. checks: on main, clean tree, the plugin manifests say X.Y.Z, the tag is new
 #   2. nothing local (home folder, host name, session trailer) is in what
 #      goes out; then go vet and go test locally
-#   3. pushes main and waits for CI; stops unless all three OS jobs pass
+#   3. pushes main and waits for CI; stops unless the macOS and Linux jobs pass
 #      (scripts/ci-green.sh)
 #   4. tags and pushes vX.Y.Z, and waits for the release build to succeed
 #   5. with --update-local, runs sunstack update on this machine
@@ -63,7 +63,7 @@ if ! git push -q origin main 2>/dev/null; then
   git update-ref refs/remotes/origin/main HEAD
 fi
 
-step "CI on all three OSes"
+step "CI on macOS and Linux"
 scripts/ci-green.sh HEAD --wait || stop "CI is not green"
 
 step "tag $tag"

@@ -2,7 +2,7 @@
 # ci-green.sh <commit> [--wait]
 #
 # Exits 0 only when the "ci" workflow run for <commit> on main has finished
-# and every OS job (ubuntu, macos, windows) passed. Anything else exits 1 and
+# and every OS job (ubuntu, macos) passed. Anything else exits 1 and
 # says why: no run yet, still running, a failed or missing job.
 # --wait waits for the run to appear (up to 10 minutes) and finish (up to 30
 # minutes) first, polling its status rather than trusting gh run watch.
@@ -14,7 +14,7 @@ sha=$(git rev-parse --verify "$1^{commit}" 2>/dev/null) || { echo "ci-green: unk
 wait=0
 [ "${2:-}" = "--wait" ] && wait=1
 repo=${SUNSTACK_REPO:-Lucklyric/sunstack}
-want=(ubuntu-latest macos-latest windows-latest)
+want=(ubuntu-latest macos-latest)
 
 run=""
 for _ in $(seq 1 60); do
@@ -59,4 +59,4 @@ if [ $ok -ne 1 ]; then
   echo "ci-green: ${sha:0:7} is not green; do not tag it" >&2
   exit 1
 fi
-echo "ci-green: ${sha:0:7} passed on all three OSes (run $run)"
+echo "ci-green: ${sha:0:7} passed on macOS and Linux (run $run)"

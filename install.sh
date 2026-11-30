@@ -14,7 +14,7 @@ bin_dir=${SUNSTACK_BIN_DIR:-$HOME/.local/bin}
 case $(uname -s) in
     Darwin) os=darwin ;;
     Linux) os=linux ;;
-    *) echo "sunstack: unsupported OS $(uname -s); on Windows download the zip from https://github.com/$repo/releases" >&2; exit 1 ;;
+    *) echo "sunstack: unsupported OS $(uname -s); sunstack supports macOS and Linux" >&2; exit 1 ;;
 esac
 case $(uname -m) in
     x86_64 | amd64) arch=amd64 ;;
