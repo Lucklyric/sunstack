@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -21,7 +22,7 @@ func TestPickSharedRollout(t *testing.T) {
 	started := time.Date(2026, 11, 30, 5, 45, 12, 0, time.UTC)
 	rollout := func(name, at, dir, source string) string {
 		p := filepath.Join(day, "rollout-"+name+".jsonl")
-		writeLines(t, p, `{"type":"session_meta","payload":{"id":"`+name+`","timestamp":"`+at+`","cwd":"`+dir+`","source":`+source+`}}`)
+		writeLines(t, p, `{"type":"session_meta","payload":{"id":"`+name+`","timestamp":"`+at+`","cwd":`+strconv.Quote(dir)+`,"source":`+source+`}}`)
 		return p
 	}
 	before := rollout("before", "2026-11-30T05:40:00Z", cwd, `"cli"`)
@@ -30,7 +31,7 @@ func TestPickSharedRollout(t *testing.T) {
 	first := rollout("first", "2026-11-30T06:00:00Z", cwd, `"cli"`)
 	newer := rollout("newer", "2026-11-30T06:05:00Z", cwd, `"cli"`)
 	outside := filepath.Join(t.TempDir(), "rollout-outside.jsonl")
-	writeLines(t, outside, `{"type":"session_meta","payload":{"id":"x","timestamp":"2026-11-30T06:20:00Z","cwd":"`+cwd+`","source":"cli"}}`)
+	writeLines(t, outside, `{"type":"session_meta","payload":{"id":"x","timestamp":"2026-11-30T06:20:00Z","cwd":`+strconv.Quote(cwd)+`,"source":"cli"}}`)
 
 	for _, c := range []struct {
 		name  string
