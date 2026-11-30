@@ -20,16 +20,24 @@ too late for this. After the compaction, the SessionStart hook says a wrap note 
 - Write only what happened in this session, from its sources. Label a claim measured (with its
   evidence), inferred or a guess.
 - Ask with AskUserQuestion if you have it, otherwise as numbered options in the conversation;
-  then end your turn and wait.
+  then end your turn and wait. No answer, a cancel, or the user moving on is not approval.
 - No `pickup` command (an older binary): use `sunstack checkpoint`, its name in v0.19.9.
   If that fails too, do steps 1 to 4 from git and the conversation,
   then show the wrap note in the conversation instead of saving it, and say so.
 
 ## 1. Inventory
 
-Do the pickup skill's step 1 (`sunstack pickup` and the reading). List what this
-session did and left open: changes and commits, decisions, findings, open items with their next
-step, background jobs and their output files, questions waiting on the user.
+```sh
+sunstack pickup
+```
+
+It prints the last wrap note for this folder, git for this folder and its checked-out
+submodules, the team's Now entries, `next` and this session's messages, as far as each exists.
+Then read the docs the last wrap note says to read first, and the progress or status notes the
+project's `AGENTS.md` or `CLAUDE.md` names.
+
+List what this session did and left open: changes and commits, decisions, findings, open items
+with their next step, background jobs and their output files, questions waiting on the user.
 
 ## 2. Find where each item belongs
 
@@ -50,7 +58,7 @@ Show a list of `item → file` (what will be written where), and ask: proceed / 
 
 Update each file in its own style. Each open item says where it stands and the next step, so a
 fresh session can continue from the file alone. When the session holds an agent, run the save
-skill for its part.
+skill for its part, without its "Before a stop" step: wrap commits nothing, and its report lists what is left.
 
 ## 5. Leave the wrap note
 

@@ -10,7 +10,7 @@ Command: `sunstack org` (also `teams`, `team`, `peek`, `log`, `inbox`, `pillar`,
 The org view covers this host: every team in its index (`~/.sunstack/teams.json`), their
 agents and boards, and every running Claude Code and Codex session, found from the processes
 themselves. Sessions that hold no agent are "free": inside a team's project, or grouped by git
-remote or folder. It is read only.
+remote or folder. It only reads, except for starting work on another host (section 4).
 
 When this host is in an org (several hosts connected through one hub), `sunstack org` also
 lists the other hosts after this one, each with its state (live, stale, offline) and the age of

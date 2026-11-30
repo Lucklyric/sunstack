@@ -57,22 +57,10 @@ session fit has nothing to suggest, say so and stop.
 
 ## 3. Session fit
 
-Suggest what this session should be, from what the user has been doing in this conversation
-(the files, the task, the questions so far) and each agent's role in `sunstack team`:
-
-- **This session already holds an ID** (a `session state` block from `sunstack as` is in the
-  conversation): say which, and whether the current work still fits its role. If it does not,
-  suggest the agent that fits (save and release first, then take it on).
-- **Otherwise**, rank agents as in the as skill's "Pick the agent":
-- **An agent fits and is free**: suggest `/sunstack:as <id>` (Codex: `$sunstack:as <id>`),
-  with one line on why.
-- **The fitting agent already has sessions**: say where (`sunstack team` shows them and their
-  task labels) and suggest joining it for a different key result: one agent runs several
-  sessions at once.
-- **No agent fits**: check whether one almost fits and could be extended (hire skill);
-  otherwise suggest hiring one (hire skill), with a one-line role idea.
-- **Nothing to go on** (a fresh session): skip this step, or ask in one question what the user
-  is about to work on.
+When the conversation shows what the user is working on, add one line on which agent this
+session should be: the one it holds, if its role still fits (if not, save and release first),
+or else the best fit, ranked as the as skill's "Pick the agent" ranks. Only suggest it: run no
+`sunstack as` and ask nothing here. With nothing to go on, skip this step.
 
 ## 4. Offer the steps
 

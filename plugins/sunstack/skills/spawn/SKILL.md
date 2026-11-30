@@ -1,6 +1,6 @@
 ---
 name: spawn
-description: Start a Claude Code or Codex session as a Sunstack agent, or a free session, beside this pane or in a new tmux window; list this project's live sessions; name, dismiss or kill one. Use for "sunstack spawn", "sunstack name", "rename this session", "give this session a name", "/sunstack:spawn", "start a session for builder.alice", "sunstack team --sessions", "close the session for builder.alice", or a message waiting for an agent with no live session.
+description: Start a Claude Code or Codex session as a Sunstack agent, or a free session, beside this pane or in a new tmux window; list this project's live sessions; name, dismiss or kill one. Agent sessions need a team; a free session outside a team is the drive skill. Use for "sunstack spawn", "sunstack name", "rename this session", "give this session a name", "/sunstack:spawn", "start a session for builder.alice", "sunstack team --sessions", "close the session for builder.alice", or a message waiting for an agent with no live session.
 ---
 
 # Sunstack: spawn
@@ -9,16 +9,17 @@ Command: `sunstack spawn` (also `team --sessions`, `name`, `dismiss`, `kill`). C
 
 ## Rules
 
-- If there is no Sunstack team here (no `sunstack/PROTOCOL.md` in this folder or above), say so in one line and stop; the health skill sets one up.
-- Act only on this folder's team (its sessions on other hosts included). Work for a different
-  team is delegated: send it as a task (send skill) to its agent that owns that work, else
-  to its lead (its `pm` agent; none: ask the user), as `<team>/<id>` or `<host>:<team>/<id>`,
-  and stop. Hiring, firing, spawning, dismissing or directing in a different team yourself
-  needs the user's explicit yes first.
+- If there is no Sunstack team here (no `sunstack/PROTOCOL.md` in this folder or above), starting,
+  naming or closing a free session is the drive skill's, and needs no team. An agent session
+  needs one: say so in one line and stop; the health skill sets one up.
+- Act only on this folder's team. Work for another team goes to it as a task, and then you stop;
+  acting in it yourself needs the user's explicit yes (`sunstack/PROTOCOL.md`, "Work only in
+  your own team").
 - Run every `sunstack` command on its own, with nothing chained after it.
 - When a step fails in a way this skill does not cover, or you had to work around Sunstack, leave a note: `sunstack issue "<what happened, at which step>"`, never message or brief text. Failed commands are already recorded.
 - Starting a session starts a paid model session: confirm with the user every time (agent,
-  tool, task label, first instruction). Closing one needs a confirm too. The one exception is
+  tool, task label, first instruction). Closing one needs a confirm too. Two exceptions: a
+  free co-worker for the drive skill when the user named the tool ("ask codex ..."), and
   starting work on another host over SSH when the user's request or your board calls for it
   (the org skill, section 4).
 - `spawn` needs tmux installed. Inside tmux it opens beside this pane by default; outside tmux

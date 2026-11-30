@@ -1,6 +1,6 @@
 # Verifier's procedure
 
-For the agent that received a verification task. Do not run the numbered steps of the verify skill's `SKILL.md`; its sections "The verification document" and "Expected results first" give the shapes this procedure names.
+For the agent that received a verification task. Do not run the numbered steps of the verify skill's `SKILL.md`. The shapes this procedure names are in `document.md` and `expected-results.md` in this folder.
 
 0. **Catch up first.** For each line under `Verifier freshness:` (and any drift you notice
    yourself): align with the directive (save skill), and reread the changed rules, objectives
@@ -10,7 +10,7 @@ For the agent that received a verification task. Do not run the numbered steps o
 1. **Requirements first.** Take the brief's list, check it against its sources and the
    authority rule, and add what it missed, marked as added by you. Verify this task only. When
    the brief names expected results, read them from the feature file, not the brief, and
-   recompute the hash as Expected results first describes; a mismatch is a finding to report
+   recompute the hash as `expected-results.md` describes; a mismatch is a finding to report
    first, not a verdict.
 2. **The run map.** For a task that changes something a user runs, use the project's run map:
    `sunstack/verify/<app>/run.md` at the top of the project (several apps: ask the requester
@@ -27,7 +27,7 @@ For the agent that received a verification task. Do not run the numbered steps o
    never in the committed map), Cleanup (stop only what the run started; evidence survives). Add `features/README.md` and one file per feature this task
    touches (Sub-features, How to get to it, Driving it, Gotchas); the map grows task by task.
    Write the baseline conditions, and each feature's preconditions and scenarios, in the shape
-   "The verification document" gives. A feature file without them gains them now. The builder
+   `document.md` gives. A feature file without them gains them now. The builder
    of the delivery never writes or changes its scenarios.
    A feature file that already exists, for example one holding only expected results, gets the
    missing sections added, never recreated.

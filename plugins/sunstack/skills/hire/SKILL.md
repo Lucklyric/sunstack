@@ -17,11 +17,9 @@ context.
 ## Rules
 
 - Run every `sunstack` command on its own, with nothing chained after it.
-- Act only on this folder's team (its sessions on other hosts included). Work for a different
-  team is delegated: send it as a task (send skill) to its agent that owns that work, else
-  to its lead (its `pm` agent; none: ask the user), as `<team>/<id>` or `<host>:<team>/<id>`,
-  and stop. Hiring, firing, spawning, dismissing or directing in a different team yourself
-  needs the user's explicit yes first.
+- Act only on this folder's team. Work for another team goes to it as a task, and then you stop;
+  acting in it yourself needs the user's explicit yes (`sunstack/PROTOCOL.md`, "Work only in
+  your own team").
 - If the shell says `sunstack` is not found, tell the user to install it
   (`curl -fsSL https://raw.githubusercontent.com/Lucklyric/sunstack/main/install.sh | sh`,
   then `sunstack install`) and stop. If there is no team here (no `sunstack/PROTOCOL.md` in this folder or above), offer `sunstack init`
@@ -64,10 +62,8 @@ only its line in `sunstack team`, before you judge:
 - **Hire** only when no role fits, or the work needs separate lasting context or pillars (for
   example, checking that agent's own work). Say why in the proposal.
 
-While you look, name agents that seem no longer needed as candidates for the fire skill: no
-board entries and no sessions for weeks, or a role another agent covers with the same pillars
-and no need to stay independent (a verifier and the builder it checks stay apart). Never fire
-here. Show this judgment to the user before step 2; go on only if they still want a new agent.
+Show this judgment to the user before step 2; go on only if they still want a new agent.
+Agents that may no longer be needed are the hr skill's question, not this one.
 
 ## 2. Fill the gaps with a short Q&A
 
