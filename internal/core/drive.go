@@ -420,13 +420,18 @@ func (t *transcript) settle(socket, pane string) {
 // the Codex process holds open, or the file of the session ID Claude Code
 // reports for the process. Empty when there is none yet, or it cannot be told.
 func paneTranscript(socket, pane, tool string) string {
-	pid, _, ok := paneToolProc(socket, pane, tool)
+	pid, started, ok := paneToolProc(socket, pane, tool)
 	if !ok {
 		return ""
 	}
 	if tool == "codex" {
-		files, _, _ := openFiles(pid)
-		return mainRollout(files)
+		files, cwd, _ := openFiles(pid)
+		if r := mainRollout(files); r != "" {
+			return r
+		}
+		// Codex 0.172 and later write every thread from one shared
+		// background process, not from the pane's own.
+		return sharedCodexRollout(pid, cwd, started)
 	}
 	list, _ := claudeSessions()
 	for _, s := range list {

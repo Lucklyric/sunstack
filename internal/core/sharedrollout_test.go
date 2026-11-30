@@ -1,0 +1,51 @@
+package core
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+// Codex 0.172 writes every thread from one shared process: the pane's thread
+// is the newest top-level rollout in its folder that began after its window.
+func TestPickSharedRollout(t *testing.T) {
+	home := filepath.Join(t.TempDir(), ".codex")
+	t.Setenv("CODEX_HOME", home)
+	day := filepath.Join(home, "sessions", "2026", "11", "30")
+	if err := os.MkdirAll(day, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cwd := t.TempDir()
+	other := t.TempDir()
+	started := time.Date(2026, 11, 30, 5, 45, 12, 0, time.UTC)
+	rollout := func(name, at, dir, source string) string {
+		p := filepath.Join(day, "rollout-"+name+".jsonl")
+		writeLines(t, p, `{"type":"session_meta","payload":{"id":"`+name+`","timestamp":"`+at+`","cwd":"`+dir+`","source":`+source+`}}`)
+		return p
+	}
+	before := rollout("before", "2026-11-30T05:40:00Z", cwd, `"cli"`)
+	elsewhere := rollout("elsewhere", "2026-11-30T06:00:00Z", other, `"cli"`)
+	sub := rollout("sub", "2026-11-30T06:10:00Z", cwd, `{"subagent":"review"}`)
+	first := rollout("first", "2026-11-30T06:00:00Z", cwd, `"cli"`)
+	newer := rollout("newer", "2026-11-30T06:05:00Z", cwd, `"cli"`)
+	outside := filepath.Join(t.TempDir(), "rollout-outside.jsonl")
+	writeLines(t, outside, `{"type":"session_meta","payload":{"id":"x","timestamp":"2026-11-30T06:20:00Z","cwd":"`+cwd+`","source":"cli"}}`)
+
+	for _, c := range []struct {
+		name  string
+		files []string
+		want  string
+	}{
+		{"the thread after the window started", []string{before, elsewhere, first, "/dev/null"}, first},
+		{"the newest of the window's threads (/new)", []string{first, newer}, newer},
+		{"a subagent thread is not the session's", []string{sub, first}, first},
+		{"another Codex home is not this user's", []string{outside}, ""},
+		{"only threads from before the window", []string{before}, ""},
+		{"only another folder's thread", []string{elsewhere}, ""},
+	} {
+		if got := pickSharedRollout(c.files, cwd, started); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}

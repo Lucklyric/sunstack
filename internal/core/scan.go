@@ -332,6 +332,67 @@ func mainRollout(files []string) string {
 	return ""
 }
 
+// sharedCodexRollout finds the thread of the Codex window pid (working in
+// cwd, started at started) among the rollouts that a shared Codex process
+// (one with no terminal, such as the app-server daemon) holds open. Empty
+// when another Codex window works in the same folder: the threads cannot be
+// told apart.
+func sharedCodexRollout(pid int, cwd string, started time.Time) string {
+	if cwd == "" || runtime.GOOS == "windows" {
+		return ""
+	}
+	pc, done := quick("ps", "-axo", "pid=,tty=,comm=")
+	out, err := pc.Output()
+	done()
+	if err != nil {
+		return ""
+	}
+	var shared []string
+	for _, l := range strings.Split(string(out), "\n") {
+		f := strings.Fields(l)
+		if len(f) < 3 || filepath.Base(strings.Join(f[2:], " ")) != "codex" {
+			continue
+		}
+		p, _ := strconv.Atoi(f[0])
+		if p == pid {
+			continue
+		}
+		files, pcwd, _ := openFiles(p)
+		if f[1] == "??" || f[1] == "?" {
+			shared = append(shared, files...)
+		} else if mainRollout(files) == "" && realPath(pcwd) == realPath(cwd) {
+			return "" // another window in this folder
+		}
+	}
+	return pickSharedRollout(shared, cwd, started)
+}
+
+// pickSharedRollout picks, among open files, the newest top-level rollout
+// in cwd that began after started (a thread begins with its first prompt).
+func pickSharedRollout(files []string, cwd string, started time.Time) string {
+	best, bestAt := "", time.Time{}
+	for _, f := range files {
+		if !strings.HasSuffix(f, ".jsonl") || !strings.HasPrefix(filepath.Base(f), "rollout-") || !inCodexHome(f) {
+			continue
+		}
+		if ok, top := rolloutSource(f); !ok || !top || realPath(rolloutCwd(f)) != realPath(cwd) {
+			continue
+		}
+		var m struct {
+			Payload struct {
+				Timestamp time.Time `json:"timestamp"`
+			} `json:"payload"`
+		}
+		if json.Unmarshal(firstLine(f), &m) != nil || m.Payload.Timestamp.Before(started) {
+			continue
+		}
+		if best == "" || m.Payload.Timestamp.After(bestAt) {
+			best, bestAt = f, m.Payload.Timestamp
+		}
+	}
+	return best
+}
+
 // rolloutSource reads the session_meta line: ok, and whether the thread is a
 // top-level session rather than a subagent.
 func rolloutSource(path string) (bool, bool) {

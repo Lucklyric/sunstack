@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Have a Sunstack agent check the active task against everything the user asked for, the way the user would before accepting it. It gathers the task's requirements and the standing ones from the team's history, settles open points with the user in a short Q&A, picks or hires a verifier (preferably on the other CLI), and sends it a task; the verifier drives the real app and answers per requirement with evidence. On request, with or without a team, it also agrees a feature's expected results with the user before work starts and freezes them in the run map, or writes the verification document (the run map, with conditions and scenarios per feature) on its own. Use for "sunstack verify", "/sunstack:verify", "verify this", "check it does what I asked", "acceptance check", "write the expected results first", "agree the results before we build", "write the verification document", "write the scenarios for this feature", "write the run map", "is the verification document still true", "keep checking deliveries", "does the verifier need an update". A verifier that received such a task follows the Verifier's procedure (`references/verifier.md`). Any session, with or without a team, may also use it to run, launch or drive this project's app from its run map in `sunstack/verify/<app>/run.md`, or to write that document.
+description: Have a Sunstack agent check the active task against everything the user asked for, the way the user would before accepting it. It gathers the task's requirements and the standing ones from the team's history, settles open points with the user in a short Q&A, picks or hires a verifier (preferably on the other CLI; without a team, a free session it starts), and sends it a task; the verifier drives the real app and answers per requirement with evidence. On request, with or without a team, it also agrees a feature's expected results with the user before work starts and freezes them in the run map, or writes the verification document (the run map, with conditions and scenarios per feature) on its own. Use for "sunstack verify", "/sunstack:verify", "verify this", "check it does what I asked", "acceptance check", "write the expected results first", "agree the results before we build", "write the verification document", "write the scenarios for this feature", "write the run map", "is the verification document still true", "keep checking deliveries", "does the verifier need an update". A verifier that received such a task follows the Verifier's procedure (`references/verifier.md`). Any session, with or without a team, may also use it to run, launch or drive this project's app from its run map in `sunstack/verify/<app>/run.md`, or to write that document.
 ---
 
 # Sunstack: verify
@@ -26,7 +26,7 @@ scenarios), checking a delivery (steps 1 to 6). A check with no document writes 
 - **Just running the app** (no verification asked), with or without a team: follow `sunstack/verify/<app>/run.md`, Launch to Cleanup. If Launch or Doctor fails because the map no longer matches the repo, fix the map from the repo (`references/verifier.md`, step 2) and run it once more. No map yet: say so and offer to write one; do not guess a launch command into it. Evidence goes to `sunstack/_local/verify/run-<UTC time>/` in a team (a `sunstack/PROTOCOL.md` here or above, which also keeps `_local/` out of git), else to this session's scratch folder.
 - **Just writing the verification document, or checking it is still true** (no delivery to check), with or without a team: follow `references/document.md`. No verifier, no brief and no verdicts.
 - **Expected results first**, with or without a team: follow `references/expected-results.md`.
-- Otherwise, if there is no Sunstack team here (no `sunstack/PROTOCOL.md` in this folder or above), say so in one line and stop; the health skill sets one up.
+- **Checking a delivery** (and a scope round) with no Sunstack team here (no `sunstack/PROTOCOL.md` in this folder or above): steps 1 to 6 with the changes in "Without a team" below.
 - Act only on this folder's team. Work for another team goes to it as a task, and then you stop;
   acting in it yourself needs the user's explicit yes (`sunstack/PROTOCOL.md`, "Work only in
   your own team").
@@ -59,6 +59,30 @@ The run map (`run.md`, `features/README.md`, one file per feature) is the projec
 verification document. Its shapes (baseline conditions, preconditions, scenarios), writing it
 on its own and checking it is still true are in `references/document.md` in this skill's
 folder.
+
+## Without a team
+
+Steps 1 to 6 hold, with these changes:
+
+- **Step 1:** the task is the work the user and this session are doing in this conversation,
+  or a task taken from this session's host inbox. Its owner is the session that did the work.
+- **Step 2:** the standing layer is the project's own docs (`AGENTS.md`, `CLAUDE.md`, and a spec
+  or plan the conversation names); there is no board, pillar, context or message log. Say so
+  under Sources.
+- **Step 4:** no `sunstack team`, hire or freshness check. The verifier is a free session on the
+  other CLI, started as the drive skill's step 1 does (`--name verifier`), or the one this
+  conversation already started. Only when the other CLI is not installed, use this CLI and say
+  so. The brief says `Verifier freshness: none (no team)`.
+- **Step 5:** the evidence folder in Scope is a new temp folder outside the project
+  (`mktemp -d`), named in the brief, since nothing keeps `_local/` out of git without a team.
+  Drop "your own Sunstack state". Add to Report: "Give the report as your final reply, and
+  write it to `report.md` in the evidence folder". Hand it over as the drive skill's step 2
+  does: `sunstack drive <the verifier's name> --file "<brief>" --no-wait`, then
+  `sunstack drive <the verifier's name> --wait --timeout 3600` (again on `timeout`); the reply
+  it prints is the report.
+- **Step 6:** a failed requirement goes to the user, and the fix is the owner's in this
+  conversation; there is no fix task to send. Nothing is recorded on a board: say the outcome
+  in the conversation. Close the verifier only when the user agrees (drive skill, step 4).
 
 ## 1. The active task
 

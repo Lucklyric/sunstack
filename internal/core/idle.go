@@ -169,9 +169,6 @@ func (p *Project) idleAgents(sessions []*HostSession, now time.Time) []IdleSessi
 // idleFree lists the team's free sessions at their prompt over IdleAfter,
 // with no taken message in their host inbox.
 func (p *Project) idleFree(sessions []*HostSession, now time.Time) []IdleSession {
-	ps, _ := freePanes()
-	scope := p.HomeScope()
-	dup := DuplicateSessions(sessions)
 	// A free session that took an agent is closed, if at all, as that
 	// agent's session (idleAgents), whose checks cover its unfinished work.
 	claimed := map[string]bool{}
@@ -183,6 +180,14 @@ func (p *Project) idleFree(sessions []*HostSession, now time.Time) []IdleSession
 			}
 		}
 	}
+	return idleFreeIn(p.HomeScope(), claimed, sessions, now)
+}
+
+// idleFreeIn lists the idle free sessions whose panes carry scope, leaving
+// out the panes in claimed.
+func idleFreeIn(scope string, claimed map[string]bool, sessions []*HostSession, now time.Time) []IdleSession {
+	ps, _ := freePanes()
+	dup := DuplicateSessions(sessions)
 	var out []IdleSession
 	for _, fp := range ps {
 		if fp.scope != scope || selfPane() == fp.pane || claimed[fp.pane] {
@@ -201,6 +206,48 @@ func (p *Project) idleFree(sessions []*HostSession, now time.Time) []IdleSession
 		}
 	}
 	return out
+}
+
+// GroupScope is the scope a free session started in dir outside any team
+// carries: the folder's git remote, else the folder itself (§20.1).
+func GroupScope(dir string) string {
+	g := gitRemote(dir)
+	if g == "" {
+		g = realPath(dir)
+	}
+	return "group:" + g
+}
+
+// FreeIdleSessions is what sunstack clean closes in a folder outside any
+// team: the free sessions of its group (scope, from GroupScope) idle at
+// their prompt over IdleAfter, and the group's free panes whose CLI exited.
+// The calling session's own pane is never listed.
+func FreeIdleSessions(scope string, sessions []*HostSession, now time.Time) []IdleSession {
+	out := idleFreeIn(scope, nil, sessions, now)
+	ps, sock := freePanes()
+	for _, fp := range ps {
+		if fp.scope == scope && selfPane() != fp.pane && paneExited(sock, fp.pane) {
+			out = append(out, IdleSession{Kind: IdleExited, Label: fp.label, Name: fp.label + " (free, " + fp.tool + " exited)", Pane: fp.pane, free: true})
+		}
+	}
+	return out
+}
+
+// CloseFreeIdle closes one entry of FreeIdleSessions' list.
+func CloseFreeIdle(s IdleSession) (string, error) {
+	if !s.free {
+		return "", fail(ExitFail, "changed", "%s is not a free session; left alone", s.Name)
+	}
+	return closeFree(s)
+}
+
+// closeFree closes a free session's pane, if it still runs that session.
+func closeFree(s IdleSession) (string, error) {
+	sock, _ := DefaultSocket()
+	if label, _, ok := FreeByPane(s.Pane); !ok || label != s.Label {
+		return "", fail(ExitFail, "not_found", "pane %s no longer runs the free session %s; left alone", s.Pane, s.Label)
+	}
+	return KillFree(s.Pane, sock, s.Label)
 }
 
 // exitedPanes lists the panes sunstack opened for the team (an agent's spawn
@@ -371,10 +418,7 @@ func (p *Project) CloseIdle(s IdleSession) (string, error) {
 		}
 		return "released " + s.Label + " (its pane is closed)", nil
 	case s.free:
-		if label, _, ok := FreeByPane(s.Pane); !ok || label != s.Label {
-			return "", fail(ExitFail, "not_found", "pane %s no longer runs the free session %s; left alone", s.Pane, s.Label)
-		}
-		return KillFree(s.Pane, sock, s.Label)
+		return closeFree(s)
 	case s.Label != "":
 		return p.Kill(s.Label)
 	}

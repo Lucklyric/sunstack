@@ -134,7 +134,8 @@ Sessions and messages:
                                                   or staged, panes sunstack opened whose CLI exited, spawned sessions that
                                                   released their agent, and claims whose pane is closed (one confirmation
                                                   for the list; next shows them); --plan is the code the list printed, and
-                                                  refuses if the list changed since; also sunstack kill --idle
+                                                  refuses if the list changed since; also sunstack kill --idle.
+                                                  Outside a team: this folder's free sessions, idle or exited
   sunstack hr                                     staffing facts: load, idle agents, uncovered objectives, gaps,
                                                   unused templates, what the project is made of
 
@@ -2525,15 +2526,47 @@ func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 // killIdle (clean, kill --idle) closes the team's idle agent and free sessions, the panes
 // whose CLI exited or whose session released its agent, and drops claims whose pane is
 // closed (§16, §51), after one confirmation for the whole list.
+//
+// In a folder outside any team (no --root), it closes the free sessions of
+// the folder's group instead: idle ones and those whose CLI exited.
 func killIdle(a *args, stdin io.Reader, stdout io.Writer) error {
+	var (
+		list     func() []core.IdleSession
+		closeOne func(core.IdleSession) (string, error)
+		where    string // what the plan code is bound to
+		rootFlag string // what the rerun command adds
+		nothing  string
+	)
 	p, err := core.FindProject(a.flags["root"])
-	if err != nil {
+	var ce *core.Error
+	switch {
+	case err == nil:
+		list = func() []core.IdleSession {
+			sessions, _ := core.ScanSessions()
+			return p.IdleSessions(sessions, time.Now())
+		}
+		closeOne = p.CloseIdle
+		where, rootFlag = p.Root, " --root "+core.ShellQuote(p.Root)
+		nothing = "sunstack: nothing to close (idle: an agent or free session at its prompt over 24h with nothing taken or staged, a pane sunstack opened whose CLI exited, a spawned session that released its agent, or a claim whose pane is closed)"
+	case a.flags["root"] == "" && errors.As(err, &ce) && ce.Reason == "no_root":
+		dir, werr := os.Getwd()
+		if werr != nil {
+			return err
+		}
+		scope := core.GroupScope(dir)
+		list = func() []core.IdleSession {
+			sessions, _ := core.ScanSessions()
+			return core.FreeIdleSessions(scope, sessions, time.Now())
+		}
+		closeOne = core.CloseFreeIdle
+		where = scope
+		nothing = "sunstack: nothing to close here (no team: free sessions of this folder's group at their prompt over 24h with nothing taken, or whose CLI exited)"
+	default:
 		return err
 	}
-	sessions, _ := core.ScanSessions()
-	idle := p.IdleSessions(sessions, time.Now())
+	idle := list()
 	if len(idle) == 0 {
-		fmt.Fprintln(stdout, "sunstack: nothing to close (idle: an agent or free session at its prompt over 24h with nothing taken or staged, a pane sunstack opened whose CLI exited, a spawned session that released its agent, or a claim whose pane is closed)")
+		fmt.Fprintln(stdout, nothing)
 		return nil
 	}
 	var names []string
@@ -2548,8 +2581,8 @@ func killIdle(a *args, stdin io.Reader, stdout io.Writer) error {
 		}
 	}
 	plan := "close " + strconv.Itoa(len(idle)) + " idle session(s), exited pane(s) or stale claim(s): " + strings.Join(names, ", ")
-	code := idlePlanCode(p.Root, idle)
-	rerun := "sunstack clean --root " + core.ShellQuote(p.Root) + " --yes --plan " + code
+	code := idlePlanCode(where, idle)
+	rerun := "sunstack clean" + rootFlag + " --yes --plan " + code
 	if want := a.flags["plan"]; want != "" && want != code {
 		return &core.Error{Code: core.ExitClaim, Reason: "changed", Msg: "the list changed since it was shown, so nothing was closed; it now would " + plan + "; show the user this list, and on their yes run " + rerun}
 	}
@@ -2564,8 +2597,7 @@ func killIdle(a *args, stdin io.Reader, stdout io.Writer) error {
 	}
 	// The user may have taken a while: close each only if it is still on the list.
 	stillIdle := func(s core.IdleSession) bool {
-		sessions, _ := core.ScanSessions()
-		for _, n := range p.IdleSessions(sessions, time.Now()) {
+		for _, n := range list() {
 			if n.Key() == s.Key() {
 				return true
 			}
@@ -2579,7 +2611,7 @@ func killIdle(a *args, stdin io.Reader, stdout io.Writer) error {
 			fmt.Fprintf(stdout, "sunstack: left alone %s (no longer idle)\n", s.Name)
 			continue
 		}
-		msg, err := p.CloseIdle(s)
+		msg, err := closeOne(s)
 		if err != nil {
 			failed = append(failed, s.Name+": "+err.Error())
 			continue

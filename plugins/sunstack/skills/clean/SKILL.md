@@ -1,6 +1,6 @@
 ---
 name: clean
-description: Close the Sunstack team's unused sessions and leftover panes in one go (agent and free sessions at their prompt over 24h with nothing unfinished, spawned sessions that released their agent, panes whose Claude or Codex exited, and claims whose pane is closed), after one confirmation. Use for "sunstack clean", "/sunstack:clean", "clean up", "clean up sessions", "clean up panes", "close idle sessions", "close unused sessions", "close finished sessions", "close exited panes", "too many sessions", "sunstack kill --idle". Closing one named session is the spawn skill. Only in projects with a Sunstack team (sunstack/PROTOCOL.md).
+description: Close the Sunstack team's unused sessions and leftover panes in one go (agent and free sessions at their prompt over 24h with nothing unfinished, spawned sessions that released their agent, panes whose Claude or Codex exited, and claims whose pane is closed), after one confirmation. Use for "sunstack clean", "/sunstack:clean", "clean up", "clean up sessions", "clean up panes", "close idle sessions", "close unused sessions", "close finished sessions", "close exited panes", "too many sessions", "sunstack kill --idle". Closing one named session is the spawn skill. Outside a team, it closes this folder's idle or exited free sessions.
 ---
 
 # Sunstack: clean
@@ -9,7 +9,8 @@ Command: `sunstack clean` (also `kill --idle`). Skill: `/sunstack:clean` in Clau
 
 ## Rules
 
-- If there is no Sunstack team here (no `sunstack/PROTOCOL.md` in this folder or above), say so in one line and stop; the health skill sets one up.
+- If there is no Sunstack team here (no `sunstack/PROTOCOL.md` in this folder or above), `sunstack clean`
+  covers only this folder's free sessions ("Outside a team" below).
 - Run every `sunstack` command on its own, with nothing chained after it.
 - Closing sessions needs the user's yes, once for the whole list.
 
@@ -58,6 +59,12 @@ anything no longer on it.
    - **4 `changed`:** the list changed after the user saw it, and nothing was closed. Show the
      new list it prints and ask again. Never run the new command without a new yes.
 
-Agents never run it for themselves; a lead or PM session runs it only on the user's yes. It
-covers this team only: for free sessions outside a team, list them with `sunstack org --by host`
-and close one with `sunstack kill <label>`.
+Agents never run it for themselves; a lead or PM session runs it only on the user's yes. In a
+team it covers this team only.
+
+## Outside a team
+
+In a folder with no team, `sunstack clean` closes the free sessions started for this folder's
+group (its git remote, else the folder itself): those idle at their prompt over 24 hours with no
+taken message, and those whose Claude or Codex exited. Steps 1 to 3 are the same. Free sessions
+elsewhere: list them with `sunstack org --by host` and close one with `sunstack kill <label>`.

@@ -69,6 +69,12 @@ For the agent that received a verification task. Do not run the numbered steps o
    `## Expected results`, which you never edit. Where
    the app breaks an agreed requirement, report it and keep the requirement: never rewrite the
    map to match a regression. Edit nothing outside the brief's Scope.
+**Without a team** (the brief says `Verifier freshness: none (no team)`): skip step 0, keep the
+evidence in the folder the brief's Scope names, and in step 4 write a `pending` verdict's
+question into the reply, named `<your session name>#Q<n>`, instead of raising an ask. In step 6,
+send no message: the task came as a prompt, so give the report as your final reply and write
+it to `report.md` in the evidence folder.
+
 6. **Reply** with a `done` message to the verification task you received
    (`--reply-to <its message ID>`, never the product task's; send skill) in the brief's
    Report shape, with the identity you tested (commit, diff fingerprint, build or config when

@@ -542,31 +542,47 @@ func screenTail(screen string, n int) []string {
 
 // inputLine finds the CLI's input line and returns what is typed in it.
 func inputLine(tool string, tail []string) (string, bool) {
+	if tool == "claude" {
+		if i, ok := claudeBox(tail); ok {
+			return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(tail[i]), "❯")), true
+		}
+		return "", false
+	}
+	for i := len(tail) - 1; i >= 0; i-- {
+		if t := strings.TrimSpace(tail[i]); tool == "codex" && strings.HasPrefix(t, "›") {
+			return strings.TrimSpace(strings.TrimPrefix(t, "›")), true
+		}
+	}
+	return "", false
+}
+
+// claudeBox finds Claude Code's input line: a "❯" line between the two
+// borders of the input box.
+func claudeBox(tail []string) (int, bool) {
 	rule := func(l string) bool {
 		t := strings.TrimSpace(l)
 		return strings.HasPrefix(t, "───") || strings.HasSuffix(t, "───")
 	}
-	for i := len(tail) - 1; i >= 0; i-- {
-		t := strings.TrimSpace(tail[i])
-		switch tool {
-		case "claude":
-			// The input line sits between the two borders of the input box.
-			if strings.HasPrefix(t, "❯") && i > 0 && i+1 < len(tail) && rule(tail[i-1]) && rule(tail[i+1]) {
-				return strings.TrimSpace(strings.TrimPrefix(t, "❯")), true
-			}
-		case "codex":
-			if strings.HasPrefix(t, "›") {
-				return strings.TrimSpace(strings.TrimPrefix(t, "›")), true
-			}
+	for i := len(tail) - 1; i > 0; i-- {
+		if strings.HasPrefix(strings.TrimSpace(tail[i]), "❯") && i+1 < len(tail) && rule(tail[i-1]) && rule(tail[i+1]) {
+			return i, true
 		}
 	}
-	return "", false
+	return 0, false
 }
 
 // ReadyForInput reports whether the CLI in the pane shows its normal input
 // box with no menu or approval prompt, so typing lands in the composer.
 func ReadyForInput(tool, screen string) bool {
 	tail := screenTail(screen, 15)
+	if tool == "claude" {
+		// Claude Code's menus and approval prompts take the input box's place,
+		// so with the box drawn only the box and the footer under it count: the
+		// conversation above may quote a dialog's words.
+		if i, ok := claudeBox(tail); ok {
+			tail = tail[i-1:]
+		}
+	}
 	low := strings.ToLower(strings.Join(tail, "\n"))
 	for _, m := range dialogMarkers {
 		if strings.Contains(low, m) {

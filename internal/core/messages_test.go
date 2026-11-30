@@ -43,6 +43,16 @@ func TestReadyForInput(t *testing.T) {
 ❯ Try "fix typecheck errors"
 ──────────────────
   -- INSERT --`
+	// A reply that tells the user to answer another pane's trust screen.
+	claudeQuotesDialog := `⏺ The message didn't send: Codex is stopped at its folder trust screen.
+  Next, answer the "Trust this folder?" prompt in the verifier pane, then press enter to continue.
+next:
+  1: Trusted it, send the brief
+  0: dismiss
+──────────────────
+❯ I trusted the folder, send the brief
+──────────────────
+  -- INSERT -- ⏵⏵ auto mode on`
 	for _, c := range []struct {
 		name, tool, screen string
 		want               bool
@@ -56,6 +66,7 @@ func TestReadyForInput(t *testing.T) {
 		{"codex menu with the cursor moved, no footer", "codex", codexHooksCursorMoved, false},
 		{"claude vim normal mode", "claude", claudeNormalMode, false},
 		{"numbered list in output is not a menu", "claude", claudeListAbove, true},
+		{"dialog words in the reply above the box", "claude", claudeQuotesDialog, true},
 		{"claude screen for codex", "codex", screen(t, "claude-idle"), false},
 		{"empty", "claude", "", false},
 	} {
