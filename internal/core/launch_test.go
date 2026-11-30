@@ -71,7 +71,7 @@ func TestLauncherPrefix(t *testing.T) {
 	}{
 		{Launcher{Tool: "claude"}, "claude"},
 		{Launcher{Tool: "claude", Cmd: []string{"cswap", "run", "2", "--"}, Args: []string{"--model", "opus"}}, "cswap run 2 -- --model opus"},
-		{Launcher{Tool: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude alt", "A": "1"}}, "env A=1 'CLAUDE_CONFIG_DIR=" + home + "/.claude alt' claude"},
+		{Launcher{Tool: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": "~/.claude alt", "A": "1"}}, "env A=1 'CLAUDE_CONFIG_DIR=" + filepath.Join(home, ".claude alt") + "' claude"},
 		{Launcher{Tool: "codex", Args: []string{"-c", "x='y'; rm -rf /"}}, `codex -c 'x='\''y'\''; rm -rf /'`},
 	} {
 		if got := c.l.Prefix(); got != c.want {
