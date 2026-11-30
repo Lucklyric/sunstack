@@ -32,7 +32,7 @@ The pane and the CLI's own title follow (`<project>/<new name>`). If it prints t
 If there is none, tell the user in one line where it will open, then:
 
 ```sh
-sunstack spawn --free --tool <codex|claude> --name <name> --dir "$PWD" [--read-only | --full-auto] [--model <model>] [--effort <low|medium|high|xhigh|max>]
+sunstack spawn --free --tool <codex|claude> --name <name> --dir "$PWD" [--read-only | --full-auto] [--model <model>] [--effort <low|medium|high|xhigh|max>] [--launcher <name>]
 ```
 
 What the co-worker may do without asking:
@@ -50,7 +50,9 @@ Which model, and how hard it thinks:
   - Hard work where a miss is costly (a design, a subtle bug, a security or concurrency review, a second opinion on a decision): `--effort high`, and for Claude Code the strongest model the user has (`--model opus`).
 - Pass a Codex model name only when the user gave it or it is one you saw in this session: do not guess names. Effort alone is always safe.
 
-Access, model and effort are fixed for the life of that session: for other ones, start another co-worker.
+Which account or launcher: when the user names one ("on account 2", "with my work launcher"), add `--launcher <name>` as the spawn skill's "Launchers" section says; otherwise leave it out, and the project's or this host's default applies. Spawn prints the launcher it used: say it in the line that announces the co-worker.
+
+Access, model, effort and launcher are fixed for the life of that session: for other ones, start another co-worker.
 
 It opens a pane beside this one, working in this folder. Pick a short name for the work (`review`, `fix-auth`; lowercase letters, digits and `-`, up to 20 characters), not the tool's name: other sessions have co-workers too. The name is how every later command finds it, and the session is titled `<project>/<name>` in tmux, Claude Code and Codex. Pass `--title "<title>"` only when the user asked for a title of their own.
 

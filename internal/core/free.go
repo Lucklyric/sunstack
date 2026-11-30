@@ -36,6 +36,9 @@ type FreeOptions struct {
 	// Remote: another host asked (§20.4); Dir must then stay inside Root.
 	Remote  bool
 	Request string // that request's ID, marked on the pane
+	// Launcher: the name the user asked for; empty: the project's, the
+	// host default, else the plain CLI (ResolveLauncher).
+	Launcher string
 	// Where, as for spawn: team (the scope's home), here (beside Caller,
 	// else a new window) or window; empty is here inside tmux. Outside
 	// tmux (no Socket) and for another host, always the home.
@@ -47,6 +50,7 @@ type FreeResult struct {
 	Label, Title, Tool, Pane, Home, Cwd string // Home: the home it opened in, if any
 	Running, Window                     bool   // Window: a new window, not beside the caller
 	Prompt                              string // a trust screen answered, or waiting (§37)
+	Launch                              *LaunchChoice
 }
 
 var labelRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,19}$`)
@@ -126,12 +130,19 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		return nil, fail(ExitFail, "no_tmux", "spawn opens a tmux pane, and tmux is not on PATH")
 	}
-	if _, err := exec.LookPath(o.Tool); err != nil {
-		return nil, fail(ExitFail, "no_cli", "%s is not on PATH", o.Tool)
+	if o.Launcher != "" && !ValidLauncherName(o.Launcher) {
+		return nil, fail(ExitUsage, "usage", "invalid --launcher %q", o.Launcher)
 	}
 	cwd, err := freeFolder(o)
 	if err != nil {
 		return nil, err
+	}
+	launch, err := ResolveLauncher(o.Tool, LaunchAsks{Ask: o.Launcher, Project: ProjectLauncher(cwd)})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := exec.LookPath(launch.Launcher.Program()); err != nil {
+		return nil, fail(ExitFail, "no_cli", "%s is not on PATH (launcher %s)", launch.Launcher.Program(), launch.Name)
 	}
 	// The scope is the team holding the folder, else its group (§20.1).
 	var home, scope, project string
@@ -222,9 +233,9 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	tm := func(args ...string) error {
 		return exec.Command("tmux", append([]string{"-S", h.socket}, args...)...).Run()
 	}
-	launch := make([]byte, 8)
-	rand.Read(launch)
-	marks := map[string]string{"@sunstack_launch": hex.EncodeToString(launch), "@sunstack_scope": scope, "@sunstack_label": label, "@sunstack_tool": o.Tool, "@sunstack_root": cwd, "@sunstack_title": title}
+	launchID := make([]byte, 8)
+	rand.Read(launchID)
+	marks := map[string]string{"@sunstack_launch": hex.EncodeToString(launchID), "@sunstack_scope": scope, "@sunstack_label": label, "@sunstack_tool": o.Tool, "@sunstack_root": cwd, "@sunstack_title": title}
 	if o.Request != "" {
 		marks["@sunstack_request"] = o.Request
 	}
@@ -232,7 +243,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 		tm("set-option", "-p", "-t", h.pane, k, v)
 	}
 	tm("select-pane", "-t", h.pane, "-T", title)
-	cmd := o.Tool + titleFlag(o.Tool, title) + accessFlags(o.Tool, o.Access) + modelFlags(o.Tool, o.Model, o.Effort)
+	cmd := launch.Launcher.Prefix() + titleFlag(o.Tool, title) + accessFlags(o.Tool, o.Access) + modelFlags(o.Tool, o.Model, o.Effort)
 	if o.Note != "" {
 		cmd += " '" + o.Note + "'"
 	}
@@ -258,7 +269,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	if running && o.Tool == "codex" && o.Note == "" {
 		renameCodex(h.socket, h.pane, title)
 	}
-	return &FreeResult{Label: label, Title: title, Tool: o.Tool, Pane: h.pane, Home: h.at, Cwd: cwd, Running: running, Window: window, Prompt: prompt}, nil
+	return &FreeResult{Label: label, Title: title, Tool: o.Tool, Pane: h.pane, Home: h.at, Cwd: cwd, Running: running, Window: window, Prompt: prompt, Launch: launch}, nil
 }
 
 // freeFolder resolves where a free session opens: beside a session, a

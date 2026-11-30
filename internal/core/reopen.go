@@ -29,9 +29,8 @@ type ReopenResult struct{ Tool, Cwd, Pane, Command, Prompt string }
 
 // sessionOrigin finds a session's tool and folder from its transcript.
 func sessionOrigin(sid string) (tool, cwd string, ok bool) {
-	home, _ := os.UserHomeDir()
-	if m, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", sid+".jsonl")); len(m) > 0 {
-		f, err := os.Open(m[0])
+	if t := claudeTranscriptIn("", sid); t != "" {
+		f, err := os.Open(t)
 		if err == nil {
 			defer f.Close()
 			sc := bufio.NewScanner(f)
@@ -47,6 +46,7 @@ func sessionOrigin(sid string) (tool, cwd string, ok bool) {
 		}
 		return "claude", "", true
 	}
+	home, _ := os.UserHomeDir()
 	if m, _ := filepath.Glob(filepath.Join(home, ".codex", "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl")); len(m) > 0 {
 		return "codex", rolloutCwd(m[0]), true
 	}

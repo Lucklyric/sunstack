@@ -1,0 +1,268 @@
+package core
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Claude Code keeps one login, its live sessions and its plugins per config
+// folder (CLAUDE_CONFIG_DIR, default ~/.claude). A host that runs several
+// accounts side by side runs several folders, whatever tool made them. Sunstack
+// finds them from the environment of running Claude processes and remembers
+// them in a host-only list, so it lists every session and updates every
+// folder's plugin.
+
+// DefaultClaudeDir is ~/.claude.
+func DefaultClaudeDir() string {
+	h, _ := os.UserHomeDir()
+	return filepath.Join(h, ".claude")
+}
+
+func claudeDirsFile() string { return filepath.Join(Home(), "claude-config-dirs.json") }
+
+// ClaudeConfigDirs lists this host's Claude config folders other than the
+// default: those named by running Claude processes and those seen before.
+// Folders that no longer exist drop out; a newly seen one is remembered.
+func ClaudeConfigDirs() []string {
+	known := readClaudeDirs()
+	seen := map[string]bool{realPath(DefaultClaudeDir()): true}
+	var out []string
+	add := func(d string) {
+		if d == "" {
+			return
+		}
+		if st, err := os.Stat(d); err != nil || !st.IsDir() {
+			return
+		}
+		r := realPath(d)
+		if seen[r] {
+			return
+		}
+		seen[r] = true
+		out = append(out, d)
+	}
+	for _, d := range known {
+		add(d)
+	}
+	for _, d := range launcherConfigDirs() {
+		add(d)
+	}
+	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") == "" { // tests list their own folders
+		for _, d := range runningClaudeDirs() {
+			add(d)
+		}
+	}
+	sort.Strings(out)
+	if !sameStrings(out, known) {
+		if b, err := json.MarshalIndent(out, "", "  "); err == nil {
+			_ = os.MkdirAll(Home(), 0o755)
+			_ = writeAtomic(claudeDirsFile(), append(b, '\n'))
+		}
+	}
+	return out
+}
+
+func readClaudeDirs() []string {
+	var list []string
+	if b, err := os.ReadFile(claudeDirsFile()); err == nil {
+		_ = json.Unmarshal(b, &list)
+	}
+	sort.Strings(list)
+	return list
+}
+
+func sameStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// runningClaudeDirs reads CLAUDE_CONFIG_DIR from the environment of each
+// running claude process of this user.
+func runningClaudeDirs() []string {
+	switch runtime.GOOS {
+	case "windows":
+		return nil
+	case "linux":
+		var out []string
+		procs, _ := filepath.Glob("/proc/[0-9]*/environ")
+		for _, p := range procs {
+			comm, err := os.ReadFile(filepath.Join(filepath.Dir(p), "comm"))
+			if err != nil || strings.TrimSpace(string(comm)) != "claude" {
+				continue
+			}
+			env, err := os.ReadFile(p)
+			if err != nil {
+				continue
+			}
+			for _, kv := range bytes.Split(env, []byte{0}) {
+				if v, ok := strings.CutPrefix(string(kv), "CLAUDE_CONFIG_DIR="); ok {
+					out = append(out, v)
+				}
+			}
+		}
+		return out
+	}
+	// macOS: find the claude processes by their full name, then read their
+	// environment, which ps prints after the command line.
+	cmd, done := quick("ps", "-axo", "pid=,comm=")
+	out, err := cmd.Output()
+	done()
+	if err != nil {
+		return nil
+	}
+	pids := claudePIDs(string(out))
+	if len(pids) == 0 {
+		return nil
+	}
+	ec, edone := quick("ps", "eww", "-o", "pid=,command=", "-p", strings.Join(pids, ","))
+	defer edone()
+	env, err := ec.Output()
+	if err != nil {
+		return nil
+	}
+	return claudeDirsFromPS(string(env))
+}
+
+// claudePIDs picks the claude processes from ps lines of pid and full name.
+func claudePIDs(ps string) []string {
+	var out []string
+	for _, l := range strings.Split(ps, "\n") {
+		f := strings.Fields(l)
+		if len(f) < 2 || filepath.Base(strings.Join(f[1:], " ")) != "claude" {
+			continue
+		}
+		if _, err := strconv.Atoi(f[0]); err == nil {
+			out = append(out, f[0])
+		}
+	}
+	return out
+}
+
+var envStart = regexp.MustCompile(` [A-Za-z_][A-Za-z0-9_]*=`)
+
+// claudeDirsFromPS takes CLAUDE_CONFIG_DIR from ps lines of a pid, then the
+// command line with the environment after it.
+func claudeDirsFromPS(ps string) []string {
+	var out []string
+	for _, l := range strings.Split(ps, "\n") {
+		i := strings.Index(l, " CLAUDE_CONFIG_DIR=")
+		if i < 0 {
+			continue
+		}
+		v := l[i+len(" CLAUDE_CONFIG_DIR="):]
+		if j := envStart.FindStringIndex(v); j != nil {
+			v = v[:j[0]]
+		}
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// claudeEnv is the environment for a claude command on config folder dir
+// ("" for the default), whatever folder the caller itself runs on.
+func claudeEnv(dir string) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") {
+			env = append(env, kv)
+		}
+	}
+	if dir != "" {
+		env = append(env, "CLAUDE_CONFIG_DIR="+dir)
+	}
+	return env
+}
+
+// ClaudeEnv is claudeEnv for other packages (sunstack update).
+func ClaudeEnv(dir string) []string { return claudeEnv(dir) }
+
+// claudeTranscriptIn finds session sid's transcript: first in config folder
+// dir, then in every known folder.
+func claudeTranscriptIn(dir, sid string) string {
+	dirs := []string{}
+	if dir != "" {
+		dirs = append(dirs, dir)
+	}
+	dirs = append(dirs, DefaultClaudeDir())
+	dirs = append(dirs, readClaudeDirs()...)
+	for _, d := range dirs {
+		if m, _ := filepath.Glob(filepath.Join(d, "projects", "*", sid+".jsonl")); len(m) > 0 {
+			return m[0]
+		}
+	}
+	return ""
+}
+
+// ClaudeHasSunstack reports whether config folder dir has the Sunstack
+// plugin installed.
+func ClaudeHasSunstack(dir string) bool {
+	b, err := os.ReadFile(filepath.Join(dir, "plugins", "installed_plugins.json"))
+	if err != nil {
+		return false
+	}
+	var m struct {
+		Plugins map[string]json.RawMessage `json:"plugins"`
+	}
+	if json.Unmarshal(b, &m) != nil {
+		return false
+	}
+	_, ok := m.Plugins["sunstack@sunstack"]
+	return ok
+}
+
+// SamePath reports whether two paths name the same folder.
+func SamePath(a, b string) bool { return realPath(a) == realPath(b) }
+
+// claudeSessionsOf lists only the sessions of the config folder Claude
+// process pid runs on, so a lookup for one pane does not scan every folder.
+func claudeSessionsOf(pid int) ([]*HostSession, error) {
+	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") != "" {
+		return claudeSessions() // tests list their folders in files
+	}
+	return claudeSessionsIn(processClaudeDir(pid))
+}
+
+// processClaudeDir is the CLAUDE_CONFIG_DIR process pid runs with, or "".
+func processClaudeDir(pid int) string {
+	switch runtime.GOOS {
+	case "windows":
+		return ""
+	case "linux":
+		env, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
+		if err != nil {
+			return ""
+		}
+		for _, kv := range bytes.Split(env, []byte{0}) {
+			if v, ok := strings.CutPrefix(string(kv), "CLAUDE_CONFIG_DIR="); ok {
+				return v
+			}
+		}
+		return ""
+	}
+	cmd, done := quick("ps", "eww", "-o", "pid=,command=", "-p", strconv.Itoa(pid))
+	defer done()
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	if d := claudeDirsFromPS(string(out)); len(d) > 0 {
+		return d[0]
+	}
+	return ""
+}

@@ -1,0 +1,108 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// sunstack launch defines this host's launchers; projects only name them.
+func TestLaunchCommand(t *testing.T) {
+	env := isolatedEnv(t)
+	p := fixture(t)
+	expect(t, sh(t, p, env, "launch", "set", "acct2", "--tool", "claude", "--cmd", "cswap run 2 --", "--args", "--model opus"), 0, "set")
+	expect(t, sh(t, p, env, "launch", "set", "claude", "--tool", "claude"), 2, "the plain CLI's name is reserved")
+	expect(t, sh(t, p, env, "launch", "set", "x", "--tool", "gemini"), 2, "an unknown tool")
+	expect(t, sh(t, p, env, "launch", "set", "x", "--tool", "claude", "--env", "NOEQUALS"), 2, "a bad env word")
+	expect(t, sh(t, p, env, "launch", "default", "codex", "acct2"), 2, "a claude launcher as codex's default")
+	expect(t, sh(t, p, env, "launch", "default", "claude", "acct2"), 0, "default")
+	r := sh(t, p, env, "launch")
+	expect(t, r, 0, "list")
+	requireContains(t, r.out, "acct2 (claude): cswap run 2 -- --model opus", "default for claude: acct2", "here, claude starts with launcher acct2 (host default)", "here, codex starts with launcher codex (built-in)")
+
+	r = sh(t, p, env, "launch", "use", "work", "--project")
+	expect(t, r, 0, "use")
+	requireContains(t, r.out, "names launcher work")
+	r = sh(t, p, env, "launch", "list")
+	requireContains(t, r.out, "not defined on this host (sessions fall back): work (this project's sunstack.json)")
+	if !strings.Contains(r.out, "here, claude starts with launcher acct2 (host default)") {
+		t.Errorf("an undefined project launcher did not fall back to the host default:\n%s", r.out)
+	}
+	expect(t, sh(t, p, env, "launch", "unset", "acct2"), 0, "unset")
+	r = sh(t, p, env, "launch", "list")
+	if strings.Contains(r.out, "default for claude") {
+		t.Errorf("the default still names a removed launcher:\n%s", r.out)
+	}
+	b, err := os.ReadFile(filepath.Join(envValue(env, "SUNSTACK_HOME"), "launch.json"))
+	must(t, err)
+	if strings.Contains(string(b), "acct2") {
+		t.Errorf("launch.json still holds acct2:\n%s", b)
+	}
+}
+
+// spawn starts the CLI through the launcher it resolves: the launcher's
+// command, env and options, then spawn's own flags; a name this host does not
+// define falls back with a note.
+func TestSpawnThroughLauncher(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the wrapper is a shell script")
+	}
+	p := fixture(t)
+	s := privateTmux(t, p, isolatedEnv(t))
+	bin := t.TempDir()
+	record := filepath.Join(bin, "wrapped")
+	wrap := filepath.Join(bin, "wrap")
+	// A stand-in for an account switcher: it records what it was given and
+	// replaces itself with claude, as cswap run does.
+	must(t, os.WriteFile(wrap, []byte("#!/bin/sh\necho \"$1 ${CLAUDE_CONFIG_DIR:-none}\" >> "+record+"\nshift; shift\nexec claude \"$@\"\n"), 0o755))
+	expect(t, sh(t, p, s.env, "launch", "set", "acct2", "--tool", "claude", "--cmd", wrap+" 2 --", "--args", "--model opus", "--env", "CLAUDE_CONFIG_DIR="+filepath.Join(bin, "profile")), 0, "set acct2")
+
+	r := sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "claude", "--name", "asked", "--launcher", "acct2", "--effort", "low")
+	expect(t, r, 0, "spawn with --launcher")
+	requireContains(t, r.out, "launcher acct2 (asked)")
+	eventually(t, "the wrapped launch", func() bool { return len(launches(t, s.env)) == 1 })
+	if got := strings.Join(launches(t, s.env)[0].Args, " "); got != "--model opus --effort low" {
+		t.Errorf("launch arguments %q, want the launcher's options, then spawn's", got)
+	}
+	b, _ := os.ReadFile(record)
+	if got := strings.TrimSpace(string(b)); got != "2 "+filepath.Join(bin, "profile") {
+		t.Errorf("the wrapper got %q", got)
+	}
+
+	// The project names an undefined launcher: the plain CLI, with a note.
+	must(t, os.WriteFile(filepath.Join(p, "sunstack.json"), []byte(`{"launcher": "work"}`), 0o644))
+	r = sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "claude", "--name", "fallback")
+	expect(t, r, 0, "spawn with an undefined project launcher")
+	requireContains(t, r.out, "launcher work (project) is not defined on this host; skipped", "launcher claude (built-in)")
+	eventually(t, "the fallback launch", func() bool { return len(launches(t, s.env)) == 2 })
+
+	// The project names a defined one: it is used.
+	must(t, os.WriteFile(filepath.Join(p, "sunstack.json"), []byte(`{"launcher": "acct2"}`), 0o644))
+	r = sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "claude", "--name", "project")
+	expect(t, r, 0, "spawn with the project's launcher")
+	requireContains(t, r.out, "launcher acct2 (project)")
+	eventually(t, "the project launch", func() bool { return len(launches(t, s.env)) == 3 })
+	var args []string
+	for _, e := range launches(t, s.env) {
+		args = append(args, strings.Join(e.Args, " "))
+	}
+	sort.Strings(args)
+	if want := []string{"", "--model opus", "--model opus --effort low"}; strings.Join(args, "|") != strings.Join(want, "|") {
+		t.Errorf("launch arguments %q, want %q", args, want)
+	}
+	expect(t, sh(t, p, s.env, "spawn", "--free", "--launcher", "Bad Name"), 2, "a bad launcher name")
+
+	// An agent names its launcher in AGENT.md; it comes before the project's.
+	must(t, os.WriteFile(filepath.Join(p, "sunstack.json"), []byte(`{"launcher": "work"}`), 0o644))
+	agent := filepath.Join(p, "sunstack", "reviewer", "AGENT.md")
+	b, err := os.ReadFile(agent)
+	must(t, err)
+	must(t, os.WriteFile(agent, []byte(strings.Replace(string(b), "from: custom\n", "from: custom\nlauncher: acct2\n", 1)), 0o644))
+	r = sh(t, p, s.env, "spawn", "reviewer", "--task", "launch", "--tool", "claude")
+	expect(t, r, 0, "spawn an agent with its launcher")
+	requireContains(t, r.out, "launcher acct2 (agent)")
+	eventually(t, "the agent launch", func() bool { return len(launches(t, s.env)) == 4 })
+}

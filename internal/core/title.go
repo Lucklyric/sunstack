@@ -22,11 +22,11 @@ func SessionTitle(tool, sid string) (title string, known bool) {
 	var mark []byte
 	switch tool {
 	case "claude":
-		m, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", sid+".jsonl"))
-		if len(m) == 0 {
+		path = claudeTranscriptIn("", sid)
+		if path == "" {
 			return "", false
 		}
-		path, mark = m[0], []byte(`"type":"custom-title"`)
+		mark = []byte(`"type":"custom-title"`)
 	case "codex":
 		path, mark = filepath.Join(home, ".codex", "session_index.jsonl"), []byte(`"id":"`+sid+`"`)
 	default:

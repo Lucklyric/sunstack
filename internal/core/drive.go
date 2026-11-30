@@ -408,7 +408,7 @@ func (t *transcript) settle(socket, pane string) {
 	if !ok {
 		return
 	}
-	list, _ := claudeSessions()
+	list, _ := claudeSessionsOf(pid)
 	for _, s := range list {
 		if s.PID == pid && s.Status == "idle" {
 			t.ended, t.how = true, "done"
@@ -433,7 +433,7 @@ func paneTranscript(socket, pane, tool string) string {
 		// background process, not from the pane's own.
 		return sharedCodexRollout(pid, cwd, started)
 	}
-	list, _ := claudeSessions()
+	list, _ := claudeSessionsOf(pid)
 	for _, s := range list {
 		if s.PID == pid {
 			return s.Transcript

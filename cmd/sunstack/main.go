@@ -175,6 +175,14 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack spawn --free --team <host>:<team> [--dir SUBDIR] | --beside <host>:<session-id> [--tool T] [--name L] [--yes]
                                                   start a session on another host that allows it (org allow), in its team's
                                                   tmux session; it asks first (or --yes), since it starts a paid session
+  sunstack launch [list]                          this host's launchers (how it starts Claude Code or Codex: a command,
+                                                  env and options), its defaults, and which one a session started here
+                                                  would use and why; names this project uses that this host lacks
+  sunstack launch set NAME --tool claude|codex [--cmd "WORDS"] [--args "WORDS"] [--env "K=V ..."]
+                                                  define a launcher on this host (words split on spaces); never put secrets in it
+  sunstack launch unset NAME | default claude|codex NAME | use NAME --project
+                                                  remove one; make one this host's default (claude/codex: the plain CLI);
+                                                  name one in this project's sunstack.json (an agent: launcher: in AGENT.md)
   sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask]
                                                   whether Codex's hook review ("Trust all") is answered, in any tmux pane,
                                                   and Claude Code's folder trust check in a team folder, at spawn or reopen;
@@ -183,7 +191,7 @@ Org (every team and Claude Code or Codex session on this host):
                                                   started the session (only with --codex-hooks on; else it lists the panes);
                                                   the hub connector does this every few seconds
   sunstack spawn --free [--tool claude|codex] [--name LABEL] [--title T] [--note "..."] [--dir DIR | --beside SESSION] [--place P] [--over-cap]
-        [--read-only | --full-auto] [--model M] [--effort low|medium|high|xhigh|max]
+        [--read-only | --full-auto] [--model M] [--effort low|medium|high|xhigh|max] [--launcher NAME]
                                                   start a plain session that holds no agent, placed as spawn is, working in the team
                                                   root, in DIR, or in the folder of another session; sunstack kill LABEL closes it.
                                                   --read-only: Codex may not write files; --full-auto: Codex writes in its folder
@@ -962,6 +970,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		fmt.Fprint(stdout, sentText(a.has("all"), a.flags["type"]))
 		return nil
 
+	case "launch":
+		return launchCommand(rest, stdout)
+
 	case "prompts":
 		// Trust screens a started session may stop at (§37): the user's
 		// one-time choice, shown with no options and set only by the user.
@@ -1355,7 +1366,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "spawn":
-		a, err := parse(rest, "root tool task note brief place name title beside dir team model effort", "window over-cap free yes read-only full-auto")
+		a, err := parse(rest, "root tool task note brief place name title beside dir team model effort launcher", "window over-cap free yes read-only full-auto")
 		if err == nil {
 			err = a.atMost(1, "spawn")
 		}
@@ -1365,6 +1376,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if host, sa, ok, err := remoteSpawn(a); ok || err != nil {
 			if err != nil {
 				return err
+			}
+			if a.has("launcher") {
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--launcher names a launcher of this host; another host uses its own (the agent's or project's launcher, else its default)"}
 			}
 			return spawnOnHost(host, sa, a.has("yes"), stdin, stdout)
 		}
@@ -1397,7 +1411,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			callerTool, _ := detectTool()
 			r, err := core.SpawnFree(core.FreeOptions{Tool: a.flags["tool"], DefaultTool: callerTool, Name: a.flags["name"], Title: a.flags["title"], Note: a.flags["note"],
 				Beside: a.flags["beside"], Dir: a.flags["dir"], Root: root, OverCap: a.has("over-cap"), Access: access, Model: a.flags["model"], Effort: a.flags["effort"],
-				Place: place, Socket: tmuxSocket(), Caller: tmuxPane()})
+				Place: place, Socket: tmuxSocket(), Caller: tmuxPane(), Launcher: a.flags["launcher"]})
 			if err != nil {
 				return err
 			}
@@ -1409,6 +1423,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 				where = "a new tmux window"
 			}
 			fmt.Fprintf(stdout, "sunstack: started free session %s (%s), titled %s, in %s, in %s, pane %s (sunstack attach %s)\n", r.Label, r.Tool, r.Title, r.Cwd, where, r.Pane, r.Label)
+			printLaunch(stdout, r.Launch)
 			printPrompt(stdout, r.Prompt)
 			if !r.Running {
 				fmt.Fprintf(stdout, "warning: %s is not running in pane %s yet; it may be at a login or trust prompt, or have exited; sunstack kill %s closes it\n", r.Tool, r.Pane, r.Label)
@@ -1441,7 +1456,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		callerTool, callerSession := detectTool()
 		r, err := p.Spawn(core.SpawnOptions{Arg: a.pos[0], Tool: a.flags["tool"], DefaultTool: callerTool,
 			FromSession: callerSession, Via: p.CallerLabel(callerTool, callerSession, tmuxPane(), tmuxSocket()), Task: a.flags["task"], Socket: tmuxSocket(), Server: tmuxServer(), Note: a.flags["note"],
-			Place: a.flags["place"], Window: a.has("window"), Caller: tmuxPane(), Brief: brief, OverCap: a.has("over-cap")})
+			Place: a.flags["place"], Window: a.has("window"), Caller: tmuxPane(), Brief: brief, OverCap: a.has("over-cap"), Launcher: a.flags["launcher"]})
 		if err != nil {
 			return err
 		}
@@ -1454,6 +1469,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			where = "the team's tmux session " + r.Home + " (sunstack attach " + r.Name + ")"
 		}
 		fmt.Fprintf(stdout, "sunstack: started %s (%s) in %s, pane %s\n", r.Name, r.Tool, where, r.Pane)
+		printLaunch(stdout, r.Launch)
 		printPrompt(stdout, r.Prompt)
 		if !r.Running {
 			fmt.Fprintf(stdout, "warning: %s is not running in pane %s yet; it may be at a login or trust prompt, or have exited. Look at the pane (tmux select-pane -t %s); if the session is gone, run sunstack kill %s\n", r.Tool, r.Pane, r.Pane, r.Name)
@@ -2177,6 +2193,9 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 	case "install":
 		if t.Claude {
 			step("claude plugin", setup.InstallClaude(out))
+			for _, d := range setup.UpdateClaudeDirs(out) {
+				failed = append(failed, "claude plugin in "+d)
+			}
 			if setup.HasClaudeRules() {
 				fmt.Fprintf(out, "Claude Code already has the sunstack permission rules\n")
 			} else if yes || setup.Confirm(stdin, out, fmt.Sprintf("Update %s: allow %q (no prompt before each call), and ask before sunstack amend, hire, rename, fire, kill, direct, answer and halt (you approve every rule change and every new or deleted agent)?", setup.ClaudeSettingsPath(), setup.AllowRule), false) {
@@ -2229,6 +2248,9 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 		}
 		if t.Claude {
 			step("claude plugin", setup.UpdateClaude(out))
+			for _, d := range setup.UpdateClaudeDirs(out) {
+				failed = append(failed, "claude plugin in "+d)
+			}
 			// The user allowed sunstack before; add any ask rules a newer version needs.
 			if setup.HasAllowRule() && !setup.HasClaudeRules() {
 				_, err := setup.SetClaudeRules(true)
@@ -3062,4 +3084,177 @@ func printPrompt(w io.Writer, line string) {
 	if line != "" {
 		fmt.Fprintln(w, "sunstack: "+line)
 	}
+}
+
+// printLaunch says which launcher started a session and why, and any
+// launcher name skipped on the way.
+func printLaunch(out io.Writer, c *core.LaunchChoice) {
+	if c == nil {
+		return
+	}
+	for _, n := range c.Notes {
+		fmt.Fprintf(out, "sunstack: %s\n", n)
+	}
+	if c.Why == "built-in" && len(c.Notes) == 0 {
+		return // the plain CLI, as always
+	}
+	fmt.Fprintf(out, "sunstack: launcher %s (%s): %s\n", c.Name, c.Why, c.Launcher.Prefix())
+}
+
+// launchCommand is sunstack launch: this host's launchers (host-only, in
+// ~/.sunstack/launch.json) and the launcher names projects carry.
+func launchCommand(rest []string, stdout io.Writer) error {
+	sub := "list"
+	if len(rest) > 0 && !strings.HasPrefix(rest[0], "--") {
+		sub, rest = rest[0], rest[1:]
+	}
+	usage := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch [list] | set NAME --tool claude|codex [--cmd \"WORDS\"] [--args \"WORDS\"] [--env \"K=V ...\"] | unset NAME | default claude|codex NAME | use NAME --project"}
+	c, err := core.LoadLaunch()
+	if err != nil {
+		return err
+	}
+	switch sub {
+	case "list":
+		a, err := parse(rest, "root", "")
+		if err != nil {
+			return err
+		}
+		if len(a.pos) > 0 {
+			return usage
+		}
+		names := make([]string, 0, len(c.Launchers))
+		for n := range c.Launchers {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		if len(names) == 0 {
+			fmt.Fprintln(stdout, "No launchers on this host: sessions start with the plain claude or codex.")
+		}
+		for _, n := range names {
+			fmt.Fprintf(stdout, "%s (%s): %s\n", n, c.Launchers[n].Tool, c.Launchers[n].Prefix())
+		}
+		for _, tool := range []string{"claude", "codex"} {
+			if d := c.Default[tool]; d != "" {
+				fmt.Fprintf(stdout, "default for %s: %s\n", tool, d)
+			}
+		}
+		dir, _ := os.Getwd()
+		project := core.ProjectLauncher(dir)
+		for _, tool := range []string{"claude", "codex"} {
+			ch, err := core.ResolveLauncher(tool, core.LaunchAsks{Project: project})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "here, %s starts with launcher %s (%s)\n", tool, ch.Name, ch.Why)
+		}
+		var missing []string
+		if project != "" && project != "claude" && project != "codex" {
+			if _, ok := c.Launchers[project]; !ok {
+				missing = append(missing, project+" (this project's sunstack.json)")
+			}
+		}
+		if p, err := core.FindProject(a.flags["root"]); err == nil {
+			for _, id := range p.Agents() {
+				n, _ := core.AgentLauncher(p, id)
+				if _, ok := c.Launchers[n]; n != "" && n != "claude" && n != "codex" && !ok {
+					missing = append(missing, n+" ("+id+")")
+				}
+			}
+		}
+		if len(missing) > 0 {
+			fmt.Fprintf(stdout, "not defined on this host (sessions fall back): %s\n", strings.Join(missing, ", "))
+		}
+		return nil
+	case "set":
+		a, err := parse(rest, "tool cmd args env", "")
+		if err != nil {
+			return err
+		}
+		if len(a.pos) != 1 {
+			return usage
+		}
+		l := core.Launcher{Tool: a.flags["tool"], Cmd: strings.Fields(a.flags["cmd"]), Args: strings.Fields(a.flags["args"])}
+		for _, kv := range strings.Fields(a.flags["env"]) {
+			k, v, ok := strings.Cut(kv, "=")
+			if !ok {
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--env takes K=V words: " + kv}
+			}
+			if l.Env == nil {
+				l.Env = map[string]string{}
+			}
+			l.Env[k] = v
+		}
+		if err := core.CheckLauncher(a.pos[0], l); err != nil {
+			return err
+		}
+		if c.Launchers == nil {
+			c.Launchers = map[string]core.Launcher{}
+		}
+		c.Launchers[a.pos[0]] = l
+		if err := core.SaveLaunch(c); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "sunstack: launcher %s (%s) on this host: %s\n", a.pos[0], l.Tool, l.Prefix())
+		return nil
+	case "unset":
+		if len(rest) != 1 {
+			return usage
+		}
+		if _, ok := c.Launchers[rest[0]]; !ok {
+			return &core.Error{Code: core.ExitFail, Reason: "not_found", Msg: "no launcher " + rest[0] + " on this host"}
+		}
+		delete(c.Launchers, rest[0])
+		for tool, d := range c.Default {
+			if d == rest[0] {
+				delete(c.Default, tool)
+			}
+		}
+		if err := core.SaveLaunch(c); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "sunstack: removed launcher %s\n", rest[0])
+		return nil
+	case "default":
+		if len(rest) != 2 || (rest[0] != "claude" && rest[0] != "codex") {
+			return usage
+		}
+		tool, name := rest[0], rest[1]
+		if c.Default == nil {
+			c.Default = map[string]string{}
+		}
+		switch l, ok := c.Launchers[name]; {
+		case name == tool:
+			delete(c.Default, tool)
+		case !ok:
+			return &core.Error{Code: core.ExitFail, Reason: "not_found", Msg: "no launcher " + name + " on this host (sunstack launch set)"}
+		case l.Tool != tool:
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "launcher " + name + " is for " + l.Tool + ", not " + tool}
+		default:
+			c.Default[tool] = name
+		}
+		if err := core.SaveLaunch(c); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "sunstack: %s on this host starts with launcher %s\n", tool, name)
+		return nil
+	case "use":
+		a, err := parse(rest, "root", "project")
+		if err != nil {
+			return err
+		}
+		if len(a.pos) != 1 || !a.has("project") {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch use NAME --project (for an agent: launcher: NAME in its AGENT.md, through sunstack amend)"}
+		}
+		dir, _ := os.Getwd()
+		if p, err := core.FindProject(a.flags["root"]); err == nil {
+			dir = p.Root
+		}
+		path, err := core.SetProjectLauncher(dir, a.pos[0])
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "sunstack: %s names launcher %s; commit it with the project. Hosts that do not define it start the plain CLI.\n", path, a.pos[0])
+		return nil
+	}
+	return usage
 }

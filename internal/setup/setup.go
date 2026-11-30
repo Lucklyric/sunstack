@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 
+	"github.com/Lucklyric/sunstack/internal/core"
 	"golang.org/x/term"
 )
 
@@ -24,9 +25,11 @@ const (
 // AskRules are the sunstack commands the user always approves: changing an
 // agent's rules or the team objectives, creating, renaming or deleting an
 // agent, closing a session, and adding a directive or answering an ask in
-// the user's name, and halting the team.
+// the user's name, halting the team, and changing how this host starts a
+// session (sunstack launch).
 var AskRules = []string{AskRule, "Bash(sunstack hire *)", "Bash(sunstack rename *)", "Bash(sunstack fire *)", "Bash(sunstack kill *)", "Bash(sunstack clean --yes*)", "Bash(sunstack clean * --yes*)", "Bash(sunstack direct *)", "Bash(sunstack answer *)", "Bash(sunstack halt *)",
-	"Bash(sunstack hub init *)", "Bash(sunstack hub invite *)", "Bash(sunstack hub invite)", "Bash(sunstack hub revoke *)", "Bash(sunstack org join *)", "Bash(sunstack org leave)", "Bash(sunstack org leave *)", "Bash(sunstack org trust *)", "Bash(sunstack prompts --*)"}
+	"Bash(sunstack hub init *)", "Bash(sunstack hub invite *)", "Bash(sunstack hub invite)", "Bash(sunstack hub revoke *)", "Bash(sunstack org join *)", "Bash(sunstack org leave)", "Bash(sunstack org leave *)", "Bash(sunstack org trust *)", "Bash(sunstack prompts --*)",
+	"Bash(sunstack launch set *)", "Bash(sunstack launch unset *)", "Bash(sunstack launch default *)", "Bash(sunstack launch use *)"}
 
 // RetiredAskRules are rules earlier versions wrote; setup removes them.
 // Claude Code reads their trailing ":*" as its old prefix syntax, so they
@@ -50,10 +53,24 @@ func Detect(t Targets) Targets {
 	return Targets{Claude: e1 == nil, Codex: e2 == nil}
 }
 
-// run shows and runs one command, streaming its output.
+// run shows and runs one command, streaming its output. A claude command
+// acts on the caller's config folder (its CLAUDE_CONFIG_DIR, else ~/.claude),
+// as the permission rules do (ClaudeSettingsPath).
 func run(out io.Writer, name string, args ...string) error {
-	fmt.Fprintf(out, "$ %s %s\n", name, strings.Join(args, " "))
+	return runIn(out, "", name, args...)
+}
+
+// runIn is run on Claude config folder dir instead ("" the caller's).
+func runIn(out io.Writer, dir, name string, args ...string) error {
+	if dir != "" {
+		fmt.Fprintf(out, "$ CLAUDE_CONFIG_DIR=%s %s %s\n", dir, name, strings.Join(args, " "))
+	} else {
+		fmt.Fprintf(out, "$ %s %s\n", name, strings.Join(args, " "))
+	}
 	cmd := exec.Command(name, args...)
+	if dir != "" {
+		cmd.Env = core.ClaudeEnv(dir)
+	}
 	cmd.Stdout, cmd.Stderr = out, out
 	return cmd.Run()
 }
@@ -99,11 +116,37 @@ func InstallCodex(out io.Writer) error {
 }
 
 // UpdateClaude refreshes the marketplace and updates the plugin.
-func UpdateClaude(out io.Writer) error {
-	if err := run(out, "claude", "plugin", "marketplace", "update", Marketplace); err != nil {
+func UpdateClaude(out io.Writer) error { return updateClaudeIn(out, "") }
+
+func updateClaudeIn(out io.Writer, dir string) error {
+	if err := runIn(out, dir, "claude", "plugin", "marketplace", "update", Marketplace); err != nil {
 		return err
 	}
-	return run(out, "claude", "plugin", "update", Plugin)
+	return runIn(out, dir, "claude", "plugin", "update", Plugin)
+}
+
+// UpdateClaudeDirs updates the plugin in every other Claude config folder
+// of this host that already has it (~/.claude, and accounts run side by side
+// with CLAUDE_CONFIG_DIR), after run updated the caller's own. It never
+// installs into one that does not have it. It returns the folders whose
+// update failed.
+func UpdateClaudeDirs(out io.Writer) []string {
+	own := core.DefaultClaudeDir()
+	if d := os.Getenv("CLAUDE_CONFIG_DIR"); d != "" {
+		own = d
+	}
+	var failed []string
+	for _, d := range append([]string{core.DefaultClaudeDir()}, core.ClaudeConfigDirs()...) {
+		if core.SamePath(d, own) || !core.ClaudeHasSunstack(d) {
+			continue
+		}
+		fmt.Fprintf(out, "updating the plugin in Claude config folder %s\n", d)
+		if err := updateClaudeIn(out, d); err != nil {
+			fmt.Fprintf(out, "! %s: %v\n", d, err)
+			failed = append(failed, d)
+		}
+	}
+	return failed
 }
 
 // UpdateCodex refreshes the marketplace snapshot and reinstalls the plugin.

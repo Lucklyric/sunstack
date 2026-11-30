@@ -33,6 +33,9 @@ type SpawnOptions struct {
 	// then comes from <host>:user and its reply goes back there.
 	FromHost string
 	Request  string // that request's ID, marked on the pane
+	// Launcher: the name the user asked for; empty: the agent's launcher:,
+	// the project's, the host default, else the plain CLI (ResolveLauncher).
+	Launcher string
 }
 
 // SpawnResult is a started session. Running is false when the CLI was not
@@ -43,6 +46,7 @@ type SpawnResult struct {
 	Home                        string // the team's home and window, for place team: ss-alpha-a1b2:pm.lead
 	Running, Window             bool
 	Prompt                      string // a trust screen answered, or waiting (§37)
+	Launch                      *LaunchChoice
 }
 
 // Spawn opens a pane beside the caller's (or, with Window or outside a known
@@ -112,8 +116,16 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		return nil, fail(ExitFail, "no_tmux", "spawn opens a tmux pane, and tmux is not on PATH; start %s yourself and take on the agent there", o.Tool)
 	}
-	if _, err := exec.LookPath(o.Tool); err != nil {
-		return nil, fail(ExitFail, "no_cli", "%s is not on PATH", o.Tool)
+	if o.Launcher != "" && !ValidLauncherName(o.Launcher) {
+		return nil, fail(ExitUsage, "usage", "invalid --launcher %q", o.Launcher)
+	}
+	agentLauncher, _ := frontmatterValue(filepath.Join(p.AgentDir(id), "AGENT.md"), "launcher")
+	launch, err := ResolveLauncher(o.Tool, LaunchAsks{Ask: o.Launcher, Agent: agentLauncher, Project: ProjectLauncher(p.Root)})
+	if err != nil {
+		return nil, err
+	}
+	if _, err := exec.LookPath(launch.Launcher.Program()); err != nil {
+		return nil, fail(ExitFail, "no_cli", "%s is not on PATH (launcher %s)", launch.Launcher.Program(), launch.Name)
 	}
 	name := (&Live{Task: o.Task}).Label(id)
 	if claims, _ := p.Claims(id); labelTaken(claims, id, name, nil) {
@@ -213,7 +225,7 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	}
 	first := fmt.Sprintf("%s %s --token %s%s (you were started by sunstack spawn; this claim is yours), %s", skill, id, l.Token, task, note)
 	// Single quotes: the shell must not expand $sunstack in the Codex prompt.
-	cmd := fmt.Sprintf("%s%s '%s'", o.Tool, titleFlag(o.Tool, title), first)
+	cmd := fmt.Sprintf("%s%s '%s'", launch.Launcher.Prefix(), titleFlag(o.Tool, title), first)
 	if err = exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "-l", cmd)...).Run(); err == nil {
 		err = exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "Enter")...).Run()
 	}
@@ -243,7 +255,7 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 			unlock()
 		}
 	}
-	return &SpawnResult{ID: id, Name: name, Pane: pane, Token: l.Token, Tool: o.Tool, Place: place, Home: homeAt, Running: running, Window: window, Prompt: prompt}, nil
+	return &SpawnResult{ID: id, Name: name, Pane: pane, Token: l.Token, Tool: o.Tool, Place: place, Home: homeAt, Running: running, Window: window, Prompt: prompt, Launch: launch}, nil
 }
 
 // noteOK says whether a note can be typed into the pane's shell inside

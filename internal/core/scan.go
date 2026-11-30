@@ -44,6 +44,7 @@ type HostSession struct {
 	socket     string   // tmux server the pane was found on
 	Dup        []string `json:"-"` // every pane running this session ID, when more than one (§34.1)
 	Transcript string   `json:"-"`
+	ConfigDir  string   `json:"-"` // Claude config folder other than ~/.claude; never leaves the host (it may name an account)
 	Activity   Activity `json:"activity"`
 
 	// Classification
@@ -127,23 +128,55 @@ func hasDialog(screen string) bool {
 	return false
 }
 
-// claudeSessions reads `claude agents --json`. SUNSTACK_CLAUDE_AGENTS names a
-// file with the same JSON instead (tests).
+// claudeSessions reads `claude agents --json` for the default config folder
+// and every other one this host runs (ClaudeConfigDirs). SUNSTACK_CLAUDE_AGENTS
+// names a file with the default folder's JSON instead (tests); another
+// folder's then comes from its sunstack-agents.json.
 func claudeSessions() ([]*HostSession, error) {
+	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") == "" {
+		if _, err := exec.LookPath("claude"); err != nil {
+			return nil, nil
+		}
+	}
+	out, err := claudeSessionsIn("")
+	if err != nil {
+		return nil, err
+	}
+	failed := 0
+	for _, d := range ClaudeConfigDirs() {
+		list, err := claudeSessionsIn(d)
+		if err != nil {
+			failed++ // the folder's name may name an account: the note goes into the org snapshot
+			continue
+		}
+		out = append(out, list...)
+	}
+	if failed > 0 {
+		return out, fmt.Errorf("%d other Claude config folder(s) could not be listed", failed)
+	}
+	return out, nil
+}
+
+// claudeSessionsIn lists the sessions of one config folder ("" the default).
+func claudeSessionsIn(dir string) ([]*HostSession, error) {
 	var data []byte
 	if f := os.Getenv("SUNSTACK_CLAUDE_AGENTS"); f != "" {
+		if dir != "" {
+			f = filepath.Join(dir, "sunstack-agents.json")
+		}
 		b, err := os.ReadFile(f)
 		if err != nil {
+			if dir != "" && os.IsNotExist(err) {
+				return nil, nil
+			}
 			return nil, err
 		}
 		data = b
 	} else {
-		if _, err := exec.LookPath("claude"); err != nil {
-			return nil, nil
-		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "claude", "agents", "--json")
+		cmd.Env = claudeEnv(dir)    // never only the folder the caller runs on
 		cmd.WaitDelay = time.Second // a child holding the pipe open must not hold the scan
 		b, err := cmd.Output()
 		if err != nil {
@@ -165,7 +198,7 @@ func claudeSessions() ([]*HostSession, error) {
 	}
 	var out []*HostSession
 	for _, e := range list {
-		s := &HostSession{Tool: "claude", Kind: e.Kind, PID: e.PID, SessionID: e.SessionID, Name: e.Name, Cwd: e.Cwd, Status: e.Status}
+		s := &HostSession{Tool: "claude", Kind: e.Kind, PID: e.PID, SessionID: e.SessionID, Name: e.Name, Cwd: e.Cwd, Status: e.Status, ConfigDir: dir}
 		if s.Status == "" {
 			s.Status = e.State // background sessions report a state instead
 		}
@@ -173,9 +206,8 @@ func claudeSessions() ([]*HostSession, error) {
 			s.Status = "unknown"
 		}
 		if s.SessionID != "" {
-			home, _ := os.UserHomeDir()
-			if m, _ := filepath.Glob(filepath.Join(home, ".claude", "projects", "*", s.SessionID+".jsonl")); len(m) > 0 {
-				s.Transcript = m[0]
+			if t := claudeTranscriptIn(dir, s.SessionID); t != "" {
+				s.Transcript = t
 				s.Activity = claudeActivity(s.Transcript)
 			}
 		}

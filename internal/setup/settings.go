@@ -357,6 +357,26 @@ prefix_rule(
     decision = "prompt",
     justification = "Sunstack prompts lets started sessions pass Codex's hook review or Claude Code's folder trust check; only the user may choose that.",
 )
+prefix_rule(
+    pattern = ["sunstack", "launch", "set"],
+    decision = "prompt",
+    justification = "Sunstack launch changes how this host starts Claude Code or Codex sessions (command, environment, options); only the user may choose that.",
+)
+prefix_rule(
+    pattern = ["sunstack", "launch", "unset"],
+    decision = "prompt",
+    justification = "Sunstack launch changes how this host starts Claude Code or Codex sessions (command, environment, options); only the user may choose that.",
+)
+prefix_rule(
+    pattern = ["sunstack", "launch", "default"],
+    decision = "prompt",
+    justification = "Sunstack launch changes how this host starts Claude Code or Codex sessions (command, environment, options); only the user may choose that.",
+)
+prefix_rule(
+    pattern = ["sunstack", "launch", "use"],
+    decision = "prompt",
+    justification = "Sunstack launch changes how this host starts Claude Code or Codex sessions (command, environment, options); only the user may choose that.",
+)
 `
 
 // CodexRulesPath is where the Codex exec-policy rule lives.

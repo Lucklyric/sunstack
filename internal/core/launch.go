@@ -1,0 +1,248 @@
+package core
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+// A launcher is a named way to start Claude Code or Codex on this host: a
+// command prefix (a wrapper such as an account switcher), environment
+// variables and options. Definitions are host-only (~/.sunstack/launch.json);
+// projects and agents carry only a launcher's name, so they run on any host,
+// falling back to the plain CLI where the name is not defined.
+
+// Launcher is one definition.
+type Launcher struct {
+	Tool string            `json:"tool"`
+	Cmd  []string          `json:"cmd,omitempty"`
+	Env  map[string]string `json:"env,omitempty"`
+	Args []string          `json:"args,omitempty"`
+}
+
+// LaunchConfig is ~/.sunstack/launch.json.
+type LaunchConfig struct {
+	Launchers map[string]Launcher `json:"launchers,omitempty"`
+	Default   map[string]string   `json:"default,omitempty"` // tool -> launcher name
+}
+
+var launcherNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+var envNameRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// ValidLauncherName reports whether name may name a launcher.
+func ValidLauncherName(name string) bool { return launcherNameRe.MatchString(name) }
+
+func launchFile() string { return filepath.Join(Home(), "launch.json") }
+
+// LoadLaunch reads this host's launchers; a missing file is an empty config.
+func LoadLaunch() (*LaunchConfig, error) {
+	c := &LaunchConfig{}
+	b, err := os.ReadFile(launchFile())
+	if os.IsNotExist(err) {
+		return c, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, c); err != nil {
+		return nil, fail(ExitFail, "launch_config", "%s is not valid JSON: %v", launchFile(), err)
+	}
+	return c, nil
+}
+
+// SaveLaunch writes this host's launchers.
+func SaveLaunch(c *LaunchConfig) error {
+	b, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(Home(), 0o755); err != nil {
+		return err
+	}
+	return writeAtomic(launchFile(), append(b, '\n'))
+}
+
+// CheckLauncher validates a definition before it is saved.
+func CheckLauncher(name string, l Launcher) error {
+	switch {
+	case !ValidLauncherName(name):
+		return fail(ExitUsage, "usage", "launcher name %q: lowercase letters, digits and -, at most 32 characters", name)
+	case name == "claude" || name == "codex":
+		return fail(ExitUsage, "usage", "%s is the plain CLI and cannot be redefined; define another name and make it this host's default (sunstack launch default %s <name>)", name, name)
+	case l.Tool != "claude" && l.Tool != "codex":
+		return fail(ExitUsage, "usage", "a launcher's tool must be claude or codex")
+	}
+	for k := range l.Env {
+		if !envNameRe.MatchString(k) {
+			return fail(ExitUsage, "usage", "environment variable name %q is not valid", k)
+		}
+	}
+	for _, s := range append(append([]string{}, l.Cmd...), l.Args...) {
+		if strings.ContainsAny(s, "\n\r\x00") {
+			return fail(ExitUsage, "usage", "keep line breaks out of a launcher's command and options")
+		}
+	}
+	return nil
+}
+
+// LaunchChoice is the launcher a new session uses and why.
+type LaunchChoice struct {
+	Name     string
+	Launcher Launcher
+	Why      string   // ask, agent, project, host default, built-in
+	Notes    []string // names skipped on the way
+}
+
+// LaunchAsks are the places a launcher name may come from, most specific first.
+type LaunchAsks struct {
+	Ask, Agent, Project string
+}
+
+// ResolveLauncher picks the launcher for tool: the session's ask, the agent,
+// the project, this host's default, then the plain CLI. A name this host does
+// not define, or one for the other tool, is skipped with a note.
+func ResolveLauncher(tool string, asks LaunchAsks) (*LaunchChoice, error) {
+	c, err := LoadLaunch()
+	if err != nil {
+		return nil, err
+	}
+	out := &LaunchChoice{}
+	try := func(name, why string) bool {
+		if name == "" {
+			return false
+		}
+		if name == tool {
+			out.Name, out.Launcher, out.Why = name, Launcher{Tool: tool}, why
+			return true
+		}
+		l, ok := c.Launchers[name]
+		switch {
+		case name == "claude" || name == "codex":
+			out.Notes = append(out.Notes, "launcher "+name+" ("+why+") is for "+name+", not "+tool+"; skipped")
+		case !ok:
+			out.Notes = append(out.Notes, "launcher "+name+" ("+why+") is not defined on this host; skipped")
+		case l.Tool != tool:
+			out.Notes = append(out.Notes, "launcher "+name+" ("+why+") is for "+l.Tool+", not "+tool+"; skipped")
+		default:
+			out.Name, out.Launcher, out.Why = name, l, why
+			return true
+		}
+		return false
+	}
+	if try(asks.Ask, "asked") || try(asks.Agent, "agent") || try(asks.Project, "project") || try(c.Default[tool], "host default") {
+		return out, nil
+	}
+	out.Name, out.Launcher, out.Why = tool, Launcher{Tool: tool}, "built-in"
+	return out, nil
+}
+
+// ProjectLauncher is the launcher name in the nearest sunstack.json at or
+// above dir (the project's data folder setting file), or "".
+func ProjectLauncher(dir string) string {
+	home, _ := os.UserHomeDir()
+	for d := dir; ; d = filepath.Dir(d) {
+		var c struct {
+			Launcher string `json:"launcher"`
+		}
+		if b, err := os.ReadFile(filepath.Join(d, "sunstack.json")); err == nil && json.Unmarshal(b, &c) == nil {
+			return c.Launcher
+		}
+		if filepath.Dir(d) == d || d == home {
+			return ""
+		}
+	}
+}
+
+// Prefix is the shell text that starts the launcher's CLI, before the
+// options sunstack adds: env assignments, the command, then the
+// launcher's own options, each shell-quoted.
+func (l Launcher) Prefix() string {
+	var words []string
+	if len(l.Env) > 0 {
+		keys := make([]string, 0, len(l.Env))
+		for k := range l.Env {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		words = append(words, "env")
+		for _, k := range keys {
+			words = append(words, ShellQuote(k+"="+expandHome(l.Env[k])))
+		}
+	}
+	cmd := l.Cmd
+	if len(cmd) == 0 {
+		cmd = []string{l.Tool}
+	}
+	for i, s := range cmd {
+		if i == 0 {
+			s = expandHome(s)
+		}
+		words = append(words, ShellQuote(s))
+	}
+	for _, s := range l.Args {
+		words = append(words, ShellQuote(s))
+	}
+	return strings.Join(words, " ")
+}
+
+// Program is the executable the launcher runs first.
+func (l Launcher) Program() string {
+	if len(l.Cmd) == 0 {
+		return l.Tool
+	}
+	return expandHome(l.Cmd[0])
+}
+
+func expandHome(s string) string {
+	if s == "~" || strings.HasPrefix(s, "~/") {
+		h, _ := os.UserHomeDir()
+		return filepath.Join(h, strings.TrimPrefix(s, "~"))
+	}
+	return s
+}
+
+// launcherConfigDirs are the Claude config folders this host's launchers set.
+func launcherConfigDirs() []string {
+	c, err := LoadLaunch()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, l := range c.Launchers {
+		if d := l.Env["CLAUDE_CONFIG_DIR"]; l.Tool == "claude" && d != "" {
+			out = append(out, expandHome(d))
+		}
+	}
+	return out
+}
+
+// AgentLauncher is the launcher: line of an agent's AGENT.md, or "".
+func AgentLauncher(p *Project, id string) (string, bool) {
+	return frontmatterValue(filepath.Join(p.AgentDir(id), "AGENT.md"), "launcher")
+}
+
+// SetProjectLauncher writes the launcher name into dir's sunstack.json,
+// keeping its other settings. It returns the file's path.
+func SetProjectLauncher(dir, name string) (string, error) {
+	if !ValidLauncherName(name) {
+		return "", fail(ExitUsage, "usage", "invalid launcher name %q", name)
+	}
+	path := filepath.Join(dir, "sunstack.json")
+	m := map[string]any{}
+	if b, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(b, &m); err != nil {
+			return "", fail(ExitFail, "invalid", "%s is not valid JSON: %v", path, err)
+		}
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
+	m["launcher"] = name
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	return path, writeAtomic(path, append(b, '\n'))
+}
