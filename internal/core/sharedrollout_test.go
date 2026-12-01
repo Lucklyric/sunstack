@@ -9,7 +9,8 @@ import (
 )
 
 // Codex 0.172 writes every thread from one shared process: the pane's thread
-// is the newest top-level rollout in its folder that began after its window.
+// is the top-level rollout in its folder that began after its window, else
+// the only one there; several possible threads are left unread.
 func TestPickSharedRollout(t *testing.T) {
 	home := filepath.Join(t.TempDir(), ".codex")
 	t.Setenv("CODEX_HOME", home)
@@ -39,14 +40,24 @@ func TestPickSharedRollout(t *testing.T) {
 		want  string
 	}{
 		{"the thread after the window started", []string{before, elsewhere, first, "/dev/null"}, first},
-		{"the newest of the window's threads (/new)", []string{first, newer}, newer},
+		{"two threads after the window: another client may own one", []string{first, newer}, ""},
 		{"a subagent thread is not the session's", []string{sub, first}, first},
 		{"another Codex home is not this user's", []string{outside}, ""},
-		{"only threads from before the window", []string{before}, ""},
+		{"the only thread in the folder, resumed from before the window", []string{before}, before},
+		{"the same file listed twice counts once", []string{first, first}, first},
 		{"only another folder's thread", []string{elsewhere}, ""},
 	} {
 		if got := pickSharedRollout(c.files, cwd, started); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// Two windows without their own thread in one folder: neither is guessed.
+func TestCodexPoolTwoWindowsOneFolder(t *testing.T) {
+	cwd := t.TempDir()
+	pool := &codexPool{windows: []codexWindow{{pid: 1, cwd: cwd}, {pid: 2, cwd: cwd}}}
+	if got := pool.threadFor(pool.windows[0]); got != "" {
+		t.Fatalf("got %q", got)
 	}
 }

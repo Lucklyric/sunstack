@@ -164,8 +164,10 @@ var claudeRules = func() [][2]string {
 }()
 
 // HasClaudeRules reports whether the Claude Code settings hold both rules.
-func HasClaudeRules() bool {
-	b, err := os.ReadFile(ClaudeSettingsPath())
+func HasClaudeRules() bool { return hasClaudeRulesAt(ClaudeSettingsPath()) }
+
+func hasClaudeRulesAt(path string) bool {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return false
 	}
@@ -184,8 +186,10 @@ func HasClaudeRules() bool {
 
 // HasAllowRule reports whether the user already allowed sunstack, which is
 // the consent update relies on to add newer ask rules.
-func HasAllowRule() bool {
-	b, err := os.ReadFile(ClaudeSettingsPath())
+func HasAllowRule() bool { return hasAllowRuleAt(ClaudeSettingsPath()) }
+
+func hasAllowRuleAt(path string) bool {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return false
 	}
@@ -196,8 +200,9 @@ func HasAllowRule() bool {
 // SetClaudeRules adds or removes the rules, keeping a .bak copy of the old
 // file. The new file is written beside the old one and renamed over it, and
 // only if nothing else changed the file in the meantime.
-func SetClaudeRules(add bool) (bool, error) {
-	path := ClaudeSettingsPath()
+func SetClaudeRules(add bool) (bool, error) { return setClaudeRulesAt(ClaudeSettingsPath(), add) }
+
+func setClaudeRulesAt(path string, add bool) (bool, error) {
 	if st, err := os.Lstat(path); err == nil && st.Mode()&os.ModeSymlink != 0 {
 		return false, fmt.Errorf("%s is a symlink; edit it by hand", path)
 	}

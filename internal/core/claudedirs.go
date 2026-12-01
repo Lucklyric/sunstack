@@ -56,7 +56,9 @@ func ClaudeConfigDirs() []string {
 	}
 	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") == "" { // tests list their own folders
 		for _, d := range runningClaudeDirs() {
-			add(d)
+			if looksLikeClaudeDir(d) {
+				add(d)
+			}
 		}
 	}
 	sort.Strings(out)
@@ -159,7 +161,9 @@ var envStart = regexp.MustCompile(` [A-Za-z_][A-Za-z0-9_]*=`)
 func claudeDirsFromPS(ps string) []string {
 	var out []string
 	for _, l := range strings.Split(ps, "\n") {
-		i := strings.Index(l, " CLAUDE_CONFIG_DIR=")
+		// The environment comes after the command line: the last match is
+		// the environment's, not an argument that mentions the name.
+		i := strings.LastIndex(l, " CLAUDE_CONFIG_DIR=")
 		if i < 0 {
 			continue
 		}
@@ -265,4 +269,15 @@ func processClaudeDir(pid int) string {
 		return d[0]
 	}
 	return ""
+}
+
+// looksLikeClaudeDir reports whether dir holds what Claude Code writes into
+// its config folder, so a folder named only in a command line is not taken.
+func looksLikeClaudeDir(dir string) bool {
+	for _, n := range []string{".claude.json", "sessions", "projects", "settings.json"} {
+		if _, err := os.Lstat(filepath.Join(dir, n)); err == nil {
+			return true
+		}
+	}
+	return false
 }

@@ -36,18 +36,19 @@ func TestNextIsTheOnlyList(t *testing.T) {
 	}
 
 	// Outside any team: org --attention lists every team on this host, each
-	// item named by team; plain next only counts them (v0.12.6).
+	// item named by team; plain next leaves them out (v0.19.15).
 	out := t.TempDir()
 	r = sh(t, out, home, "org", "--attention")
 	expect(t, r, 0, "org --attention")
 	if !strings.Contains(r.out, finding) || !strings.Contains(r.out, filepath.Base(p)) {
 		t.Errorf("host-wide list:\n%s", r.out)
 	}
-	if n := sh(t, out, home, "next"); strings.Contains(n.out, finding) || !strings.Contains(n.out, "sunstack org --attention") {
+	if n := sh(t, out, home, "next"); strings.Contains(n.out, finding) || strings.Contains(n.out, "sunstack org --attention") {
 		t.Errorf("next outside a team:\n%s", n.out)
 	}
 
-	// A newer release is something to do (a dev build is never behind).
+	// A newer release is this host's item: next --host lists it, plain next
+	// does not (a dev build is never behind).
 	rel := filepath.Join(t.TempDir(), "sunstack")
 	if runtime.GOOS == "windows" {
 		rel += ".exe"
@@ -56,11 +57,16 @@ func TestNextIsTheOnlyList(t *testing.T) {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
 	must(t, os.WriteFile(filepath.Join(p, ".home", "latest.json"), []byte(`{"version":"99.0.0"}`), 0o600))
-	cmd := exec.Command(rel, "next", "--all")
+	cmd := exec.Command(rel, "next", "--all", "--host")
 	cmd.Dir, cmd.Env = p, append(cleanEnv(), home...)
 	b, _ := cmd.Output()
 	if !strings.Contains(string(b), "99.0.0") || !strings.Contains(string(b), "sunstack update") {
-		t.Errorf("next lacks the update:\n%s", b)
+		t.Errorf("next --host lacks the update:\n%s", b)
+	}
+	cmd = exec.Command(rel, "next", "--all")
+	cmd.Dir, cmd.Env = p, append(cleanEnv(), home...)
+	if b, _ = cmd.Output(); strings.Contains(string(b), "99.0.0") {
+		t.Errorf("plain next lists the host's update:\n%s", b)
 	}
 }
 

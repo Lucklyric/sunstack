@@ -106,13 +106,16 @@ func TestVerifiedCommitsSince(t *testing.T) {
 }
 
 // issues --triaged records the time; --since triaged starts there; next
-// asks for a triage only when there are new entries and the last one is
-// over 7 days old.
+// --host asks for a triage only when there are new entries and the last one
+// is over 7 days old.
 func TestIssuesTriage(t *testing.T) {
 	p, env := team086(t)
 	home := envValue(env, "SUNSTACK_HOME")
 	expect(t, sh(t, p, env, "issue", "the save skill stopped at step 4"), 0, "note")
-	requireContains(t, sh(t, p, env, "next", "--all").out, "not triaged")
+	requireContains(t, sh(t, p, env, "next", "--all", "--host").out, "not triaged")
+	if strings.Contains(sh(t, p, env, "next", "--all").out, "not triaged") {
+		t.Error("plain next lists the host's issue log")
+	}
 	requireContains(t, sh(t, p, env, "issues", "--since", "triaged").out, "the save skill stopped")
 
 	time.Sleep(1100 * time.Millisecond) // past the note's second, which still counts as new
@@ -122,12 +125,12 @@ func TestIssuesTriage(t *testing.T) {
 	}
 	requireContains(t, sh(t, p, env, "issues", "--since", "triaged").out, "No issues")
 	expect(t, sh(t, p, env, "issue", "a new note"), 0, "new note")
-	if strings.Contains(sh(t, p, env, "next", "--all").out, "not triaged") {
+	if strings.Contains(sh(t, p, env, "next", "--all", "--host").out, "not triaged") {
 		t.Error("triage asked for within 7 days of the last one")
 	}
 	old := time.Now().Add(-8 * 24 * time.Hour)
 	must(t, os.Chtimes(filepath.Join(home, "log", "triaged"), old, old))
-	requireContains(t, sh(t, p, env, "next", "--all").out, "not triaged", "/sunstack:issues")
+	requireContains(t, sh(t, p, env, "next", "--all", "--host").out, "not triaged", "/sunstack:issues")
 }
 
 // Skill and template text for §33.
@@ -192,7 +195,7 @@ func TestTasksArgsAndSentFilter(t *testing.T) {
 }
 
 // Review r33-r2: a delivered remote question stays listed until answered;
-// the triage reminder shows outside a team and in org --attention; the check
+// the triage reminder shows with next --host and in org --attention; the check
 // skill asks for the commit and points to spawn for the other CLI.
 func TestPstackRound2(t *testing.T) {
 	p, env := team086(t)
@@ -203,9 +206,9 @@ func TestPstackRound2(t *testing.T) {
 
 	expect(t, sh(t, p, env, "issue", "a note"), 0, "note")
 	outside := t.TempDir()
-	requireContains(t, sh(t, outside, env, "next", "--all").out, "not triaged")
+	requireContains(t, sh(t, outside, env, "next", "--all", "--host").out, "not triaged")
 	requireContains(t, sh(t, outside, env, "org", "--attention", "--all").out, "not triaged")
-	if n := strings.Count(sh(t, p, env, "next", "--all").out, "not triaged"); n != 1 {
+	if n := strings.Count(sh(t, p, env, "next", "--all", "--host").out, "not triaged"); n != 1 {
 		t.Errorf("triage reminder listed %d times in a team", n)
 	}
 

@@ -138,10 +138,7 @@ func claudeSessions() ([]*HostSession, error) {
 			return nil, nil
 		}
 	}
-	out, err := claudeSessionsIn("")
-	if err != nil {
-		return nil, err
-	}
+	out, defErr := claudeSessionsIn("")
 	failed := 0
 	for _, d := range ClaudeConfigDirs() {
 		list, err := claudeSessionsIn(d)
@@ -151,7 +148,12 @@ func claudeSessions() ([]*HostSession, error) {
 		}
 		out = append(out, list...)
 	}
-	if failed > 0 {
+	switch {
+	case defErr != nil && failed > 0:
+		return out, fmt.Errorf("%v; and %d other Claude config folder(s) could not be listed", defErr, failed)
+	case defErr != nil:
+		return out, defErr // the other folders' sessions are still listed
+	case failed > 0:
 		return out, fmt.Errorf("%d other Claude config folder(s) could not be listed", failed)
 	}
 	return out, nil
@@ -217,52 +219,103 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 }
 
 // codexSessions finds codex processes with a terminal and the thread each
-// holds open.
+// holds open, or, for Codex 0.172 and later, the thread the shared
+// background process writes for it.
 func codexSessions() ([]*HostSession, error) {
-	var failed []string
 	if runtime.GOOS == "windows" || os.Getenv("SUNSTACK_CODEX_SCAN") == "off" {
 		return nil, nil
 	}
-	pc, done := quick("ps", "-axo", "pid=,tty=,comm=")
-	out, err := pc.Output()
-	done()
+	pool, err := readCodexPool()
 	if err != nil {
 		return nil, err
 	}
 	var list []*HostSession
-	for _, l := range strings.Split(string(out), "\n") {
-		f := strings.Fields(l)
-		if len(f) < 3 || filepath.Base(strings.Join(f[2:], " ")) != "codex" || f[1] == "??" || f[1] == "?" {
-			continue
-		}
-		pid, _ := strconv.Atoi(f[0])
-		files, cwd, ferr := openFiles(pid)
-		rollout := mainRollout(files)
-		if ferr != nil && rollout == "" {
-			// The check failed before it found the transcript: that is not
-			// the same as "no session here".
-			if processAlive(pid) {
-				failed = append(failed, strconv.Itoa(pid))
-			}
-			continue
-		}
+	for _, w := range pool.windows {
+		rollout := w.rollout
 		if rollout == "" {
-			continue // a helper process, not a session
+			rollout = pool.threadFor(w)
 		}
-		if !inCodexHome(rollout) {
-			continue // another Codex home's process, for example a test stand-in: not this user's session
+		if rollout == "" || !inCodexHome(rollout) {
+			continue // a helper, another Codex home's process, or no thread to tell
 		}
-		s := &HostSession{Tool: "codex", Kind: "interactive", PID: pid, TTY: strings.TrimPrefix(f[1], "/dev/"), Cwd: cwd, Transcript: rollout}
+		s := &HostSession{Tool: "codex", Kind: "interactive", PID: w.pid, TTY: w.tty, Cwd: w.cwd, Transcript: rollout}
 		s.SessionID, s.Status, s.Activity = codexRollout(rollout)
 		if s.Cwd == "" {
 			s.Cwd = rolloutCwd(rollout)
 		}
 		list = append(list, s)
 	}
-	if len(failed) > 0 {
-		return list, fmt.Errorf("could not inspect codex process(es) %s", strings.Join(failed, ", "))
+	if len(pool.failed) > 0 {
+		return list, fmt.Errorf("could not inspect codex process(es) %s", strings.Join(pool.failed, ", "))
 	}
 	return list, nil
+}
+
+// codexWindow is a codex process with a terminal.
+type codexWindow struct {
+	pid      int
+	tty, cwd string
+	rollout  string // the thread it holds open itself (Codex before 0.172)
+	started  time.Time
+}
+
+// codexPool is one look at this user's codex processes: the windows, and the
+// files the shared background processes (no terminal) hold open.
+type codexPool struct {
+	windows []codexWindow
+	shared  []string
+	failed  []string
+}
+
+func readCodexPool() (*codexPool, error) {
+	pc, done := quick("ps", "-axo", "pid=,tty=,lstart=,comm=")
+	pc.Env = append(os.Environ(), "TZ=UTC", "LC_ALL=C") // one format to parse
+	out, err := pc.Output()
+	done()
+	if err != nil {
+		return nil, err
+	}
+	pool := &codexPool{}
+	for _, l := range strings.Split(string(out), "\n") {
+		f := strings.Fields(l)
+		// pid, tty, lstart as five fields (Sat Oct 24 14:58:22 2026), comm.
+		if len(f) < 8 || filepath.Base(strings.Join(f[7:], " ")) != "codex" {
+			continue
+		}
+		pid, _ := strconv.Atoi(f[0])
+		files, cwd, ferr := openFiles(pid)
+		if f[1] == "??" || f[1] == "?" {
+			pool.shared = append(pool.shared, files...)
+			continue
+		}
+		rollout := mainRollout(files)
+		if ferr != nil && rollout == "" {
+			// The check failed before it found the transcript: that is not
+			// the same as "no session here".
+			if processAlive(pid) {
+				pool.failed = append(pool.failed, strconv.Itoa(pid))
+			}
+			continue
+		}
+		started, _ := time.ParseInLocation("Mon Jan 2 15:04:05 2006", strings.Join(f[2:7], " "), time.UTC)
+		pool.windows = append(pool.windows, codexWindow{pid: pid, tty: strings.TrimPrefix(f[1], "/dev/"), cwd: cwd, rollout: rollout, started: started})
+	}
+	return pool, nil
+}
+
+// threadFor is the thread the shared process writes for window w, or "" when
+// it cannot be told: another window without its own thread works in the same
+// folder, or several threads there could be its.
+func (pool *codexPool) threadFor(w codexWindow) string {
+	if w.cwd == "" {
+		return ""
+	}
+	for _, o := range pool.windows {
+		if o.pid != w.pid && o.rollout == "" && realPath(o.cwd) == realPath(w.cwd) {
+			return "" // two windows in one folder: their threads look alike
+		}
+	}
+	return pickSharedRollout(pool.shared, w.cwd, w.started)
 }
 
 // openFiles lists the files a process holds open and its working directory.
@@ -365,64 +418,60 @@ func mainRollout(files []string) string {
 }
 
 // sharedCodexRollout finds the thread of the Codex window pid (working in
-// cwd, started at started) among the rollouts that a shared Codex process
-// (one with no terminal, such as the app-server daemon) holds open. Empty
-// when another Codex window works in the same folder: the threads cannot be
-// told apart.
+// cwd, started at started) that a shared Codex process writes (codexPool).
 func sharedCodexRollout(pid int, cwd string, started time.Time) string {
 	if cwd == "" || runtime.GOOS == "windows" {
 		return ""
 	}
-	pc, done := quick("ps", "-axo", "pid=,tty=,comm=")
-	out, err := pc.Output()
-	done()
+	pool, err := readCodexPool()
 	if err != nil {
 		return ""
 	}
-	var shared []string
-	for _, l := range strings.Split(string(out), "\n") {
-		f := strings.Fields(l)
-		if len(f) < 3 || filepath.Base(strings.Join(f[2:], " ")) != "codex" {
-			continue
-		}
-		p, _ := strconv.Atoi(f[0])
-		if p == pid {
-			continue
-		}
-		files, pcwd, _ := openFiles(p)
-		if f[1] == "??" || f[1] == "?" {
-			shared = append(shared, files...)
-		} else if mainRollout(files) == "" && realPath(pcwd) == realPath(cwd) {
-			return "" // another window in this folder
-		}
-	}
-	return pickSharedRollout(shared, cwd, started)
+	return pool.threadFor(codexWindow{pid: pid, cwd: cwd, started: started})
 }
 
-// pickSharedRollout picks, among open files, the newest top-level rollout
-// in cwd that began after started (a thread begins with its first prompt).
+// pickSharedRollout picks the window's thread among the files a shared
+// process holds open: the top-level threads of its folder, the one that began
+// after the window started (a thread begins with its first prompt), else the
+// only one there (a resumed thread). Several possible threads: "", since
+// another client (an app, a second window) may own the newest.
 func pickSharedRollout(files []string, cwd string, started time.Time) string {
-	best, bestAt := "", time.Time{}
+	var all, after []string
+	seen := map[string]bool{}
 	for _, f := range files {
-		if !strings.HasSuffix(f, ".jsonl") || !strings.HasPrefix(filepath.Base(f), "rollout-") || !inCodexHome(f) {
+		if seen[f] || !strings.HasSuffix(f, ".jsonl") || !strings.HasPrefix(filepath.Base(f), "rollout-") || !inCodexHome(f) {
 			continue
 		}
-		if ok, top := rolloutSource(f); !ok || !top || realPath(rolloutCwd(f)) != realPath(cwd) {
-			continue
-		}
+		seen[f] = true
 		var m struct {
+			Type    string `json:"type"`
 			Payload struct {
-				Timestamp time.Time `json:"timestamp"`
+				Timestamp time.Time       `json:"timestamp"`
+				Cwd       string          `json:"cwd"`
+				Source    json.RawMessage `json:"source"`
 			} `json:"payload"`
 		}
-		if json.Unmarshal(firstLine(f), &m) != nil || m.Payload.Timestamp.Before(started) {
+		if json.Unmarshal(firstLine(f), &m) != nil || m.Type != "session_meta" {
 			continue
 		}
-		if best == "" || m.Payload.Timestamp.After(bestAt) {
-			best, bestAt = f, m.Payload.Timestamp
+		if len(m.Payload.Source) > 0 && m.Payload.Source[0] != '"' {
+			continue // a subagent's thread
+		}
+		if realPath(m.Payload.Cwd) != realPath(cwd) {
+			continue
+		}
+		all = append(all, f)
+		if !m.Payload.Timestamp.Before(started) {
+			after = append(after, f)
 		}
 	}
-	return best
+	switch {
+	case len(after) == 1:
+		return after[0]
+	case len(after) == 0 && len(all) == 1:
+		return all[0]
+	}
+	return ""
 }
 
 // rolloutSource reads the session_meta line: ok, and whether the thread is a

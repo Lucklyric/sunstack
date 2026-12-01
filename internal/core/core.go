@@ -148,12 +148,13 @@ func (p *Project) local(parts ...string) string {
 // AgentDir returns sunstack/<id>.
 func (p *Project) AgentDir(id string) string { return filepath.Join(p.Dir, id) }
 
-// HasAgent reports whether sunstack/<id>/AGENT.md exists.
+// HasAgent reports whether sunstack/<id> has its role file (role.md, or
+// AGENT.md in an older team).
 func (p *Project) HasAgent(id string) bool {
 	if !safeID(id) {
 		return false
 	}
-	_, err := os.Stat(filepath.Join(p.AgentDir(id), "AGENT.md"))
+	_, err := os.Stat(p.RolePath(id))
 	return err == nil
 }
 

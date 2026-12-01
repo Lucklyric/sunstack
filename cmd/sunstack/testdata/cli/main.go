@@ -114,7 +114,11 @@ func main() {
 		}
 		if pid := os.Getenv("SUNSTACK_TEST_SCAN_PID"); pid != "" {
 			if len(args) == 2 && args[0] == "-axo" {
-				fmt.Printf("%s ttysTEST /test/codex\n", pid)
+				if strings.Contains(args[1], "lstart") {
+					fmt.Printf("%s ttysTEST Sat Oct 24 14:58:22 2026 /test/codex\n", pid)
+				} else {
+					fmt.Printf("%s ttysTEST /test/codex\n", pid)
+				}
 				return
 			}
 			if len(args) == 2 && args[0] == "-p" && args[1] == pid {

@@ -14,10 +14,11 @@ func TestClaudeDirsFromPS(t *testing.T) {
 		"  101 claude --resume HOME=/h CLAUDE_CONFIG_DIR=/h/profiles/2 TERM=xterm",
 		"  102 claude HOME=/h CLAUDE_CONFIG_DIR=/h/my profile",
 		"  103 claude HOME=/h TERM=xterm",
+		"  104 claude --note CLAUDE_CONFIG_DIR=/args/dir HOME=/h CLAUDE_CONFIG_DIR=/h/env",
 		"",
 	}, "\n")
 	got := claudeDirsFromPS(ps)
-	want := []string{"/h/profiles/2", "/h/my profile"}
+	want := []string{"/h/profiles/2", "/h/my profile", "/h/env"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
@@ -112,5 +113,35 @@ func TestClaudeHasSunstack(t *testing.T) {
 	}
 	if !ClaudeHasSunstack(d) {
 		t.Fatal("folder with the plugin not seen")
+	}
+}
+
+// A broken listing of ~/.claude does not hide the other folders' sessions.
+func TestClaudeSessionsDefaultFails(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SUNSTACK_HOME", filepath.Join(home, ".sunstack"))
+	defaults := filepath.Join(home, "agents.json")
+	if err := os.WriteFile(defaults, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SUNSTACK_CLAUDE_AGENTS", defaults)
+	profile := filepath.Join(home, "profiles", "2")
+	if err := os.MkdirAll(profile, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(profile, "sunstack-agents.json"), []byte(`[{"pid":0,"sessionId":"bbbbbbbb-0000-4000-8000-000000000003","cwd":"/w","kind":"interactive","status":"idle"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(home, ".sunstack"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal([]string{profile})
+	if err := os.WriteFile(filepath.Join(home, ".sunstack", "claude-config-dirs.json"), b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, err := claudeSessions()
+	if err == nil || len(list) != 1 || list[0].ConfigDir != profile {
+		t.Fatalf("got %d session(s), err %v", len(list), err)
 	}
 }

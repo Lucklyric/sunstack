@@ -34,7 +34,7 @@ var version = "dev"
 // one, including those the plugin's skills run.
 const shortUsage = `sunstack — agent-team layer for Claude Code and Codex
 
-  sunstack next [--team] [--all]        what to do now: this session's own work; --team: the whole team
+  sunstack next [--team] [--host] [--all]  what to do now: this session's own work, then its team's; --host: plus this host's own items
   sunstack pickup                       where this folder's work stands: done, in progress, next (works without a team)
   sunstack                              dashboard (also sunstack tui)
   sunstack org [--attention]            every team and session on this host and the org; --attention: what waits on you
@@ -87,13 +87,13 @@ Boards:
                                                   needs attention (stale, overdue, blocked, not aligned)
   sunstack direct "<text>" [--to ID,TITLE,...]    add a dated directive from the user to BOARD.md (default: all)
   sunstack answer <id> Q<n> "<answer>"            answer an agent's ask (its board's Asks); the agent records it
-  sunstack next [--team] [--all] [--json] [--root DIR]
+  sunstack next [--team] [--host] [--all] [--json] [--root DIR]
                                                   what to do now, ranked: broken, waiting on you, blocked, drift,
                                                   then this session's own next step; each with the command to run.
-                                                  Inside a session: that session's own items, with a count of the
-                                                  team's other ones. --team (or --root): the whole team, as outside
-                                                  a session. Outside a team: this session's
-                                                  inbox and open tasks only, plus a count of the rest (org --attention)
+                                                  Inside a session: its own items first, then its team's. --team
+                                                  (or --root): the whole team, as outside a session. Outside a team:
+                                                  this session's inbox and open tasks only. --host adds this host's
+                                                  own items (install, issue log, updates, mail held on the hub)
   sunstack pickup [--root DIR]                where this folder's work stands, with or without a team: the last
                                                   wrap note, git in this folder and its submodules (commits since the
                                                   note, uncommitted files), the team's Now and Done entries, next, and this
@@ -930,13 +930,15 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 
 	case "next":
 		// One ranked list of what to do now (§17.1).
-		a, err := parse(rest, "root", "all json team")
+		a, err := parse(rest, "root", "all json team host")
 		if err == nil {
 			err = a.atMost(0, "next")
 		}
 		if err != nil {
 			return err
 		}
+		// By default this session and its team only; --host adds this host's
+		// own items, and sunstack org --attention lists every team and host.
 		return nextCommand(a, false, stdout)
 
 	case "pickup", "checkpoint": // checkpoint: the v0.19.9 name, kept as an alias
@@ -2412,7 +2414,8 @@ func installChecks() []core.Check {
 // held on the hub.
 func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 	var items []core.Issue
-	caller, all, elsewhere, inTeam, scoped := "", "", 0, 0, false
+	caller, all, scoped := "", "", false
+	var own []core.Issue // a free session's own items, kept first
 	p, err := core.FindProject(a.flags["root"])
 	if err != nil && a.flags["root"] != "" {
 		return err
@@ -2428,24 +2431,14 @@ func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 		if is, ok := core.IdleIssue(p.IdleSessions(sessions, time.Now())); ok {
 			items = append(items, is)
 		}
-		// A session (§39) sees its own work first: its agent's items and the
-		// team's broken checks, or a free session's own inbox and open tasks.
-		// The rest of the team is one count line; --team, --root and a plain
-		// terminal keep the whole team's list.
+		// A session (§39) sees its own work first (its agent's items, or a
+		// free session's own inbox and open tasks), then its team's.
 		if !a.has("team") && a.flags["root"] == "" && (caller != "" || core.IsSessionID(session)) {
 			scoped, all = true, "sunstack next --all"
-			var mine []core.Issue
-			for _, it := range items {
-				if it.Kind == "broken" || (caller != "" && it.Owner == caller) {
-					mine = append(mine, it)
-				} else {
-					inTeam++
-				}
-			}
 			if caller == "" {
-				mine = append(mine, core.SessionNext(session)...)
+				own = core.SessionNext(session)
+				items = append(own, items...)
 			}
-			items = mine
 		} else if a.flags["root"] != "" {
 			all = fmt.Sprintf("sunstack next --root %q --all", a.flags["root"])
 		} else if a.has("team") {
@@ -2456,12 +2449,9 @@ func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 	default:
 		_, session := detectTool()
 		items, all = core.SessionNext(session), "sunstack next --all"
-		elsewhere = len(orgNext())
 	}
-	for _, c := range installChecks() {
-		if is, ok := core.CheckIssue(c); ok {
-			items = append(items, is)
-		}
+	if hostWide || a.has("host") {
+		items = append(items, hostNext()...)
 	}
 	// This folder's formal checks whose covered files moved on (§44), and
 	// the team root's when that is another folder.
@@ -2477,23 +2467,28 @@ func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 			items = append(items, core.VerifyDrift(r)...)
 		}
 	}
-	if c, ok := core.TriageCheck(time.Now()); ok {
-		if is, ok := core.CheckIssue(c); ok {
-			items = append(items, is)
-		}
-	}
-	for _, c := range core.DuplicateChecks() {
-		if is, ok := core.CheckIssue(c); ok {
-			items = append(items, is)
-		}
-	}
-	if latest := setup.CachedLatest(); latest != "" && setup.Older(version, latest) {
-		items = append(items, core.Issue{Kind: "user", Owner: "user", Text: "sunstack " + latest + " is out; this host runs " + version, Do: "sunstack update"})
-	}
-	if held, err := hub.Held(); err == nil && len(held) > 0 {
-		items = append(items, core.Issue{Kind: "user", Owner: "user", Text: fmt.Sprintf("%d message(s) from managed hosts are held on the hub", len(held)), Do: "sunstack hub held"})
-	}
 	core.Rank(items, caller)
+	if len(own) > 0 {
+		// A free session's own inbox and tasks come right after the broken
+		// checks, whatever their tier, so the team's items cannot push them
+		// out of the top five.
+		mine := map[string]bool{}
+		for _, it := range own {
+			mine[it.Text+"\x00"+it.Do] = true
+		}
+		var broken, first, rest []core.Issue
+		for _, it := range items {
+			switch {
+			case it.Kind == "broken":
+				broken = append(broken, it)
+			case mine[it.Text+"\x00"+it.Do]:
+				first = append(first, it)
+			default:
+				rest = append(rest, it)
+			}
+		}
+		items = append(append(broken, first...), rest...)
+	}
 	if scoped && caller != "" {
 		// This session's own next entry follows only the broken checks (a
 		// halt among them stops new work).
@@ -2536,13 +2531,31 @@ func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 	if renameOK {
 		fmt.Fprintf(stdout, "This session: %s\n   do: %s\n", rename.Text, rename.Do)
 	}
-	if inTeam > 0 {
-		fmt.Fprintf(stdout, "%d more item(s) in this team: sunstack next --team\n", inTeam)
-	}
-	if elsewhere > 0 {
-		fmt.Fprintf(stdout, "%d more item(s) in the teams on this host and the org's other hosts: sunstack org --attention\n", elsewhere)
-	}
 	return nil
+}
+
+// hostNext is what concerns this whole host, not one session or team: the
+// install, the issue log, duplicate sessions, a newer release and messages
+// held on the hub. It is listed only when asked (next --host, org --attention).
+func hostNext() []core.Issue {
+	var items []core.Issue
+	checks := installChecks()
+	if c, ok := core.TriageCheck(time.Now()); ok {
+		checks = append(checks, c)
+	}
+	checks = append(checks, core.DuplicateChecks()...)
+	for _, c := range checks {
+		if is, ok := core.CheckIssue(c); ok {
+			items = append(items, is)
+		}
+	}
+	if latest := setup.CachedLatest(); latest != "" && setup.Older(version, latest) {
+		items = append(items, core.Issue{Kind: "user", Owner: "user", Text: "sunstack " + latest + " is out; this host runs " + version, Do: "sunstack update"})
+	}
+	if held, err := hub.Held(); err == nil && len(held) > 0 {
+		items = append(items, core.Issue{Kind: "user", Owner: "user", Text: fmt.Sprintf("%d message(s) from managed hosts are held on the hub", len(held)), Do: "sunstack hub held"})
+	}
+	return items
 }
 
 // killIdle (clean, kill --idle) closes the team's idle agent and free sessions, the panes
@@ -3139,6 +3152,12 @@ func launchCommand(rest []string, stdout io.Writer) error {
 			}
 		}
 		dir, _ := os.Getwd()
+		var team *core.Project
+		if p, err := core.FindProject(a.flags["root"]); err == nil {
+			team, dir = p, p.Root
+		} else if a.flags["root"] != "" {
+			return err
+		}
 		project := core.ProjectLauncher(dir)
 		for _, tool := range []string{"claude", "codex"} {
 			ch, err := core.ResolveLauncher(tool, core.LaunchAsks{Project: project})
@@ -3153,7 +3172,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 				missing = append(missing, project+" (this project's sunstack.json)")
 			}
 		}
-		if p, err := core.FindProject(a.flags["root"]); err == nil {
+		if p := team; p != nil {
 			for _, id := range p.Agents() {
 				n, _ := core.AgentLauncher(p, id)
 				if _, ok := c.Launchers[n]; n != "" && n != "claude" && n != "codex" && !ok {
@@ -3248,6 +3267,8 @@ func launchCommand(rest []string, stdout io.Writer) error {
 		dir, _ := os.Getwd()
 		if p, err := core.FindProject(a.flags["root"]); err == nil {
 			dir = p.Root
+		} else if a.flags["root"] != "" {
+			return err // never write next to the wrong project
 		}
 		path, err := core.SetProjectLauncher(dir, a.pos[0])
 		if err != nil {

@@ -70,14 +70,15 @@ func (p *Project) Health() []Check {
 
 	// Files.
 	for _, id := range p.Agents() {
-		agent, _ := os.ReadFile(filepath.Join(p.AgentDir(id), "AGENT.md"))
+		role := filepath.Base(p.RolePath(id))
+		agent, _ := os.ReadFile(p.RolePath(id))
 		if !ValidID(id) {
 			cs = append(cs, failed("files", id+" is not a valid ID", "rename the folder to <title> or <title>.<name>"))
 		}
 		if m := titleRe.FindSubmatch(agent); !strings.HasPrefix(string(agent), "---") || m == nil || string(m[1]) != strings.SplitN(id, ".", 2)[0] {
-			cs = append(cs, failed("files", id+"/AGENT.md frontmatter is missing or its title does not match the ID", "fix the frontmatter"))
+			cs = append(cs, failed("files", id+"/"+role+" frontmatter is missing or its title does not match the ID", "fix the frontmatter"))
 		}
-		for _, f := range []string{"AGENT.md", "pillars.md", "context.md"} {
+		for _, f := range []string{role, "pillars.md", "context.md"} {
 			if fileHasConflict(filepath.Join(p.AgentDir(id), f)) {
 				cs = append(cs, failed("files", id+"/"+f+" has merge conflict markers", "resolve the conflict"))
 			}

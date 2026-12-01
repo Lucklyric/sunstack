@@ -42,7 +42,10 @@ func (p *Project) resolveTarget(id, rel string) (*target, error) {
 	t := &target{rel: rel, owner: id}
 	switch {
 	case rel == "context.md" || rel == "board.md" || archiveRe.MatchString(rel):
-	case rel == "pillars.md" || rel == "AGENT.md":
+	case rel == "pillars.md":
+		t.amended = true
+	case IsRoleRel(rel):
+		// Either name means the agent's role file, whichever it has.
 		t.amended = true
 	case strings.HasPrefix(rel, "threads/") && strings.HasSuffix(rel, ".md"):
 		topic := strings.TrimSuffix(strings.TrimPrefix(rel, "threads/"), ".md")
@@ -56,6 +59,10 @@ func (p *Project) resolveTarget(id, rel string) (*target, error) {
 		return nil, fail(ExitFail, "not_found", "no agent %s", id)
 	}
 	t.path = filepath.Join(p.AgentDir(id), filepath.FromSlash(rel))
+	if IsRoleRel(t.rel) {
+		t.path = p.RolePath(id)
+		t.rel = filepath.Base(t.path)
+	}
 	return t, p.noSymlink(t.path)
 }
 
@@ -270,10 +277,10 @@ func (p *Project) Amend(o AmendOptions) error {
 	if err != nil {
 		return err
 	}
-	if o.Rel == "AGENT.md" {
+	if IsRoleRel(o.Rel) {
 		m := titleRe.FindSubmatch(cand)
 		if !strings.HasPrefix(string(cand), "---") || m == nil || string(m[1]) != strings.SplitN(o.ID, ".", 2)[0] {
-			return fail(ExitFail, "invalid_agent", "AGENT.md must keep its frontmatter with title: %s", strings.SplitN(o.ID, ".", 2)[0])
+			return fail(ExitFail, "invalid_agent", "the role file must keep its frontmatter with title: %s", strings.SplitN(o.ID, ".", 2)[0])
 		}
 	}
 	unlock, err := p.lock(t.owner)
@@ -284,6 +291,7 @@ func (p *Project) Amend(o AmendOptions) error {
 	if t.owner != TeamID && !p.HasAgent(o.ID) {
 		return fail(ExitFail, "not_found", "%s was removed; the approved change was not applied", o.ID)
 	}
+
 	if err := swap(t, o.Sum, cand, false, p.TmpDir(t.owner), nil); err != nil {
 		return err
 	}

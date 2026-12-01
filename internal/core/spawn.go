@@ -88,12 +88,12 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	}
 	if o.Tool == "" {
 		// The agent's own tool (§17.5), then the caller's CLI.
-		agentTool, _ := frontmatterValue(filepath.Join(p.AgentDir(id), "AGENT.md"), "tool")
+		agentTool, _ := frontmatterValue(p.RolePath(id), "tool")
 		switch {
 		case agentTool == "claude" || agentTool == "codex":
 			o.Tool = agentTool
 		case agentTool != "":
-			return nil, fail(ExitUsage, "usage", "%s/AGENT.md says tool: %s; it must be claude or codex", id, agentTool)
+			return nil, fail(ExitUsage, "usage", "%s/%s says tool: %s; it must be claude or codex", id, filepath.Base(p.RolePath(id)), agentTool)
 		case o.DefaultTool == "claude" || o.DefaultTool == "codex":
 			o.Tool = o.DefaultTool
 		default:
@@ -119,7 +119,7 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	if o.Launcher != "" && !ValidLauncherName(o.Launcher) {
 		return nil, fail(ExitUsage, "usage", "invalid --launcher %q", o.Launcher)
 	}
-	agentLauncher, _ := frontmatterValue(filepath.Join(p.AgentDir(id), "AGENT.md"), "launcher")
+	agentLauncher, _ := frontmatterValue(p.RolePath(id), "launcher")
 	launch, err := ResolveLauncher(o.Tool, LaunchAsks{Ask: o.Launcher, Agent: agentLauncher, Project: ProjectLauncher(p.Root)})
 	if err != nil {
 		return nil, err

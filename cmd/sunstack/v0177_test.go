@@ -20,8 +20,8 @@ func TestNextScopedToSession(t *testing.T) {
 	commitBoard(t, p, bobEnv, "builder.bob", tb, "## Now\n- 2026-10-05 KR1 [O1] Data model\n## Next\n## Done\n"+
 		"- 2026-10-04 KR7 [O1] Old work A\n")
 
-	// The agent's session: its own next step first, then its own items; the
-	// rest of the team is one count line.
+	// The agent's session: its own next step first, then its own items, then
+	// the rest of its team's (v0.19.15).
 	r := sh(t, p, bobEnv, "next")
 	expect(t, r, 0, "next")
 	lines := nextLineRe.FindAllStringSubmatch(r.out, -1)
@@ -31,12 +31,11 @@ func TestNextScopedToSession(t *testing.T) {
 	if len(lines) == 0 || lines[0][1] != "yours" || !strings.HasPrefix(lines[0][2], "builder.bob: KR1 Data model") {
 		t.Errorf("bob's own step should lead after the broken checks:\n%s", r.out)
 	}
-	requireContains(t, r.out, "more item(s) in this team: sunstack next --team")
-	r = sh(t, p, bobEnv, "next", "--all")
-	requireContains(t, r.out, "builder.bob#KR7")
-	if strings.Contains(r.out, "builder.alice") {
-		t.Errorf("another agent's item in the session's next:\n%s", r.out)
+	if strings.Contains(r.out, "more item(s)") {
+		t.Errorf("the team is listed, not counted:\n%s", r.out)
 	}
+	r = sh(t, p, bobEnv, "next", "--all")
+	requireContains(t, r.out, "builder.bob#KR7", "builder.alice#Q1")
 
 	// --team, --root and a plain terminal keep the whole team's list.
 	for _, c := range []struct {
@@ -61,12 +60,13 @@ func TestNextScopedToSession(t *testing.T) {
 	r = sh(t, p, bobEnv, "next", "--root", p)
 	requireContains(t, r.out, "sunstack next --root ")
 
-	// A free session in the team: only its own items, the team counted.
+	// A free session in the team: its own items first (none here), then
+	// the team's.
 	free := append(append([]string{}, env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=00000000-0000-4000-8000-000000000178")
-	r = sh(t, p, free, "next")
-	requireContains(t, r.out, "more item(s) in this team")
-	if strings.Contains(r.out, "builder.alice") || strings.Contains(r.out, "builder.bob") {
-		t.Errorf("a free session got agents' items:\n%s", r.out)
+	r = sh(t, p, free, "next", "--all")
+	requireContains(t, r.out, "builder.alice#Q1")
+	if strings.Contains(r.out, "more item(s)") {
+		t.Errorf("the team is listed, not counted:\n%s", r.out)
 	}
 }
 

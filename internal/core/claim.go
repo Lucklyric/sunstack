@@ -191,7 +191,7 @@ func (p *Project) Roster(prefix string) string {
 		} else if len(cs) > 0 {
 			state = fmt.Sprintf("active:%d", len(cs))
 		}
-		agent, _ := os.ReadFile(filepath.Join(p.AgentDir(id), "AGENT.md"))
+		agent, _ := os.ReadFile(p.RolePath(id))
 		fmt.Fprintf(&b, "%s\t%s\t%s\n", id, state, Duty(agent))
 	}
 	return b.String()
@@ -243,7 +243,7 @@ func (p *Project) checkIdentityFiles(id string) error {
 		required bool
 	}{
 		{filepath.Join(p.Dir, "PROTOCOL.md"), true},
-		{filepath.Join(p.AgentDir(id), "AGENT.md"), true},
+		{p.RolePath(id), true},
 		{filepath.Join(p.Dir, "PILLARS.md"), false},
 		{filepath.Join(p.AgentDir(id), "pillars.md"), false},
 		{filepath.Join(p.AgentDir(id), "context.md"), false},
@@ -425,7 +425,7 @@ func (p *Project) Bundle(r *AsResult) string {
 	section("PROTOCOL.md", filepath.Join(p.Dir, "PROTOCOL.md"))
 	section("PILLARS.md (team)", filepath.Join(p.Dir, "PILLARS.md"))
 	section("BOARD.md (team: objectives, the user's key results, directives)", p.teamBoardPath())
-	section(r.ID+"/AGENT.md", filepath.Join(p.AgentDir(r.ID), "AGENT.md"))
+	section(r.ID+"/"+filepath.Base(p.RolePath(r.ID)), p.RolePath(r.ID))
 	section(r.ID+"/pillars.md", filepath.Join(p.AgentDir(r.ID), "pillars.md"))
 	section(r.ID+"/board.md", p.boardPath(r.ID))
 	section(r.ID+"/context.md", filepath.Join(p.AgentDir(r.ID), "context.md"))

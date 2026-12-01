@@ -80,8 +80,19 @@ for _ in $(seq 1 60); do
   sleep 10
 done
 [ -n "$run" ] || { echo "release: no release run for $tag; check GitHub Actions" >&2; exit 1; }
-if ! gh run watch "$run" -R "$repo" --exit-status >/dev/null 2>&1; then
-  echo "release: the release build for $tag failed (run $run); local install not updated" >&2
+# Poll the run's status (as ci-green.sh does): gh run watch can report a
+# failure for a run that succeeded.
+result=""
+for _ in $(seq 1 180); do
+  state=$(gh run view "$run" -R "$repo" --json status,conclusion -q '.status + " " + .conclusion' 2>/dev/null || true)
+  case "$state" in
+    "completed success") result=ok; break ;;
+    completed\ *) result="${state#completed }"; break ;;
+  esac
+  sleep 10
+done
+if [ "$result" != ok ]; then
+  echo "release: the release build for $tag did not succeed (run $run: ${result:-still running after 30 minutes}); local install not updated" >&2
   exit 1
 fi
 echo "release: $tag published"

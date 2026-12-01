@@ -75,6 +75,9 @@ func CheckLauncher(name string, l Launcher) error {
 	case l.Tool != "claude" && l.Tool != "codex":
 		return fail(ExitUsage, "usage", "a launcher's tool must be claude or codex")
 	}
+	if len(l.Cmd) > 0 && !launcherProgramOK(l.Cmd[0]) {
+		return fail(ExitUsage, "usage", "a launcher's command must be an absolute path (or ~/...) or a command name found on PATH, not %q: a relative path would run something else in each project", l.Cmd[0])
+	}
 	for k := range l.Env {
 		if !envNameRe.MatchString(k) {
 			return fail(ExitUsage, "usage", "environment variable name %q is not valid", k)
@@ -126,13 +129,23 @@ func ResolveLauncher(tool string, asks LaunchAsks) (*LaunchChoice, error) {
 			out.Notes = append(out.Notes, "launcher "+name+" ("+why+") is not defined on this host; skipped")
 		case l.Tool != tool:
 			out.Notes = append(out.Notes, "launcher "+name+" ("+why+") is for "+l.Tool+", not "+tool+"; skipped")
+		case len(l.Cmd) > 0 && !launcherProgramOK(l.Cmd[0]):
+			out.Notes = append(out.Notes, "launcher "+name+" ("+why+") runs a relative path; skipped")
 		default:
 			out.Name, out.Launcher, out.Why = name, l, why
 			return true
 		}
 		return false
 	}
-	if try(asks.Ask, "asked") || try(asks.Agent, "agent") || try(asks.Project, "project") || try(c.Default[tool], "host default") {
+	if asks.Ask != "" {
+		// A launcher the user named now must exist: starting on another
+		// account or mode instead would be a surprise.
+		if try(asks.Ask, "asked") {
+			return out, nil
+		}
+		return nil, fail(ExitUsage, "not_found", "%s; sunstack launch list shows this host's launchers", strings.TrimSuffix(out.Notes[len(out.Notes)-1], "; skipped"))
+	}
+	if try(asks.Agent, "agent") || try(asks.Project, "project") || try(c.Default[tool], "host default") {
 		return out, nil
 	}
 	out.Name, out.Launcher, out.Why = tool, Launcher{Tool: tool}, "built-in"
@@ -188,6 +201,18 @@ func (l Launcher) Prefix() string {
 	return strings.Join(words, " ")
 }
 
+// launcherProgramOK reports whether a launcher's program names the same file
+// in every folder: an absolute path, ~/..., or a bare command name.
+func launcherProgramOK(prog string) bool {
+	switch {
+	case prog == "":
+		return false
+	case filepath.IsAbs(prog), prog == "~", strings.HasPrefix(prog, "~/"):
+		return true
+	}
+	return !strings.ContainsRune(prog, '/')
+}
+
 // Program is the executable the launcher runs first.
 func (l Launcher) Program() string {
 	if len(l.Cmd) == 0 {
@@ -219,9 +244,9 @@ func launcherConfigDirs() []string {
 	return out
 }
 
-// AgentLauncher is the launcher: line of an agent's AGENT.md, or "".
+// AgentLauncher is the launcher: line of an agent's role file, or "".
 func AgentLauncher(p *Project, id string) (string, bool) {
-	return frontmatterValue(filepath.Join(p.AgentDir(id), "AGENT.md"), "launcher")
+	return frontmatterValue(p.RolePath(id), "launcher")
 }
 
 // SetProjectLauncher writes the launcher name into dir's sunstack.json,
@@ -231,13 +256,19 @@ func SetProjectLauncher(dir, name string) (string, error) {
 		return "", fail(ExitUsage, "usage", "invalid launcher name %q", name)
 	}
 	path := filepath.Join(dir, "sunstack.json")
-	m := map[string]any{}
+	if st, err := os.Lstat(path); err == nil && !st.Mode().IsRegular() {
+		// A link would copy what it points at into a file the user commits.
+		return "", fail(ExitFail, "invalid", "%s is not a regular file; replace it with one first", path)
+	}
+	var m map[string]any
 	if b, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(b, &m); err != nil {
-			return "", fail(ExitFail, "invalid", "%s is not valid JSON: %v", path, err)
+		if err := json.Unmarshal(b, &m); err != nil || m == nil {
+			return "", fail(ExitFail, "invalid", "%s is not a JSON object", path)
 		}
 	} else if !os.IsNotExist(err) {
 		return "", err
+	} else {
+		m = map[string]any{}
 	}
 	m["launcher"] = name
 	b, err := json.MarshalIndent(m, "", "  ")

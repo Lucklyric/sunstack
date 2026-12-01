@@ -86,7 +86,7 @@ func TestReview172DuplicateAgentNudgeAndRecovery(t *testing.T) {
 	if len(submitted(t, s.env)) > 0 {
 		t.Error("agent-addressed send still nudges an ambiguous session")
 	}
-	for _, args := range [][]string{{"health"}, {"next", "--all"}} {
+	for _, args := range [][]string{{"health"}, {"next", "--all", "--host"}} {
 		r := sh(t, p, s.env, args...)
 		requireContains(t, r.out, "session "+sid+" runs in panes")
 	}

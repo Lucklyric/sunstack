@@ -148,7 +148,7 @@ func PersonalLibrary() string { return filepath.Join(Home(), "library") }
 
 // Template finds a role template: personal library first, then built-in.
 func Template(title string) ([]byte, string, bool) {
-	if b, err := os.ReadFile(filepath.Join(PersonalLibrary(), title, "AGENT.md")); err == nil {
+	if b, err := os.ReadFile(roleIn(filepath.Join(PersonalLibrary(), title))); err == nil {
 		return b, "personal", true
 	}
 	if b, ok := assets.Template(title); ok {
@@ -166,7 +166,7 @@ func Library() []LibraryEntry {
 	var out []LibraryEntry
 	entries, _ := os.ReadDir(PersonalLibrary())
 	for _, e := range entries {
-		if b, err := os.ReadFile(filepath.Join(PersonalLibrary(), e.Name(), "AGENT.md")); err == nil && e.IsDir() {
+		if b, err := os.ReadFile(roleIn(filepath.Join(PersonalLibrary(), e.Name()))); err == nil && e.IsDir() {
 			out = append(out, LibraryEntry{e.Name(), "personal", Duty(b)})
 			seen[e.Name()] = true
 		}
@@ -212,11 +212,11 @@ func dutyUnder(lines []string, match func(string) bool) string {
 func setFrontmatter(doc []byte, kv [][2]string) ([]byte, error) {
 	s := strings.ReplaceAll(string(doc), "\r\n", "\n")
 	if !strings.HasPrefix(s, "---\n") {
-		return nil, fail(ExitFail, "invalid_agent", "AGENT.md must start with a --- frontmatter block")
+		return nil, fail(ExitFail, "invalid_agent", "the role file must start with a --- frontmatter block")
 	}
 	end := strings.Index(s[4:], "\n---")
 	if end < 0 {
-		return nil, fail(ExitFail, "invalid_agent", "AGENT.md frontmatter is not closed with ---")
+		return nil, fail(ExitFail, "invalid_agent", "the role file's frontmatter is not closed with ---")
 	}
 	head, body := s[4:4+end], s[4+end:]
 	lines := strings.Split(head, "\n")
@@ -253,7 +253,7 @@ func (p *Project) instances(title string) []string {
 // HireOptions are the inputs of `sunstack hire`.
 type HireOptions struct {
 	Title, Name string
-	File        string // an approved AGENT.md draft (recruit)
+	File        string // an approved role file draft (recruit)
 	From        string // copy the role from this agent in the project
 }
 
@@ -289,7 +289,7 @@ func (p *Project) Hire(o HireOptions) (string, error) {
 		if strings.SplitN(o.From, ".", 2)[0] != o.Title || !p.HasAgent(o.From) {
 			return "", fail(ExitFail, "not_found", "no %s agent %s to copy the role from", o.Title, o.From)
 		}
-		b, err := os.ReadFile(filepath.Join(p.AgentDir(o.From), "AGENT.md"))
+		b, err := os.ReadFile(p.RolePath(o.From))
 		if err != nil {
 			return "", fail(ExitFail, "fs", "%v", err)
 		}
@@ -334,14 +334,14 @@ func (p *Project) Hire(o HireOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// AGENT.md is written last: an agent exists only once it is complete.
+	// The role file is written last: an agent exists only once it is complete.
 	if err := writeAtomic(filepath.Join(p.AgentDir(id), "context.md"), []byte(assets.ContextTemplate)); err != nil {
 		return "", fail(ExitFail, "fs", "%v", err)
 	}
 	if err := writeAtomic(p.boardPath(id), []byte(assets.BoardTemplate)); err != nil {
 		return "", fail(ExitFail, "fs", "%v", err)
 	}
-	if err := writeAtomic(filepath.Join(p.AgentDir(id), "AGENT.md"), doc); err != nil {
+	if err := writeAtomic(filepath.Join(p.AgentDir(id), writeRoleFile), doc); err != nil {
 		return "", fail(ExitFail, "fs", "%v", err)
 	}
 	src := "template=" + o.Title
@@ -420,7 +420,7 @@ func (p *Project) Rename(id, to string) error {
 		e.Stdout = claimLines(claims)
 		return e
 	}
-	agentPath := filepath.Join(p.AgentDir(id), "AGENT.md")
+	agentPath := p.RolePath(id)
 	doc, err := os.ReadFile(agentPath)
 	if err != nil {
 		return fail(ExitFail, "fs", "%v", err)
@@ -519,7 +519,7 @@ func (p *Project) Fire(id string, discard bool) error {
 	return nil
 }
 
-// LibrarySave stores an agent's AGENT.md as a personal template.
+// LibrarySave stores an agent's role file as a personal template.
 func (p *Project) LibrarySave(id, as string, force bool) (string, error) {
 	if !p.HasAgent(id) {
 		return "", fail(ExitFail, "not_found", "no agent %s", id)
@@ -531,14 +531,14 @@ func (p *Project) LibrarySave(id, as string, force bool) (string, error) {
 	if !ValidPart(title) {
 		return "", fail(ExitUsage, "usage", "invalid title: %s", title)
 	}
-	b, err := os.ReadFile(filepath.Join(p.AgentDir(id), "AGENT.md"))
+	b, err := os.ReadFile(p.RolePath(id))
 	if err != nil {
 		return "", fail(ExitFail, "fs", "%v", err)
 	}
 	if b, err = setFrontmatter(b, [][2]string{{"title", title}, {"name", ""}, {"hired", ""}, {"from", title + "@personal"}}); err != nil {
 		return "", err
 	}
-	dest := filepath.Join(PersonalLibrary(), title, "AGENT.md")
+	dest := filepath.Join(PersonalLibrary(), title, writeRoleFile)
 	if _, err := os.Stat(dest); err == nil && !force {
 		return "", fail(ExitFail, "exists", "personal template %s exists; rerun with --force to replace it", title)
 	}
@@ -665,7 +665,7 @@ func TmuxWhere(socket, pane string) string {
 func (p *Project) Status() []AgentStatus {
 	var out []AgentStatus
 	for _, id := range p.Agents() {
-		agent, _ := os.ReadFile(filepath.Join(p.AgentDir(id), "AGENT.md"))
+		agent, _ := os.ReadFile(p.RolePath(id))
 		ctx, _ := os.ReadFile(filepath.Join(p.AgentDir(id), "context.md"))
 		claims, claimErr := p.Claims(id)
 		s := AgentStatus{

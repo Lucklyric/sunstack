@@ -23,11 +23,10 @@ func TestNextLocalToSession(t *testing.T) {
 	env = append(env, "SUNSTACK_CLAUDE_AGENTS="+agents)
 	me := append(append([]string{}, env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+sid)
 
-	// Nothing waits on this session yet: the other team's halt is only counted.
+	// Nothing waits on this session yet: the other team's halt is left out.
 	r := sh(t, free, me, "next")
 	expect(t, r, 0, "next outside a team")
-	if strings.Contains(r.out, "rotating keys") || !strings.Contains(r.out, "1 more item(s)") ||
-		!strings.Contains(r.out, "sunstack org --attention") {
+	if strings.Contains(r.out, "rotating keys") || strings.Contains(r.out, "more item(s)") {
 		t.Errorf("next outside a team should list only this session's items:\n%s", r.out)
 	}
 
@@ -40,7 +39,7 @@ func TestNextLocalToSession(t *testing.T) {
 	expect(t, r, 0, "question to the session")
 	q := field(msgRe, r.out)
 	r = sh(t, free, me, "next")
-	requireContains(t, r.out, task, "builder.alice", q, "sunstack check --session", "sunstack org --attention")
+	requireContains(t, r.out, task, "builder.alice", q, "sunstack check --session")
 	if strings.Contains(r.out, "rotating keys") {
 		t.Errorf("another team's item in the session's next:\n%s", r.out)
 	}

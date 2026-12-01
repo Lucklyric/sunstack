@@ -771,6 +771,11 @@ func sendPrompt(socket, pane, tool, line, target string) (*transcript, string, e
 		}
 		if tr.path != "" {
 			if tr.poll(); tr.started && tr.matched {
+				// Still in the input box (a slash command a menu held back):
+				// not taken yet, whatever the transcript recorded.
+				if got, ok := inputText(tool, paneScreen(socket, pane)); ok && got == want {
+					continue
+				}
 				return tr, note, nil
 			}
 		}
@@ -788,7 +793,8 @@ func sendPrompt(socket, pane, tool, line, target string) (*transcript, string, e
 // boxReady is ReadyForInput for an input box holding a line drive typed,
 // which may wrap: no menu or approval prompt, and the box is there.
 func boxReady(tool, screen string) bool {
-	if hasDialog(screen) || hasMenu(screen) {
+	area := strings.Join(promptArea(tool, screenTail(screen, 15)), "\n")
+	if hasDialog(area) || hasMenu(area) {
 		return false
 	}
 	_, ok := inputText(tool, screen)

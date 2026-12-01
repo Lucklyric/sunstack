@@ -32,6 +32,7 @@ func TestResolveLauncher(t *testing.T) {
 			"acct2": {Tool: "claude", Cmd: []string{"cswap", "run", "2", "--"}},
 			"auto":  {Tool: "claude", Args: []string{"--permission-mode", "auto"}},
 			"deep":  {Tool: "codex", Args: []string{"-c", "model_reasoning_effort=high"}},
+			"rel":   {Tool: "claude", Cmd: []string{"./wrap"}},
 		},
 		Default: map[string]string{"claude": "auto"},
 	})
@@ -49,6 +50,7 @@ func TestResolveLauncher(t *testing.T) {
 		{"host default", "claude", LaunchAsks{}, "auto", "host default", 0, ""},
 		{"codex has no default here", "codex", LaunchAsks{}, "codex", "built-in", 0, ""},
 		{"undefined name falls through", "claude", LaunchAsks{Agent: "work"}, "auto", "host default", 1, "work (agent) is not defined on this host"},
+		{"a hand-edited relative command is skipped", "claude", LaunchAsks{Project: "rel"}, "auto", "host default", 1, "runs a relative path"},
 		{"other tool's launcher is skipped", "codex", LaunchAsks{Project: "acct2"}, "codex", "built-in", 1, "is for claude, not codex"},
 		{"the plain CLI by name", "claude", LaunchAsks{Ask: "claude"}, "claude", "asked", 0, ""},
 		{"codex launcher for codex", "codex", LaunchAsks{Agent: "deep"}, "deep", "agent", 0, ""},
@@ -92,13 +94,17 @@ func TestCheckLauncher(t *testing.T) {
 		{"x", Launcher{Tool: "gemini"}},
 		{"x", Launcher{Tool: "claude", Env: map[string]string{"A B": "1"}}},
 		{"x", Launcher{Tool: "claude", Args: []string{"a\nb"}}},
+		{"x", Launcher{Tool: "claude", Cmd: []string{"./wrap", "--"}}},
+		{"x", Launcher{Tool: "claude", Cmd: []string{"bin/wrap"}}},
 	} {
 		if CheckLauncher(c.name, c.l) == nil {
 			t.Errorf("%s %+v accepted", c.name, c.l)
 		}
 	}
-	if err := CheckLauncher("acct2", ok); err != nil {
-		t.Fatal(err)
+	for _, good := range []Launcher{ok, {Tool: "claude", Cmd: []string{"cswap", "run", "2", "--"}}, {Tool: "claude", Cmd: []string{"/usr/local/bin/wrap"}}, {Tool: "claude", Cmd: []string{"~/bin/wrap"}}} {
+		if err := CheckLauncher("acct2", good); err != nil {
+			t.Errorf("%+v: %v", good, err)
+		}
 	}
 }
 
@@ -143,5 +149,36 @@ func TestLauncherConfigDirs(t *testing.T) {
 	t.Setenv("SUNSTACK_CLAUDE_AGENTS", filepath.Join(home, "agents.json"))
 	if got := ClaudeConfigDirs(); !reflect.DeepEqual(got, []string{alt}) {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// A launcher the user names now must exist on this host.
+func TestResolveLauncherExplicitUnknown(t *testing.T) {
+	launchHome(t, &LaunchConfig{Default: map[string]string{}})
+	if _, err := ResolveLauncher("claude", LaunchAsks{Ask: "work"}); err == nil || !strings.Contains(err.Error(), "not defined on this host") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+// sunstack.json must be a regular file holding a JSON object.
+func TestSetProjectLauncherRefuses(t *testing.T) {
+	launchHome(t, nil)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "sunstack.json"), []byte("null"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetProjectLauncher(dir, "acct2"); err == nil {
+		t.Fatal("a null sunstack.json was accepted")
+	}
+	link := t.TempDir()
+	target := filepath.Join(t.TempDir(), "host.json")
+	if err := os.WriteFile(target, []byte(`{"secret": "x"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(link, "sunstack.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SetProjectLauncher(link, "acct2"); err == nil {
+		t.Fatal("a symlinked sunstack.json was followed")
 	}
 }

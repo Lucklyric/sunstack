@@ -32,6 +32,8 @@ func TestUpdateClaudeDirs(t *testing.T) {
 	plugin(def)
 	plugin(withPlugin)
 	plugin(caller)
+	// Folder 2 has its own settings with the user's allow rule and old ask rules.
+	must(t, os.WriteFile(filepath.Join(withPlugin, "settings.json"), []byte(`{"permissions":{"allow":["Bash(sunstack *)"],"ask":["Bash(sunstack amend *)"]}}`), 0o600))
 	must(t, os.MkdirAll(without, 0o755))
 	must(t, os.MkdirAll(filepath.Join(home, ".sunstack"), 0o755))
 	b, _ := json.Marshal([]string{withPlugin, without, caller})
@@ -61,6 +63,12 @@ func TestUpdateClaudeDirs(t *testing.T) {
 	}, "\n") + "\n"
 	if string(got) != want {
 		t.Fatalf("calls:\n%s\nwant:\n%s", got, want)
+	}
+	if !hasClaudeRulesAt(filepath.Join(withPlugin, "settings.json")) {
+		t.Errorf("folder 2's own settings did not get the newer ask rules")
+	}
+	if _, err := os.Stat(filepath.Join(def, "settings.json")); err == nil {
+		t.Errorf("a folder without a settings file got one")
 	}
 }
 

@@ -53,6 +53,18 @@ next:
 ❯ I trusted the folder, send the brief
 ──────────────────
   -- INSERT -- ⏵⏵ auto mode on`
+	codexQuotesDialog := `• Answer the "Trust this folder?" screen, then press enter to continue.
+  1. Trust and continue is the choice to make.
+
+› Ask Codex to do anything
+  GPT-6.2 high · ~/proj
+  ← for agents · ? for shortcuts`
+	claudeWrapped := `⏺ Trust this folder? Then press enter to continue.
+──────────────────
+❯ a long prompt that wraps onto
+  a second line
+──────────────────
+  -- INSERT --`
 	for _, c := range []struct {
 		name, tool, screen string
 		want               bool
@@ -67,6 +79,8 @@ next:
 		{"claude vim normal mode", "claude", claudeNormalMode, false},
 		{"numbered list in output is not a menu", "claude", claudeListAbove, true},
 		{"dialog words in the reply above the box", "claude", claudeQuotesDialog, true},
+		{"dialog words in a codex reply above the input", "codex", codexQuotesDialog, true},
+		{"wrapped claude input under quoted dialog words", "claude", claudeWrapped, true},
 		{"claude screen for codex", "codex", screen(t, "claude-idle"), false},
 		{"empty", "claude", "", false},
 	} {
@@ -95,5 +109,18 @@ func TestInputLineAfterTyping(t *testing.T) {
 	}
 	if p := NudgePrompt("claude", &Message{Type: "fyi", From: "researcher.kr2"}); p != nudge {
 		t.Errorf("nudge text: %q", p)
+	}
+}
+
+// After typing, the check before Enter reads the input area only, as the
+// check before typing does.
+func TestBoxReadyIgnoresQuotedDialog(t *testing.T) {
+	claude := "⏺ Trust this folder? Then press enter to continue.\n──────────────────\n❯ hello\n──────────────────\n  -- INSERT --"
+	codex := "• press enter to continue, it said\n\n› hello\n  GPT-6.2 high · ~/proj"
+	if !boxReady("claude", claude) || !boxReady("codex", codex) {
+		t.Fatalf("quoted dialog words above the input blocked the Enter check")
+	}
+	if boxReady("codex", "  Trust this folder?\n› 1. Trust and continue\n  2. Quit") {
+		t.Fatalf("a real Codex menu passed")
 	}
 }

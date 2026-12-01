@@ -72,14 +72,16 @@ Steps 1 to 6 hold, with these changes:
 - **Step 4:** no `sunstack team`, hire or freshness check. The verifier is a free session on the
   other CLI, started as the drive skill's step 1 does (`--name verifier`), or the one this
   conversation already started. Only when the other CLI is not installed, use this CLI and say
-  so. The brief says `Verifier freshness: none (no team)`.
+  so. The verifier writes its run map and evidence, so start it without `--read-only`. The
+  brief says `Verifier freshness: none (no team)`.
 - **Step 5:** the evidence folder in Scope is a new temp folder outside the project
   (`mktemp -d`), named in the brief, since nothing keeps `_local/` out of git without a team.
   Drop "your own Sunstack state". Add to Report: "Give the report as your final reply, and
   write it to `report.md` in the evidence folder". Hand it over as the drive skill's step 2
   does: `sunstack drive <the verifier's name> --file "<brief>" --no-wait`, then
   `sunstack drive <the verifier's name> --wait --timeout 3600` (again on `timeout`); the reply
-  it prints is the report.
+  it prints is the report. If `report.md` is missing (a verifier that could not write files),
+  save that reply there yourself.
 - **Step 6:** a failed requirement goes to the user, and the fix is the owner's in this
   conversation; there is no fix task to send. Nothing is recorded on a board: say the outcome
   in the conversation. Close the verifier only when the user agrees (drive skill, step 4).

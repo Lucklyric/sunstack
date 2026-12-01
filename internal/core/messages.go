@@ -556,33 +556,53 @@ func inputLine(tool string, tail []string) (string, bool) {
 	return "", false
 }
 
-// claudeBox finds Claude Code's input line: a "❯" line between the two
-// borders of the input box.
+// claudeBox finds Claude Code's input line: a "❯" line right under the input
+// box's top border, with its bottom border below it (a few lines further down
+// when the typed text wraps).
 func claudeBox(tail []string) (int, bool) {
 	rule := func(l string) bool {
 		t := strings.TrimSpace(l)
 		return strings.HasPrefix(t, "───") || strings.HasSuffix(t, "───")
 	}
 	for i := len(tail) - 1; i > 0; i-- {
-		if strings.HasPrefix(strings.TrimSpace(tail[i]), "❯") && i+1 < len(tail) && rule(tail[i-1]) && rule(tail[i+1]) {
-			return i, true
+		if !strings.HasPrefix(strings.TrimSpace(tail[i]), "❯") || !rule(tail[i-1]) {
+			continue
+		}
+		for j := i + 1; j < len(tail) && j <= i+8; j++ {
+			if rule(tail[j]) {
+				return i, true
+			}
 		}
 	}
 	return 0, false
 }
 
+// promptArea cuts a screen tail down to the CLI's input area and what is
+// drawn under it, when the input box is drawn: the conversation above may
+// quote a dialog's words ("press enter to continue") without being one. A
+// menu or trust screen replaces the input box, so then the whole tail counts.
+func promptArea(tool string, tail []string) []string {
+	if tool == "claude" {
+		if i, ok := claudeBox(tail); ok {
+			return tail[i-1:]
+		}
+		return tail
+	}
+	for i := len(tail) - 1; i >= 0; i-- {
+		if strings.HasPrefix(strings.TrimSpace(tail[i]), "›") {
+			if menuLine.MatchString(tail[i]) {
+				return tail // a numbered choice: a menu, not the input box
+			}
+			return tail[i:]
+		}
+	}
+	return tail
+}
+
 // ReadyForInput reports whether the CLI in the pane shows its normal input
 // box with no menu or approval prompt, so typing lands in the composer.
 func ReadyForInput(tool, screen string) bool {
-	tail := screenTail(screen, 15)
-	if tool == "claude" {
-		// Claude Code's menus and approval prompts take the input box's place,
-		// so with the box drawn only the box and the footer under it count: the
-		// conversation above may quote a dialog's words.
-		if i, ok := claudeBox(tail); ok {
-			tail = tail[i-1:]
-		}
-	}
+	tail := promptArea(tool, screenTail(screen, 15))
 	low := strings.ToLower(strings.Join(tail, "\n"))
 	for _, m := range dialogMarkers {
 		if strings.Contains(low, m) {

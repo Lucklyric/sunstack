@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"github.com/Lucklyric/sunstack/internal/core"
@@ -144,6 +145,21 @@ func UpdateClaudeDirs(out io.Writer) []string {
 		if err := updateClaudeIn(out, d); err != nil {
 			fmt.Fprintf(out, "! %s: %v\n", d, err)
 			failed = append(failed, d)
+			continue
+		}
+		// Its own settings file (not a link to a shared one) gets the newer
+		// ask rules too, where the user already allowed sunstack there.
+		path := filepath.Join(d, "settings.json")
+		if st, err := os.Lstat(path); err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		if hasAllowRuleAt(path) && !hasClaudeRulesAt(path) {
+			if _, err := setClaudeRulesAt(path, true); err != nil {
+				fmt.Fprintf(out, "! ask rules in %s: %v\n", path, err)
+				failed = append(failed, d)
+			} else {
+				fmt.Fprintf(out, "updated the ask rules in %s\n", path)
+			}
 		}
 	}
 	return failed

@@ -31,12 +31,13 @@ func (p *Project) TeamViewFiles() []ViewFile {
 
 // AgentViewFiles are an agent's files; its pillars file only when it has one.
 func (p *Project) AgentViewFiles(id string) []ViewFile {
-	names := []string{"AGENT.md", "board.md", "context.md"}
+	role := filepath.Base(p.RolePath(id))
+	names := []string{role, "board.md", "context.md"}
 	if _, err := os.Lstat(filepath.Join(p.AgentDir(id), "pillars.md")); err == nil {
 		names = append(names, "pillars.md")
 	}
 	return p.viewFiles(names, p.AgentDir(id), map[string]string{
-		"AGENT.md":   "changed through sunstack amend",
+		role:         "changed through sunstack amend",
 		"pillars.md": "changed through sunstack amend",
 	}, "changed by "+id+" at its saves")
 }
