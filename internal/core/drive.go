@@ -28,6 +28,9 @@ type DriveOptions struct {
 	Wait   bool   // send nothing: wait for the running turn
 	Reply  bool   // send nothing: the last finished turn's reply
 	Cancel bool   // interrupt the running turn
+	Resume bool   // go on from a prompt a block held: wait for the answer, then send or follow it
+	// AllowAgent lets sunstack wait look at an agent session; drive never types into one.
+	AllowAgent bool
 	// Timeout bounds the wait for the turn's end; 0 is driveTimeout.
 	Timeout time.Duration
 	// The caller's pane.
@@ -282,7 +285,9 @@ func (t *transcript) record(line []byte) {
 		t.started, t.ended, t.matched, t.how, t.reply, t.turnID, t.msgID = true, false, t.expect == "", "", nil, "", ""
 	}
 	prompt := func(s string) {
-		if t.expect != "" && strings.TrimSpace(s) == t.expect {
+		// A check nudge may come back expanded (a slash command's tags, a
+		// skill's text): it is ours when it names the check skill.
+		if t.expect != "" && (strings.TrimSpace(s) == t.expect || checkNudge(t.expect) && strings.Contains(s, "sunstack:check")) {
 			t.matched = true
 		}
 	}
@@ -431,7 +436,11 @@ func paneTranscript(socket, pane, tool string) string {
 		}
 		// Codex 0.172 and later write every thread from one shared
 		// background process, not from the pane's own.
-		return sharedCodexRollout(pid, cwd, started)
+		if r := sharedCodexRollout(pid, cwd, started); r != "" {
+			return r
+		}
+		// Two windows in one folder: the thread a drive found by its prompt.
+		return boundThread(socket, pane, pid)
 	}
 	list, _ := claudeSessionsOf(pid)
 	for _, s := range list {
@@ -495,7 +504,7 @@ func driveTarget(p *Project, o DriveOptions) (pane, socket, tool string, err err
 			}
 		}
 	}
-	if agent {
+	if agent && !o.AllowAgent {
 		return "", "", "", fail(ExitUsage, "agent_session", "%s works as an agent; its work comes through its inbox: sunstack send", o.Target)
 	}
 	if len(marks) > 1 && (marks[1] == "claude" || marks[1] == "codex") {
@@ -516,6 +525,18 @@ func driveTarget(p *Project, o DriveOptions) (pane, socket, tool string, err err
 // Drive runs one sunstack drive. p is the team the caller is in, if any.
 func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 	pane, socket, tool, err := driveTarget(p, o)
+	if e, ok := err.(*Error); ok && e.Reason == "agent_session" && o.Resume {
+		// An agent session is resumed only for the check command send --wait
+		// typed there; drive never types anything else into it.
+		agent := o
+		agent.AllowAgent = true
+		if pane, socket, tool, err = driveTarget(p, agent); err == nil {
+			if h := loadHeld(socket, pane); h == nil || !checkNudge(h.Line) {
+				return nil, e
+			}
+			o = agent
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -523,6 +544,9 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 	timeout := o.Timeout
 	if timeout <= 0 {
 		timeout = driveTimeout
+	}
+	if o.Resume {
+		return resumeDrive(p, o, res, socket, pane, tool)
 	}
 	if o.Text == "" {
 		// The state of the session's last turn, whoever started it.
@@ -566,6 +590,7 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 			if err := follow(tr, socket, pane, 15*time.Second); err != nil && tr.how != "interrupted" {
 				return nil, fail(ExitWait, "running", "Esc was pressed in pane %s, but the turn has not stopped; sunstack peek %s shows the pane", pane, pane)
 			}
+			clearHeld(socket, pane) // the turn a held prompt waited on is gone
 			res.Status = "cancelled"
 			return res, nil
 		}
@@ -574,10 +599,15 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 			return res, nil
 		}
 		tr.pin = true // this turn, not one started after it
-		return finish(res, tr, socket, pane, o.Target, timeout)
+		r, err := finish(res, tr, socket, pane, o.Target, timeout)
+		holdOnBlock(err, socket, pane, tool, o.Target, held{Stage: "sent"})
+		return r, err
 	}
 
 	line, err := driveLine(tool, o.Text)
+	if checkNudge(o.Text) && o.AllowAgent {
+		line, err = o.Text, nil // the check command send --wait held, typed as a nudge is
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -589,17 +619,34 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 	if err != nil {
 		return nil, fail(ExitClaim, "busy", "another sunstack drive is sending a prompt to pane %s", pane)
 	}
-	tr, note, err := sendPrompt(socket, pane, tool, line, o.Target)
+	tr, note, stage, err := sendPrompt(socket, pane, tool, line, o.Target)
 	unlock()
 	res.Note = note
 	if err != nil {
+		holdOnBlock(err, socket, pane, tool, o.Target, held{Stage: stage, Text: o.Text, Line: line})
 		return res, err
 	}
+	clearHeld(socket, pane)
 	if o.NoWait {
 		res.Status = "sent"
 		return res, nil
 	}
-	return finish(res, tr, socket, pane, o.Target, timeout)
+	r, err := finish(res, tr, socket, pane, o.Target, timeout)
+	holdOnBlock(err, socket, pane, tool, o.Target, held{Stage: "sent"})
+	return r, err
+}
+
+// checkNudge reports whether line is exactly a check command that a nudge or
+// send --wait types: the only thing ever typed into an agent session.
+func checkNudge(line string) bool {
+	for _, tool := range []string{"claude", "codex"} {
+		for _, typ := range MessageTypes {
+			if line == NudgePrompt(tool, &Message{Type: typ}) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func paneKey(socket, pane string) string {
@@ -637,15 +684,31 @@ func lineStart(path string, off int64) int64 {
 // sendPrompt waits for the session's empty input box, types line, presses
 // Enter and confirms from the transcript that a turn began. It never
 // reports a prompt as sent that the session did not take.
-func sendPrompt(socket, pane, tool, line, target string) (*transcript, string, error) {
+func sendPrompt(socket, pane, tool, line, target string) (tr *transcript, note, stage string, err error) {
+	tr, note, err = typePrompt(socket, pane, tool, line, target)
+	if err != nil {
+		if e, ok := err.(*Error); ok && e.Reason == "blocked" && e.stage != "" {
+			return nil, note, e.stage, err
+		}
+		return nil, note, "held", err
+	}
+	return tr, note, "", nil
+}
+
+func paneInTeam(socket, pane string) bool {
+	out, err := quickTmux(socket, "display-message", "-p", "-t", pane, "#{pane_current_path}")
+	if err != nil {
+		return false
+	}
+	_, notTeam := FindProject(strings.TrimSpace(string(out))) // as spawn decides it
+	return notTeam == nil
+}
+
+func typePrompt(socket, pane, tool, line, target string) (*transcript, string, error) {
 	note := ""
 	begin := time.Now()
 	var menu, ready time.Time // since when a menu, or the bare input box, shows
-	inTeam := false
-	if out, err := quickTmux(socket, "display-message", "-p", "-t", pane, "#{pane_current_path}"); err == nil {
-		_, notTeam := FindProject(strings.TrimSpace(string(out))) // as spawn decides it
-		inTeam = notTeam == nil
-	}
+	inTeam := paneInTeam(socket, pane)
 	for {
 		screen := paneScreen(socket, pane)
 		runs, known := paneTool(socket, pane, tool)
@@ -742,8 +805,16 @@ func sendPrompt(socket, pane, tool, line, target string) (*transcript, string, e
 	if screen = paneScreen(socket, pane); !boxReady(tool, screen) {
 		e := fail(ExitWait, "blocked", "a menu or prompt opened in pane %s while typing; nothing was sent, and the prompt waits in the input box behind it", pane)
 		e.Stdout = maskTokens(strings.Join(screenTail(screen, 15), "\n")) + "\n"
+		e.stage = "typed"
 		return nil, note, e
 	}
+	return pressEnter(socket, pane, tool, line, target, inTeam, note, tr)
+}
+
+// pressEnter sends the line typed in the input box and confirms from the
+// transcript that a turn with it began.
+func pressEnter(socket, pane, tool, line, target string, inTeam bool, note string, tr *transcript) (*transcript, string, error) {
+	want := squash(line)
 	// Only a turn that begins after Enter, and holds this prompt, counts.
 	tr.started, tr.ended, tr.matched, tr.how, tr.reply = false, false, false, "", nil
 	tr.since, tr.expect, tr.pin = time.Now(), strings.TrimSpace(line), true
@@ -759,8 +830,9 @@ func sendPrompt(socket, pane, tool, line, target string) (*transcript, string, e
 				if got == "" {
 					got = "showing a trust screen"
 				}
-				e := fail(ExitWait, "blocked", "the session in pane %s is %s; the prompt may be waiting behind it, so do not send it again: once it is answered, sunstack drive %s --wait", pane, got, target)
+				e := fail(ExitWait, "blocked", "the session in pane %s is %s; the prompt may be waiting behind it, so do not send it again", pane, got)
 				e.Stdout = maskTokens(strings.Join(screenTail(screen, 15), "\n")) + "\n"
+				e.stage = "sent"
 				return nil, note, e
 			}
 			note, sent = got, time.Now()
@@ -768,6 +840,13 @@ func sendPrompt(socket, pane, tool, line, target string) (*transcript, string, e
 		if tr.path == "" {
 			// A new session's transcript starts with its first prompt.
 			tr.path = paneTranscript(socket, pane, tool)
+		}
+		if tr.path == "" && tool == "codex" {
+			// Several Codex windows in one folder: the thread is the one
+			// whose new prompt is the line just typed.
+			if found := threadByPrompt(socket, pane, tr); found != nil {
+				tr = found
+			}
 		}
 		if tr.path != "" {
 			if tr.poll(); tr.started && tr.matched {

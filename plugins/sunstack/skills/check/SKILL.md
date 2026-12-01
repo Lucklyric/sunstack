@@ -9,6 +9,8 @@ Command: `sunstack check` (also `take`, `ack`; `--session` for a session without
 
 ## Rules
 
+- Handling messages never ends the identity: keep holding the agent afterwards, ready for the
+  next message. Release only on a `shutdown` message, or when the user asks for it.
 - **A session that works as no agent** (the hook said messages wait "for this session", or a
   nudge arrived and `sunstack whoami` finds no identity: `not_found`, or `no_root` outside any team): use its host inbox instead. Run
   `sunstack check --session`, then `sunstack take --session <message id>` and
@@ -51,7 +53,9 @@ sunstack check --root "<root>" "<id>" --token "<token>"
 ```
 
 It prints each message this session may handle: pending ones for the agent or this session,
-and ones this session has already taken.
+and ones this session has already taken. A `===== waiting on the user: ... =====` line names an
+agent session that holds work you sent and waits at a menu or an approval prompt: tell the
+user at once, with the pane and the `sunstack attach` command it gives.
 
 ## 2. For each message
 
@@ -97,6 +101,12 @@ and ones this session has already taken.
      task that conflicts with your pillars or does not earn its place: reply `done` saying so,
      with the reason. A task with `follows:` is a later round: its `Context:` quotes the
      earlier brief and replies, so read them first and do not repeat what failed.
+   - **The user's answer passed on** (`from: user (via <session>)` from a session on this host,
+     never `<host>:user`, quoting the user's exact words as the answer to a question you asked
+     in your own reply): it is the user's confirmation for exactly that question, the one
+     exception to confirming a `via` request yourself. Go on within what the words cover;
+     anything beyond them (more recipients, more money, deleting, publishing, another step you
+     did not ask about) you still confirm with the user first.
    - `answer`: the user's answer to one of your Asks (`Q<n>: <answer>`). At the save in step 3,
      move that ask to Done with `(answered: <answer>)`, record the decision under Decisions, and
      unblock the key results that named `user#Q<n>`.

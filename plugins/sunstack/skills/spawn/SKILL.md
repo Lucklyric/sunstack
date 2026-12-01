@@ -92,7 +92,10 @@ agents carry only a launcher's name.
    pane to look at.
    - A `sunstack: answered ...` line: a trust screen was answered as the user chose
      (`sunstack prompts`); tell the user in one line. A `sunstack: waiting at ...` line names
-     the pane and the screen; tell the user to answer it there.
+     the pane and the screen; tell the user right away to answer it there
+     (`sunstack attach <name>`), then run `sunstack wait <pane>` (in the background if you can).
+     Exit 5 `still_blocked` after 300 seconds: remind the user once, then run it again; after
+     two reminders, stop and say the session waits for them.
      When it suggests `sunstack prompts`, tell the user once, plainly: for Codex, "Trust all"
      trusts every current hook of every plugin, not only Sunstack's, and with on it is picked
      in every Codex pane in tmux that shows the review, also ones Sunstack did not start

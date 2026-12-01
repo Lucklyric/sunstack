@@ -100,6 +100,32 @@ refused for a recipient on another host.
 - **2 `missing_brief`**: the brief lacks the labels it names; fill them in and send again.
 - **4 `token`**: this session no longer holds the identity; stop and tell the user.
 
+## Wait for the reply
+
+When the user wants the answer now (a quick question, a relayed decision, the user waiting on
+it), add `--wait` to the send, for an agent on this host. Instead of the nudge, Sunstack types
+the check command into the agent's live session as drive types a prompt, waits for the turn it
+starts (after any turn already running), and prints that turn's reply. The message, its take
+and the agent's `done` reply still go through the inbox, so the reply printed is a preview and
+the `done` message stays the record. `--timeout <seconds>` changes the 600-second wait.
+
+- **0**: the reply is on stdout. Pass on what matters, labeled as the agent's claim.
+- **5 `blocked`**: the agent's session waits at a menu or an approval prompt. Tell the user at
+  once: the pane, what it asks (stdout) and `sunstack attach <session>`. Never answer it
+  yourself. Then run the `sunstack drive <session> --resume` that the message names (in the
+  background if you can); on `still_blocked`, remind the user once and run it again, as the
+  drive skill's "Waiting through a block" says.
+- **5 `not_reached`**: no live session in tmux here; the message waits in the inbox. Offer the
+  spawn skill if it is needed now.
+- **5 `timeout`**: the turn is still running; the reply comes as a `done` message.
+
+**Passing on the user's answer.** When the user answers in this chat something an agent asked
+in its own reply (not an Ask on its board, which `sunstack answer` handles), send it with
+`--wait` as an `fyi` that quotes the user's words exactly, and names what it answers:
+`The user answered your question "<the agent's question>": "<the user's exact words>"`. Never
+reword, widen or add to it. A CLI permission prompt in the agent's pane is never answered this
+way: the user answers those in the pane (`sunstack attach`).
+
 ## 3. Follow up
 
 For a `task`, `question` or `handoff`, note it on your board (`needs: <id>#KR<n>` if it blocks a key

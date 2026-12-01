@@ -103,8 +103,10 @@ func ScanSessions() ([]*HostSession, []string) {
 			s.Reach = "next prompt"
 		}
 		s.Pending = HostPending(s.SessionID)
-		if s.Tool == "codex" && s.Pane != "" && s.Status != "busy" {
-			if screen := paneScreen(s.socket, s.Pane); screen != "" && !ReadyForInput("codex", screen) && hasDialog(screen) {
+		// Codex reports no waiting state of its own; an approval prompt in the
+		// middle of a turn leaves it busy, so the pane is read in either case.
+		if s.Tool == "codex" && s.Pane != "" {
+			if screen := paneScreen(s.socket, s.Pane); screen != "" && paneWaits("codex", screen) {
 				s.Status = "waiting"
 			}
 		}
@@ -116,6 +118,16 @@ func ScanSessions() ([]*HostSession, []string) {
 		return out[i].PID < out[j].PID
 	})
 	return out, notes
+}
+
+// paneWaits reports a menu or an approval prompt where the input box would
+// be: what the user must answer. Text quoted above the box does not count.
+func paneWaits(tool, screen string) bool {
+	if ReadyForInput(tool, screen) {
+		return false
+	}
+	area := strings.Join(promptArea(tool, screenTail(screen, 15)), "\n")
+	return hasDialog(area) || hasMenu(area)
 }
 
 func hasDialog(screen string) bool {
@@ -436,7 +448,37 @@ func sharedCodexRollout(pid int, cwd string, started time.Time) string {
 // only one there (a resumed thread). Several possible threads: "", since
 // another client (an app, a second window) may own the newest.
 func pickSharedRollout(files []string, cwd string, started time.Time) string {
-	var all, after []string
+	all, after := sharedThreads(files, cwd, started)
+	switch {
+	case len(after) == 1:
+		return after[0]
+	case len(after) == 0 && len(all) == 1:
+		return all[0]
+	}
+	return ""
+}
+
+// sharedCodexThreads lists the top-level threads a shared Codex process
+// writes for the folder: those begun since the window started, else all of
+// them. Drive picks among them by the prompt it typed.
+func sharedCodexThreads(cwd string, started time.Time) []string {
+	if cwd == "" {
+		return nil
+	}
+	pool, err := readCodexPool()
+	if err != nil {
+		return nil
+	}
+	all, after := sharedThreads(pool.shared, cwd, started)
+	if len(after) > 0 {
+		return after
+	}
+	return all
+}
+
+// sharedThreads reads the threads among files: every top-level one of the
+// folder, and those begun at or after started.
+func sharedThreads(files []string, cwd string, started time.Time) (all, after []string) {
 	seen := map[string]bool{}
 	for _, f := range files {
 		if seen[f] || !strings.HasSuffix(f, ".jsonl") || !strings.HasPrefix(filepath.Base(f), "rollout-") || !inCodexHome(f) {
@@ -465,13 +507,7 @@ func pickSharedRollout(files []string, cwd string, started time.Time) string {
 			after = append(after, f)
 		}
 	}
-	switch {
-	case len(after) == 1:
-		return after[0]
-	case len(after) == 0 && len(all) == 1:
-		return all[0]
-	}
-	return ""
+	return all, after
 }
 
 // rolloutSource reads the session_meta line: ok, and whether the thread is a

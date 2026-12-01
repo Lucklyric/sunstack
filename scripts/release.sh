@@ -3,7 +3,8 @@
 #
 # The only way to release Sunstack:
 #   1. checks: on main, clean tree, the plugin manifests say X.Y.Z, the tag is new
-#   2. nothing local (home folder, host name, session trailer) is in what
+#   2. the docs page matches the sources (scripts/docsgen); nothing local
+#      (home folder, host name, session trailer) is in what
 #      goes out; then go vet and go test locally
 #   3. pushes main and waits for CI; stops unless the macOS and Linux jobs pass
 #      (scripts/ci-green.sh)
@@ -34,6 +35,12 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null || git ls-remote --tags
   stop "tag $tag already exists"
 fi
 
+step "docs page"
+# docs/index.html is generated from the help, the skills and the README;
+# GitHub Pages serves it from main, so each release updates the site.
+go run ./scripts/docsgen || stop "could not generate the docs page"
+[ -z "$(git status --porcelain docs/)" ] || stop "docs/index.html is out of date: run go run ./scripts/docsgen and commit it"
+
 step "nothing local in what goes out"
 # The repo is public. What is about to be pushed (added lines and commit
 # messages) must not name this machine: its home folder, its host name, a
@@ -43,7 +50,9 @@ base=$(git rev-parse -q --verify refs/remotes/origin/main || git hash-object -t 
 pat="$(printf '%s' "$HOME" | sed 's/[.[\*^$/]/\\&/g')|/private/""tmp/|/var/""folders/|/tm""p/|Claude-""Session:|Co-Authored""-By:|Generated ""with"
 host=$(hostname -s 2>/dev/null || true)
 [ ${#host} -ge 4 ] && pat="$pat|$host"
-outgoing=$(git diff "$base" HEAD | awk '/^[+]/ && !/^[+][+][+]/' && git log --format='%s%n%b' "$base..HEAD") || stop "could not read what would be pushed"
+# docs/index.html is left out: it is generated from the help, the skills and
+# the README, which are scanned as they change, and it repeats their text.
+outgoing=$(git diff "$base" HEAD -- . ':(exclude)docs/index.html' | awk '/^[+]/ && !/^[+][+][+]/' && git log --format='%s%n%b' "$base..HEAD") || stop "could not read what would be pushed"
 # grep exits 1 for no match; anything else is a failed scan, which stops too.
 if leaks=$(printf '%s\n' "$outgoing" | grep -nE -- "$pat"); then
   printf '%s\n' "$leaks" | head -5 >&2 || true # head may close the pipe early

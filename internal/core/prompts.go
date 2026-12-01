@@ -233,7 +233,10 @@ func AnswerTrust(socket, pane, tool string, inTeam, running bool) string {
 func StartPrompt(socket, pane, tool string, inTeam, running bool) string {
 	got := AnswerTrust(socket, pane, tool, inTeam, running)
 	if got == "" && running && tool == "codex" && LoadPrompts().CodexHooks == "ask" && !CLIReady(tool, paneScreen(socket, pane)) {
-		return "Codex may stop at its hook review in pane " + pane + ": answer it there, or have the user run sunstack prompts --codex-hooks on in a terminal (only the user may), so sunstack answers it from now on"
+		return "Codex may stop at its hook review in pane " + pane + ": answer it there, or have the user run sunstack prompts --codex-hooks on in a terminal (only the user may), so sunstack answers it from now on; sunstack wait " + pane + " returns once the user has chosen"
+	}
+	if strings.HasPrefix(got, "waiting at") {
+		got += "; sunstack wait " + pane + " returns once the user has chosen"
 	}
 	return got
 }

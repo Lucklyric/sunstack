@@ -225,6 +225,10 @@ func FindAttach(p *Project, t string) (*AttachPlace, error) {
 		at.Socket, at.Pane, at.Label = sock, pane, label
 	case strings.Contains(ferr.Error(), "free sessions are called"):
 		return nil, ferr
+	case strings.HasPrefix(t, "%"):
+		// A tmux pane ID (as drive and peek take it), on the default server.
+		at.Socket, _ = DefaultSocket()
+		at.Pane = t
 	case p != nil && !IsSessionID(t) && !strings.HasPrefix(t, "%"):
 		id, c, err := p.target(t)
 		if err != nil {

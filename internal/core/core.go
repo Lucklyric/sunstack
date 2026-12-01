@@ -37,6 +37,7 @@ type Error struct {
 	Reason string
 	Msg    string
 	Stdout string
+	stage  string // drive: how far a prompt got before a block (held, typed, sent)
 }
 
 func (e *Error) Error() string { return e.Reason + ": " + e.Msg }

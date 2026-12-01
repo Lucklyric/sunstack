@@ -234,6 +234,7 @@ type driver struct {
 	f        *os.File
 	busy     bool
 	approval bool
+	answer   chan struct{} // closed when the user answers the approval prompt ("y")
 	abort    chan struct{}
 	dropped  bool
 	turn     time.Duration
@@ -354,10 +355,21 @@ func (d *driver) submit(prompt string, redraw func()) {
 		case <-time.After(d.turn):
 			d.mu.Lock()
 			if d.twist == "approval" {
-				d.approval = true
+				d.approval, d.answer = true, make(chan struct{})
+				answer := d.answer
 				redraw()
 				d.mu.Unlock()
-				return
+				select {
+				case <-answer:
+				case <-abort:
+					d.mu.Lock()
+					d.approval, d.busy = false, false
+					d.status("idle")
+					redraw()
+					d.mu.Unlock()
+					return
+				}
+				d.mu.Lock()
 			}
 			reply := "reply: " + body
 			if d.tool == "codex" {
@@ -574,6 +586,14 @@ func interactive(tool string, args []string) {
 			continue
 		}
 		drv.mu.Lock()
+		if drv.approval && ch == 'y' {
+			// The user answers the approval prompt; the turn goes on.
+			drv.approval = false
+			close(drv.answer)
+			draw()
+			drv.mu.Unlock()
+			continue
+		}
 		if drv.busy && ch == '\x1b' && drv.tool != "" {
 			close(drv.abort)
 			drv.mu.Unlock()
@@ -628,6 +648,12 @@ func interactive(tool string, args []string) {
 				}
 				trust, mode = nil, ""
 			}
+			draw()
+			continue
+		}
+		if mode == "menu" && ch == 'y' {
+			// The user answers the menu; the input box shows.
+			mode = ""
 			draw()
 			continue
 		}

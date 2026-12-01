@@ -58,7 +58,7 @@ It opens a pane beside this one, working in this folder. Pick a short name for t
 
 - **4, "a session called ... is already open here"**: the name is taken. If you started that session, reuse it. If not, pick another name.
 - A `sunstack: answered ...` line: a trust screen was answered as the user chose. Say so in one line.
-- A `sunstack: waiting at ...` line: the session stopped at a trust screen. Tell the user to answer it in that pane. For Codex's hook review, they can let Sunstack answer it from now on by running `sunstack prompts --codex-hooks on` in their own terminal.
+- A `sunstack: waiting at ...` line: the session stopped at a trust screen. Tell the user right away, in your reply, to answer it in that pane. For Codex's hook review, they can let Sunstack answer it from now on by running `sunstack prompts --codex-hooks on` in their own terminal. Then run `sunstack wait <name>` (in the background if you can) before the first prompt; it returns once the screen is answered (see Waiting through a block).
 - After compaction or `/clear`, `sunstack org` lists this host's sessions with their names.
 
 The user may also name a session they started themselves ("drive the codex in pane %12"): use the pane ID as `<name>` below.
@@ -81,7 +81,7 @@ Write the prompt as a brief the other session can act on alone: the goal, the fi
 
 - **0**: the reply is on stdout. `sunstack drive <name> --reply` prints the last reply again.
 - **5 `timeout`**: the turn is still running. Wait again with `sunstack drive <name> --wait`, or look at its pane with `sunstack peek <name>`.
-- **5 `blocked`**: the session waits at a menu, an approval prompt or a trust screen; the screen's last lines are on stdout. Tell the user what it asks; they answer it in that pane. If the message says the prompt may be waiting behind it, do not send it again: `sunstack drive <name> --wait` once it is answered. Otherwise nothing was sent: send the prompt once it is answered.
+- **5 `blocked`**: the session waits at a menu, an approval prompt or a trust screen; the screen's last lines are on stdout. Sunstack keeps the prompt where it stopped. Never send it again yourself: see Waiting through a block.
 - **5 `interrupted`**: someone stopped the turn. Ask the user before sending the prompt again.
 - **4 `busy`**: the session is in a turn. Wait for it (`--wait`) or, if the user wants it stopped, `sunstack drive <name> --cancel`.
 - **4 `draft`**: the user has text (or blank space) in that session's input box. Nothing was sent and their text is as it was. Tell them.
@@ -90,6 +90,17 @@ Write the prompt as a brief the other session can act on alone: the goal, the fi
 - **1 `exited`**: the CLI in that pane has exited. Start a new co-worker (step 1).
 - **1 `no_transcript`** (with `--wait`, `--reply`, `--cancel`): the session has had no prompt yet, or Sunstack cannot find its transcript. Read the pane with `sunstack peek <name> --lines 80`.
 - **2 `agent_session`**: the session works as an agent; use the send skill.
+
+## Waiting through a block
+
+A command cannot show you anything while it runs, so a block takes two steps:
+
+1. **Tell the user at once**, in your reply: the pane, what the screen asks (from the lines on stdout), and `sunstack attach <name>` to go there. Never answer a menu or an approval prompt yourself, and never press keys in that pane.
+2. **Then wait for their answer**: `sunstack drive <name> --resume` (in the background if your CLI can run commands there). It waits up to 300 seconds (`--timeout` changes it) until the screen is answered, then sends the held prompt, presses Enter on it, or follows its turn, whichever is left, and prints the reply like any drive.
+   - **5 `still_blocked`**: nobody has answered yet. Remind the user once, in one line, then run `--resume` again. After two reminders (about 10 minutes), stop and tell the user the prompt waits until they answer.
+   - Any other result reads as in Results.
+
+`sunstack wait <name>` is the same wait for a session you have no prompt for (one that stopped at a trust screen while starting); it types nothing.
 
 ## 4. When the work is done
 

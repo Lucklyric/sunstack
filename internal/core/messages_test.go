@@ -124,3 +124,16 @@ func TestBoxReadyIgnoresQuotedDialog(t *testing.T) {
 		t.Fatalf("a real Codex menu passed")
 	}
 }
+
+// A Codex pane at an approval prompt waits for the user even mid-turn; a
+// reply that only quotes such a prompt above the input box does not.
+func TestPaneWaits(t *testing.T) {
+	approval := "Working (esc to interrupt)\nRun the command?\nDo you want to proceed?\n› 1. Yes\n  2. No\n"
+	if !paneWaits("codex", approval) {
+		t.Fatal("approval prompt not seen")
+	}
+	quoted := "• It asked: Do you want to proceed?\n  1. Yes\n\n› \n\n  test-model high · ~/x\n"
+	if paneWaits("codex", quoted) {
+		t.Fatal("quoted prompt above the input box counted as waiting")
+	}
+}
