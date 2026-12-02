@@ -60,11 +60,10 @@ func NameSession(p *Project, o NameOptions) (*NameResult, error) {
 		}
 		pane, socket = at.Pane, at.Socket
 	}
-	if pane == "" || socket == "" {
-		return nil, fail(ExitFail, "no_pane", "this session is not in a tmux pane, so sunstack has nowhere to keep its name")
-	}
 	own := o.Target == "" || (pane == o.Pane && socket == o.Socket)
-	// An agent session: its name is the claim's label.
+	// An agent session: its name is the claim's label, found by its session
+	// ID even when its pane is not known (a Codex command runs away from
+	// its pane's terminal).
 	if p != nil {
 		type held struct {
 			id string
@@ -89,6 +88,13 @@ func NameSession(p *Project, o NameOptions) (*NameResult, error) {
 		case len(mine) == 1:
 			return p.retask(mine[0].id, mine[0].c.Token, o.Name)
 		}
+	}
+	// A session that works as no agent keeps its name on its pane.
+	if pane == "" || socket == "" {
+		if o.Target == "" && CodexSandboxed() {
+			return nil, fail(ExitFail, "sandbox", "the Codex sandbox keeps sunstack from reaching tmux, so it cannot find this session's pane; run sunstack name again outside the sandbox (with escalated permissions)")
+		}
+		return nil, fail(ExitFail, "no_pane", "this session is not in a tmux pane, so sunstack has nowhere to keep its name")
 	}
 	if !labelRe.MatchString(o.Name) {
 		return nil, fail(ExitUsage, "usage", "invalid name %q: lowercase letters, digits and -, 1 to 20 characters", o.Name)
@@ -197,4 +203,23 @@ func (p *Project) retask(id, token, task string) (*NameResult, error) {
 	}
 	p.LogEvent("name", id, "from="+old, "to="+res.Name)
 	return res, nil
+}
+
+// ValidLabel reports whether s can name a session that works as no agent.
+func ValidLabel(s string) bool { return labelRe.MatchString(s) }
+
+// LabelFree reports whether no other pane on the tmux server is called
+// name, so sunstack name can give it to pane without name_taken. It is
+// stricter than NameSession, which compares only within one scope.
+func LabelFree(socket, pane, name string) bool {
+	out, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pane_id}\t#{@sunstack_label}")
+	if err != nil {
+		return false
+	}
+	for _, l := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
+		if f := strings.Split(l, "\t"); len(f) == 2 && f[0] != pane && f[1] == name {
+			return false
+		}
+	}
+	return true
 }

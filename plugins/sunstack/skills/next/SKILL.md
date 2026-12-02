@@ -1,11 +1,47 @@
 ---
 name: next
-description: Rank the best next actions for this Sunstack team across setup, what waits on the user, blocked work, board drift and this session's work, then hand the top one to its skill. Use for "sunstack next", "/sunstack:next", "what should I do next", "what needs doing on the team", "what needs me". By default it covers this session, then its team when it is in one. This whole host is `--host`; "across all teams" or "everything that needs me" is `sunstack org --attention`.
+description: Rank the best next actions for this Sunstack team across setup, what waits on the user, blocked work, board drift and this session's work, then hand the top one to its skill; or take any request typed after it and route it to the Sunstack skill that does it. Use for "sunstack next", "/sunstack:next", "$sunstack:next" with or without a request, "what should I do next", "what needs doing on the team", "what needs me". By default it covers this session, then its team when it is in one. This whole host is `--host`; "across all teams" or "everything that needs me" is `sunstack org --attention`.
 ---
 
 # Sunstack: next
 
 Command: `sunstack next`. Skill: `/sunstack:next` in Claude Code, `$sunstack:next` in Codex.
+
+## What the user typed
+
+- Nothing after `/sunstack:next` (or `$sunstack:next`), or only a scope ("for the team", "on
+  this host", "everything that needs me"), or a question about what to do ("what needs me"):
+  rank, steps 1 to 3 below.
+- Any other request ("have codex review the diff", "ask the builder whether the export is
+  done", "close the review session"): route it, the next section. The user need not know which
+  skill does it.
+
+## Route a request
+
+1. Pick the one route that does what the request asks:
+   - message, hand off or ask an agent or another session: the send skill
+   - have Codex or another Claude Code do something, a co-worker pane: the drive skill
+   - start, list, name, dismiss or close a session: the spawn skill (idle sessions and exited
+     panes in bulk: the clean skill)
+   - check a delivery, agree expected results, write the run map: the verify skill (a property
+     that must always hold: the formal-verify skill)
+   - objectives, key results, asks: the board skill; a directive for the whole team: the
+     direct skill
+   - every team, other hosts, attach to a session, open tasks across teams: the org skill
+   - add, change or remove an agent: the hire, hr or fire skill
+   - take on, recover or hand over an identity: the as, pickup or release skill
+   - save an agent's progress: the save skill; before a compaction or `/clear`: the wrap skill
+   - messages waiting: the check skill
+   - setup, upgrade, migrate, Sunstack broken: the health skill; what keeps failing: the issues
+     skill
+2. Plain project work with no Sunstack side (edit a file, explain code, run the tests): do it
+   in this session, without a skill.
+3. When two routes fit about equally, ask once, with them as the options.
+4. Say the route in one line ("Routing to the drive skill: Codex reviews the release diff"),
+   load that skill and follow it with the request as its input. Its rules all hold: its
+   confirmations, approval-gated commands, and one item per yes.
+5. When the routed work ends, run `sunstack next` once. Mention only its `[broken]` and
+   `[user]` items, in one line, and the `This session:` line if any; no full list unless asked.
 
 ## Rules
 
@@ -49,10 +85,14 @@ It prints the top five for the scope above, ranked, each with a `do:` line:
 - `[yours]`: this session's own next board entry when it holds an agent; outside a team, a
   message waiting in this session's inbox (`sunstack check --session`)
 
-After the list, a `This session:` line appears when this session has a Sunstack name (its
-agent's `<project>/<id>:<task>`, or a free session's title) and its title differs. Its `do:`
-is for the user: `/rename <title>`, in Claude Code or Codex. You cannot rename
-the session yourself.
+After the list, a `This session:` line may name a step for this session's name:
+
+- It has a Sunstack name (its agent's `<project>/<id>:<task>`, or a free session's title) and
+  its Claude Code or Codex title differs: `do: /rename <title>`. Only the user types it; you
+  cannot rename the session yourself.
+- It has no Sunstack name, in tmux: `do: sunstack name <label>`, with the CLI title as the
+  label when it can be one, else `<label>` for you to pick (step 2).
+- It has no name anywhere, outside tmux: `do: /rename <name>`, with the name for you to pick.
 
 ## 2. Report
 
@@ -67,7 +107,23 @@ Then give the list in plain words, one line each, in its order. Group several as
 same agent into one line. Say what the user gains by doing the first one. Mention items
 outside the scope only when the user asks.
 
-Then the `This session:` line, if any, as the step the user takes.
+Then the session's name:
+
+- A `<label>` or `<name>` placeholder: pick a short name for what this conversation is doing
+  (the work, not the tool's name: `release-v0-19`, `fix-auth`; lowercase letters, digits and
+  `-`, up to 20 characters) and show the line with it filled in.
+- A Sunstack name that no longer fits this conversation's work (a session named `review` that
+  now fixes the login): suggest a new one, `sunstack name <new label>` (for an agent session,
+  its task label). Keep the name when the work is a follow-up of the same task. Only you can
+  judge the fit; the CLI never does.
+- `sunstack name` for this session runs on the user's yes, like any offered item. It titles
+  the pane `<project>/<label>` (the project or folder name in front), but this session is busy
+  running it, so its Claude Code or Codex title stays: say that the user then runs
+  `/rename <project>/<label>` as `sunstack name` prints it, which the next `sunstack next` shows
+  too. Never tell the user the titles will match without it.
+- In Codex, the sandbox blocks tmux: run `sunstack next` and `sunstack name` outside the
+  sandbox (with escalated permissions), or the session's pane cannot be found. A
+  `This session:` line about the sandbox means exactly that.
 
 ## 3. Offer the first item
 

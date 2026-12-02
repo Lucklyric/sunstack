@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -135,5 +136,16 @@ func TestPaneWaits(t *testing.T) {
 	quoted := "• It asked: Do you want to proceed?\n  1. Yes\n\n› \n\n  test-model high · ~/x\n"
 	if paneWaits("codex", quoted) {
 		t.Fatal("quoted prompt above the input box counted as waiting")
+	}
+	// Claude mid-turn: a reply quoting a menu above the input box is not a
+	// block (follow, v0.19.17); a permission prompt in place of the box is.
+	rule := strings.Repeat("─", 40)
+	busy := "⏺ The menu offered:\n  1. Yes\n  2. No\n  Do you want to proceed?\n\n✻ Working… (esc to interrupt)\n" + rule + "\n❯ \n" + rule + "\n  ? for shortcuts\n"
+	if paneWaits("claude", busy) {
+		t.Fatal("a quoted menu above Claude's input box counted as waiting")
+	}
+	perm := "⏺ Bash(rm -rf build)\n" + rule + "\n Bash command\n   rm -rf build\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n"
+	if !paneWaits("claude", perm) {
+		t.Fatal("Claude's permission prompt not seen")
 	}
 }

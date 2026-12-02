@@ -956,7 +956,8 @@ func follow(tr *transcript, socket, pane string, timeout time.Duration) error {
 			return exitedErr(pane, tr.tool)
 		}
 		if time.Since(tr.at) > driveQuiet {
-			if screen := paneScreen(socket, pane); screen != "" && !ReadyForInput(tr.tool, screen) && (hasDialog(screen) || hasMenu(screen)) {
+			// Only the prompt area counts: a reply quoting a menu is not one.
+			if screen := paneScreen(socket, pane); screen != "" && paneWaits(tr.tool, screen) {
 				e := fail(ExitWait, "blocked", "the session in pane %s waits at a menu or an approval prompt; answer it there", pane)
 				e.Stdout = maskTokens(strings.Join(screenTail(screen, 15), "\n")) + "\n"
 				return e

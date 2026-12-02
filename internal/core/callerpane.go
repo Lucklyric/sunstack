@@ -23,6 +23,10 @@ var CodexCaller = sync.OnceValue(func() TmuxPlace {
 	return TmuxPlace{pane, socket, server}
 })
 
+// CodexSandboxed reports whether this command runs inside Codex's sandbox,
+// which blocks the tmux socket and ps: there it cannot find its own pane.
+func CodexSandboxed() bool { return os.Getenv("CODEX_SANDBOX") != "" }
+
 // selfPane is the pane this command runs in, so a session never closes
 // its own pane.
 func selfPane() string {
@@ -62,4 +66,33 @@ func CallerPane() (pane, socket, server string) {
 		pid, _ = strconv.Atoi(f[0])
 	}
 	return "", "", ""
+}
+
+// PaneOfSession finds the one tmux pane that runs the Claude Code session or
+// Codex thread id, from the host scan. Codex runs a command in its
+// app-server daemon, away from the pane's terminal, so CallerPane cannot
+// find it there; the scan pairs the thread with its pane instead. It
+// returns nothing unless exactly one pane runs id: a wrong pane is worse
+// than none.
+func PaneOfSession(id string) (pane, socket string) {
+	if !IsSessionID(id) || CodexSandboxed() {
+		return "", ""
+	}
+	sessions, err := ScanSessions()
+	if err != nil {
+		return "", ""
+	}
+	for _, s := range sessions {
+		if s.SessionID != id || s.Pane == "" {
+			continue
+		}
+		if pane != "" || len(s.Dup) > 1 {
+			return "", ""
+		}
+		pane, socket = s.Pane, s.socket
+	}
+	if socket == "" && pane != "" {
+		socket, _ = DefaultSocket()
+	}
+	return pane, socket
 }

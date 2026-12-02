@@ -136,10 +136,9 @@ func (p *Project) Tasks() []*TaskInfo {
 				t.Goal = strings.TrimSpace(l) // its first line stands in for the Goal
 				break
 			}
-			if strings.HasPrefix(strings.ToLower(l), "goal:") {
-				t.Goal = strings.TrimSpace(l)
-				break
-			}
+		}
+		if m.Type != "question" {
+			t.Goal = BriefGoal(m.Body)
 		}
 		ownSender := p.HasAgent(m.From)
 		t.Open = len(t.Replies) == 0 && (ownSender || m.State != "acked")

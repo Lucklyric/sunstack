@@ -32,11 +32,10 @@ func TestNextSuggestsRename(t *testing.T) {
 		expect(t, r, 0, "next")
 		return r.out
 	}
-	// No Sunstack name yet: no item, even with a transcript.
+	// No Sunstack name and not in tmux (v0.19.17): a session with no title is
+	// asked to take one.
 	claudeTitle176(t, env, sid, `{"type":"user","message":{"role":"user","content":"hello"}}`)
-	if out := next(); strings.Contains(out, "/rename") {
-		t.Fatalf("a session with no Sunstack name got a rename item: %s", out)
-	}
+	requireContains(t, next(), "this session has no title", "/rename <name>")
 	expect(t, sh(t, p, cenv, "as", "reviewer", "--task", "web"), 0, "claim")
 
 	// Never renamed: the item.

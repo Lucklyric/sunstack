@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
@@ -93,7 +94,9 @@ Boards:
                                                   Inside a session: its own items first, then its team's. --team
                                                   (or --root): the whole team, as outside a session. Outside a team:
                                                   this session's inbox and open tasks only. --host adds this host's
-                                                  own items (install, issue log, updates, mail held on the hub)
+                                                  own items (install, issue log, updates, mail held on the hub).
+                                                  A last "This session:" line names the session: sunstack name <label>
+                                                  when Sunstack has no name for it, /rename when its CLI title differs
   sunstack pickup [--root DIR]                where this folder's work stands, with or without a team: the last
                                                   wrap note, git in this folder and its submodules (commits since the
                                                   note, uncommitted files), the team's Now and Done entries, next, and this
@@ -1854,7 +1857,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if len(a.pos) < 1 {
 			return missing("the new name (or a session, then the new name)")
 		}
-		o := core.NameOptions{Name: a.pos[len(a.pos)-1], Title: a.flags["title"], Pane: tmuxPane(), Socket: tmuxSocket()}
+		pane, socket := callerPlace()
+		o := core.NameOptions{Name: a.pos[len(a.pos)-1], Title: a.flags["title"], Pane: pane, Socket: socket}
 		_, o.Session = detectTool()
 		if len(a.pos) == 2 {
 			o.Target = a.pos[0]
@@ -3138,15 +3142,29 @@ func paneTitle() string {
 // a hard one-second bound so a stalled tmux never holds anything up.
 func paneLabel() string { return paneOption("@sunstack_label") }
 
+// callerPlace is this session's pane and tmux socket. A Codex command runs
+// away from its pane's terminal, so when the tmux variables and the parent
+// processes do not tell, the host scan's pairing of the thread with its
+// pane does (v0.19.17).
+var callerPlace = sync.OnceValues(func() (pane, socket string) {
+	if pane = tmuxPane(); pane != "" {
+		return pane, tmuxSocket()
+	}
+	if tool, sid := detectTool(); tool == "codex" {
+		return core.PaneOfSession(sid)
+	}
+	return "", ""
+})
+
 // paneOption reads one of this pane's options under the same bound.
 func paneOption(option string) string {
-	pane := tmuxPane()
+	pane, socket := callerPlace()
 	if pane == "" {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "tmux", core.TmuxArgs(tmuxSocket(), "show-options", "-p", "-v", "-t", pane, option)...)
+	cmd := exec.CommandContext(ctx, "tmux", core.TmuxArgs(socket, "show-options", "-p", "-v", "-t", pane, option)...)
 	cmd.WaitDelay = 200 * time.Millisecond // never wait on a stalled tmux's pipes
 	if out, err := cmd.Output(); err == nil {
 		return strings.TrimSpace(string(out))
@@ -3167,11 +3185,54 @@ func renameIssue(p *core.Project) (core.Issue, bool) {
 	if name == "" {
 		name = paneTitle()
 	}
+	if name == "" {
+		return nameIssue(tool, sid)
+	}
 	text, do, ok := renameStep(tool, sid, name)
 	if !ok {
 		return core.Issue{}, false
 	}
 	return core.Issue{Kind: "yours", Owner: "user", Text: text, Do: do}, true
+}
+
+// nameIssue suggests a name for a Claude Code or Codex session Sunstack has
+// no name for. In tmux that is sunstack name, with the CLI title when it is
+// a free label, else a <label> for the next skill to pick from the session's
+// work. Outside tmux Sunstack cannot keep a name, so only a session with no
+// title is asked to take one with /rename.
+func nameIssue(tool, sid string) (core.Issue, bool) {
+	if tool == "" {
+		return core.Issue{}, false
+	}
+	title, known := core.SessionTitle(tool, sid)
+	pane, socket := callerPlace()
+	// In Codex's sandbox the pane cannot be seen. A thread with a title is
+	// left alone (it cannot be checked, and asking on every next costs an
+	// approval); one with none is told how to check.
+	if pane == "" && tool == "codex" && core.CodexSandboxed() {
+		if title != "" {
+			return core.Issue{}, false
+		}
+		return core.Issue{Kind: "yours", Owner: "user", Text: "the Codex sandbox hides this session's tmux pane, so its name is not checked", Do: "run sunstack next outside the sandbox (with escalated permissions)"}, true
+	}
+	if pane == "" {
+		if !known || title != "" {
+			return core.Issue{}, false
+		}
+		return core.Issue{Kind: "yours", Owner: "user", Text: "this session has no title", Do: "/rename <name>"}, true
+	}
+	if paneOption("@sunstack") != "" {
+		return core.Issue{}, false // an agent's pane, named in its own team
+	}
+	label := "<label>"
+	if core.ValidLabel(title) && core.LabelFree(socket, pane, title) {
+		label = title
+	}
+	text := "this session has no Sunstack name"
+	if title != "" {
+		text += fmt.Sprintf(" (titled %q)", title)
+	}
+	return core.Issue{Kind: "yours", Owner: "user", Text: text, Do: "sunstack name " + label}, true
 }
 
 // renameStep says how the user renames the CLI session sid to name, when
