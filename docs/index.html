@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sunstack docs</title>
-<meta name="description" content="Sunstack 0.19.17: the agent-team layer for Claude Code and Codex. Commands, skills and how it works.">
+<meta name="description" content="Sunstack 0.19.18: the agent-team layer for Claude Code and Codex. Commands, skills and how it works.">
 <style>
 :root {
   --bg: #fbfaf7; --panel: #ffffff; --ink: #1d1b16; --muted: #6b665c; --line: #e6e1d6;
@@ -80,7 +80,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
 <body>
 <header>
   <a class="brand" href="#top"><span class="sun"></span>Sunstack <span class="full">docs</span></a>
-  <span class="ver">v0.19.17</span>
+  <span class="ver">v0.19.18</span>
   <span class="spacer"></span>
   <input id="q" type="search" placeholder="Search commands and skills  ( / )" autocomplete="off">
 </header>
@@ -126,7 +126,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
 </nav>
 <main>
   <h1>Sunstack</h1>
-  <p class="lede">The agent-team layer for Claude Code and Codex. Version 0.19.17.</p>
+  <p class="lede">The agent-team layer for Claude Code and Codex. Version 0.19.18.</p>
   <section id="overview" class="prose"><p>Sunstack is a plugin for Claude Code and Codex that manages the agent layer of a project. It lets you hire a team of role agents (builder, reviewer, and others), give the team and each agent project-level constraints called pillars, and align everyone, you included, on dated objectives and key results. Each agent keeps a board of what it is doing and a persistent context of what it has learned.</p>
 <blockquote>
 <p><strong>Status:</strong> early. Team, identity, boards, self-improvement, messaging and the dashboard work.</p>
@@ -235,7 +235,7 @@ go build -o dist/sunstack ./cmd/sunstack
     <div class="cmd" id="c-board" data-text="sunstack board [id] objectives, key results by objective, directives, and what needs attention (stale, overdue, blocked, not aligned)"><pre>sunstack board [id]</pre><p>objectives, key results by objective, directives, and what needs attention (stale, overdue, blocked, not aligned)</p></div>
     <div class="cmd" id="c-direct" data-text="sunstack direct &#34;&lt;text&gt;&#34; [--to id,title,...] add a dated directive from the user to board.md (default: all)"><pre>sunstack direct &#34;&lt;text&gt;&#34; [--to ID,TITLE,...]</pre><p>add a dated directive from the user to BOARD.md (default: all)</p></div>
     <div class="cmd" id="c-answer" data-text="sunstack answer &lt;id&gt; q&lt;n&gt; &#34;&lt;answer&gt;&#34; answer an agent&#39;s ask (its board&#39;s asks); the agent records it"><pre>sunstack answer &lt;id&gt; Q&lt;n&gt; &#34;&lt;answer&gt;&#34;</pre><p>answer an agent&#39;s ask (its board&#39;s Asks); the agent records it</p></div>
-    <div class="cmd" id="c-next" data-text="sunstack next [--team] [--host] [--all] [--json] [--root dir] what to do now, ranked: broken, waiting on you, blocked, drift, then this session&#39;s own next step; each with the command to run. inside a session: its own items first, then its team&#39;s. --team (or --root): the whole team, as outside a session. outside a team: this session&#39;s inbox and open tasks only. --host adds this host&#39;s own items (install, issue log, updates, mail held on the hub). a last &#34;this session:&#34; line names the session: sunstack name &lt;label&gt; when sunstack has no name for it, /rename when its cli title differs"><pre>sunstack next [--team] [--host] [--all] [--json] [--root DIR]</pre><p>what to do now, ranked: broken, waiting on you, blocked, drift, then this session&#39;s own next step; each with the command to run. Inside a session: its own items first, then its team&#39;s. --team (or --root): the whole team, as outside a session. Outside a team: this session&#39;s inbox and open tasks only. --host adds this host&#39;s own items (install, issue log, updates, mail held on the hub). A last &#34;This session:&#34; line names the session: sunstack name &lt;label&gt; when Sunstack has no name for it, /rename when its CLI title differs</p></div>
+    <div class="cmd" id="c-next" data-text="sunstack next [--team] [--host] [--all] [--json] [--root dir] what to do now, ranked: broken, waiting on you, blocked, drift, then this session&#39;s own next step; each with the command to run. inside a session: its own items first, then its team&#39;s. --team (or --root): the whole team, as outside a session. outside a team: this session&#39;s inbox and open tasks only. --host adds this host&#39;s own items (install, issue log, updates, mail held on the hub). a last &#34;this session:&#34; line names the session: sunstack name &lt;label&gt; when sunstack has no name for it, /rename when its cli title differs, else its name, for the next skill to check against the work"><pre>sunstack next [--team] [--host] [--all] [--json] [--root DIR]</pre><p>what to do now, ranked: broken, waiting on you, blocked, drift, then this session&#39;s own next step; each with the command to run. Inside a session: its own items first, then its team&#39;s. --team (or --root): the whole team, as outside a session. Outside a team: this session&#39;s inbox and open tasks only. --host adds this host&#39;s own items (install, issue log, updates, mail held on the hub). A last &#34;This session:&#34; line names the session: sunstack name &lt;label&gt; when Sunstack has no name for it, /rename when its CLI title differs, else its name, for the next skill to check against the work</p></div>
     <div class="cmd" id="c-pickup" data-text="sunstack pickup [--root dir] where this folder&#39;s work stands, with or without a team: the last wrap note, git in this folder and its submodules (commits since the note, uncommitted files), the team&#39;s now and done entries, next, and this session&#39;s messages"><pre>sunstack pickup [--root DIR]</pre><p>where this folder&#39;s work stands, with or without a team: the last wrap note, git in this folder and its submodules (commits since the note, uncommitted files), the team&#39;s Now and Done entries, next, and this session&#39;s messages</p></div>
     <div class="cmd" id="c-pickup-2" data-text="sunstack pickup --save &lt;file&gt; store &lt;file&gt; as this session&#39;s wrap note for this folder (~/.sunstack/wrap/), stamped with the time and each repo&#39;s commit"><pre>sunstack pickup --save &lt;file&gt;</pre><p>store &lt;file&gt; as this session&#39;s wrap note for this folder (~/.sunstack/wrap/), stamped with the time and each repo&#39;s commit</p></div>
     <div class="cmd" id="c-tasks" data-text="sunstack tasks [--all] [--from id] [--type task|question] [--root dir] open tasks and questions (open until a done reply), with replies"><pre>sunstack tasks [--all] [--from ID] [--type task|question] [--root DIR]</pre><p>open tasks and questions (open until a done reply), with replies</p></div>
@@ -1536,6 +1536,8 @@ cannot rename the session yourself.</li>
 <li>It has no Sunstack name, in tmux: <code>do: sunstack name &lt;label&gt;</code>, with the CLI title as the
 label when it can be one, else <code>&lt;label&gt;</code> for you to pick (step 2).</li>
 <li>It has no name anywhere, outside tmux: <code>do: /rename &lt;name&gt;</code>, with the name for you to pick.</li>
+<li>Nothing to do: the line has no <code>do:</code> and only names the session (<code>named &lt;name&gt; (the CLI title matches)</code>, or <code>titled &quot;&lt;title&gt;&quot;</code> outside tmux or in the Codex sandbox). Step 2 still
+checks that name.</li>
 </ul>
 <h2>2. Report</h2>
 <p>Lead with this conversation. In one line, name the next step for what this conversation is
@@ -1549,13 +1551,25 @@ same agent into one line. Say what the user gains by doing the first one. Mentio
 outside the scope only when the user asks.</p>
 <p>Then the session's name:</p>
 <ul>
-<li>A <code>&lt;label&gt;</code> or <code>&lt;name&gt;</code> placeholder: pick a short name for what this conversation is doing
-(the work, not the tool's name: <code>release-v0-19</code>, <code>fix-auth</code>; lowercase letters, digits and
-<code>-</code>, up to 20 characters) and show the line with it filled in.</li>
-<li>A Sunstack name that no longer fits this conversation's work (a session named <code>review</code> that
-now fixes the login): suggest a new one, <code>sunstack name &lt;new label&gt;</code> (for an agent session,
-its task label). Keep the name when the work is a follow-up of the same task. Only you can
-judge the fit; the CLI never does.</li>
+<li><strong>The naming standard</strong>: a short label for the work, not the tool (<code>release-v0-19</code>,
+<code>fix-auth</code>): lowercase letters, digits and <code>-</code>, up to 20 characters. The CLI title is
+<code>&lt;project&gt;/&lt;label&gt;</code>; an agent session's is <code>&lt;project&gt;/&lt;id&gt;:&lt;task label&gt;</code>.</li>
+<li>A <code>&lt;label&gt;</code> or <code>&lt;name&gt;</code> placeholder: pick a name by the standard for what this conversation
+is doing and show the line with it filled in.</li>
+<li>Every other name the line shows, check against the standard and against what the last few
+turns of this conversation work on (not how it started). Suggest a new name when:
+<ul>
+<li>it breaks the standard: a tool or filler word (<code>claude</code>, <code>codex</code>, <code>worker</code>, <code>session</code>,
+<code>test</code>, <code>tmp</code>, <code>new</code>, a bare number or <code>&lt;word&gt;-2</code>), a sentence or an auto-generated title,
+or a label that says nothing about the work;</li>
+<li>it no longer fits: the work moved on (a session named <code>review</code> that now fixes the login).
+Keep it when the new work follows on from the same task.</li>
+</ul>
+</li>
+<li>How the new name is set: in tmux, <code>sunstack name &lt;new label&gt;</code> (for an agent session, its task
+label), then <code>/rename</code> as below. Outside tmux, only the user's <code>/rename &lt;new name&gt;</code>.</li>
+<li>Offer one rename per conversation: if the user declines it, do not suggest it again until the
+work changes. Only you judge the standard and the fit; the CLI never does.</li>
 <li><code>sunstack name</code> for this session runs on the user's yes, like any offered item. It titles
 the pane <code>&lt;project&gt;/&lt;label&gt;</code> (the project or folder name in front), but this session is busy
 running it, so its Claude Code or Codex title stays: say that the user then runs
@@ -2572,7 +2586,7 @@ After it, run <code>sunstack pickup</code> (or the pickup skill).&quot;</p>
   
   </div>
   <p id="none" class="empty hidden">Nothing matches.</p>
-  <footer>Generated from the Sunstack 0.19.17 sources: the CLI's help, each skill's SKILL.md and the README. Releases: <a href="https://github.com/Lucklyric/sunstack/releases">GitHub</a>.</footer>
+  <footer>Generated from the Sunstack 0.19.18 sources: the CLI's help, each skill's SKILL.md and the README. Releases: <a href="https://github.com/Lucklyric/sunstack/releases">GitHub</a>.</footer>
 </main>
 </div>
 <script>

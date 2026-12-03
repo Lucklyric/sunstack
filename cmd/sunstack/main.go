@@ -96,7 +96,8 @@ Boards:
                                                   this session's inbox and open tasks only. --host adds this host's
                                                   own items (install, issue log, updates, mail held on the hub).
                                                   A last "This session:" line names the session: sunstack name <label>
-                                                  when Sunstack has no name for it, /rename when its CLI title differs
+                                                  when Sunstack has no name for it, /rename when its CLI title differs,
+                                                  else its name, for the next skill to check against the work
   sunstack pickup [--root DIR]                where this folder's work stands, with or without a team: the last
                                                   wrap note, git in this folder and its submodules (commits since the
                                                   note, uncommitted files), the team's Now and Done entries, next, and this
@@ -2300,6 +2301,9 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 			for _, d := range setup.UpdateClaudeDirs(out) {
 				failed = append(failed, "claude plugin in "+d)
 			}
+			for _, n := range setup.UpdateLaunchers(out, "claude") {
+				failed = append(failed, "claude plugin through launcher "+n)
+			}
 			if setup.HasClaudeRules() {
 				fmt.Fprintf(out, "Claude Code already has the sunstack permission rules\n")
 			} else if yes || setup.Confirm(stdin, out, fmt.Sprintf("Update %s: allow %q (no prompt before each call), and ask before sunstack amend, hire, rename, fire, kill, direct, answer and halt (you approve every rule change and every new or deleted agent)?", setup.ClaudeSettingsPath(), setup.AllowRule), false) {
@@ -2314,6 +2318,9 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 		}
 		if t.Codex {
 			step("codex plugin", setup.InstallCodex(out))
+			for _, n := range setup.UpdateLaunchers(out, "codex") {
+				failed = append(failed, "codex plugin through launcher "+n)
+			}
 			err := setup.SetCodexRules(true)
 			step("codex rule", err)
 			if err == nil {
@@ -2355,6 +2362,9 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 			for _, d := range setup.UpdateClaudeDirs(out) {
 				failed = append(failed, "claude plugin in "+d)
 			}
+			for _, n := range setup.UpdateLaunchers(out, "claude") {
+				failed = append(failed, "claude plugin through launcher "+n)
+			}
 			// The user allowed sunstack before; add any ask rules a newer version needs.
 			if setup.HasAllowRule() && !setup.HasClaudeRules() {
 				_, err := setup.SetClaudeRules(true)
@@ -2366,6 +2376,9 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 		}
 		if t.Codex {
 			step("codex plugin", setup.UpdateCodex(out))
+			for _, n := range setup.UpdateLaunchers(out, "codex") {
+				failed = append(failed, "codex plugin through launcher "+n)
+			}
 			if setup.CodexRulesState() == "outdated" {
 				step("codex rule", setup.SetCodexRules(true))
 			}
@@ -2638,7 +2651,10 @@ func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 		fmt.Fprint(stdout, core.NextText(items, max, all))
 	}
 	if renameOK {
-		fmt.Fprintf(stdout, "This session: %s\n   do: %s\n", rename.Text, rename.Do)
+		fmt.Fprintf(stdout, "This session: %s\n", rename.Text)
+		if rename.Do != "" {
+			fmt.Fprintf(stdout, "   do: %s\n", rename.Do)
+		}
 	}
 	return nil
 }
@@ -3203,6 +3219,11 @@ func renameIssue(p *core.Project) (core.Issue, bool) {
 	}
 	text, do, ok := renameStep(tool, sid, name)
 	if !ok {
+		// Nothing to do, but the next skill still checks that the name
+		// fits the work and the naming standard, so it is shown.
+		if title, known := core.SessionTitle(tool, sid); known && title == name {
+			return core.Issue{Kind: "info", Owner: "user", Text: "named " + name + " (the CLI title matches)"}, true
+		}
 		return core.Issue{}, false
 	}
 	return core.Issue{Kind: "yours", Owner: "user", Text: text, Do: do}, true
@@ -3224,13 +3245,18 @@ func nameIssue(tool, sid string) (core.Issue, bool) {
 	// approval); one with none is told how to check.
 	if pane == "" && tool == "codex" && core.CodexSandboxed() {
 		if title != "" {
-			return core.Issue{}, false
+			return core.Issue{Kind: "info", Owner: "user", Text: fmt.Sprintf("titled %q (the Codex sandbox hides its pane)", title)}, true
 		}
 		return core.Issue{Kind: "yours", Owner: "user", Text: "the Codex sandbox hides this session's tmux pane, so its name is not checked", Do: "run sunstack next outside the sandbox (with escalated permissions)"}, true
 	}
 	if pane == "" {
-		if !known || title != "" {
+		if !known {
 			return core.Issue{}, false
+		}
+		if title != "" {
+			// Outside tmux only the CLI title names it; the next skill
+			// checks it against the work and the naming standard.
+			return core.Issue{Kind: "info", Owner: "user", Text: fmt.Sprintf("titled %q (outside tmux, so only the CLI title names it)", title)}, true
 		}
 		return core.Issue{Kind: "yours", Owner: "user", Text: "this session has no title", Do: "/rename <name>"}, true
 	}

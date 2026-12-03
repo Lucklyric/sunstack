@@ -93,6 +93,9 @@ After the list, a `This session:` line may name a step for this session's name:
 - It has no Sunstack name, in tmux: `do: sunstack name <label>`, with the CLI title as the
   label when it can be one, else `<label>` for you to pick (step 2).
 - It has no name anywhere, outside tmux: `do: /rename <name>`, with the name for you to pick.
+- Nothing to do: the line has no `do:` and only names the session (`named <name> (the CLI
+  title matches)`, or `titled "<title>"` outside tmux or in the Codex sandbox). Step 2 still
+  checks that name.
 
 ## 2. Report
 
@@ -109,13 +112,22 @@ outside the scope only when the user asks.
 
 Then the session's name:
 
-- A `<label>` or `<name>` placeholder: pick a short name for what this conversation is doing
-  (the work, not the tool's name: `release-v0-19`, `fix-auth`; lowercase letters, digits and
-  `-`, up to 20 characters) and show the line with it filled in.
-- A Sunstack name that no longer fits this conversation's work (a session named `review` that
-  now fixes the login): suggest a new one, `sunstack name <new label>` (for an agent session,
-  its task label). Keep the name when the work is a follow-up of the same task. Only you can
-  judge the fit; the CLI never does.
+- **The naming standard**: a short label for the work, not the tool (`release-v0-19`,
+  `fix-auth`): lowercase letters, digits and `-`, up to 20 characters. The CLI title is
+  `<project>/<label>`; an agent session's is `<project>/<id>:<task label>`.
+- A `<label>` or `<name>` placeholder: pick a name by the standard for what this conversation
+  is doing and show the line with it filled in.
+- Every other name the line shows, check against the standard and against what the last few
+  turns of this conversation work on (not how it started). Suggest a new name when:
+  - it breaks the standard: a tool or filler word (`claude`, `codex`, `worker`, `session`,
+    `test`, `tmp`, `new`, a bare number or `<word>-2`), a sentence or an auto-generated title,
+    or a label that says nothing about the work;
+  - it no longer fits: the work moved on (a session named `review` that now fixes the login).
+    Keep it when the new work follows on from the same task.
+- How the new name is set: in tmux, `sunstack name <new label>` (for an agent session, its task
+  label), then `/rename` as below. Outside tmux, only the user's `/rename <new name>`.
+- Offer one rename per conversation: if the user declines it, do not suggest it again until the
+  work changes. Only you judge the standard and the fit; the CLI never does.
 - `sunstack name` for this session runs on the user's yes, like any offered item. It titles
   the pane `<project>/<label>` (the project or folder name in front), but this session is busy
   running it, so its Claude Code or Codex title stays: say that the user then runs
