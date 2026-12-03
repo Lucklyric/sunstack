@@ -664,6 +664,7 @@ func interactive(tool string, args []string) {
 				panic(err)
 			}
 			draft = nil
+		case '\x05': // ctrl-e: to the end of the line, where the cursor is
 		case '\x7f', '\b':
 			if len(draft) > 0 {
 				draft = draft[:len(draft)-1]

@@ -18,7 +18,7 @@ type target struct {
 	path    string // absolute file path
 	rel     string // how it is named in output and events
 	owner   string // agent ID, or TeamID
-	amended bool   // pillars or AGENT.md: user-approved, via amend
+	amended bool   // pillars or role.md: user-approved, via amend
 }
 
 var archiveRe = regexp.MustCompile(`^archive/\d{4}-\d{2}\.md$`)
@@ -26,7 +26,7 @@ var archiveRe = regexp.MustCompile(`^archive/\d{4}-\d{2}\.md$`)
 // resolveTarget accepts:
 //
 //	<id> context.md | board.md | threads/<topic>.md | archive/<YYYY-MM>.md   agent experience (commit)
-//	<id> pillars.md | AGENT.md                                               agent rules (amend)
+//	<id> pillars.md | role.md                                               agent rules (amend)
 //	TeamID PILLARS.md | BOARD.md                                             team rules and objectives (amend)
 func (p *Project) resolveTarget(id, rel string) (*target, error) {
 	if id == TeamID {
@@ -53,7 +53,7 @@ func (p *Project) resolveTarget(id, rel string) (*target, error) {
 			return nil, fail(ExitUsage, "usage", "invalid thread topic: %s", topic)
 		}
 	default:
-		return nil, fail(ExitUsage, "usage", "target must be context.md, board.md, threads/<topic>.md, archive/<YYYY-MM>.md, pillars.md or AGENT.md, got: %s", rel)
+		return nil, fail(ExitUsage, "usage", "target must be context.md, board.md, threads/<topic>.md, archive/<YYYY-MM>.md, pillars.md or role.md, got: %s", rel)
 	}
 	if !p.HasAgent(id) {
 		return nil, fail(ExitFail, "not_found", "no agent %s", id)
@@ -78,7 +78,7 @@ func snapshotText(sum, candDir string, content []byte) string {
 
 // Snapshot reads the target once and returns its content with the checksum of
 // exactly those bytes (design §8.1). Experience targets need the claim token;
-// rule targets (pillars, AGENT.md, team pillars) are readable by anyone.
+// rule targets (pillars, role.md, team pillars) are readable by anyone.
 func (p *Project) Snapshot(id, rel, token string) (string, error) {
 	t, err := p.resolveTarget(id, rel)
 	if err != nil {
@@ -259,7 +259,7 @@ type AmendOptions struct {
 
 var titleRe = regexp.MustCompile(`(?m)^title:\s*(\S+)\s*$`)
 
-// Amend writes a user-approved change to pillars or AGENT.md (design §6, the
+// Amend writes a user-approved change to pillars or role.md (design §6, the
 // self-improvement loop). Approval happens before the call: the skill asks, and the
 // CLI's own permission rules make both Claude Code and Codex prompt for it.
 func (p *Project) Amend(o AmendOptions) error {

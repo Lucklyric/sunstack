@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -350,7 +351,7 @@ func setStatus(id, status string, r *Mail) error {
 func reply(req *Mail, to *Pin, kind string, res any, err error) {
 	c := Control{}
 	if err != nil {
-		c.Error = err.Error()
+		c.Error = replyText(err.Error())
 	} else if res != nil {
 		c.Result, _ = json.Marshal(res)
 	}
@@ -364,6 +365,16 @@ func reply(req *Mail, to *Pin, kind string, res any, err error) {
 		return
 	}
 	_ = setStatus(req.ID, "done", &s.Mail)
+}
+
+// replyPathRe matches a local path in an error: absolute, or from ~.
+var replyPathRe = regexp.MustCompile(`(?:~|/)[^\s"'(),;]*/([^\s"'(),;/]+)`)
+
+// replyText is an error as it goes to the asking host: each local path is
+// cut to its last part (…/name), so a failure tells what failed without
+// showing this host's folders.
+func replyText(s string) string {
+	return replyPathRe.ReplaceAllString(s, "…/$1")
 }
 
 // requeue sends a recorded reply again.

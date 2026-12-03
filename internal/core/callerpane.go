@@ -82,6 +82,12 @@ func PaneOfSession(id string) (pane, socket string) {
 	if err != nil {
 		return "", ""
 	}
+	return paneFor(sessions, id)
+}
+
+// paneFor picks the one pane in sessions that runs id; none when no pane
+// or more than one does.
+func paneFor(sessions []*HostSession, id string) (pane, socket string) {
 	for _, s := range sessions {
 		if s.SessionID != id || s.Pane == "" {
 			continue

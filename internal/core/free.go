@@ -105,10 +105,8 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	if o.Model != "" && !modelRe.MatchString(o.Model) {
 		return nil, fail(ExitUsage, "usage", "invalid --model %q: a model name or alias, like sonnet or gpt-5", o.Model)
 	}
-	switch o.Effort {
-	case "", "low", "medium", "high", "xhigh", "max":
-	default:
-		return nil, fail(ExitUsage, "usage", "--effort is low, medium, high, xhigh or max")
+	if !validEffort(o.Tool, o.Effort) {
+		return nil, fail(ExitUsage, "usage", "--effort is low, medium, high, xhigh or max (Codex also takes the other levels its models list, such as ultra)")
 	}
 	if !noteOK(o.Note) || strings.HasPrefix(o.Note, "-") {
 		return nil, fail(ExitUsage, "usage", "keep single quotes, line breaks and other control characters out of the note, and do not start it with -")
@@ -414,6 +412,19 @@ func accessFlags(tool, access string) string {
 var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}$`)
 
 // modelFlags are the CLI options for a session's model and reasoning effort.
+// validEffort checks --effort. Claude Code takes a fixed set; Codex
+// models list their own levels (ultra on some), so for Codex any one
+// lowercase word passes and Codex itself checks it.
+func validEffort(tool, effort string) bool {
+	switch effort {
+	case "", "low", "medium", "high", "xhigh", "max":
+		return true
+	}
+	return tool == "codex" && effortWordRe.MatchString(effort)
+}
+
+var effortWordRe = regexp.MustCompile(`^[a-z]{2,12}$`)
+
 func modelFlags(tool, model, effort string) string {
 	out := ""
 	if tool == "codex" {

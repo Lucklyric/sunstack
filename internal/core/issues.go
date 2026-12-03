@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -283,3 +284,43 @@ func TriageCheck(now time.Time) (Check, bool) {
 	return Check{Level: "warn", Area: "issues", Msg: fmt.Sprintf("%d issue log entries since %s not triaged", n, since.Format("2006-01-02")),
 		Fix: "the issues skill (/sunstack:issues, $sunstack:issues)"}, true
 }
+
+var (
+	issueHexRe  = regexp.MustCompile(`\b[0-9a-fA-F]{16,}\b`)
+	issuePathRe = regexp.MustCompile(`\S*[/\\]\S*`)
+)
+
+// IssueText is an error message fit for the issue log: every word the user
+// typed (args) replaced, except option names, tokens masked, any word with a
+// path in it replaced, one line, at most 160 characters. The log keeps no
+// argument (§26.1); what is left is the kind of mistake, which is what
+// triage needs.
+func IssueText(msg string, args []string) string {
+	typed := map[string]bool{}
+	for _, a := range args {
+		for _, w := range strings.Fields(a) {
+			if len(w) > 1 && !optionRe.MatchString(w) {
+				typed[w] = true
+			}
+		}
+	}
+	words := strings.Fields(maskTokens(msg))
+	for i, w := range words {
+		bare := strings.Trim(w, `"'()[],;:.`)
+		switch {
+		case typed[bare] || typed[w]:
+			words[i] = strings.Replace(w, bare, "<arg>", 1)
+		case issuePathRe.MatchString(w):
+			words[i] = "<path>"
+		case issueHexRe.MatchString(w):
+			words[i] = issueHexRe.ReplaceAllString(w, "****")
+		}
+	}
+	s := strings.Join(words, " ")
+	if r := []rune(s); len(r) > 160 {
+		s = string(r[:160])
+	}
+	return s
+}
+
+var optionRe = regexp.MustCompile(`^--?[a-z][a-z-]*$`)

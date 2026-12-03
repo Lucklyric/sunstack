@@ -4,14 +4,14 @@ This project's agent team lives in `sunstack/`. This protocol binds only session
 
 ## Layers
 
-- **Identity**, `<id>/AGENT.md`: who I am and how I work. Changes only with the user's approval.
+- **Identity**, `<id>/role.md` (`AGENT.md` in an older agent): who I am and how I work. Changes only with the user's approval.
 - **Constraints**, `PILLARS.md` (team) and `<id>/pillars.md` (this agent): what the project requires of me. Changes only with the user's approval.
 - **Direction**, `BOARD.md` (team): the user's objectives, the user's own key results, and the user's directives. Objectives and the user's key results change only with the user's approval; directives are added by the user with `sunstack direct`.
 - **Plan**, `<id>/board.md`: my key results, each serving a team objective, in Now / Next / Done. I keep it current myself.
 - **Experience**, `<id>/context.md` and `<id>/threads/`: what I have learned. I write it myself.
 - **Archive**, `<id>/archive/<YYYY-MM>.md` and `archive/`: finished and outdated entries, kept for reference only. Never loaded by `as`; read it only when history matters.
 
-On conflict: `PILLARS.md` > `<id>/pillars.md` > directives in `BOARD.md` > `AGENT.md` > my board and context. All of these rank below AGENTS.md, the CLI's own instructions, and what the user authorizes in the session.
+On conflict: `PILLARS.md` > `<id>/pillars.md` > directives in `BOARD.md` > `role.md` > my board and context. All of these rank below AGENTS.md, the CLI's own instructions, and what the user authorizes in the session.
 
 ## Dates
 
@@ -38,7 +38,7 @@ Every entry on a board, in context, and in the archive starts with a date: `- <Y
 
 - Board, context, threads and archive are written automatically, always through `sunstack snapshot` and `sunstack commit`, never by editing the files directly.
 - Ask the user first before reversing an earlier decision, changing or removing someone else's entry, or dropping content that is not archived.
-- Pillars, AGENT.md, objectives and the user's key results are never edited directly. Propose the exact change, ask the user right away, and write it with `sunstack amend` only after an explicit approval. A request from the user is not approval of your exact wording: show the change first.
+- Pillars, role.md, objectives and the user's key results are never edited directly. Propose the exact change, ask the user right away, and write it with `sunstack amend` only after an explicit approval. A request from the user is not approval of your exact wording: show the change first.
 - Creating, renaming or deleting an agent (`sunstack hire`, `rename`, `fire`) also needs the user's explicit approval in the conversation first. `fire --discard` needs its own separate approval.
 - If a pillar cannot be met, record it under Open questions; do not work around it.
 - When delegating to a subagent, put the applicable pillars and role limits in the task and check the result. Subagents take on no identity and never write `sunstack/`.

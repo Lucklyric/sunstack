@@ -156,7 +156,7 @@ sunstack team
 
 Leave out the task's owner and agents of its role (the same title). Rank the rest: role fit first (`verifier`, then `reviewer` or
 `qa`), then the other CLI from the work's, then idle (`sunstack org --by agent`). When none
-fits, check whether an agent's role could take it with a small `AGENT.md` change (offer that
+fits, check whether an agent's role could take it with a small `role.md` change (offer that
 first, as the hire skill does it); otherwise offer to hire one with the hire skill
 (`sunstack hire verifier <name>`); the hire skill shows the template it will use. When the verifier needs a new session, plan it on the other CLI
 (`--tool codex` or `--tool claude`) if that CLI is installed; if not, say so. A new session
@@ -175,7 +175,7 @@ Run every `git` here from the team root (`git -C "<team root>" ...`), with paths
   it has not aligned with. This one is exact.
 - **Rules and objectives that may be new to it**: with `C` the last commit of its context
   (`git log -1 --format=%h -- sunstack/<verifier>/context.md`), list
-  `git log --oneline C..HEAD -- sunstack/BOARD.md sunstack/PILLARS.md sunstack/<verifier>/pillars.md sunstack/<verifier>/AGENT.md`,
+  `git log --oneline C..HEAD -- sunstack/BOARD.md sunstack/PILLARS.md sunstack/<verifier>/pillars.md sunstack/<verifier>/role.md`,
   plus uncommitted changes to those files (`git status --short -- <files>`).
 - **Code that may have outrun the run map**: for each feature file the task touches in
   `sunstack/verify/<app>/features/`, with `F` its last commit, `git log --oneline F..HEAD -- <the task's files>`

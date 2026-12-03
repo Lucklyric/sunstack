@@ -214,7 +214,7 @@ go build -o dist/sunstack ./cmd/sunstack
     <h3>Agent identity</h3><p class="note">used by the plugin&#39;s skills</p>
     <div class="cmd" id="c-as" data-text="sunstack as &lt;id|title&gt; [--task label] [--join] [--token t] [--takeover --expect claim] [--tool claude|codex] [--root dir] several sessions may work as one agent: --join adds this one; --task (up to 20 characters) names it &lt;id&gt;_&lt;task&gt;"><pre>sunstack as &lt;id|title&gt; [--task LABEL] [--join] [--token T] [--takeover --expect CLAIM] [--tool claude|codex] [--root DIR]</pre><p>several sessions may work as one agent: --join adds this one; --task (up to 20 characters) names it &lt;id&gt;_&lt;task&gt;</p></div>
     <div class="cmd" id="c-snapshot" data-text="sunstack snapshot &lt;id&gt; &lt;context.md|board.md|threads/&lt;topic&gt;.md|archive/&lt;yyyy-mm&gt;.md&gt; --token t [--root dir] "><pre>sunstack snapshot &lt;id&gt; &lt;context.md|board.md|threads/&lt;topic&gt;.md|archive/&lt;YYYY-MM&gt;.md&gt; --token T [--root DIR]</pre></div>
-    <div class="cmd" id="c-snapshot-2" data-text="sunstack snapshot &lt;id&gt; &lt;pillars.md|agent.md&gt; [--root dir] rule files, no token needed"><pre>sunstack snapshot &lt;id&gt; &lt;pillars.md|AGENT.md&gt; [--root DIR]</pre><p>rule files, no token needed</p></div>
+    <div class="cmd" id="c-snapshot-2" data-text="sunstack snapshot &lt;id&gt; &lt;pillars.md|role.md&gt; [--root dir] rule files, no token needed"><pre>sunstack snapshot &lt;id&gt; &lt;pillars.md|role.md&gt; [--root DIR]</pre><p>rule files, no token needed</p></div>
     <div class="cmd" id="c-snapshot-3" data-text="sunstack snapshot --team [board.md] [--root dir] team pillars.md (default) or board.md"><pre>sunstack snapshot --team [BOARD.md] [--root DIR]</pre><p>team PILLARS.md (default) or BOARD.md</p></div>
     <div class="cmd" id="c-commit" data-text="sunstack commit &lt;id&gt; &lt;target&gt; &lt;candidate&gt; &lt;checksum&gt; --token t [--root dir] "><pre>sunstack commit &lt;id&gt; &lt;target&gt; &lt;candidate&gt; &lt;checksum&gt; --token T [--root DIR]</pre></div>
     <div class="cmd" id="c-commit-2" data-text="sunstack commit &lt;id&gt; &lt;target&gt; --delete &lt;checksum&gt; --token t [--root dir] "><pre>sunstack commit &lt;id&gt; &lt;target&gt; --delete &lt;checksum&gt; --token T [--root DIR]</pre></div>
@@ -225,7 +225,7 @@ go build -o dist/sunstack ./cmd/sunstack
   
   <section class="group" id="g-self-improvement-and-objectives">
     <h3>Self-improvement and objectives</h3><p class="note">the user approves every call; both CLIs prompt for it</p>
-    <div class="cmd" id="c-amend" data-text="sunstack amend &lt;id&gt; &lt;pillars.md|agent.md&gt; &lt;candidate&gt; &lt;checksum&gt; --summary &#34;...&#34; [--root dir] "><pre>sunstack amend &lt;id&gt; &lt;pillars.md|AGENT.md&gt; &lt;candidate&gt; &lt;checksum&gt; --summary &#34;...&#34; [--root DIR]</pre></div>
+    <div class="cmd" id="c-amend" data-text="sunstack amend &lt;id&gt; &lt;pillars.md|role.md&gt; &lt;candidate&gt; &lt;checksum&gt; --summary &#34;...&#34; [--root dir] "><pre>sunstack amend &lt;id&gt; &lt;pillars.md|role.md&gt; &lt;candidate&gt; &lt;checksum&gt; --summary &#34;...&#34; [--root DIR]</pre></div>
     <div class="cmd" id="c-amend-2" data-text="sunstack amend --team [board.md] &lt;candidate&gt; &lt;checksum&gt; --summary &#34;...&#34; [--root dir] "><pre>sunstack amend --team [BOARD.md] &lt;candidate&gt; &lt;checksum&gt; --summary &#34;...&#34; [--root DIR]</pre></div>
     
   </section>
@@ -255,7 +255,7 @@ go build -o dist/sunstack ./cmd/sunstack
     <div class="cmd" id="c-ack" data-text="sunstack ack &lt;id&gt; &lt;msg&gt; --token t archive a handled message"><pre>sunstack ack &lt;id&gt; &lt;msg&gt; --token T</pre><p>archive a handled message</p></div>
     <div class="cmd" id="c-check-2" data-text="sunstack check|take|ack --session [&lt;msg&gt;] the same for a session that works as no agent (its host inbox)"><pre>sunstack check|take|ack --session [&lt;msg&gt;]</pre><p>the same for a session that works as no agent (its host inbox)</p></div>
     <div class="cmd" id="c-whoami" data-text="sunstack whoami [--root dir] "><pre>sunstack whoami [--root DIR]</pre></div>
-    <div class="cmd" id="c-spawn" data-text="sunstack spawn &lt;id|title&gt; [--tool claude|codex] [--task label] [--note &#34;...&#34;] [--brief file] [--place team|here|window [--yes]] [--over-cap] [--root dir] start a session as that agent beside this pane (the default), or in a new window when it is too small; window and team only when the user asks for that place (window: always a new window; team: the team&#39;s tmux session ss-&lt;team&gt;-&lt;id&gt;, out of sight, also used outside tmux; from an agent session they need --yes, which says the user asked for it); --brief puts a task in its inbox; refused at max_sessions (sunstack/team, default 6) and while the team is halted; the tool defaults to tool: in agent.md"><pre>sunstack spawn &lt;id|title&gt; [--tool claude|codex] [--task LABEL] [--note &#34;...&#34;] [--brief FILE] [--place team|here|window [--yes]] [--over-cap] [--root DIR]</pre><p>start a session as that agent beside this pane (the default), or in a new window when it is too small; window and team only when the user asks for that place (window: always a new window; team: the team&#39;s tmux session ss-&lt;team&gt;-&lt;id&gt;, out of sight, also used outside tmux; from an agent session they need --yes, which says the user asked for it); --brief puts a task in its inbox; refused at max_sessions (sunstack/TEAM, default 6) and while the team is halted; the tool defaults to tool: in AGENT.md</p></div>
+    <div class="cmd" id="c-spawn" data-text="sunstack spawn &lt;id|title&gt; [--tool claude|codex] [--task label] [--note &#34;...&#34;] [--brief file] [--place team|here|window [--yes]] [--over-cap] [--root dir] start a session as that agent beside this pane (the default), or in a new window when it is too small; window and team only when the user asks for that place (window: always a new window; team: the team&#39;s tmux session ss-&lt;team&gt;-&lt;id&gt;, out of sight, also used outside tmux; from an agent session they need --yes, which says the user asked for it); --brief puts a task in its inbox; refused at max_sessions (sunstack/team, default 6) and while the team is halted; the tool defaults to tool: in role.md"><pre>sunstack spawn &lt;id|title&gt; [--tool claude|codex] [--task LABEL] [--note &#34;...&#34;] [--brief FILE] [--place team|here|window [--yes]] [--over-cap] [--root DIR]</pre><p>start a session as that agent beside this pane (the default), or in a new window when it is too small; window and team only when the user asks for that place (window: always a new window; team: the team&#39;s tmux session ss-&lt;team&gt;-&lt;id&gt;, out of sight, also used outside tmux; from an agent session they need --yes, which says the user asked for it); --brief puts a task in its inbox; refused at max_sessions (sunstack/TEAM, default 6) and while the team is halted; the tool defaults to tool: in role.md</p></div>
     <div class="cmd" id="c-dismiss" data-text="sunstack dismiss &lt;id|id_task&gt; ask a session to finish (a shutdown message)"><pre>sunstack dismiss &lt;id|id_task&gt;</pre><p>ask a session to finish (a shutdown message)</p></div>
     <div class="cmd" id="c-kill" data-text="sunstack kill &lt;id_task|id&gt; [--yes] close that one session&#39;s tmux pane now (asks first; unsaved work is lost)"><pre>sunstack kill &lt;id_task|id&gt; [--yes]</pre><p>close that one session&#39;s tmux pane now (asks first; unsaved work is lost)</p></div>
     <div class="cmd" id="c-clean" data-text="sunstack clean [--yes --plan &lt;code&gt;] close agent and free sessions at their prompt over 24h with nothing taken or staged, panes sunstack opened whose cli exited, spawned sessions that released their agent, and claims whose pane is closed (one confirmation for the list; next shows them); --plan is the code the list printed, and refuses if the list changed since; also sunstack kill --idle. outside a team: this folder&#39;s free sessions, idle or exited"><pre>sunstack clean [--yes --plan &lt;code&gt;]</pre><p>close agent and free sessions at their prompt over 24h with nothing taken or staged, panes sunstack opened whose CLI exited, spawned sessions that released their agent, and claims whose pane is closed (one confirmation for the list; next shows them); --plan is the code the list printed, and refuses if the list changed since; also sunstack kill --idle. Outside a team: this folder&#39;s free sessions, idle or exited</p></div>
@@ -270,8 +270,8 @@ go build -o dist/sunstack ./cmd/sunstack
     <div class="cmd" id="c-rename" data-text="sunstack rename &lt;id&gt; &lt;title&gt;.&lt;name&gt; rename an agent nobody holds, keeping its context"><pre>sunstack rename &lt;id&gt; &lt;title&gt;.&lt;name&gt;</pre><p>rename an agent nobody holds, keeping its context</p></div>
     <div class="cmd" id="c-fire" data-text="sunstack fire &lt;id&gt; [--discard] delete an agent nobody holds"><pre>sunstack fire &lt;id&gt; [--discard]</pre><p>delete an agent nobody holds</p></div>
     <div class="cmd" id="c-library" data-text="sunstack library list templates (personal, then built-in)"><pre>sunstack library</pre><p>list templates (personal, then built-in)</p></div>
-    <div class="cmd" id="c-library-2" data-text="sunstack library show &lt;title&gt; print a template&#39;s agent.md"><pre>sunstack library show &lt;title&gt;</pre><p>print a template&#39;s AGENT.md</p></div>
-    <div class="cmd" id="c-library-3" data-text="sunstack library save &lt;id&gt; [--as title] [--force] save an agent&#39;s agent.md as a personal template"><pre>sunstack library save &lt;id&gt; [--as TITLE] [--force]</pre><p>save an agent&#39;s AGENT.md as a personal template</p></div>
+    <div class="cmd" id="c-library-2" data-text="sunstack library show &lt;title&gt; print a template&#39;s role.md"><pre>sunstack library show &lt;title&gt;</pre><p>print a template&#39;s role.md</p></div>
+    <div class="cmd" id="c-library-3" data-text="sunstack library save &lt;id&gt; [--as title] [--force] save an agent&#39;s role.md as a personal template"><pre>sunstack library save &lt;id&gt; [--as TITLE] [--force]</pre><p>save an agent&#39;s role.md as a personal template</p></div>
     <div class="cmd" id="c-team-2" data-text="sunstack team [--root dir] who is on the team, who holds whom, where"><pre>sunstack team [--root DIR]</pre><p>who is on the team, who holds whom, where</p></div>
     <div class="cmd" id="c-ssh" data-text="sunstack ssh shared ssh connections: which aliases share one, open or closed, last check"><pre>sunstack ssh</pre><p>shared SSH connections: which aliases share one, open or closed, last check</p></div>
     <div class="cmd" id="c-ssh-2" data-text="sunstack ssh scan | map &lt;host&gt; &lt;alias&gt; | check &lt;alias|host&gt; read ~/.ssh/config, name an org host&#39;s alias, try a login (yours only)"><pre>sunstack ssh scan | map &lt;host&gt; &lt;alias&gt; | check &lt;alias|host&gt;</pre><p>read ~/.ssh/config, name an org host&#39;s alias, try a login (yours only)</p></div>
@@ -290,13 +290,13 @@ go build -o dist/sunstack ./cmd/sunstack
     <div class="cmd" id="c-spawn-2" data-text="sunstack spawn &lt;host&gt;:&lt;team&gt;/&lt;agent&gt; [--tool t] [--task l] [--note &#34;...&#34;] [--brief file] [--yes] "><pre>sunstack spawn &lt;host&gt;:&lt;team&gt;/&lt;agent&gt; [--tool T] [--task L] [--note &#34;...&#34;] [--brief FILE] [--yes]</pre></div>
     <div class="cmd" id="c-spawn-3" data-text="sunstack spawn --free --team &lt;host&gt;:&lt;team&gt; [--dir subdir] | --beside &lt;host&gt;:&lt;session-id&gt; [--tool t] [--name l] [--yes] start a session on another host that allows it (org allow), in its team&#39;s tmux session; it asks first (or --yes), since it starts a paid session"><pre>sunstack spawn --free --team &lt;host&gt;:&lt;team&gt; [--dir SUBDIR] | --beside &lt;host&gt;:&lt;session-id&gt; [--tool T] [--name L] [--yes]</pre><p>start a session on another host that allows it (org allow), in its team&#39;s tmux session; it asks first (or --yes), since it starts a paid session</p></div>
     <div class="cmd" id="c-launch" data-text="sunstack launch [list] this host&#39;s launchers (how it starts claude code or codex: a command, env and options), its defaults, and which one a session started here would use and why; names this project uses that this host lacks"><pre>sunstack launch [list]</pre><p>this host&#39;s launchers (how it starts Claude Code or Codex: a command, env and options), its defaults, and which one a session started here would use and why; names this project uses that this host lacks</p></div>
-    <div class="cmd" id="c-launch-2" data-text="sunstack launch set name --tool claude|codex [--cmd &#34;words&#34;] [--args &#34;words&#34;] [--env &#34;k=v ...&#34;] define a launcher on this host (words split on spaces); never put secrets in it"><pre>sunstack launch set NAME --tool claude|codex [--cmd &#34;WORDS&#34;] [--args &#34;WORDS&#34;] [--env &#34;K=V ...&#34;]</pre><p>define a launcher on this host (words split on spaces); never put secrets in it</p></div>
-    <div class="cmd" id="c-launch-3" data-text="sunstack launch unset name | default claude|codex name | use name --project remove one; make one this host&#39;s default (claude/codex: the plain cli); name one in this project&#39;s sunstack.json (an agent: launcher: in agent.md)"><pre>sunstack launch unset NAME | default claude|codex NAME | use NAME --project</pre><p>remove one; make one this host&#39;s default (claude/codex: the plain CLI); name one in this project&#39;s sunstack.json (an agent: launcher: in AGENT.md)</p></div>
+    <div class="cmd" id="c-launch-2" data-text="sunstack launch set name --tool claude|codex [--cmd &#34;words&#34;] [--args &#34;words&#34;] [--env &#34;k=v ...&#34;] define a launcher on this host (words split on spaces; quote one with spaces); never put secrets in it"><pre>sunstack launch set NAME --tool claude|codex [--cmd &#34;WORDS&#34;] [--args &#34;WORDS&#34;] [--env &#34;K=V ...&#34;]</pre><p>define a launcher on this host (words split on spaces; quote one with spaces); never put secrets in it</p></div>
+    <div class="cmd" id="c-launch-3" data-text="sunstack launch unset name | default claude|codex name | use name --project remove one; make one this host&#39;s default (claude/codex: the plain cli); name one in this project&#39;s sunstack.json (an agent: launcher: in role.md)"><pre>sunstack launch unset NAME | default claude|codex NAME | use NAME --project</pre><p>remove one; make one this host&#39;s default (claude/codex: the plain CLI); name one in this project&#39;s sunstack.json (an agent: launcher: in role.md)</p></div>
     <div class="cmd" id="c-prompts" data-text="sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask] whether codex&#39;s hook review (&#34;trust all&#34;) is answered, in any tmux pane, and claude code&#39;s folder trust check in a team folder, at spawn or reopen; ask (the default) leaves them for you and says which pane; you set it"><pre>sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask]</pre><p>whether Codex&#39;s hook review (&#34;Trust all&#34;) is answered, in any tmux pane, and Claude Code&#39;s folder trust check in a team folder, at spawn or reopen; ask (the default) leaves them for you and says which pane; you set it</p></div>
     <div class="cmd" id="c-prompts-2" data-text="sunstack prompts sweep answer codex&#39;s hook review in every tmux pane that shows it now, whoever started the session (only with --codex-hooks on; else it lists the panes); the hub connector does this every few seconds"><pre>sunstack prompts sweep</pre><p>answer Codex&#39;s hook review in every tmux pane that shows it now, whoever started the session (only with --codex-hooks on; else it lists the panes); the hub connector does this every few seconds</p></div>
     <div class="cmd" id="c-spawn-4" data-text="sunstack spawn --free [--tool claude|codex] [--name label] [--title t] [--note &#34;...&#34;] [--dir dir | --beside session] [--place p] [--over-cap]
-[--read-only | --full-auto] [--model m] [--effort low|medium|high|xhigh|max] [--launcher name] start a plain session that holds no agent, placed as spawn is, working in the team root, in dir, or in the folder of another session; sunstack kill label closes it. --read-only: codex may not write files; --full-auto: codex writes in its folder and claude code accepts edits, without asking; neither: the user&#39;s own settings. --model and --effort pick the model and its reasoning effort for that session; it is titled &lt;project&gt;/&lt;label&gt;, or --title as given"><pre>sunstack spawn --free [--tool claude|codex] [--name LABEL] [--title T] [--note &#34;...&#34;] [--dir DIR | --beside SESSION] [--place P] [--over-cap]
-[--read-only | --full-auto] [--model M] [--effort low|medium|high|xhigh|max] [--launcher NAME]</pre><p>start a plain session that holds no agent, placed as spawn is, working in the team root, in DIR, or in the folder of another session; sunstack kill LABEL closes it. --read-only: Codex may not write files; --full-auto: Codex writes in its folder and Claude Code accepts edits, without asking; neither: the user&#39;s own settings. --model and --effort pick the model and its reasoning effort for that session; it is titled &lt;project&gt;/&lt;label&gt;, or --title as given</p></div>
+[--read-only | --full-auto] [--model m] [--effort low|medium|high|xhigh|max|ultra] [--launcher name] start a plain session that holds no agent, placed as spawn is, working in the team root, in dir, or in the folder of another session; sunstack kill label closes it. --read-only: codex may not write files; --full-auto: codex writes in its folder and claude code accepts edits, without asking; neither: the user&#39;s own settings. --model and --effort pick the model and its reasoning effort for that session; it is titled &lt;project&gt;/&lt;label&gt;, or --title as given"><pre>sunstack spawn --free [--tool claude|codex] [--name LABEL] [--title T] [--note &#34;...&#34;] [--dir DIR | --beside SESSION] [--place P] [--over-cap]
+[--read-only | --full-auto] [--model M] [--effort low|medium|high|xhigh|max|ultra] [--launcher NAME]</pre><p>start a plain session that holds no agent, placed as spawn is, working in the team root, in DIR, or in the folder of another session; sunstack kill LABEL closes it. --read-only: Codex may not write files; --full-auto: Codex writes in its folder and Claude Code accepts edits, without asking; neither: the user&#39;s own settings. --model and --effort pick the model and its reasoning effort for that session; it is titled &lt;project&gt;/&lt;label&gt;, or --title as given</p></div>
     <div class="cmd" id="c-doing" data-text="sunstack doing &lt;id&gt; &#34;&lt;line&gt;&#34; --token t [--root dir] one line on what this session is doing now (&#34;&#34; clears)"><pre>sunstack doing &lt;id&gt; &#34;&lt;line&gt;&#34; --token T [--root DIR]</pre><p>one line on what this session is doing now (&#34;&#34; clears)</p></div>
     <div class="cmd" id="c-name" data-text="sunstack name [&lt;session&gt;] &lt;name&gt; [--title t] give this session, or another one in a tmux pane, a new name: the task label of an agent session (&lt;id&gt;_&lt;name&gt;, titled &lt;project&gt;/&lt;id&gt;:&lt;name&gt;), else a label (titled &lt;project&gt;/&lt;name&gt;, or --title as given); the pane title follows"><pre>sunstack name [&lt;session&gt;] &lt;name&gt; [--title T]</pre><p>give this session, or another one in a tmux pane, a new name: the task label of an agent session (&lt;id&gt;_&lt;name&gt;, titled &lt;project&gt;/&lt;id&gt;:&lt;name&gt;), else a label (titled &lt;project&gt;/&lt;name&gt;, or --title as given); the pane title follows</p></div>
     <div class="cmd" id="c-drive" data-text="sunstack drive &lt;session&gt; &#34;&lt;prompt&gt;&#34; | --file f
@@ -305,7 +305,7 @@ go build -o dist/sunstack ./cmd/sunstack
     <div class="cmd" id="c-drive-2" data-text="sunstack drive &lt;session&gt; --wait|--reply|--cancel wait for the running turn and print its reply; print the last reply again; stop the running turn. exit 5: the turn has not ended (timeout, blocked at a menu, interrupted); exit 4: the session is in a turn, or holds a draft"><pre>sunstack drive &lt;session&gt; --wait|--reply|--cancel</pre><p>wait for the running turn and print its reply; print the last reply again; stop the running turn. Exit 5: the turn has not ended (timeout, blocked at a menu, interrupted); exit 4: the session is in a turn, or holds a draft</p></div>
     <div class="cmd" id="c-drive-3" data-text="sunstack drive &lt;session&gt; --resume [--timeout s] after exit 5 blocked: wait (300 s by default) until the user has answered, then send the held prompt, press enter on it, or follow its turn, and print the reply; exit 5 still_blocked when it still waits, so remind the user"><pre>sunstack drive &lt;session&gt; --resume [--timeout S]</pre><p>after exit 5 blocked: wait (300 s by default) until the user has answered, then send the held prompt, press Enter on it, or follow its turn, and print the reply; exit 5 still_blocked when it still waits, so remind the user</p></div>
     <div class="cmd" id="c-wait" data-text="sunstack wait &lt;session&gt; [--timeout s] wait until a session (an agent session too) no longer waits at a menu, approval prompt or trust screen and shows its input box; types nothing"><pre>sunstack wait &lt;session&gt; [--timeout S]</pre><p>wait until a session (an agent session too) no longer waits at a menu, approval prompt or trust screen and shows its input box; types nothing</p></div>
-    <div class="cmd" id="c-reopen" data-text="sunstack reopen &lt;session-id&gt; [--place p] resume a closed session in a tmux pane (beside this one, else a new window; outside tmux its team&#39;s tmux session), so messages wake it at once (exit it where it ran first)"><pre>sunstack reopen &lt;session-id&gt; [--place P]</pre><p>resume a closed session in a tmux pane (beside this one, else a new window; outside tmux its team&#39;s tmux session), so messages wake it at once (exit it where it ran first)</p></div>
+    <div class="cmd" id="c-reopen" data-text="sunstack reopen &lt;session-id&gt; [--place p] [--launcher name] resume a closed session in a tmux pane (beside this one, else a new window; outside tmux its team&#39;s tmux session), so messages wake it at once (exit it where it ran first); with the launcher spawn would pick (its agent&#39;s, the project&#39;s, the host default), or name"><pre>sunstack reopen &lt;session-id&gt; [--place P] [--launcher NAME]</pre><p>resume a closed session in a tmux pane (beside this one, else a new window; outside tmux its team&#39;s tmux session), so messages wake it at once (exit it where it ran first); with the launcher spawn would pick (its agent&#39;s, the project&#39;s, the host default), or NAME</p></div>
     <div class="cmd" id="c-attach" data-text="sunstack attach &lt;session&gt; go to a session&#39;s tmux pane: an agent session&#39;s name, any session&#39;s id or label, or a pane (%12)"><pre>sunstack attach &lt;session&gt;</pre><p>go to a session&#39;s tmux pane: an agent session&#39;s name, any session&#39;s ID or label, or a pane (%12)</p></div>
     <div class="cmd" id="c-tmux" data-text="sunstack tmux panel show or hide the dashboard as a full-height side panel that follows you to every window and session (tmux options @sunstack-side left|right, @sunstack-size 35%, @sunstack-scope org|team)"><pre>sunstack tmux panel</pre><p>show or hide the dashboard as a full-height side panel that follows you to every window and session (tmux options @sunstack-side left|right, @sunstack-size 35%, @sunstack-scope org|team)</p></div>
     <div class="cmd" id="c-tmux-2" data-text="sunstack tmux popup the dashboard in a floating window; going to a pane closes it"><pre>sunstack tmux popup</pre><p>the dashboard in a floating window; going to a pane closes it</p></div>
@@ -413,7 +413,7 @@ the token.</p>
 first: the commits, other agents' needs on you, and new messages since your last save. Then
 continue from your board's Now entries; do not redo work the board marks done or rerun checks
 a <code>verified:</code> line records. Read all of it: protocol, team pillars, the team
-<code>BOARD.md</code>, <code>AGENT.md</code>, agent pillars, your <code>board.md</code>, context, threads, inbox. From now on
+<code>BOARD.md</code>, <code>role.md</code>, agent pillars, your <code>board.md</code>, context, threads, inbox. From now on
 act as this agent, within the pillars and toward the objectives. Keep the <code>session state</code>
 values (root, id, token, task) in the conversation; every later save or release needs them.
 If <code>protocol</code> is not <code>2</code>, tell the user to run <code>sunstack update</code>.
@@ -882,7 +882,7 @@ user ends it with <code>sunstack halt --off</code>. Only the user decides to hal
 </code></pre>
 <p>The pane and the CLI's own title follow (<code>&lt;project&gt;/&lt;new name&gt;</code>). If it prints that the CLI title is unchanged, the session was busy or held a draft: go on, it is only the title. Keep the name when the new work is a follow-up of the same task.</p>
 <p>If there is none, tell the user in one line where it will open, then:</p>
-<pre><code class="language-sh">sunstack spawn --free --tool &lt;codex|claude&gt; --name &lt;name&gt; --dir &quot;$PWD&quot; [--read-only | --full-auto] [--model &lt;model&gt;] [--effort &lt;low|medium|high|xhigh|max&gt;] [--launcher &lt;name&gt;]
+<pre><code class="language-sh">sunstack spawn --free --tool &lt;codex|claude&gt; --name &lt;name&gt; --dir &quot;$PWD&quot; [--read-only | --full-auto] [--model &lt;model&gt;] [--effort &lt;low|medium|high|xhigh|max, Codex also ultra&gt;] [--launcher &lt;name&gt;]
 </code></pre>
 <p>What the co-worker may do without asking:</p>
 <ul>
@@ -959,7 +959,7 @@ sunstack drive &lt;name&gt; --file &lt;brief file&gt;
   <details class="skill" id="s-fire" data-text="fire remove an agent from this project&#39;s sunstack team after the user approves, checking that nothing is lost. use for &#34;sunstack fire&#34;, &#34;/sunstack:fire&#34;, &#34;remove the reviewer agent&#34;, or deleting a sunstack agent. only in projects with a sunstack team (sunstack/protocol.md).">
     <summary><span class="name">fire</span><span class="inv">/sunstack:fire</span><p>Remove an agent from this project&#39;s Sunstack team after the user approves, checking that nothing is lost.</p></summary>
     <div class="body"><p>Command: <code>sunstack fire</code>. Skill: <code>/sunstack:fire</code> in Claude Code, <code>$sunstack:fire</code> in Codex.</p>
-<p>Deleting an agent deletes its folder: <code>AGENT.md</code>, pillars, board, context, threads and
+<p>Deleting an agent deletes its folder: <code>role.md</code>, pillars, board, context, threads and
 archive. It needs the user's explicit approval.</p>
 <h2>Rules</h2>
 <ul>
@@ -1180,7 +1180,7 @@ leaves every <code>sunstack/</code> folder alone.</p>
   <details class="skill" id="s-hire" data-text="hire add an agent to this project&#39;s sunstack team from a short description, after checking whether an existing agent, another session of it, or a small role change covers the work, by hiring from a template, copying a teammate&#39;s role, or drafting a new role for the user to approve. use for &#34;sunstack hire&#34;, &#34;/sunstack:hire&#34;, &#34;recruit an agent&#34;, &#34;hire a sunstack agent that ...&#34;, &#34;add another researcher&#34;. offers sunstack init when there is no team.">
     <summary><span class="name">hire</span><span class="inv">/sunstack:hire</span><p>Add an agent to this project&#39;s Sunstack team from a short description, after checking whether an existing agent, another session of it, or a small role change covers the work, by hiring from a template, copying a teammate&#39;s role, or drafting a new role for the user to approve.</p></summary>
     <div class="body"><p>Command: <code>sunstack hire</code> (also <code>library</code>). Skill: <code>/sunstack:hire</code> in Claude Code, <code>$sunstack:hire</code> in Codex.</p>
-<p>Turn the user's description into a new agent. A new agent's <code>AGENT.md</code> is its prompt, so the
+<p>Turn the user's description into a new agent. A new agent's <code>role.md</code> (<code>AGENT.md</code> in agents hired before v0.19.17) is its prompt, so the
 user approves it before it exists.</p>
 <p>Every agent's ID is <code>&lt;title&gt;.&lt;name&gt;</code>: the title is the role (<code>researcher</code>), the name is this
 one agent (<code>macro</code>). A role can have many agents, each with its own prompt copy, pillars and
@@ -1209,16 +1209,16 @@ then end your turn and wait. No answer, a cancel, or the user moving on is not a
 <p>Run this whenever a hire comes up: the user asked for one, or you or another skill think one
 is needed. It is not a routine team review (that is the hr skill). An agent can run several
 sessions at once, each on its own task, kept apart on its board by
-<code>(by: &lt;session&gt;@&lt;host&gt;)</code>. So hire last. Read the candidate's own <code>AGENT.md</code> and pillars, not
+<code>(by: &lt;session&gt;@&lt;host&gt;)</code>. So hire last. Read the candidate's own <code>role.md</code> and pillars, not
 only its line in <code>sunstack team</code>, before you judge:</p>
 <ul>
 <li><strong>An agent's role already covers the work</strong>: no hire. On the user's yes, give it the task
 (send skill) or start another session of it (spawn skill), and stop here.</li>
-<li><strong>An agent's role almost covers it</strong>: propose the one or two <code>AGENT.md</code> lines that would
-extend it, instead of a new agent. Run <code>sunstack snapshot &quot;&lt;id&gt;&quot; AGENT.md</code>, write the whole
+<li><strong>An agent's role almost covers it</strong>: propose the one or two <code>role.md</code> lines that would
+extend it, instead of a new agent. Run <code>sunstack snapshot &quot;&lt;id&gt;&quot; role.md</code>, write the whole
 file with its frontmatter unchanged as a new file directly in the <code>candidate_dir</code> it prints,
 show its ID and the exact before and after, and on the user's yes
-run <code>sunstack amend &quot;&lt;id&gt;&quot; AGENT.md &quot;&lt;candidate&gt;&quot; &quot;&lt;checksum&gt;&quot; --summary &quot;&lt;one line&gt;&quot;</code> with
+run <code>sunstack amend &quot;&lt;id&gt;&quot; role.md &quot;&lt;candidate&gt;&quot; &quot;&lt;checksum&gt;&quot; --summary &quot;&lt;one line&gt;&quot;</code> with
 that unchanged candidate. On a mismatch, snapshot again and show the change again. Do not
 work as that agent for this. Then send its live sessions an <code>fyi</code> with <code>--nudge</code> to reread it (send
 skill; this approval covers it), and stop here.</li>
@@ -1248,7 +1248,7 @@ same note.</li>
 session of that agent comes first (step 1). Propose another agent of the same role only when
 the user wants it kept apart. <code>sunstack hire &lt;title&gt; &lt;name&gt;</code> copies the role from a
 template if one exists, otherwise from that colleague (<code>--from &lt;id&gt;</code> picks which one). Show
-the <code>AGENT.md</code> it will copy and the new ID, and ask (approve / draft a different role /
+the <code>role.md</code> it will copy and the new ID, and ask (approve / draft a different role /
 cancel).</li>
 <li><strong>A template fits</strong> (<code>sunstack library</code>): propose it, show it
 (<code>sunstack library show &quot;&lt;title&gt;&quot;</code>) with the new ID, and ask the same way.</li>
@@ -1303,7 +1303,7 @@ Code, <code>$sunstack:as &lt;id&gt;</code> in Codex).</li>
 <li>
 <p>For a reviewer, suggest the CLI opposite to the builders' (<code>tool: codex</code> when they work in
 Claude Code, and the other way round), so reviews come from a different model. On yes, the
-line goes into the new <code>AGENT.md</code> frontmatter before step 5 creates it, or through the save
+line goes into the new <code>role.md</code> frontmatter before step 5 creates it, or through the save
 skill's approval step afterwards. <code>spawn</code> then starts that agent on its own tool.
 The same way, <code>launcher: &lt;name&gt;</code> names how its sessions start (a launcher of the spawn skill),
 when the user wants this agent on a particular account or launcher.</p>
@@ -1358,7 +1358,7 @@ recent git history, and what the user has been doing in this conversation.</p>
 <ul>
 <li><strong>Uncovered objectives</strong>: an objective with no key result. Either an existing agent's role
 fits (suggest it takes a key result; no hire), or one almost fits (suggest extending its
-<code>AGENT.md</code>), or no role fits (suggest a hire).</li>
+<code>role.md</code>), or no role fits (suggest a hire).</li>
 <li><strong>Gaps</strong>: a <code>needs:</code> or directive pointing at a role nobody has.</li>
 <li><strong>Missing roles the project clearly calls for</strong>: for example, code with no tests and no
 reviewer, a paper with no editor, data pipelines with no one owning data quality. Tie each
@@ -1377,7 +1377,7 @@ does it).</li>
 </ul>
 <h2>3. Propose</h2>
 <p>Show a short list. For each change: what (another session of <code>&lt;id&gt;</code>, extend <code>&lt;id&gt;</code>'s
-<code>AGENT.md</code>, hire <code>&lt;title&gt;.&lt;name&gt;</code>, retire <code>&lt;id&gt;</code>), why (the evidence), and what it would own
+<code>role.md</code>, hire <code>&lt;title&gt;.&lt;name&gt;</code>, retire <code>&lt;id&gt;</code>), why (the evidence), and what it would own
 (one or two key results under which
 objective). Mark the one you recommend most. Options per change: do it / skip.</p>
 <h2>4. Carry out</h2>
@@ -1386,7 +1386,7 @@ objective). Mark the one you recommend most. Options per change: do it / skip.</
 <li><strong>Extend a role</strong>: as in the hire skill (snapshot, show the exact before and after,
 amend on a yes).</li>
 <li><strong>Hire</strong>: follow the hire skill with the role you proposed as the description; it drafts
-and asks for approval of the exact <code>AGENT.md</code> before <code>sunstack hire</code>.</li>
+and asks for approval of the exact <code>role.md</code> before <code>sunstack hire</code>.</li>
 <li><strong>Retire</strong>: first send the agent taking over a <code>handoff</code> (send skill) with its open key
 results and useful context, wait for its <code>done</code> reply, then follow the fire skill.</li>
 <li><strong>Rebalance</strong>: suggest the moves on the boards; the agents make them at their next save.</li>
@@ -1809,7 +1809,7 @@ and tell the user. Never guess one.</p>
 <li><strong>Plan and experience</strong> (<code>board.md</code>, <code>context.md</code>, threads, archive) are written
 automatically, through a snapshot and a checked commit so a concurrent writer (another
 session working as the same agent, or another tool) is never overwritten.</li>
-<li><strong>Rules and objectives</strong> (pillars, <code>AGENT.md</code>, objectives and the user's key results in
+<li><strong>Rules and objectives</strong> (pillars, <code>role.md</code>, objectives and the user's key results in
 <code>BOARD.md</code>) change only with the user's approval, every time. This is how the agent improves
 itself, and the user must see each step.</li>
 </ul>
@@ -1869,31 +1869,31 @@ written. Move, never just delete.</li>
 wrong or missing, that is a proposal to the user: step 2, with the team <code>BOARD.md</code>.</li>
 <li><strong>pillars</strong>: did this work show a pillar is outdated, conflicting, or missing? That is a rule
 change: go to step 2.</li>
-<li><strong>AGENT.md</strong>: should this agent's way of working change for this project? Also a rule
+<li><strong>role.md</strong>: should this agent's way of working change for this project? Also a rule
 change: step 2.</li>
 <li><strong>repeats</strong>: compare this session's new Pitfalls with the ones already in context, and look
 for a correction the user gave twice in this session. Each repeat gets one proposal, the
 strongest that works, in this order: a check that catches it (a test, lint or script in the
 project, or a <code>health</code> check when it is about Sunstack itself), then a pillar line, then a
-line in <code>AGENT.md</code>. A check is ordinary project work: offer it to the user. A pillar or
-<code>AGENT.md</code> line goes through step 2. Record a declined proposal under Proposals with
+line in <code>role.md</code>. A check is ordinary project work: offer it to the user. A pillar or
+<code>role.md</code> line goes through step 2. Record a declined proposal under Proposals with
 <code>declined</code> and the date, and do not propose that repeat again.</li>
 </ul>
-<p>The user can also ask directly to change a pillar or this agent's <code>AGENT.md</code>; handle it in
+<p>The user can also ask directly to change a pillar or this agent's <code>role.md</code>; handle it in
 step 2 the same way. If nothing is worth keeping, say so and stop.</p>
 <h2>2. Rule changes: ask the user now</h2>
 <p>For each rule change, and for any still-pending line under <code>## Proposals</code> in context.md:</p>
 <ol>
 <li>
 <p>Snapshot the target (no token needed):
-<code>sunstack snapshot --root &quot;&lt;root&gt;&quot; &quot;&lt;id&gt;&quot; pillars.md</code>, or <code>AGENT.md</code>, or
+<code>sunstack snapshot --root &quot;&lt;root&gt;&quot; &quot;&lt;id&gt;&quot; pillars.md</code>, or <code>role.md</code>, or
 <code>sunstack snapshot --root &quot;&lt;root&gt;&quot; --team</code> for the team <code>PILLARS.md</code>, or
 <code>sunstack snapshot --root &quot;&lt;root&gt;&quot; --team BOARD.md</code> for objectives and the user's key results.</p>
 </li>
 <li>
 <p>Write the complete new file directly into <code>candidate_dir</code> under a name used only for this
 proposal (for example <code>pillars-&lt;time&gt;.md</code>), changing only what is proposed. Pillars stay one
-dated, checkable line each. <code>AGENT.md</code> keeps its frontmatter. Use that exact file for amend,
+dated, checkable line each. <code>role.md</code> keeps its frontmatter. Use that exact file for amend,
 and do not rewrite it after the user has seen it; an edit means a new file and a new showing.</p>
 </li>
 <li>
@@ -1940,6 +1940,10 @@ file they left, so an entry is never lost in between.</p>
 a thread. Start from the snapshot content: keep everyone else's lines exactly as they are, keep
 the fixed sections, one dated line per entry. Your own intended edits (updating your key
 results, recording step 2 outcomes, moving entries to the archive) are allowed.</p>
+<p>Write it with your file-editing tool, not a script: a script runner (<code>uv</code>, <code>python</code>, <code>node</code>)
+may be blocked by a sandbox (a cache outside the workspace), and the commit then finds no
+candidate. If a script is the only way, point its cache inside the workspace first (for uv,
+<code>UV_CACHE_DIR</code> under <code>sunstack/_local/</code>).</p>
 <h2>5. Commit</h2>
 <pre><code class="language-sh">sunstack commit --root &quot;&lt;root&gt;&quot; &quot;&lt;id&gt;&quot; board.md &quot;&lt;candidate file&gt;&quot; &quot;&lt;checksum&gt;&quot; --token &quot;&lt;token&gt;&quot;
 </code></pre>
@@ -2144,7 +2148,7 @@ permission mode). Definitions live only on this host (<code>~/.sunstack/launch.j
 agents carry only a launcher's name.</p>
 <ul>
 <li>Spawn picks one by name: <code>--launcher &lt;name&gt;</code> (the user named it now), else the agent's
-<code>launcher:</code> in its <code>AGENT.md</code>, else the project's <code>sunstack.json</code> (<code>&quot;launcher&quot;</code>), else this
+<code>launcher:</code> in its <code>role.md</code>, else the project's <code>sunstack.json</code> (<code>&quot;launcher&quot;</code>), else this
 host's default, else the plain CLI. A name this host does not define is skipped with a note.
 Spawn prints the launcher it used and why: tell the user in one line.</li>
 <li>The user names an account or a way to start (&quot;use account 2&quot;, &quot;start it with cswap run 2&quot;):
@@ -2152,7 +2156,7 @@ Spawn prints the launcher it used and why: tell the user in one line.</li>
 <code>sunstack launch set &lt;name&gt; --tool claude --cmd &quot;cswap run 2 --&quot;</code> (add <code>--args &quot;...&quot;</code> for
 options, <code>--env &quot;K=V&quot;</code>; never a secret). Then spawn with <code>--launcher &lt;name&gt;</code>.</li>
 <li>After that spawn, ask once whether to keep it: only this time (nothing to write), this agent
-(<code>launcher: &lt;name&gt;</code> in its <code>AGENT.md</code>, through the save skill's approval step), this project
+(<code>launcher: &lt;name&gt;</code> in its <code>role.md</code>, through the save skill's approval step), this project
 (<code>sunstack launch use &lt;name&gt; --project</code>, then commit <code>sunstack.json</code>), or every session on
 this host (<code>sunstack launch default &lt;tool&gt; &lt;name&gt;</code>).</li>
 </ul>
@@ -2160,7 +2164,7 @@ this host (<code>sunstack launch default &lt;tool&gt; &lt;name&gt;</code>).</li>
 <ol>
 <li>
 <p>Choose the agent (rank as in the as skill's &quot;Pick the agent&quot;), the tool (default: the
-agent's <code>tool:</code> in its <code>AGENT.md</code>, else the one this session runs), the launcher when the
+agent's <code>tool:</code> in its <code>role.md</code>, else the one this session runs), the launcher when the
 user named one (above), a task label (up to 20 characters), and a one-line first
 instruction (no single quotes), for example &quot;handle message <!-- raw HTML omitted -->&quot; or &quot;work on KR2&quot;.</p>
 </li>
@@ -2421,7 +2425,7 @@ checkable.</p>
 </code></pre>
 <p>Leave out the task's owner and agents of its role (the same title). Rank the rest: role fit first (<code>verifier</code>, then <code>reviewer</code> or
 <code>qa</code>), then the other CLI from the work's, then idle (<code>sunstack org --by agent</code>). When none
-fits, check whether an agent's role could take it with a small <code>AGENT.md</code> change (offer that
+fits, check whether an agent's role could take it with a small <code>role.md</code> change (offer that
 first, as the hire skill does it); otherwise offer to hire one with the hire skill
 (<code>sunstack hire verifier &lt;name&gt;</code>); the hire skill shows the template it will use. When the verifier needs a new session, plan it on the other CLI
 (<code>--tool codex</code> or <code>--tool claude</code>) if that CLI is installed; if not, say so. A new session
@@ -2437,7 +2441,7 @@ candidates to look at, not proof: git history does not record what the verifier 
 it has not aligned with. This one is exact.</li>
 <li><strong>Rules and objectives that may be new to it</strong>: with <code>C</code> the last commit of its context
 (<code>git log -1 --format=%h -- sunstack/&lt;verifier&gt;/context.md</code>), list
-<code>git log --oneline C..HEAD -- sunstack/BOARD.md sunstack/PILLARS.md sunstack/&lt;verifier&gt;/pillars.md sunstack/&lt;verifier&gt;/AGENT.md</code>,
+<code>git log --oneline C..HEAD -- sunstack/BOARD.md sunstack/PILLARS.md sunstack/&lt;verifier&gt;/pillars.md sunstack/&lt;verifier&gt;/role.md</code>,
 plus uncommitted changes to those files (<code>git status --short -- &lt;files&gt;</code>).</li>
 <li><strong>Code that may have outrun the run map</strong>: for each feature file the task touches in
 <code>sunstack/verify/&lt;app&gt;/features/</code>, with <code>F</code> its last commit, <code>git log --oneline F..HEAD -- &lt;the task's files&gt;</code>

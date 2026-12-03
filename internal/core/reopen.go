@@ -22,10 +22,14 @@ type ReopenOptions struct {
 	Caller    string // the caller's pane
 	Window    bool   // a new window instead of a pane beside the caller
 	Place     string // team, here or window; default team for a session in a team (§20.1)
+	Launcher  string // the launcher to resume with; default as spawn picks it
 }
 
 // ReopenResult says where the session was reopened.
-type ReopenResult struct{ Tool, Cwd, Pane, Command, Prompt string }
+type ReopenResult struct {
+	Tool, Cwd, Pane, Command, Prompt string
+	Launch                           *LaunchChoice
+}
 
 // sessionOrigin finds a session's tool and folder from its transcript.
 func sessionOrigin(sid string) (tool, cwd string, ok bool) {
@@ -66,9 +70,31 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if cwd == "" {
 		return nil, fail(ExitFail, "not_found", "could not tell which folder session %s ran in", o.SessionID)
 	}
-	cmd := "claude --resume " + o.SessionID
+	if o.Launcher != "" && !ValidLauncherName(o.Launcher) {
+		return nil, fail(ExitUsage, "usage", "invalid --launcher %q", o.Launcher)
+	}
+	team, terr := FindProject(realPath(cwd))
+	// The launcher it resumes with is picked as spawn picks one, so a
+	// session started on an account or in a mode comes back on it: the ask,
+	// the agent whose claim recorded this session, the project, the host.
+	asks := LaunchAsks{Ask: o.Launcher, Project: ProjectLauncher(cwd)}
+	if terr == nil {
+		for _, id := range team.Agents() {
+			claims, _ := team.Claims(id)
+			for _, c := range claims {
+				if c.Session == o.SessionID {
+					asks.Agent, _ = frontmatterValue(team.RolePath(id), "launcher")
+				}
+			}
+		}
+	}
+	launch, err := ResolveLauncher(tool, asks)
+	if err != nil {
+		return nil, err
+	}
+	cmd := launch.Launcher.Prefix() + " --resume " + o.SessionID
 	if tool == "codex" {
-		cmd = "codex resume " + o.SessionID
+		cmd = launch.Launcher.Prefix() + " resume " + o.SessionID
 	}
 	sessions, notes := ScanSessions()
 	if len(notes) > 0 {
@@ -83,8 +109,7 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 			return nil, fail(ExitFail, "running", "session %s is still open (%s); exit it there first (/exit), then rerun", o.SessionID, where)
 		}
 	}
-	res := &ReopenResult{Tool: tool, Cwd: cwd, Command: cmd}
-	team, terr := FindProject(realPath(cwd))
+	res := &ReopenResult{Tool: tool, Cwd: cwd, Command: cmd, Launch: launch}
 	place := o.Place
 	switch {
 	case o.Window:
@@ -102,8 +127,8 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if place != "team" && o.Socket == "" {
 		return res, fail(ExitFail, "no_tmux", "reopen opens a tmux pane, so run it inside tmux; or start tmux and run: cd %q && %s", cwd, cmd)
 	}
-	if _, err := exec.LookPath(tool); err != nil {
-		return nil, fail(ExitFail, "no_cli", "%s is not on PATH", tool)
+	if _, err := exec.LookPath(launch.Launcher.Program()); err != nil {
+		return nil, fail(ExitFail, "no_cli", "%s is not on PATH (launcher %s)", launch.Launcher.Program(), launch.Name)
 	}
 	if place == "team" {
 		// The agent's window when the session holds a claim, else free.

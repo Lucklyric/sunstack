@@ -12,7 +12,7 @@ Two kinds of change, handled differently:
 - **Plan and experience** (`board.md`, `context.md`, threads, archive) are written
   automatically, through a snapshot and a checked commit so a concurrent writer (another
   session working as the same agent, or another tool) is never overwritten.
-- **Rules and objectives** (pillars, `AGENT.md`, objectives and the user's key results in
+- **Rules and objectives** (pillars, `role.md`, objectives and the user's key results in
   `BOARD.md`) change only with the user's approval, every time. This is how the agent improves
   itself, and the user must see each step.
 
@@ -70,17 +70,17 @@ Every entry you write starts with today's date: `- <YYYY-MM-DD> ...`.
   wrong or missing, that is a proposal to the user: step 2, with the team `BOARD.md`.
 - **pillars**: did this work show a pillar is outdated, conflicting, or missing? That is a rule
   change: go to step 2.
-- **AGENT.md**: should this agent's way of working change for this project? Also a rule
+- **role.md**: should this agent's way of working change for this project? Also a rule
   change: step 2.
 - **repeats**: compare this session's new Pitfalls with the ones already in context, and look
   for a correction the user gave twice in this session. Each repeat gets one proposal, the
   strongest that works, in this order: a check that catches it (a test, lint or script in the
   project, or a `health` check when it is about Sunstack itself), then a pillar line, then a
-  line in `AGENT.md`. A check is ordinary project work: offer it to the user. A pillar or
-  `AGENT.md` line goes through step 2. Record a declined proposal under Proposals with
+  line in `role.md`. A check is ordinary project work: offer it to the user. A pillar or
+  `role.md` line goes through step 2. Record a declined proposal under Proposals with
   `declined` and the date, and do not propose that repeat again.
 
-The user can also ask directly to change a pillar or this agent's `AGENT.md`; handle it in
+The user can also ask directly to change a pillar or this agent's `role.md`; handle it in
 step 2 the same way. If nothing is worth keeping, say so and stop.
 
 ## 2. Rule changes: ask the user now
@@ -88,12 +88,12 @@ step 2 the same way. If nothing is worth keeping, say so and stop.
 For each rule change, and for any still-pending line under `## Proposals` in context.md:
 
 1. Snapshot the target (no token needed):
-   `sunstack snapshot --root "<root>" "<id>" pillars.md`, or `AGENT.md`, or
+   `sunstack snapshot --root "<root>" "<id>" pillars.md`, or `role.md`, or
    `sunstack snapshot --root "<root>" --team` for the team `PILLARS.md`, or
    `sunstack snapshot --root "<root>" --team BOARD.md` for objectives and the user's key results.
 2. Write the complete new file directly into `candidate_dir` under a name used only for this
    proposal (for example `pillars-<time>.md`), changing only what is proposed. Pillars stay one
-   dated, checkable line each. `AGENT.md` keeps its frontmatter. Use that exact file for amend,
+   dated, checkable line each. `role.md` keeps its frontmatter. Use that exact file for amend,
    and do not rewrite it after the user has seen it; an edit means a new file and a new showing.
 3. Show the user the change: the file, the lines before and after, and why. Do this even when
    the user asked for the change: a request is not approval of your exact wording.
@@ -140,6 +140,11 @@ Write the complete new file directly into `candidate_dir`, with no subfolder: fo
 a thread. Start from the snapshot content: keep everyone else's lines exactly as they are, keep
 the fixed sections, one dated line per entry. Your own intended edits (updating your key
 results, recording step 2 outcomes, moving entries to the archive) are allowed.
+
+Write it with your file-editing tool, not a script: a script runner (`uv`, `python`, `node`)
+may be blocked by a sandbox (a cache outside the workspace), and the commit then finds no
+candidate. If a script is the only way, point its cache inside the workspace first (for uv,
+`UV_CACHE_DIR` under `sunstack/_local/`).
 
 ## 5. Commit
 

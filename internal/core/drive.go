@@ -769,9 +769,11 @@ func typePrompt(socket, pane, tool, line, target string) (*transcript, string, e
 		}
 	}
 	// Only into an empty box: a draft is the user's (§47).
+	// A broken Sunstack line (a nudge whose first keys a menu ate) is not a
+	// draft: it is taken out, so the session does not wait on it for ever.
 	if empty, known := boxEmpty(socket, pane, tool); !known {
 		return nil, note, fail(ExitFail, "not_accepted", "could not read the input box of pane %s; nothing was sent", pane)
-	} else if !empty {
+	} else if !empty && !clearRemnant(socket, pane, tool) {
 		return nil, note, fail(ExitClaim, "draft", "the input box of pane %s holds a draft; it was left as it was and nothing was sent", pane)
 	}
 	// The line is typed, read back, and only then sent (as a nudge is).

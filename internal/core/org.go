@@ -325,6 +325,18 @@ func sortedKeys(m map[string][]Item) []string {
 	return keys
 }
 
+// openWork names the open task or question an agent's session holds, for
+// a waiting line: " on task <id> from <sender>", or "" when none is open.
+func openWork(tasks []*TaskInfo, id, label string) string {
+	for i := len(tasks) - 1; i >= 0; i-- {
+		t := tasks[i]
+		if t.Open && t.To == id && (t.Session == "" || t.Session == label || strings.HasPrefix(label, t.Session)) {
+			return fmt.Sprintf(" on %s %s from %s", t.Type, t.ID, t.From)
+		}
+	}
+	return ""
+}
+
 // Next is what waits on the user across this host, ranked as sunstack next
 // ranks a team: sessions at a prompt or blocked, mail they will not see
 // until their next prompt, and each team's work that waits on someone. Board
@@ -332,9 +344,13 @@ func sortedKeys(m map[string][]Item) []string {
 func (o *Org) Next() []Issue {
 	var out []Issue
 	seen := map[*HostSession]bool{}
-	waiting := func(s *HostSession, team string) {
+	waiting := func(s *HostSession, team string, workOf func() string) {
 		if seen[s] || (s.Status != "waiting" && s.Status != "blocked") {
 			return
+		}
+		work := ""
+		if workOf != nil {
+			work = workOf()
 		}
 		seen[s] = true
 		do := "answer it where it runs"
@@ -344,7 +360,7 @@ func (o *Org) Next() []Issue {
 		case s.Reach == "background":
 			do = "answer it in Claude Code's background sessions (claude agents)"
 		}
-		out = append(out, Issue{"user", "user", fmt.Sprintf("%s: %s is %s for you (%s)", team, sessionName(s), s.Status, placeOf(s)), do})
+		out = append(out, Issue{"user", "user", fmt.Sprintf("%s: %s is %s for you (%s)%s", team, sessionName(s), s.Status, placeOf(s), work), do})
 	}
 	outside := func(s *HostSession, team, who string, n int) {
 		do := "it sees them at its next prompt"
@@ -354,10 +370,19 @@ func (o *Org) Next() []Issue {
 		out = append(out, Issue{"blocked", "user", fmt.Sprintf("%s: %d message(s) wait for %s, which is outside tmux", team, n, who), do})
 	}
 	for _, t := range o.Teams {
+		// The ledger is read only when one of the team's sessions waits.
+		var tasks []*TaskInfo
+		loaded := false
 		for _, a := range t.Agents {
 			reachable := false
 			for _, s := range a.Sessions {
-				waiting(s, t.Name)
+				id, s := a.ID, s
+				waiting(s, t.Name, func() string {
+					if !loaded && t.project != nil {
+						tasks, loaded = t.project.Tasks(), true
+					}
+					return openWork(tasks, id, sessionName(s))
+				})
 				reachable = reachable || s.Reach == "nudge"
 			}
 			if a.Pending > 0 && len(a.Sessions) > 0 && !reachable {
@@ -365,7 +390,7 @@ func (o *Org) Next() []Issue {
 			}
 		}
 		for _, s := range t.Free {
-			waiting(s, t.Name)
+			waiting(s, t.Name, nil)
 			if s.Pending > 0 && s.Reach != "nudge" {
 				outside(s, t.Name, sessionName(s), s.Pending)
 			}
@@ -380,7 +405,7 @@ func (o *Org) Next() []Issue {
 	}
 	for _, g := range o.Free {
 		for _, s := range g.Sessions {
-			waiting(s, g.Group)
+			waiting(s, g.Group, nil)
 			if s.Pending > 0 && s.Reach != "nudge" {
 				outside(s, g.Group, sessionName(s), s.Pending)
 			}

@@ -38,9 +38,12 @@ func TestRoleFileReadInPlace(t *testing.T) {
 		t.Errorf("an AGENT.md appeared next to role.md: %v", err)
 	}
 
-	// New agents still get AGENT.md in this version.
+	// New agents get role.md since v0.19.17 (role file step 2).
 	expect(t, sh(t, p, nil, "hire", "builder", "carol"), 0, "hire")
-	if _, err := os.Stat(filepath.Join(p, "sunstack", "builder.carol", "AGENT.md")); err != nil {
-		t.Errorf("a new agent got no AGENT.md: %v", err)
+	if _, err := os.Stat(filepath.Join(p, "sunstack", "builder.carol", "role.md")); err != nil {
+		t.Errorf("a new agent got no role.md: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(p, "sunstack", "builder.carol", "AGENT.md")); !os.IsNotExist(err) {
+		t.Errorf("a new agent got an AGENT.md: %v", err)
 	}
 }

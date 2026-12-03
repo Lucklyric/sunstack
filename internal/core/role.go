@@ -5,16 +5,15 @@ import (
 	"path/filepath"
 )
 
-// An agent's role file is sunstack/<id>/AGENT.md. It is being renamed to
-// role.md in two steps, so hosts of one team on different versions keep
-// seeing every agent: this version reads role.md when an agent has one and
-// still writes AGENT.md; a later version writes role.md once every host reads
-// it.
+// An agent's role file is sunstack/<id>/role.md. It was AGENT.md before:
+// v0.19.15 learned to read role.md, and since v0.19.17, when every host of
+// the user ran v0.19.15 or newer, new agents get role.md. An agent that still
+// has AGENT.md keeps it, and it is read as before.
 const (
 	RoleFile       = "role.md"
 	LegacyRoleFile = "AGENT.md"
-	// writeRoleFile is the name new agents get in this version.
-	writeRoleFile = LegacyRoleFile
+	// writeRoleFile is the name new agents get.
+	writeRoleFile = RoleFile
 )
 
 // roleIn is the role file in dir: role.md, else AGENT.md, else the name a

@@ -44,7 +44,7 @@ permission mode). Definitions live only on this host (`~/.sunstack/launch.json`)
 agents carry only a launcher's name.
 
 - Spawn picks one by name: `--launcher <name>` (the user named it now), else the agent's
-  `launcher:` in its `AGENT.md`, else the project's `sunstack.json` (`"launcher"`), else this
+  `launcher:` in its `role.md`, else the project's `sunstack.json` (`"launcher"`), else this
   host's default, else the plain CLI. A name this host does not define is skipped with a note.
   Spawn prints the launcher it used and why: tell the user in one line.
 - The user names an account or a way to start ("use account 2", "start it with cswap run 2"):
@@ -52,14 +52,14 @@ agents carry only a launcher's name.
   `sunstack launch set <name> --tool claude --cmd "cswap run 2 --"` (add `--args "..."` for
   options, `--env "K=V"`; never a secret). Then spawn with `--launcher <name>`.
 - After that spawn, ask once whether to keep it: only this time (nothing to write), this agent
-  (`launcher: <name>` in its `AGENT.md`, through the save skill's approval step), this project
+  (`launcher: <name>` in its `role.md`, through the save skill's approval step), this project
   (`sunstack launch use <name> --project`, then commit `sunstack.json`), or every session on
   this host (`sunstack launch default <tool> <name>`).
 
 ## Start a session
 
 1. Choose the agent (rank as in the as skill's "Pick the agent"), the tool (default: the
-   agent's `tool:` in its `AGENT.md`, else the one this session runs), the launcher when the
+   agent's `tool:` in its `role.md`, else the one this session runs), the launcher when the
    user named one (above), a task label (up to 20 characters), and a one-line first
    instruction (no single quotes), for example "handle message <id>" or "work on KR2".
 2. Choose where: by default a pane beside this one, or a new window in this tmux session when

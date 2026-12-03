@@ -32,7 +32,7 @@ The pane and the CLI's own title follow (`<project>/<new name>`). If it prints t
 If there is none, tell the user in one line where it will open, then:
 
 ```sh
-sunstack spawn --free --tool <codex|claude> --name <name> --dir "$PWD" [--read-only | --full-auto] [--model <model>] [--effort <low|medium|high|xhigh|max>] [--launcher <name>]
+sunstack spawn --free --tool <codex|claude> --name <name> --dir "$PWD" [--read-only | --full-auto] [--model <model>] [--effort <low|medium|high|xhigh|max, Codex also ultra>] [--launcher <name>]
 ```
 
 What the co-worker may do without asking:

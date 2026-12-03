@@ -72,7 +72,7 @@ Agent identity (used by the plugin's skills):
                                                   several sessions may work as one agent: --join adds this one;
                                                   --task (up to 20 characters) names it <id>_<task>
   sunstack snapshot <id> <context.md|board.md|threads/<topic>.md|archive/<YYYY-MM>.md> --token T [--root DIR]
-  sunstack snapshot <id> <pillars.md|AGENT.md> [--root DIR]      rule files, no token needed
+  sunstack snapshot <id> <pillars.md|role.md> [--root DIR]      rule files, no token needed
   sunstack snapshot --team [BOARD.md] [--root DIR]                team PILLARS.md (default) or BOARD.md
   sunstack commit <id> <target> <candidate> <checksum> --token T [--root DIR]
   sunstack commit <id> <target> --delete <checksum> --token T [--root DIR]
@@ -80,7 +80,7 @@ Agent identity (used by the plugin's skills):
   sunstack release <id|id_task> --stale           drop sessions whose tmux pane is confirmed closed (no token needed)
 
 Self-improvement and objectives (the user approves every call; both CLIs prompt for it):
-  sunstack amend <id> <pillars.md|AGENT.md> <candidate> <checksum> --summary "..." [--root DIR]
+  sunstack amend <id> <pillars.md|role.md> <candidate> <checksum> --summary "..." [--root DIR]
   sunstack amend --team [BOARD.md] <candidate> <checksum> --summary "..." [--root DIR]
 
 Boards:
@@ -134,7 +134,7 @@ Sessions and messages:
                                                   ss-<team>-<id>, out of sight, also used outside tmux; from an agent session
                                                   they need --yes, which says the user asked for it);
                                                   --brief puts a task in its inbox; refused at max_sessions (sunstack/TEAM, default 6)
-                                                  and while the team is halted; the tool defaults to tool: in AGENT.md
+                                                  and while the team is halted; the tool defaults to tool: in role.md
   sunstack dismiss <id|id_task>                   ask a session to finish (a shutdown message)
   sunstack kill <id_task|id> [--yes]              close that one session's tmux pane now (asks first; unsaved work is lost)
   sunstack clean [--yes --plan <code>]            close agent and free sessions at their prompt over 24h with nothing taken
@@ -155,8 +155,8 @@ Team (run these yourself):
   sunstack rename <id> <title>.<name>             rename an agent nobody holds, keeping its context
   sunstack fire <id> [--discard]                  delete an agent nobody holds
   sunstack library                                list templates (personal, then built-in)
-  sunstack library show <title>                   print a template's AGENT.md
-  sunstack library save <id> [--as TITLE] [--force]  save an agent's AGENT.md as a personal template
+  sunstack library show <title>                   print a template's role.md
+  sunstack library save <id> [--as TITLE] [--force]  save an agent's role.md as a personal template
   sunstack team [--root DIR]                      who is on the team, who holds whom, where
   sunstack ssh                                    shared SSH connections: which aliases share one, open or closed, last check
   sunstack ssh scan | map <host> <alias> | check <alias|host>   read ~/.ssh/config, name an org host's alias, try a login (yours only)
@@ -186,10 +186,10 @@ Org (every team and Claude Code or Codex session on this host):
                                                   env and options), its defaults, and which one a session started here
                                                   would use and why; names this project uses that this host lacks
   sunstack launch set NAME --tool claude|codex [--cmd "WORDS"] [--args "WORDS"] [--env "K=V ..."]
-                                                  define a launcher on this host (words split on spaces); never put secrets in it
+                                                  define a launcher on this host (words split on spaces; quote one with spaces); never put secrets in it
   sunstack launch unset NAME | default claude|codex NAME | use NAME --project
                                                   remove one; make one this host's default (claude/codex: the plain CLI);
-                                                  name one in this project's sunstack.json (an agent: launcher: in AGENT.md)
+                                                  name one in this project's sunstack.json (an agent: launcher: in role.md)
   sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask]
                                                   whether Codex's hook review ("Trust all") is answered, in any tmux pane,
                                                   and Claude Code's folder trust check in a team folder, at spawn or reopen;
@@ -198,7 +198,7 @@ Org (every team and Claude Code or Codex session on this host):
                                                   started the session (only with --codex-hooks on; else it lists the panes);
                                                   the hub connector does this every few seconds
   sunstack spawn --free [--tool claude|codex] [--name LABEL] [--title T] [--note "..."] [--dir DIR | --beside SESSION] [--place P] [--over-cap]
-        [--read-only | --full-auto] [--model M] [--effort low|medium|high|xhigh|max] [--launcher NAME]
+        [--read-only | --full-auto] [--model M] [--effort low|medium|high|xhigh|max|ultra] [--launcher NAME]
                                                   start a plain session that holds no agent, placed as spawn is, working in the team
                                                   root, in DIR, or in the folder of another session; sunstack kill LABEL closes it.
                                                   --read-only: Codex may not write files; --full-auto: Codex writes in its folder
@@ -220,8 +220,10 @@ Org (every team and Claude Code or Codex session on this host):
                                                   the reply; exit 5 still_blocked when it still waits, so remind the user
   sunstack wait <session> [--timeout S]           wait until a session (an agent session too) no longer waits at a menu,
                                                   approval prompt or trust screen and shows its input box; types nothing
-  sunstack reopen <session-id> [--place P]        resume a closed session in a tmux pane (beside this one, else a new window;
-                                                  outside tmux its team's tmux session), so messages wake it at once (exit it where it ran first)
+  sunstack reopen <session-id> [--place P] [--launcher NAME]
+                                                  resume a closed session in a tmux pane (beside this one, else a new window;
+                                                  outside tmux its team's tmux session), so messages wake it at once (exit it where it ran first);
+                                                  with the launcher spawn would pick (its agent's, the project's, the host default), or NAME
   sunstack attach <session>                       go to a session's tmux pane: an agent session's name, any session's ID or label,
                                                   or a pane (%12)
   sunstack tmux panel                             show or hide the dashboard as a full-height side panel that follows you
@@ -471,12 +473,12 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err == nil {
 		return 0
 	}
-	// Code, exit and command only: error messages quote arguments, tokens
-	// and file names (§26.1).
+	// Code, exit, command and the message cleaned of tokens and paths:
+	// error messages quote arguments, tokens and file names (§26.1).
 	is := core.IssueEntry{Source: "cli", Cmd: argv[0], Code: "error", Exit: core.ExitFail}
 	var ce *core.Error
 	if errors.As(err, &ce) {
-		is.Code, is.Exit = ce.Reason, ce.Code
+		is.Code, is.Exit, is.Msg = ce.Reason, ce.Code, core.IssueText(ce.Msg, argv[1:])
 		if strings.HasPrefix(ce.Msg, "unknown command: ") {
 			is.Cmd = "" // whatever was typed there
 		}
@@ -840,7 +842,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if !ok {
 				return &core.Error{Code: core.ExitFail, Reason: "not_found", Msg: "no template " + a.pos[1]}
 			}
-			fmt.Fprintf(stdout, "source: %s\n----- AGENT.md -----\n%s", src, b)
+			fmt.Fprintf(stdout, "source: %s\n----- role.md -----\n%s", src, b)
 			return nil
 		}
 		if a.pos[0] != "save" {
@@ -1320,7 +1322,17 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			dstTeam = dst
 		default:
 			if p == nil {
-				return perr
+				// Outside a team, a name is a free session's label.
+				pane, ok := core.FreePane(to)
+				if !ok {
+					return perr
+				}
+				s, err := core.FindSession(pane, tmuxSocket())
+				if err != nil {
+					return err
+				}
+				r, err2 = core.SendToSession(s, opts)
+				break
 			}
 			r, err2 = p.Send(opts)
 			dstTeam = p
@@ -2019,7 +2031,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "reopen":
-		a, err := parse(rest, "place", "window")
+		a, err := parse(rest, "place launcher", "window")
 		if err == nil {
 			err = a.atMost(1, "reopen")
 		}
@@ -2029,11 +2041,12 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if len(a.pos) < 1 {
 			return missing("session ID")
 		}
-		r, err := core.Reopen(core.ReopenOptions{SessionID: a.pos[0], Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Window: a.has("window"), Place: a.flags["place"]})
+		r, err := core.Reopen(core.ReopenOptions{SessionID: a.pos[0], Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Window: a.has("window"), Place: a.flags["place"], Launcher: a.flags["launcher"]})
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(stdout, "sunstack: reopened %s session %s in tmux pane %s (%s)\n", r.Tool, a.pos[0], r.Pane, r.Cwd)
+		printLaunch(stdout, r.Launch)
 		printPrompt(stdout, r.Prompt)
 		return nil
 
@@ -3129,23 +3142,24 @@ func claimTitles(p *core.Project, sid string) []string {
 	return titles
 }
 
-// paneTitle is the title sunstack gave this pane's free session (§48),
-// else its label, for one named before titles existed.
-func paneTitle() string {
-	if t := paneOption("@sunstack_title"); t != "" {
+// paneTitle is the title sunstack gave a pane's free session (§48), else
+// its label, for one named before titles existed.
+func paneTitle(pane, socket string) string {
+	if t := paneOptionAt(pane, socket, "@sunstack_title"); t != "" {
 		return t
 	}
-	return paneLabel()
+	return paneOptionAt(pane, socket, "@sunstack_label")
 }
 
 // paneLabel is the label sunstack gave this pane's free session, read under
-// a hard one-second bound so a stalled tmux never holds anything up.
-func paneLabel() string { return paneOption("@sunstack_label") }
+// a hard one-second bound so a stalled tmux never holds anything up. It runs
+// on every prompt (the hook), so it never scans the host for the pane.
+func paneLabel() string { return paneOptionAt(tmuxPane(), tmuxSocket(), "@sunstack_label") }
 
 // callerPlace is this session's pane and tmux socket. A Codex command runs
 // away from its pane's terminal, so when the tmux variables and the parent
 // processes do not tell, the host scan's pairing of the thread with its
-// pane does (v0.19.17).
+// pane does (v0.19.17). The scan is slow: only name and next use this.
 var callerPlace = sync.OnceValues(func() (pane, socket string) {
 	if pane = tmuxPane(); pane != "" {
 		return pane, tmuxSocket()
@@ -3156,9 +3170,8 @@ var callerPlace = sync.OnceValues(func() (pane, socket string) {
 	return "", ""
 })
 
-// paneOption reads one of this pane's options under the same bound.
-func paneOption(option string) string {
-	pane, socket := callerPlace()
+// paneOptionAt reads one of a pane's options under the same bound.
+func paneOptionAt(pane, socket, option string) string {
 	if pane == "" {
 		return ""
 	}
@@ -3183,7 +3196,7 @@ func renameIssue(p *core.Project) (core.Issue, bool) {
 		}
 	}
 	if name == "" {
-		name = paneTitle()
+		name = paneTitle(callerPlace())
 	}
 	if name == "" {
 		return nameIssue(tool, sid)
@@ -3221,7 +3234,7 @@ func nameIssue(tool, sid string) (core.Issue, bool) {
 		}
 		return core.Issue{Kind: "yours", Owner: "user", Text: "this session has no title", Do: "/rename <name>"}, true
 	}
-	if paneOption("@sunstack") != "" {
+	if paneOptionAt(pane, socket, "@sunstack") != "" {
 		return core.Issue{}, false // an agent's pane, named in its own team
 	}
 	label := "<label>"
@@ -3282,7 +3295,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "--") {
 		sub, rest = rest[0], rest[1:]
 	}
-	usage := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch [list] | set NAME --tool claude|codex [--cmd \"WORDS\"] [--args \"WORDS\"] [--env \"K=V ...\"] | unset NAME | default claude|codex NAME | use NAME --project"}
+	usage := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch [list] | set NAME --tool claude|codex [--cmd \"WORDS\"] [--args \"WORDS\"] [--env \"K=V ...\"] (quote a word with spaces) | unset NAME | default claude|codex NAME | use NAME --project"}
 	c, err := core.LoadLaunch()
 	if err != nil {
 		return err
@@ -3353,8 +3366,17 @@ func launchCommand(rest []string, stdout io.Writer) error {
 		if len(a.pos) != 1 {
 			return usage
 		}
-		l := core.Launcher{Tool: a.flags["tool"], Cmd: strings.Fields(a.flags["cmd"]), Args: strings.Fields(a.flags["args"])}
-		for _, kv := range strings.Fields(a.flags["env"]) {
+		l := core.Launcher{Tool: a.flags["tool"]}
+		var envWords []string
+		for _, f := range []struct {
+			flag string
+			to   *[]string
+		}{{"cmd", &l.Cmd}, {"args", &l.Args}, {"env", &envWords}} {
+			if *f.to, err = core.SplitWords(a.flags[f.flag]); err != nil {
+				return err
+			}
+		}
+		for _, kv := range envWords {
 			k, v, ok := strings.Cut(kv, "=")
 			if !ok {
 				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--env takes K=V words: " + kv}
@@ -3367,11 +3389,13 @@ func launchCommand(rest []string, stdout io.Writer) error {
 		if err := core.CheckLauncher(a.pos[0], l); err != nil {
 			return err
 		}
-		if c.Launchers == nil {
-			c.Launchers = map[string]core.Launcher{}
-		}
-		c.Launchers[a.pos[0]] = l
-		if err := core.SaveLaunch(c); err != nil {
+		if err := core.UpdateLaunch(func(c *core.LaunchConfig) error {
+			if c.Launchers == nil {
+				c.Launchers = map[string]core.Launcher{}
+			}
+			c.Launchers[a.pos[0]] = l
+			return nil
+		}); err != nil {
 			return err
 		}
 		fmt.Fprintf(stdout, "sunstack: launcher %s (%s) on this host: %s\n", a.pos[0], l.Tool, l.Prefix())
@@ -3380,16 +3404,18 @@ func launchCommand(rest []string, stdout io.Writer) error {
 		if len(rest) != 1 {
 			return usage
 		}
-		if _, ok := c.Launchers[rest[0]]; !ok {
-			return &core.Error{Code: core.ExitFail, Reason: "not_found", Msg: "no launcher " + rest[0] + " on this host"}
-		}
-		delete(c.Launchers, rest[0])
-		for tool, d := range c.Default {
-			if d == rest[0] {
-				delete(c.Default, tool)
+		if err := core.UpdateLaunch(func(c *core.LaunchConfig) error {
+			if _, ok := c.Launchers[rest[0]]; !ok {
+				return &core.Error{Code: core.ExitFail, Reason: "not_found", Msg: "no launcher " + rest[0] + " on this host"}
 			}
-		}
-		if err := core.SaveLaunch(c); err != nil {
+			delete(c.Launchers, rest[0])
+			for tool, d := range c.Default {
+				if d == rest[0] {
+					delete(c.Default, tool)
+				}
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
 		fmt.Fprintf(stdout, "sunstack: removed launcher %s\n", rest[0])
@@ -3399,20 +3425,22 @@ func launchCommand(rest []string, stdout io.Writer) error {
 			return usage
 		}
 		tool, name := rest[0], rest[1]
-		if c.Default == nil {
-			c.Default = map[string]string{}
-		}
-		switch l, ok := c.Launchers[name]; {
-		case name == tool:
-			delete(c.Default, tool)
-		case !ok:
-			return &core.Error{Code: core.ExitFail, Reason: "not_found", Msg: "no launcher " + name + " on this host (sunstack launch set)"}
-		case l.Tool != tool:
-			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "launcher " + name + " is for " + l.Tool + ", not " + tool}
-		default:
-			c.Default[tool] = name
-		}
-		if err := core.SaveLaunch(c); err != nil {
+		if err := core.UpdateLaunch(func(c *core.LaunchConfig) error {
+			if c.Default == nil {
+				c.Default = map[string]string{}
+			}
+			switch l, ok := c.Launchers[name]; {
+			case name == tool:
+				delete(c.Default, tool)
+			case !ok:
+				return &core.Error{Code: core.ExitFail, Reason: "not_found", Msg: "no launcher " + name + " on this host (sunstack launch set)"}
+			case l.Tool != tool:
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "launcher " + name + " is for " + l.Tool + ", not " + tool}
+			default:
+				c.Default[tool] = name
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
 		fmt.Fprintf(stdout, "sunstack: %s on this host starts with launcher %s\n", tool, name)
@@ -3423,7 +3451,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 			return err
 		}
 		if len(a.pos) != 1 || !a.has("project") {
-			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch use NAME --project (for an agent: launcher: NAME in its AGENT.md, through sunstack amend)"}
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch use NAME --project (for an agent: launcher: NAME in its role.md, through sunstack amend)"}
 		}
 		dir, _ := os.Getwd()
 		if p, err := core.FindProject(a.flags["root"]); err == nil {

@@ -4,7 +4,7 @@ For the agent that received a verification task. Do not run the numbered steps o
 
 0. **Catch up first.** For each line under `Verifier freshness:` (and any drift you notice
    yourself): align with the directive (save skill), and reread the changed rules, objectives
-   and your AGENT.md; save only new lasting decisions, not copies of the rules. Feature lines
+   and your role.md; save only new lasting decisions, not copies of the rules. Feature lines
    are checked in step 2: read the feature file and fix only what really drifted. Report what
    you caught up on.
 1. **Requirements first.** Take the brief's list, check it against its sources and the

@@ -4,9 +4,15 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Lucklyric/sunstack/internal/core"
 )
 
 func TestNextSuggestsName(t *testing.T) {
@@ -170,4 +176,190 @@ func TestNameAgentSessionWithoutPane(t *testing.T) {
 	r = sh(t, p, append(env, "CODEX_SANDBOX=seatbelt"), "name", "fix-login")
 	expect(t, r, 0, "name in the sandbox")
 	requireContains(t, r.out, "reviewer_fix-login")
+}
+
+// Triage 2026-12-01: an agent session renamed its task, then got a task for
+// its agent; check must list it (reported as "No messages").
+func TestCheckAfterRename(t *testing.T) {
+	p, env := team086(t)
+	sid := "00000000-0000-4000-8000-000000001920"
+	cenv := append(append([]string{}, env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+sid)
+	r := sh(t, p, cenv, "as", "builder.bob", "--task", "closeout")
+	expect(t, r, 0, "claim")
+	tok := field(tokenRe, r.out)
+	expect(t, sh(t, p, cenv, "name", "phase-b-prep"), 0, "rename the task")
+	dir := t.TempDir()
+	brief := writeFile(t, dir, "b.md", fullBrief)
+	r = sh(t, p, env, "send", "builder.bob", "--type", "task", "--file", brief)
+	expect(t, r, 0, "send")
+	id := field(msgRe, r.out)
+	r = sh(t, p, cenv, "check", "builder.bob", "--token", tok)
+	expect(t, r, 0, "check")
+	requireContains(t, r.out, id)
+}
+
+// Triage 2026-11-16: a shutdown for one session, left after that session
+// ended, reached every new session of the agent.
+func TestShutdownStaysWithItsSession(t *testing.T) {
+	p, env := team086(t)
+	ta := field(tokenRe, sh(t, p, env, "as", "builder.bob", "--task", "recvm").out)
+	expect(t, sh(t, p, env, "send", "builder.bob_recvm", "after you", "--type", "fyi"), 0, "fyi for that session")
+	expect(t, sh(t, p, env, "dismiss", "builder.bob_recvm"), 0, "dismiss")
+	requireContains(t, sh(t, p, env, "check", "builder.bob", "--token", ta).out, "type: shutdown", "after you")
+	expect(t, sh(t, p, env, "release", "builder.bob", "--token", ta), 0, "the session ends")
+	tb := field(tokenRe, sh(t, p, env, "as", "builder.bob", "--task", "next").out)
+	r := sh(t, p, env, "check", "builder.bob", "--token", tb)
+	if strings.Contains(r.out, "type: shutdown") {
+		t.Errorf("a new session got the ended session's shutdown:\n%s", r.out)
+	}
+	// Other messages left for the ended session still pass on.
+	requireContains(t, r.out, "after you")
+}
+
+// reopen resumes a session with the launcher spawn would pick, or the one
+// asked for, so a session on another account comes back on it.
+func TestReopenUsesLauncher(t *testing.T) {
+	p := fixture(t)
+	env := isolatedEnv(t)
+	sid := "00000000-0000-4000-8000-000000001921"
+	transcript(t, env, "claude", sid, p)
+	s := privateTmux(t, p, env)
+	expect(t, sh(t, p, s.env, "launch", "set", "acct2", "--tool", "claude", "--args", "--model opus"), 0, "set")
+	expect(t, sh(t, p, s.env, "launch", "default", "claude", "acct2"), 0, "default")
+	r := sh(t, p, s.env, "reopen", sid, "--place", "here")
+	expect(t, r, 0, "reopen")
+	requireContains(t, r.out, "launcher acct2 (host default)")
+	eventually(t, "the CLI starts", func() bool { return len(launches(t, env)) == 1 })
+	got := strings.Join(launches(t, env)[0].Args, " ")
+	if !strings.Contains(got, "--model opus") || !strings.Contains(got, "--resume "+sid) {
+		t.Errorf("resumed with %q", got)
+	}
+	expect(t, sh(t, p, s.env, "reopen", sid, "--launcher", "nope"), 2, "an unknown launcher")
+}
+
+// launch set keeps a quoted word with spaces whole (a PATH with an app
+// folder in it), and two writers at once both land.
+func TestLaunchSetQuotedWords(t *testing.T) {
+	p := fixture(t)
+	env := isolatedEnv(t)
+	expect(t, sh(t, p, env, "launch", "set", "acct2", "--tool", "claude", "--env", `PATH="/opt/My App/bin:/usr/bin" FOO=1`, "--args", `--settings '{"a": 1}'`), 0, "set")
+	var c core.LaunchConfig
+	b, err := os.ReadFile(filepath.Join(envValue(env, "SUNSTACK_HOME"), "launch.json"))
+	must(t, err)
+	must(t, json.Unmarshal(b, &c))
+	l := c.Launchers["acct2"]
+	if l.Env["PATH"] != "/opt/My App/bin:/usr/bin" || l.Env["FOO"] != "1" || len(l.Args) != 2 || l.Args[1] != `{"a": 1}` {
+		t.Errorf("launcher %+v", l)
+	}
+	expect(t, sh(t, p, env, "launch", "set", "x", "--tool", "claude", "--args", `"open`), 2, "an unclosed quote")
+
+	done := make(chan result, 8)
+	for i := 0; i < 8; i++ {
+		go func(i int) { done <- sh(t, p, env, "launch", "set", fmt.Sprintf("l%d", i), "--tool", "codex") }(i)
+	}
+	for i := 0; i < 8; i++ {
+		expect(t, <-done, 0, "parallel set")
+	}
+	r := sh(t, p, env, "launch", "list")
+	for i := 0; i < 8; i++ {
+		requireContains(t, r.out, fmt.Sprintf("l%d (codex)", i))
+	}
+}
+
+// A nudge whose first keys a notice ate leaves a broken line in the box
+// ("unstack:check a new task message is waiting"). That is Sunstack's own
+// text, not a draft: the next nudge takes it out and types the line whole,
+// so the session is not left waiting for ever. A real draft stays.
+func TestNudgeClearsBrokenNudge(t *testing.T) {
+	for _, tool := range []string{"claude", "codex"} {
+		t.Run(tool, func(t *testing.T) {
+			p := fixture(t)
+			s := privateTmux(t, p, isolatedEnv(t))
+			env := agentPane(t, p, s, tool, "1")
+			broken := core.NudgePrompt(tool, &core.Message{Type: "task"})[2:]
+			s.tmux(t, "send-keys", "-t", s.pane, "-l", broken)
+			eventually(t, "the broken line shows", func() bool {
+				return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", s.pane), broken)
+			})
+			r := sh(t, p, env, "send", "reviewer", "please look", "--type", "question")
+			expect(t, r, 0, "send")
+			eventually(t, "the nudge is sent whole", func() bool {
+				got := submitted(t, s.env)
+				return len(got) == 1 && got[0] == core.NudgePrompt(tool, &core.Message{Type: "question"})
+			})
+
+			// The user's own draft is never touched.
+			s.tmux(t, "send-keys", "-t", s.pane, "-l", "my own words")
+			time.Sleep(500 * time.Millisecond)
+			sh(t, p, env, "send", "reviewer", "again", "--type", "fyi")
+			time.Sleep(time.Second)
+			if got := submitted(t, s.env); len(got) != 1 {
+				t.Fatalf("typed into a draft: %q", got)
+			}
+			if !strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", s.pane), "my own words") {
+				t.Fatal("the draft was changed")
+			}
+		})
+	}
+}
+
+// F1: outside a team, a free session is reached by its name. F4: a session
+// that has had no prompt yet gets a clear next step, not not_found.
+func TestSendFreeSessionByNameOutsideTeam(t *testing.T) {
+	p, s, panes, entries := review172Sessions(t)
+	_ = p
+	s.tmux(t, "set-option", "-p", "-t", panes[0], "@sunstack_label", "probe")
+	outside := t.TempDir()
+	r := sh(t, outside, s.env, "send", "probe", "hello", "--type", "fyi", "--no-nudge")
+	expect(t, r, 0, "send by name outside a team")
+	requireContains(t, r.out, "to session "+entries[0]["sessionId"].(string))
+	expect(t, sh(t, outside, s.env, "send", "nobody", "hello", "--type", "fyi"), 1, "an unknown name")
+}
+
+func TestSendSessionWithNoPromptYet(t *testing.T) {
+	p := fixture(t)
+	s := privateTmux(t, p, isolatedEnv(t))
+	s.start(t, "codex", "idle")
+	eventually(t, "stand-in launches", func() bool { return len(launches(t, s.env)) == 1 })
+	r := sh(t, t.TempDir(), s.env, "send", s.pane, "hello", "--type", "fyi")
+	expect(t, r, 1, "no session yet")
+	requireContains(t, r.stderr, "no_session_yet", "sunstack drive "+s.pane)
+}
+
+// Work sent to an agent of another team on this host shows in the
+// sender's next when that agent's session waits at an approval prompt,
+// with the team in front and a jump by pane.
+func TestWaitingLineAcrossTeams(t *testing.T) {
+	p := fixture(t)
+	s := privateTmux(t, p, isolatedEnv(t))
+	env := agentPane(t, p, s, "codex", "approval")
+	other := t.TempDir()
+	expect(t, sh(t, other, env, "init"), 0, "init the sender's team")
+	var team string
+	for _, l := range strings.Split(sh(t, other, env, "teams").out, "\n") {
+		if f := strings.Fields(l); len(f) > 0 && strings.Contains(l, p) {
+			team = f[0]
+		}
+	}
+	if team == "" {
+		t.Fatalf("the agent's team is not indexed:\n%s", sh(t, other, env, "teams").out)
+	}
+	r := sh(t, other, env, "send", team+"/reviewer", "please run the checks", "--type", "question")
+	expect(t, r, 0, "send across teams")
+	eventually(t, "the agent stops at the approval prompt", func() bool {
+		return strings.Contains(sh(t, other, env, "next").out, "waits at a menu or an approval prompt in pane "+s.pane)
+	})
+	requireContains(t, sh(t, other, env, "next").out, team+"/reviewer", "sunstack attach "+s.pane)
+}
+
+// org --attention names the work a waiting agent session holds.
+func TestAttentionNamesTheWork(t *testing.T) {
+	p, s, panes, entries := review172Sessions(t)
+	sid := entries[0]["sessionId"].(string)
+	entries[0]["status"] = "waiting"
+	claudeList(t, s.env, entries[0])
+	expect(t, sh(t, p, review172Identity(s, panes[0], sid), "as", "reviewer"), 0, "claim")
+	r := sh(t, p, s.env, "send", "reviewer", "please run the checks", "--type", "question", "--no-nudge")
+	expect(t, r, 0, "send")
+	requireContains(t, sh(t, p, s.env, "org", "--attention").out, "on question "+field(msgRe, r.out)+" from user")
 }

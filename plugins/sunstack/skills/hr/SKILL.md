@@ -45,7 +45,7 @@ Look for, in this order:
 
 - **Uncovered objectives**: an objective with no key result. Either an existing agent's role
   fits (suggest it takes a key result; no hire), or one almost fits (suggest extending its
-  `AGENT.md`), or no role fits (suggest a hire).
+  `role.md`), or no role fits (suggest a hire).
 - **Gaps**: a `needs:` or directive pointing at a role nobody has.
 - **Missing roles the project clearly calls for**: for example, code with no tests and no
   reviewer, a paper with no editor, data pipelines with no one owning data quality. Tie each
@@ -65,7 +65,7 @@ Look for, in this order:
 ## 3. Propose
 
 Show a short list. For each change: what (another session of `<id>`, extend `<id>`'s
-`AGENT.md`, hire `<title>.<name>`, retire `<id>`), why (the evidence), and what it would own
+`role.md`, hire `<title>.<name>`, retire `<id>`), why (the evidence), and what it would own
 (one or two key results under which
 objective). Mark the one you recommend most. Options per change: do it / skip.
 
@@ -75,7 +75,7 @@ objective). Mark the one you recommend most. Options per change: do it / skip.
 - **Extend a role**: as in the hire skill (snapshot, show the exact before and after,
   amend on a yes).
 - **Hire**: follow the hire skill with the role you proposed as the description; it drafts
-  and asks for approval of the exact `AGENT.md` before `sunstack hire`.
+  and asks for approval of the exact `role.md` before `sunstack hire`.
 - **Retire**: first send the agent taking over a `handoff` (send skill) with its open key
   results and useful context, wait for its `done` reply, then follow the fire skill.
 - **Rebalance**: suggest the moves on the boards; the agents make them at their next save.

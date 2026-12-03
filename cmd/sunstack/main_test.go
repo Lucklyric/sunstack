@@ -480,16 +480,16 @@ func TestTeamCommands(t *testing.T) {
 	expect(t, sh(t, p, home, "hire", "builder"), 2, "every agent needs a name")
 	expect(t, sh(t, p, home, "hire", "builder", "alice"), 0, "hire builder.alice")
 	expect(t, sh(t, p, home, "hire", "builder", "alice"), 1, "duplicate id")
-	doc, _ := os.ReadFile(filepath.Join(p, "sunstack", "builder.alice", "AGENT.md"))
+	doc, _ := os.ReadFile(filepath.Join(p, "sunstack", "builder.alice", "role.md"))
 	if !strings.Contains(string(doc), "name: alice") || !strings.Contains(string(doc), "from: builder@2") || !strings.Contains(string(doc), "hired: ") {
-		t.Errorf("AGENT.md frontmatter:\n%s", doc)
+		t.Errorf("role.md frontmatter:\n%s", doc)
 	}
 
 	// Recruit: an approved draft becomes a custom agent.
 	draft := filepath.Join(p, "draft.md")
 	must(t, os.WriteFile(draft, []byte("---\ntitle: security-reviewer\n---\n## Role\nReviews security only\n"), 0o644))
 	expect(t, sh(t, p, home, "hire", "security-reviewer", "sec", "--file", draft), 0, "hire from a draft")
-	doc, _ = os.ReadFile(filepath.Join(p, "sunstack", "security-reviewer.sec", "AGENT.md"))
+	doc, _ = os.ReadFile(filepath.Join(p, "sunstack", "security-reviewer.sec", "role.md"))
 	if !strings.Contains(string(doc), "from: custom") {
 		t.Errorf("draft hire should be from: custom:\n%s", doc)
 	}
@@ -508,7 +508,7 @@ func TestTeamCommands(t *testing.T) {
 		t.Error("the staged draft and its empty folder should be removed after hire")
 	}
 	expect(t, sh(t, p, home, "hire", "analyst", "two"), 0, "hire from a colleague")
-	doc, _ = os.ReadFile(filepath.Join(p, "sunstack", "analyst.two", "AGENT.md"))
+	doc, _ = os.ReadFile(filepath.Join(p, "sunstack", "analyst.two", "role.md"))
 	if !strings.Contains(string(doc), "from: analyst.one") || !strings.Contains(string(doc), "name: two") || !strings.Contains(string(doc), "Analyzes") {
 		t.Errorf("colleague hire:\n%s", doc)
 	}

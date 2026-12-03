@@ -7,7 +7,7 @@ description: Add an agent to this project's Sunstack team from a short descripti
 
 Command: `sunstack hire` (also `library`). Skill: `/sunstack:hire` in Claude Code, `$sunstack:hire` in Codex.
 
-Turn the user's description into a new agent. A new agent's `AGENT.md` is its prompt, so the
+Turn the user's description into a new agent. A new agent's `role.md` (`AGENT.md` in agents hired before v0.19.17) is its prompt, so the
 user approves it before it exists.
 
 Every agent's ID is `<title>.<name>`: the title is the role (`researcher`), the name is this
@@ -46,16 +46,16 @@ sunstack hr
 Run this whenever a hire comes up: the user asked for one, or you or another skill think one
 is needed. It is not a routine team review (that is the hr skill). An agent can run several
 sessions at once, each on its own task, kept apart on its board by
-`(by: <session>@<host>)`. So hire last. Read the candidate's own `AGENT.md` and pillars, not
+`(by: <session>@<host>)`. So hire last. Read the candidate's own `role.md` and pillars, not
 only its line in `sunstack team`, before you judge:
 
 - **An agent's role already covers the work**: no hire. On the user's yes, give it the task
   (send skill) or start another session of it (spawn skill), and stop here.
-- **An agent's role almost covers it**: propose the one or two `AGENT.md` lines that would
-  extend it, instead of a new agent. Run `sunstack snapshot "<id>" AGENT.md`, write the whole
+- **An agent's role almost covers it**: propose the one or two `role.md` lines that would
+  extend it, instead of a new agent. Run `sunstack snapshot "<id>" role.md`, write the whole
   file with its frontmatter unchanged as a new file directly in the `candidate_dir` it prints,
   show its ID and the exact before and after, and on the user's yes
-  run `sunstack amend "<id>" AGENT.md "<candidate>" "<checksum>" --summary "<one line>"` with
+  run `sunstack amend "<id>" role.md "<candidate>" "<checksum>" --summary "<one line>"` with
   that unchanged candidate. On a mismatch, snapshot again and show the change again. Do not
   work as that agent for this. Then send its live sessions an `fyi` with `--nudge` to reread it (send
   skill; this approval covers it), and stop here.
@@ -87,7 +87,7 @@ Take what the user already said; ask only for what is missing or too vague to wr
   session of that agent comes first (step 1). Propose another agent of the same role only when
   the user wants it kept apart. `sunstack hire <title> <name>` copies the role from a
   template if one exists, otherwise from that colleague (`--from <id>` picks which one). Show
-  the `AGENT.md` it will copy and the new ID, and ask (approve / draft a different role /
+  the `role.md` it will copy and the new ID, and ask (approve / draft a different role /
   cancel).
 - **A template fits** (`sunstack library`): propose it, show it
   (`sunstack library show "<title>"`) with the new ID, and ask the same way.
@@ -151,7 +151,7 @@ approval of the command itself; that prompt is expected.
 
 - For a reviewer, suggest the CLI opposite to the builders' (`tool: codex` when they work in
   Claude Code, and the other way round), so reviews come from a different model. On yes, the
-  line goes into the new `AGENT.md` frontmatter before step 5 creates it, or through the save
+  line goes into the new `role.md` frontmatter before step 5 creates it, or through the save
   skill's approval step afterwards. `spawn` then starts that agent on its own tool.
   The same way, `launcher: <name>` names how its sessions start (a launcher of the spawn skill),
   when the user wants this agent on a particular account or launcher.

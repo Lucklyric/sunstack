@@ -63,7 +63,29 @@ func FindSession(ref, callerSocket string) (*HostSession, error) {
 			}
 		}
 	}
+	if strings.HasPrefix(ref, "%") {
+		// A CLI that has had no prompt yet has no session ID, so no inbox.
+		for _, tool := range []string{"claude", "codex"} {
+			if runs, known := paneTool(callerSocket, ref, tool); known && runs {
+				return nil, fail(ExitFail, "no_session_yet", "the %s session in pane %s has had no prompt yet, so it has no inbox; give it its first prompt with sunstack drive %s \"...\", then send", toolName(tool), ref, ref)
+			}
+		}
+	}
 	return nil, fail(ExitFail, "not_found", "no running Claude Code or Codex session %s on this host (sunstack org --by host lists them)", ref)
+}
+
+// FreePane finds the one pane on this host's default tmux server, or the
+// caller's, whose free session is called label (sunstack name, spawn
+// --free --name); none when no pane or more than one is.
+func FreePane(label string) (pane string, ok bool) {
+	if !labelRe.MatchString(label) {
+		return "", false
+	}
+	ps := panesByLabel(label)
+	if len(ps) != 1 {
+		return "", false
+	}
+	return ps[0].id, true
 }
 
 // SendToSession writes a message into a free session's host inbox and nudges

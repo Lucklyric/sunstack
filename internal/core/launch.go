@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -198,6 +199,19 @@ func (l Launcher) Prefix() string {
 	for _, s := range l.Args {
 		words = append(words, ShellQuote(s))
 	}
+	// Codex runs its commands in a shared background process with its own
+	// environment, so env alone reaches Codex but not the commands it runs:
+	// the same values go in as shell_environment_policy.set as well.
+	if l.Tool == "codex" {
+		keys := make([]string, 0, len(l.Env))
+		for k := range l.Env {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			words = append(words, "-c", ShellQuote("shell_environment_policy.set."+k+"="+strconv.Quote(expandHome(l.Env[k]))))
+		}
+	}
 	return strings.Join(words, " ")
 }
 
@@ -276,4 +290,63 @@ func SetProjectLauncher(dir, name string) (string, error) {
 		return "", err
 	}
 	return path, writeAtomic(path, append(b, '\n'))
+}
+
+// UpdateLaunch changes this host's launchers under a lock: it reads the
+// file, applies change and writes it back, so two commands at once never
+// lose each other's change.
+func UpdateLaunch(change func(*LaunchConfig) error) error {
+	unlock, err := LockDir(filepath.Join(Home(), "locks", "launch"), "the launcher file")
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	c, err := LoadLaunch()
+	if err != nil {
+		return err
+	}
+	if err := change(c); err != nil {
+		return err
+	}
+	return SaveLaunch(c)
+}
+
+// SplitWords splits a launcher's --cmd, --args or --env value into words as
+// a shell would: on spaces, except inside single or double quotes or after
+// a backslash, so a value with a space ("PATH=/a b:/c") stays one word.
+func SplitWords(s string) ([]string, error) {
+	var out []string
+	var w strings.Builder
+	in, quote, esc := false, rune(0), false
+	for _, r := range s {
+		switch {
+		case esc:
+			w.WriteRune(r)
+			esc, in = false, true
+		case r == '\\' && quote != '\'':
+			esc = true
+		case quote != 0 && r == quote:
+			quote = 0
+		case quote != 0:
+			w.WriteRune(r)
+		case r == '\'' || r == '"':
+			quote, in = r, true
+		case r == ' ' || r == '\t':
+			if in {
+				out = append(out, w.String())
+				w.Reset()
+				in = false
+			}
+		default:
+			w.WriteRune(r)
+			in = true
+		}
+	}
+	if quote != 0 || esc {
+		return nil, fail(ExitUsage, "usage", "unclosed quote or a trailing backslash in %q", s)
+	}
+	if in {
+		out = append(out, w.String())
+	}
+	return out, nil
 }

@@ -7,7 +7,7 @@ description: Remove an agent from this project's Sunstack team after the user ap
 
 Command: `sunstack fire`. Skill: `/sunstack:fire` in Claude Code, `$sunstack:fire` in Codex.
 
-Deleting an agent deletes its folder: `AGENT.md`, pillars, board, context, threads and
+Deleting an agent deletes its folder: `role.md`, pillars, board, context, threads and
 archive. It needs the user's explicit approval.
 
 ## Rules

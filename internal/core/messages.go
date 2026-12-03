@@ -722,33 +722,90 @@ func paneScreen(socket, pane string) string {
 // is erased and Enter is not pressed, so their draft is never sent. The pause
 // keeps a TUI from reading the Enter as part of a paste.
 func typeInto(socket, pane, tool, text string) error {
-	if !ReadyForInput(tool, paneScreen(socket, pane)) {
-		return fmt.Errorf("the session is showing a prompt or menu")
+	// Twice at most: a notice or suggestion menu over the box can eat the
+	// first keys once; the broken line is taken back and typed again.
+	var err error
+	for try := 0; try < 2; try++ {
+		var again bool
+		if again, err = typeOnce(socket, pane, tool, text); err == nil || !again {
+			return err
+		}
 	}
-	// Typing into a draft is never done: what is there is the user's.
-	if empty, known := boxEmpty(socket, pane, tool); !empty || !known {
-		return fmt.Errorf("the input box holds a draft, or could not be read; it was left as it was")
+	return err
+}
+
+// typeOnce types text and presses Enter once it reads back whole. again
+// says the box was left empty after a failed try, so typing once more is
+// safe.
+func typeOnce(socket, pane, tool, text string) (again bool, err error) {
+	if !ReadyForInput(tool, paneScreen(socket, pane)) {
+		return false, fmt.Errorf("the session is showing a prompt or menu")
+	}
+	// Typing into a draft is never done: what is there is the user's. A
+	// broken Sunstack line left by an earlier try is not a draft: it goes.
+	if empty, known := boxEmpty(socket, pane, tool); !known || (!empty && !clearRemnant(socket, pane, tool)) {
+		return false, fmt.Errorf("the input box holds a draft, or could not be read; it was left as it was")
 	}
 	if err := exec.Command("tmux", TmuxArgs(socket, "send-keys", "-t", pane, "-l", text)...).Run(); err != nil {
-		return err
+		return false, err
 	}
 	time.Sleep(400 * time.Millisecond)
 	screen := paneScreen(socket, pane)
 	got, ok := inputLine(tool, screenTail(screen, 15))
 	if !ReadyForInput(tool, screen) || !ok {
-		return fmt.Errorf("a prompt or menu appeared while typing; Enter was not pressed")
+		return false, fmt.Errorf("a prompt or menu appeared while typing; Enter was not pressed")
 	}
 	if got != text {
-		// The box was empty: what is there now is a part of this text, and
-		// only that is taken back.
-		if strings.HasPrefix(text, got) {
-			n := fmt.Sprint(len([]rune(got)))
-			exec.Command("tmux", TmuxArgs(socket, "send-keys", "-t", pane, "-N", n, "BSpace")...).Run()
-			return fmt.Errorf("not all of the text arrived; it was taken back")
+		// The box was empty: what is there now is a part of this text (keys
+		// lost at either end), and only that is taken back.
+		if got != "" && strings.Contains(text, got) {
+			takeBack(socket, pane, got)
+			empty, known := boxEmpty(socket, pane, tool)
+			return empty && known, fmt.Errorf("not all of the text arrived; it was taken back")
 		}
-		return fmt.Errorf("the input box holds other text; it was left as it is")
+		return false, fmt.Errorf("the input box holds other text; it was left as it is")
 	}
-	return exec.Command("tmux", TmuxArgs(socket, "send-keys", "-t", pane, "Enter")...).Run()
+	return false, exec.Command("tmux", TmuxArgs(socket, "send-keys", "-t", pane, "Enter")...).Run()
+}
+
+// takeBack deletes text from the end of the input box.
+func takeBack(socket, pane, text string) {
+	quickTmux(socket, "send-keys", "-t", pane, "C-e")
+	quickTmux(socket, "send-keys", "-t", pane, "-N", fmt.Sprint(len([]rune(text))), "BSpace")
+	time.Sleep(300 * time.Millisecond)
+}
+
+// nudgeRemnant reports whether text in an input box is a piece of a line
+// Sunstack types (a nudge, or the check command send --wait types), cut at
+// either end: what is left when a notice or menu ate some of its keys. Such
+// text is Sunstack's own, never the user's draft.
+func nudgeRemnant(got string) bool {
+	got = strings.TrimSpace(got)
+	if len([]rune(got)) < 12 {
+		return false
+	}
+	for _, tool := range []string{"claude", "codex"} {
+		for _, typ := range MessageTypes {
+			if strings.Contains(NudgePrompt(tool, &Message{Type: typ}), got) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// clearRemnant takes a broken Sunstack line out of the input box, so a
+// session is not left waiting on it for ever. It reports whether the box
+// is empty after; anything else in the box is left alone.
+func clearRemnant(socket, pane, tool string) bool {
+	// The box line as shown, spaces kept: its length is what is deleted.
+	got, ok := inputLine(tool, screenTail(paneScreen(socket, pane), 15))
+	if !ok || !nudgeRemnant(got) {
+		return false
+	}
+	takeBack(socket, pane, got)
+	empty, known := boxEmpty(socket, pane, tool)
+	return empty && known
 }
 
 // requeue returns messages taken by sessions that no longer hold a claim.
@@ -921,7 +978,7 @@ func (p *Project) Check(id, token string) ([]*Message, error) {
 	}
 	for _, n := range listNames(p.inboxDir(id), ".md") {
 		m, err := parseMessage(filepath.Join(p.inboxDir(id), n))
-		if err != nil || (m.Session != "" && m.Session != label && !orphan(m.Session)) {
+		if err != nil || !forSession(m, label, orphan) {
 			continue
 		}
 		m.State = "pending"
@@ -945,6 +1002,20 @@ func (p *Project) Check(id, token string) ([]*Message, error) {
 		}
 	}
 	return out, nil
+}
+
+// forSession reports whether the session called label may handle m: one
+// for the agent, for this session, or for a session that has ended. A
+// shutdown is for the session it names only: it never passes to the
+// agent's other sessions.
+func forSession(m *Message, label string, orphan func(string) bool) bool {
+	switch {
+	case m.Session == "" || m.Session == label:
+		return true
+	case m.Type == "shutdown":
+		return false
+	}
+	return orphan(m.Session)
 }
 
 // orphanSession reports, for a message addressed to one session, whether
@@ -996,7 +1067,7 @@ func (p *Project) moveMessage(id, token, msgID string, ack bool) error {
 	case exists(pending):
 		m, err := parseMessage(pending)
 		claims, _ := p.Claims(id)
-		if err == nil && m.Session != "" && m.Session != me.Label(id) && !orphanSession(id, claims)(m.Session) {
+		if err == nil && !forSession(m, me.Label(id), orphanSession(id, claims)) {
 			return fail(ExitClaim, "taken", "message %s is for session %s", msgID, m.Session)
 		}
 		src = pending
@@ -1088,7 +1159,7 @@ func (p *Project) PendingForSession(session, pane, socket string) []string {
 			}
 			n := 0
 			for _, f := range listNames(p.inboxDir(id), ".md") {
-				if m, err := parseMessage(filepath.Join(p.inboxDir(id), f)); err == nil && (m.Session == "" || m.Session == c.Label(id) || orphanSession(id, claims)(m.Session)) {
+				if m, err := parseMessage(filepath.Join(p.inboxDir(id), f)); err == nil && forSession(m, c.Label(id), orphanSession(id, claims)) {
 					n++
 				}
 			}
