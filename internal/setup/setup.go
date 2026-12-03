@@ -4,12 +4,15 @@ package setup
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
 	"golang.org/x/term"
@@ -163,6 +166,75 @@ func UpdateClaudeDirs(out io.Writer) []string {
 		}
 	}
 	return failed
+}
+
+// UpdateLaunchers brings the plugin up to date through every launcher of
+// this host whose command or environment differs from the plain CLI (a
+// wrapper such as an account switcher, or a CODEX_HOME), for tool "claude"
+// or "codex". The launcher's own command runs the plugin commands, so the
+// config folder it picks is the one updated, whatever the wrapper is. A
+// launcher spawns Sunstack sessions, so the plugin is installed there when
+// missing. Launchers with the same command and environment run once. It
+// returns the launchers whose update failed.
+func UpdateLaunchers(out io.Writer, tool string) []string {
+	c, err := core.LoadLaunch()
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(c.Launchers))
+	for n := range c.Launchers {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	seen := map[string]bool{}
+	var failed []string
+	for _, n := range names {
+		l := c.Launchers[n]
+		if l.Tool != tool || ((len(l.Cmd) == 0 || (len(l.Cmd) == 1 && l.Cmd[0] == tool)) && len(l.Env) == 0) {
+			continue // the plain CLI, updated already
+		}
+		if len(l.Cmd) == 0 && len(l.Env) == 1 && l.Env["CLAUDE_CONFIG_DIR"] != "" {
+			continue // a config folder UpdateClaudeDirs covers
+		}
+		key := l.Program() + "\x00" + strings.Join(l.Cmd, "\x00") + "\x00" + fmt.Sprint(l.Env)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		fmt.Fprintf(out, "updating the plugin through launcher %s\n", n)
+		steps := [][]string{{"plugin", "marketplace", "add", Repo}, {"plugin", "marketplace", "update", Marketplace}, {"plugin", "install", Plugin}, {"plugin", "update", Plugin}}
+		if tool == "codex" {
+			steps = [][]string{{"plugin", "marketplace", "add", Repo}, {"plugin", "marketplace", "upgrade", Marketplace}, {"plugin", "add", Plugin}}
+		}
+		for i, s := range steps {
+			if err := runLauncher(out, l, s...); err != nil && i > 0 { // add fails harmlessly when already added
+				fmt.Fprintf(out, "! launcher %s: %v\n", n, err)
+				failed = append(failed, n)
+				break
+			}
+		}
+	}
+	return failed
+}
+
+// runLauncher runs the launcher's command (not its own options) with args,
+// in its environment.
+func runLauncher(out io.Writer, l core.Launcher, args ...string) error {
+	cmd := append([]string{l.Program()}, args...)
+	if len(l.Cmd) > 1 {
+		cmd = append(append([]string{l.Program()}, l.Cmd[1:]...), args...)
+	}
+	fmt.Fprintf(out, "$ %s\n", strings.Join(cmd, " "))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
+	env := core.ClaudeEnv("") // the wrapper or the launcher's env picks the folder
+	for k, v := range l.Env {
+		env = append(env, k+"="+core.ExpandHome(v))
+	}
+	c.Env = env
+	c.Stdout, c.Stderr = out, out
+	return c.Run()
 }
 
 // UpdateCodex refreshes the marketplace snapshot and reinstalls the plugin.

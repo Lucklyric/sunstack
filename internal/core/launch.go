@@ -235,6 +235,9 @@ func (l Launcher) Program() string {
 	return expandHome(l.Cmd[0])
 }
 
+// ExpandHome is expandHome for other packages (sunstack update).
+func ExpandHome(s string) string { return expandHome(s) }
+
 func expandHome(s string) string {
 	if s == "~" || strings.HasPrefix(s, "~/") {
 		h, _ := os.UserHomeDir()

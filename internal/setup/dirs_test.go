@@ -78,3 +78,50 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+// sunstack update also runs the plugin commands through each launcher that
+// wraps the CLI or sets its environment (an account switcher, a CODEX_HOME),
+// once per distinct command, without the launcher's own options, and
+// skips plain launchers and the ones UpdateClaudeDirs covers.
+func TestUpdateLaunchers(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the wrapper")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SUNSTACK_HOME", filepath.Join(home, ".sunstack"))
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, "caller"))
+	bin := t.TempDir()
+	log := filepath.Join(bin, "calls")
+	wrap := filepath.Join(bin, "wrap")
+	must(t, os.WriteFile(wrap, []byte("#!/bin/sh\necho \"wrap ${CLAUDE_CONFIG_DIR:-none} ${CODEX_HOME:-none} $*\" >> "+log+"\n"), 0o755))
+	must(t, os.MkdirAll(filepath.Join(home, ".sunstack"), 0o755))
+	must(t, os.WriteFile(filepath.Join(home, ".sunstack", "launch.json"), []byte(`{"launchers":{
+		"account2":{"tool":"claude","cmd":["`+wrap+`","run","2","--"]},
+		"account2-opus":{"tool":"claude","cmd":["`+wrap+`","run","2","--"],"args":["--model","opus"]},
+		"plain":{"tool":"claude","cmd":["claude"]},
+		"dir":{"tool":"claude","env":{"CLAUDE_CONFIG_DIR":"~/p3"}},
+		"cx":{"tool":"codex","cmd":["`+wrap+`"],"env":{"CODEX_HOME":"~/cx"}}}}`), 0o600))
+
+	var out bytes.Buffer
+	if failed := UpdateLaunchers(&out, "claude"); len(failed) != 0 {
+		t.Fatalf("failed: %v\n%s", failed, out.String())
+	}
+	if failed := UpdateLaunchers(&out, "codex"); len(failed) != 0 {
+		t.Fatalf("failed: %v\n%s", failed, out.String())
+	}
+	got, _ := os.ReadFile(log)
+	cx := filepath.Join(home, "cx")
+	want := strings.Join([]string{
+		"wrap none none run 2 -- plugin marketplace add Lucklyric/sunstack",
+		"wrap none none run 2 -- plugin marketplace update sunstack",
+		"wrap none none run 2 -- plugin install sunstack@sunstack",
+		"wrap none none run 2 -- plugin update sunstack@sunstack",
+		"wrap none " + cx + " plugin marketplace add Lucklyric/sunstack",
+		"wrap none " + cx + " plugin marketplace upgrade sunstack",
+		"wrap none " + cx + " plugin add sunstack@sunstack",
+	}, "\n") + "\n"
+	if string(got) != want {
+		t.Fatalf("calls:\n%s\nwant:\n%s\noutput:\n%s", got, want, out.String())
+	}
+}
