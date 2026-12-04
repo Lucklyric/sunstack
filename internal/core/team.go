@@ -273,6 +273,9 @@ func (p *Project) Hire(o HireOptions) (string, error) {
 	if o.Name != "" && !ValidPart(o.Name) {
 		return "", fail(ExitUsage, "usage", "invalid name: %s", o.Name)
 	}
+	if err := launcherNameCheck(o.Name); err != nil {
+		return "", err
+	}
 	if o.File != "" && o.From != "" {
 		return "", fail(ExitUsage, "usage", "use --file or --from, not both")
 	}
@@ -374,6 +377,15 @@ func (p *Project) removeDraft(file string) {
 	}
 }
 
+// launcherNameCheck refuses an agent name that repeats one of this host's
+// launchers or models: an agent is one person who works on any of them.
+func launcherNameCheck(name string) error {
+	if w := LauncherWord(name); name != "" && w != "" {
+		return fail(ExitUsage, "launcher_name", "%q names this host's launcher or model %s, but an agent runs on any launcher and model; name it for its role or work, and pick the launcher or model per session (spawn --launcher, --model)", name, w)
+	}
+	return nil
+}
+
 // Rename gives an agent a new name within its title, keeping its files,
 // context and pending messages. The agent must not be claimed.
 func (p *Project) Rename(id, to string) error {
@@ -384,6 +396,9 @@ func (p *Project) Rename(id, to string) error {
 	parts := strings.Split(to, ".")
 	if len(parts) != 2 || !ValidID(to) || parts[0] != title {
 		return fail(ExitUsage, "usage", "the new id must be %s.<name>; a rename keeps the title", title)
+	}
+	if err := launcherNameCheck(parts[1]); err != nil {
+		return err
 	}
 	if !p.HasAgent(id) {
 		return fail(ExitFail, "not_found", "no agent %s", id)

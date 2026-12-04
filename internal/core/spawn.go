@@ -36,6 +36,10 @@ type SpawnOptions struct {
 	// Launcher: the name the user asked for; empty: the agent's launcher:,
 	// the project's, the host default, else the plain CLI (ResolveLauncher).
 	Launcher string
+	// Model and Effort for this session, passed to the CLI through the
+	// launcher (none when the launcher runs its own model); empty is the
+	// CLI's own setting.
+	Model, Effort string
 }
 
 // SpawnResult is a started session. Running is false when the CLI was not
@@ -119,10 +123,23 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	if o.Launcher != "" && !ValidLauncherName(o.Launcher) {
 		return nil, fail(ExitUsage, "usage", "invalid --launcher %q", o.Launcher)
 	}
+	if o.Model != "" && !modelRe.MatchString(o.Model) {
+		return nil, fail(ExitUsage, "usage", "invalid --model %q: a model name or alias, like sonnet or gpt-5", o.Model)
+	}
+	if !validEffort(o.Tool, o.Effort) {
+		return nil, fail(ExitUsage, "usage", "--effort is low, medium, high, xhigh or max (Codex also takes the other levels its models list, such as ultra)")
+	}
 	agentLauncher, _ := frontmatterValue(p.RolePath(id), "launcher")
-	launch, err := ResolveLauncher(o.Tool, LaunchAsks{Ask: o.Launcher, Agent: agentLauncher, Project: ProjectLauncher(p.Root)})
+	launch, err := ResolveLauncher(o.Tool, LaunchAsks{Ask: o.Launcher, Agent: agentLauncher, Project: ProjectLauncher(p.Root), Allowed: AgentLaunchers(p, id), Who: id})
 	if err != nil {
 		return nil, err
+	}
+	modelArg, modelNote, err := launch.Launcher.ModelArg(launch.Name, o.Model)
+	if err != nil {
+		return nil, err
+	}
+	if modelNote != "" {
+		launch.Notes = append(launch.Notes, modelNote)
 	}
 	if _, err := exec.LookPath(launch.Launcher.Program()); err != nil {
 		return nil, fail(ExitFail, "no_cli", "%s is not on PATH (launcher %s)", launch.Launcher.Program(), launch.Name)
@@ -225,7 +242,7 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	}
 	first := fmt.Sprintf("%s %s --token %s%s (you were started by sunstack spawn; this claim is yours), %s", skill, id, l.Token, task, note)
 	// Single quotes: the shell must not expand $sunstack in the Codex prompt.
-	cmd := fmt.Sprintf("%s%s '%s'", launch.Launcher.Prefix(), titleFlag(o.Tool, title), first)
+	cmd := fmt.Sprintf("%s%s%s '%s'", launch.Launcher.Prefix(), titleFlag(o.Tool, title), modelFlags(o.Tool, modelArg, o.Effort), first)
 	if err = exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "-l", cmd)...).Run(); err == nil {
 		err = exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "Enter")...).Run()
 	}

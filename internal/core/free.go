@@ -139,6 +139,13 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	modelArg, note, err := launch.Launcher.ModelArg(launch.Name, o.Model)
+	if err != nil {
+		return nil, err
+	}
+	if note != "" {
+		launch.Notes = append(launch.Notes, note)
+	}
 	if _, err := exec.LookPath(launch.Launcher.Program()); err != nil {
 		return nil, fail(ExitFail, "no_cli", "%s is not on PATH (launcher %s)", launch.Launcher.Program(), launch.Name)
 	}
@@ -241,7 +248,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 		tm("set-option", "-p", "-t", h.pane, k, v)
 	}
 	tm("select-pane", "-t", h.pane, "-T", title)
-	cmd := launch.Launcher.Prefix() + titleFlag(o.Tool, title) + accessFlags(o.Tool, o.Access) + modelFlags(o.Tool, o.Model, o.Effort)
+	cmd := launch.Launcher.Prefix() + titleFlag(o.Tool, title) + accessFlags(o.Tool, o.Access) + modelFlags(o.Tool, modelArg, o.Effort)
 	if o.Note != "" {
 		cmd += " '" + o.Note + "'"
 	}

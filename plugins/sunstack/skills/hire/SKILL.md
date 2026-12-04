@@ -14,6 +14,11 @@ Every agent's ID is `<title>.<name>`: the title is the role (`researcher`), the 
 one agent (`macro`). A role can have many agents, each with its own prompt copy, pillars and
 context.
 
+An agent is one person, not one session or one model: it runs several sessions at once, on any
+CLI, launcher and model, picked per session (spawn skill). More of the same work is another
+session of the existing agent (a `builder` for all development work); hire another agent only
+when the work is really different or the user wants it kept apart.
+
 ## Rules
 
 - Run every `sunstack` command on its own, with nothing chained after it.
@@ -74,9 +79,10 @@ Take what the user already said; ask only for what is missing or too vague to wr
 - Ask at most three questions per round, each with 2 to 4 concrete suggestions drawn from the
   project and the team (the user can always type their own). Suggest names that say what sets
   this agent apart (`macro`, `equities`, `swing`), not people's names unless the user wants.
-  Never suggest a CLI name (`codex`, `claude`): any agent can run in either CLI. If the user
-  picks one, say so once and offer a name for its work instead; `sunstack hire` prints the
-  same note.
+  Never suggest a CLI, launcher or model name (`codex`, `claude`, `opus`, `kimi`, an account):
+  any agent runs on any of them. If the user picks one, say so once and offer a name for its
+  work instead. `sunstack hire` notes a CLI name, and refuses a name that repeats one of this
+  host's launchers or models (`launcher_name`).
 - If the description is one vague line ("a researcher"), start with the role and its focus.
 - Do not ask about things with a sensible default; put the default in the draft instead.
 - Stop asking as soon as you can write a specific draft.
@@ -153,8 +159,10 @@ approval of the command itself; that prompt is expected.
   Claude Code, and the other way round), so reviews come from a different model. On yes, the
   line goes into the new `role.md` frontmatter before step 5 creates it, or through the save
   skill's approval step afterwards. `spawn` then starts that agent on its own tool.
-  The same way, `launcher: <name>` names how its sessions start (a launcher of the spawn skill),
-  when the user wants this agent on a particular account or launcher.
+  The same way, `launcher: <name>` names how its sessions start by default (a launcher of the
+  spawn skill), when the user wants this agent on a particular account or launcher. Only when
+  the user wants to limit it, `launchers: [<name>, ...]` lists the only launchers its sessions
+  may use (`claude` and `codex` are the plain CLIs); without it, every launcher is allowed.
 
 - Suggest one to three first key results for the new agent, each tagged with a team objective
   from `sunstack board`. They are written by the agent's first session (`/sunstack:as <id>`,

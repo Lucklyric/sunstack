@@ -129,6 +129,8 @@ Sessions and messages:
   sunstack check|take|ack --session [<msg>]       the same for a session that works as no agent (its host inbox)
   sunstack whoami [--root DIR]
   sunstack spawn <id|title> [--tool claude|codex] [--task LABEL] [--note "..."] [--brief FILE] [--place team|here|window [--yes]] [--over-cap] [--root DIR]
+        [--launcher NAME] [--model M] [--effort LEVEL]  the launcher (limited to the agent's launchers: in role.md, if any); --model and
+                                                  --effort go to the CLI through it (no --model when the launcher runs its own model)
                                                   start a session as that agent beside this pane (the default), or in a new
                                                   window when it is too small; window and team only when the user asks for that
                                                   place (window: always a new window; team: the team's tmux session
@@ -186,8 +188,10 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack launch [list]                          this host's launchers (how it starts Claude Code or Codex: a command,
                                                   env and options), its defaults, and which one a session started here
                                                   would use and why; names this project uses that this host lacks
-  sunstack launch set NAME --tool claude|codex [--cmd "WORDS"] [--args "WORDS"] [--env "K=V ..."]
-                                                  define a launcher on this host (words split on spaces; quote one with spaces); never put secrets in it
+  sunstack launch set NAME --tool claude|codex [--cmd "WORDS"] [--args "WORDS"] [--env "K=V ..."] [--model M | --models "M1,M2"]
+                                                  define a launcher on this host (words split on spaces; quote one with spaces); never put secrets in it;
+                                                  --model: the model its own command already runs (sessions get no --model);
+                                                  --models: the models it runs when given --model; neither: any model
   sunstack launch unset NAME | default claude|codex NAME | use NAME --project
                                                   remove one; make one this host's default (claude/codex: the plain CLI);
                                                   name one in this project's sunstack.json (an agent: launcher: in role.md)
@@ -1509,8 +1513,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if a.has("title") {
 			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--title is for spawn --free; an agent session is titled <project>/<id>:<task>"}
 		}
-		if a.has("read-only") || a.has("full-auto") || a.has("model") || a.has("effort") {
-			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--read-only, --full-auto, --model and --effort are for spawn --free; an agent session starts with the user's own settings"}
+		if a.has("read-only") || a.has("full-auto") {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--read-only and --full-auto are for spawn --free; an agent session starts with the user's own permission settings"}
 		}
 		if len(a.pos) < 1 {
 			return missing("id")
@@ -1532,7 +1536,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		callerTool, callerSession := detectTool()
 		r, err := p.Spawn(core.SpawnOptions{Arg: a.pos[0], Tool: a.flags["tool"], DefaultTool: callerTool,
 			FromSession: callerSession, Via: p.CallerLabel(callerTool, callerSession, tmuxPane(), tmuxSocket()), Task: a.flags["task"], Socket: tmuxSocket(), Server: tmuxServer(), Note: a.flags["note"],
-			Place: a.flags["place"], Window: a.has("window"), Caller: tmuxPane(), Brief: brief, OverCap: a.has("over-cap"), Launcher: a.flags["launcher"]})
+			Place: a.flags["place"], Window: a.has("window"), Caller: tmuxPane(), Brief: brief, OverCap: a.has("over-cap"), Launcher: a.flags["launcher"], Model: a.flags["model"], Effort: a.flags["effort"]})
 		if err != nil {
 			return err
 		}
@@ -3321,7 +3325,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "--") {
 		sub, rest = rest[0], rest[1:]
 	}
-	usage := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch [list] | set NAME --tool claude|codex [--cmd \"WORDS\"] [--args \"WORDS\"] [--env \"K=V ...\"] (quote a word with spaces) | unset NAME | default claude|codex NAME | use NAME --project"}
+	usage := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch [list] | set NAME --tool claude|codex [--cmd \"WORDS\"] [--args \"WORDS\"] [--env \"K=V ...\"] [--model M | --models \"M1,M2\"] (quote a word with spaces) | unset NAME | default claude|codex NAME | use NAME --project"}
 	c, err := core.LoadLaunch()
 	if err != nil {
 		return err
@@ -3344,7 +3348,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 			fmt.Fprintln(stdout, "No launchers on this host: sessions start with the plain claude or codex.")
 		}
 		for _, n := range names {
-			fmt.Fprintf(stdout, "%s (%s): %s\n", n, c.Launchers[n].Tool, c.Launchers[n].Prefix())
+			fmt.Fprintf(stdout, "%s (%s): %s; %s\n", n, c.Launchers[n].Tool, c.Launchers[n].Prefix(), c.Launchers[n].Describe())
 		}
 		for _, tool := range []string{"claude", "codex"} {
 			if d := c.Default[tool]; d != "" {
@@ -3385,14 +3389,14 @@ func launchCommand(rest []string, stdout io.Writer) error {
 		}
 		return nil
 	case "set":
-		a, err := parse(rest, "tool cmd args env", "")
+		a, err := parse(rest, "tool cmd args env model models", "")
 		if err != nil {
 			return err
 		}
 		if len(a.pos) != 1 {
 			return usage
 		}
-		l := core.Launcher{Tool: a.flags["tool"]}
+		l := core.Launcher{Tool: a.flags["tool"], Model: a.flags["model"], Models: core.ParseNames(a.flags["models"])}
 		var envWords []string
 		for _, f := range []struct {
 			flag string
@@ -3424,7 +3428,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 		}); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "sunstack: launcher %s (%s) on this host: %s\n", a.pos[0], l.Tool, l.Prefix())
+		fmt.Fprintf(stdout, "sunstack: launcher %s (%s) on this host: %s; %s\n", a.pos[0], l.Tool, l.Prefix(), l.Describe())
 		return nil
 	case "unset":
 		if len(rest) != 1 {

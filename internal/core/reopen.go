@@ -84,6 +84,7 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 			for _, c := range claims {
 				if c.Session == o.SessionID {
 					asks.Agent, _ = frontmatterValue(team.RolePath(id), "launcher")
+					asks.Allowed, asks.Who = AgentLaunchers(team, id), id
 				}
 			}
 		}

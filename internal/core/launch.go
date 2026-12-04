@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,6 +23,105 @@ type Launcher struct {
 	Cmd  []string          `json:"cmd,omitempty"`
 	Env  map[string]string `json:"env,omitempty"`
 	Args []string          `json:"args,omitempty"`
+	// Model is the model the launcher's own command already runs (a
+	// wrapper that picks it, such as a model router): a session on it gets
+	// no --model. Models are the models it runs when given --model. Both
+	// empty: any model. They describe the launcher for the skills that pick
+	// one; sunstack never parses them out of the command.
+	Model  string   `json:"model,omitempty"`
+	Models []string `json:"models,omitempty"`
+}
+
+// ModelArg is the --model a session on l gets when model is asked: none
+// when l runs its own model. It refuses a model the launcher's own
+// command cannot run, and notes one outside its models list.
+func (l Launcher) ModelArg(name, model string) (arg, note string, err error) {
+	switch {
+	case model == "":
+		return "", "", nil
+	case l.Model != "" && strings.EqualFold(l.Model, model):
+		return "", "", nil
+	case l.Model != "":
+		return "", "", fail(ExitUsage, "model_fixed", "launcher %s runs %s itself; pick a launcher that runs %s (sunstack launch list shows each one's models)", name, l.Model, model)
+	}
+	for _, m := range l.Models {
+		if strings.EqualFold(m, model) {
+			return model, "", nil
+		}
+	}
+	if len(l.Models) > 0 {
+		note = fmt.Sprintf("launcher %s lists the models %s, not %s; passing --model %s anyway", name, strings.Join(l.Models, ", "), model, model)
+	}
+	return model, note, nil
+}
+
+// Describe is the launcher's models in words, for sunstack launch list.
+func (l Launcher) Describe() string {
+	switch {
+	case l.Model != "":
+		return "runs " + l.Model + " itself"
+	case len(l.Models) > 0:
+		return "models " + strings.Join(l.Models, ", ") + " (passed as --model)"
+	}
+	return "any model (--model)"
+}
+
+// ParseNames reads a list of names from a frontmatter value or a flag:
+// "[a, b]", "a, b" or "a b".
+func ParseNames(v string) []string {
+	v = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(v), "["), "]"))
+	var out []string
+	for _, s := range strings.FieldsFunc(v, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
+		if s = strings.Trim(s, `"'`); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// AgentLaunchers is the launchers: list of an agent's role file: the only
+// launchers its sessions may start with. Empty: any launcher.
+func AgentLaunchers(p *Project, id string) []string {
+	v, _ := frontmatterValue(p.RolePath(id), "launchers")
+	return ParseNames(v)
+}
+
+// LauncherWord is the launcher name or model of this host that an agent
+// name repeats ("builder.opus", "builder.kimi"), or "". An agent runs on
+// any launcher and model, so its name says its role or work instead.
+func LauncherWord(name string) string {
+	c, err := LoadLaunch()
+	if err != nil {
+		return ""
+	}
+	split := func(s string) []string {
+		var out []string
+		for _, w := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return strings.ContainsRune("-_.:/[] ", r) }) {
+			if len(w) >= 3 && strings.Trim(w, "0123456789") != "" {
+				out = append(out, w)
+			}
+		}
+		return out
+	}
+	words := map[string]bool{}
+	for n, l := range c.Launchers {
+		words[n] = true
+		for _, s := range append([]string{n, l.Model}, l.Models...) {
+			for _, w := range split(s) {
+				words[w] = true
+			}
+		}
+	}
+	name = strings.ToLower(name)
+	if words[name] {
+		return name
+	}
+	for _, w := range split(name) {
+		if words[w] {
+			return w
+		}
+	}
+	return ""
 }
 
 // LaunchConfig is ~/.sunstack/launch.json.
@@ -89,6 +189,14 @@ func CheckLauncher(name string, l Launcher) error {
 			return fail(ExitUsage, "usage", "keep line breaks out of a launcher's command and options")
 		}
 	}
+	if l.Model != "" && len(l.Models) > 0 {
+		return fail(ExitUsage, "usage", "use --model (the launcher runs that model itself) or --models (the models it runs with --model), not both")
+	}
+	for _, m := range append([]string{l.Model}, l.Models...) {
+		if m != "" && !modelRe.MatchString(m) {
+			return fail(ExitUsage, "usage", "invalid model %q: a model name or alias, like sonnet or gpt-5", m)
+		}
+	}
 	return nil
 }
 
@@ -103,6 +211,26 @@ type LaunchChoice struct {
 // LaunchAsks are the places a launcher name may come from, most specific first.
 type LaunchAsks struct {
 	Ask, Agent, Project string
+	// Allowed is the agent's launchers: list (empty: any), and Who the
+	// agent, for the messages.
+	Allowed []string
+	Who     string
+}
+
+func (a LaunchAsks) allows(name string) bool {
+	if len(a.Allowed) == 0 {
+		return true
+	}
+	for _, n := range a.Allowed {
+		if n == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (a LaunchAsks) notAllowed(name string) error {
+	return fail(ExitUsage, "not_allowed", "launcher %s is not in %s's launchers: %s; add it to its role.md (the save skill asks the user first) or pick one of those", name, a.Who, strings.Join(a.Allowed, ", "))
 }
 
 // ResolveLauncher picks the launcher for tool: the session's ask, the agent,
@@ -116,6 +244,10 @@ func ResolveLauncher(tool string, asks LaunchAsks) (*LaunchChoice, error) {
 	out := &LaunchChoice{}
 	try := func(name, why string) bool {
 		if name == "" {
+			return false
+		}
+		if !asks.allows(name) {
+			out.Notes = append(out.Notes, "launcher "+name+" ("+why+") is not in "+asks.Who+"'s launchers; skipped")
 			return false
 		}
 		if name == tool {
@@ -141,6 +273,9 @@ func ResolveLauncher(tool string, asks LaunchAsks) (*LaunchChoice, error) {
 	if asks.Ask != "" {
 		// A launcher the user named now must exist: starting on another
 		// account or mode instead would be a surprise.
+		if !asks.allows(asks.Ask) {
+			return nil, asks.notAllowed(asks.Ask)
+		}
 		if try(asks.Ask, "asked") {
 			return out, nil
 		}
@@ -148,6 +283,15 @@ func ResolveLauncher(tool string, asks LaunchAsks) (*LaunchChoice, error) {
 	}
 	if try(asks.Agent, "agent") || try(asks.Project, "project") || try(c.Default[tool], "host default") {
 		return out, nil
+	}
+	if !asks.allows(tool) {
+		// Restricted: the first of the agent's launchers this host can use.
+		for _, n := range asks.Allowed {
+			if try(n, "agent's launchers") {
+				return out, nil
+			}
+		}
+		return nil, fail(ExitUsage, "not_allowed", "none of %s's launchers (%s) starts %s on this host; sunstack launch list shows this host's launchers", asks.Who, strings.Join(asks.Allowed, ", "), tool)
 	}
 	out.Name, out.Launcher, out.Why = tool, Launcher{Tool: tool}, "built-in"
 	return out, nil

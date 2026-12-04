@@ -56,11 +56,36 @@ agents carry only a launcher's name.
   (`sunstack launch use <name> --project`, then commit `sunstack.json`), or every session on
   this host (`sunstack launch default <tool> <name>`).
 
+### A model for the session
+
+The user may name a model ("with opus", "use kimi", "codex on high"). The launcher stays the
+account or wrapper; the model is either set by the launcher itself or passed to the CLI:
+
+- `sunstack launch` shows each launcher's models: `runs <model> itself` (its command picks the
+  model, so a session on it gets no `--model`), `models a, b (passed as --model)`, or
+  `any model (--model)`. Match the user's words to it yourself: "kimi" fits a launcher that runs
+  `kimi-k3.1-pro`, "opus" one that lists `opus` or takes any model on the account the user means.
+- Spawn with `--launcher <name>` and, unless that launcher runs its own model, `--model <name>`;
+  `--effort <level>` goes to the CLI either way. Agent sessions take them as free sessions do.
+- A launcher that runs another model refuses (`model_fixed`): pick a launcher that runs the asked
+  one. A model outside a launcher's list is passed with a note: say it in one line.
+- No launcher fits, or the model information is missing: ask the user which launcher, then offer
+  to record it (`sunstack launch set <name> ... --model <m>` or `--models "a,b"`).
+
+### An agent's launchers
+
+An agent is one person who can work on any CLI, launcher and model. Its `role.md` may limit
+them with `launchers: [<name>, ...]` (`claude` and `codex` mean the plain CLIs); without the
+line, any launcher. Spawn skips launchers outside the list, and refuses an asked one
+(`not_allowed`). Then ask the user: start it on one of the listed launchers, or add the new one
+to the agent's `launchers:` (through the save skill's approval step) and spawn again. Never
+hire another agent of the same role just to use another launcher or model.
+
 ## Start a session
 
 1. Choose the agent (rank as in the as skill's "Pick the agent"), the tool (default: the
-   agent's `tool:` in its `role.md`, else the one this session runs), the launcher when the
-   user named one (above), a task label (up to 20 characters), and a one-line first
+   agent's `tool:` in its `role.md`, else the one this session runs), the launcher and model
+   when the user named one (above), a task label (up to 20 characters), and a one-line first
    instruction (no single quotes), for example "handle message <id>" or "work on KR2".
 2. Choose where: by default a pane beside this one, or a new window in this tmux session when
    this pane is too small to split. Offer another place only with a reason, and say it in the
