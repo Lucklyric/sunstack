@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -94,7 +95,14 @@ func TestUpdateLaunchers(t *testing.T) {
 	bin := t.TempDir()
 	log := filepath.Join(bin, "calls")
 	wrap := filepath.Join(bin, "wrap")
-	must(t, os.WriteFile(wrap, []byte("#!/bin/sh\necho \"wrap ${CLAUDE_CONFIG_DIR:-none} ${CODEX_HOME:-none} $*\" >> "+log+"\n"), 0o755))
+	must(t, os.WriteFile(wrap, []byte("#!/bin/sh\necho \"wrap ${LAUNCHER_KEY:-none} ${CLAUDE_CONFIG_DIR:-none} ${CODEX_HOME:-none} $*\" >> "+log+"\n"), 0o755))
+	// The user's login shell sets a key a wrapper needs (added after this
+	// process started) and a config folder, which must not leak in.
+	shell := filepath.Join(bin, "shell")
+	must(t, os.WriteFile(shell, []byte("#!/bin/sh\nexport LAUNCHER_KEY=fromshell CLAUDE_CONFIG_DIR=/elsewhere\nexec /bin/sh -c \"$4\"\n"), 0o755))
+	t.Setenv("SHELL", shell)
+	shellEnv = sync.OnceValue(readShellEnv)
+	t.Cleanup(func() { shellEnv = sync.OnceValue(readShellEnv) })
 	must(t, os.MkdirAll(filepath.Join(home, ".sunstack"), 0o755))
 	must(t, os.WriteFile(filepath.Join(home, ".sunstack", "launch.json"), []byte(`{"launchers":{
 		"account2":{"tool":"claude","cmd":["`+wrap+`","run","2","--"]},
@@ -113,13 +121,13 @@ func TestUpdateLaunchers(t *testing.T) {
 	got, _ := os.ReadFile(log)
 	cx := filepath.Join(home, "cx")
 	want := strings.Join([]string{
-		"wrap none none run 2 -- plugin marketplace add Lucklyric/sunstack",
-		"wrap none none run 2 -- plugin marketplace update sunstack",
-		"wrap none none run 2 -- plugin install sunstack@sunstack",
-		"wrap none none run 2 -- plugin update sunstack@sunstack",
-		"wrap none " + cx + " plugin marketplace add Lucklyric/sunstack",
-		"wrap none " + cx + " plugin marketplace upgrade sunstack",
-		"wrap none " + cx + " plugin add sunstack@sunstack",
+		"wrap fromshell none none run 2 -- plugin marketplace add Lucklyric/sunstack",
+		"wrap fromshell none none run 2 -- plugin marketplace update sunstack",
+		"wrap fromshell none none run 2 -- plugin install sunstack@sunstack",
+		"wrap fromshell none none run 2 -- plugin update sunstack@sunstack",
+		"wrap fromshell none " + cx + " plugin marketplace add Lucklyric/sunstack",
+		"wrap fromshell none " + cx + " plugin marketplace upgrade sunstack",
+		"wrap fromshell none " + cx + " plugin add sunstack@sunstack",
 	}, "\n") + "\n"
 	if string(got) != want {
 		t.Fatalf("calls:\n%s\nwant:\n%s\noutput:\n%s", got, want, out.String())

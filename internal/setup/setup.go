@@ -10,8 +10,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
@@ -228,13 +230,58 @@ func runLauncher(out io.Writer, l core.Launcher, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...)
-	env := core.ClaudeEnv("") // the wrapper or the launcher's env picks the folder
+	env := withShellEnv(core.ClaudeEnv("")) // the wrapper or the launcher's env picks the folder
 	for k, v := range l.Env {
 		env = append(env, k+"="+core.ExpandHome(v))
 	}
 	c.Env = env
 	c.Stdout, c.Stderr = out, out
 	return c.Run()
+}
+
+// shellEnv is the environment a new terminal of the user gets: what their
+// login shell sets up (an API key a wrapper reads, added since this process
+// started). A launcher runs in such a terminal when a session spawns, so its
+// plugin commands get the same. Read once; nil where it cannot be read.
+var shellEnv = sync.OnceValue(readShellEnv)
+
+func readShellEnv() []string {
+	sh := os.Getenv("SHELL")
+	if sh == "" || runtime.GOOS == "windows" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	b, err := exec.CommandContext(ctx, sh, "-l", "-i", "-c", "env -0").Output()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, kv := range strings.Split(string(b), "\x00") {
+		if k, _, ok := strings.Cut(kv, "="); ok && k != "" && !strings.ContainsAny(k, "\n ") {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+// withShellEnv adds to env the variables the user's shell sets that env
+// lacks. It changes none env already has, and never adds CLAUDE_CONFIG_DIR,
+// which the launcher's wrapper or env picks.
+func withShellEnv(env []string) []string {
+	have := map[string]bool{}
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		have[k] = true
+	}
+	for _, kv := range shellEnv() {
+		k, _, _ := strings.Cut(kv, "=")
+		if !have[k] && k != "CLAUDE_CONFIG_DIR" {
+			env = append(env, kv)
+			have[k] = true
+		}
+	}
+	return env
 }
 
 // UpdateCodex refreshes the marketplace snapshot and reinstalls the plugin.
