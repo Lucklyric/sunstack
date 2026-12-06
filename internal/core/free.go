@@ -213,12 +213,12 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 		}
 	}
 	// The title says the project (§48), unless the user gave one.
+	slug := Slug(strings.TrimSuffix(project, ".git"))
+	if terr == nil {
+		slug = team.Slug()
+	}
 	title := o.Title
 	if title == "" {
-		slug := Slug(strings.TrimSuffix(project, ".git"))
-		if terr == nil {
-			slug = team.Slug()
-		}
 		title = Title(slug, label, "")
 	}
 	var h *homePane
@@ -228,12 +228,15 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 			return nil, err
 		}
 	} else {
-		pane, win, err := openNear(o.Socket, o.Caller, place, cwd, label)
+		pane, win, err := openNear(o.Socket, o.Caller, place, cwd, slug)
 		if err != nil {
 			return nil, err
 		}
 		h = &homePane{pane: pane, socket: o.Socket}
 		window = win
+		if n := windowNote(o.Socket, pane, slug); !win && n != "" {
+			launch.Notes = append(launch.Notes, n)
+		}
 	}
 	tm := func(args ...string) error {
 		return exec.Command("tmux", append([]string{"-S", h.socket}, args...)...).Run()

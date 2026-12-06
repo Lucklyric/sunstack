@@ -81,7 +81,12 @@ It prints the top five for the scope above, ranked, each with a `do:` line:
   release, mail held on the hub
 - `[blocked]`: work waiting on another agent, late key results, tasks open too long, and
   outside a team the tasks this session sent that have no reply yet
-- `[drift]`: boards to fix at the owner's next save: unaligned, unverified, stale, untidy
+- `[drift]`: boards to fix at the owner's next save: unaligned, unverified, stale, untidy;
+  and tmux windows of the team's sessions that are named after their program (`zsh`, a
+  Claude version), named for one task, or whose folder is gone. A window holds several
+  sessions, so its name says the context (the project or area), not one task: show the
+  suggested `tmux rename-window` and run it only on the user's yes. `sunstack org --attention`
+  lists the same for every window on this host.
 - `[yours]`: this session's own next board entry when it holds an agent; outside a team, a
   message waiting in this session's inbox (`sunstack check --session`)
 

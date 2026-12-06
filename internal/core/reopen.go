@@ -150,7 +150,12 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 		o.Socket, o.Server = h.socket, h.server
 		return finishReopen(o, res, tool, cmd, h.pane)
 	}
-	pane, _, err := openNear(o.Socket, o.Caller, place, cwd, "")
+	// A window is named for its project, as spawn names one.
+	slug := Slug(filepath.Base(cwd))
+	if terr == nil {
+		slug = team.Slug()
+	}
+	pane, _, err := openNear(o.Socket, o.Caller, place, cwd, slug)
 	if err != nil {
 		return nil, err
 	}

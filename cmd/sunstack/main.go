@@ -2556,6 +2556,8 @@ func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 		if is, ok := core.IdleIssue(p.IdleSessions(sessions, time.Now())); ok {
 			items = append(items, is)
 		}
+		// The windows of this team's sessions: named after a program, or a folder gone.
+		items = append(items, core.WindowIssues(sessions, func(s *core.HostSession) bool { return s.TeamRoot == p.Root })...)
 		// A session (§39) sees its own work first (its agent's items, or a
 		// free session's own inbox and open tasks), then its team's.
 		if !a.has("team") && a.flags["root"] == "" && (caller != "" || core.IsSessionID(session)) {
@@ -2678,6 +2680,9 @@ func hostNext() []core.Issue {
 			items = append(items, is)
 		}
 	}
+	// Every window on this host that holds a session.
+	sessions, _ := core.ScanSessions()
+	items = append(items, core.WindowIssues(sessions, nil)...)
 	if latest := setup.CachedLatest(); latest != "" && setup.Older(version, latest) {
 		items = append(items, core.Issue{Kind: "user", Owner: "user", Text: "sunstack " + latest + " is out; this host runs " + version, Do: "sunstack update"})
 	}

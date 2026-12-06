@@ -89,8 +89,8 @@ const minPaneCols, minPaneRows = 80, 20
 // (side by side when both halves keep minPaneCols, else stacked when both
 // keep minPaneRows), or a new window after the caller's when place is
 // window, there is no caller pane, or the pane is too small to split. It
-// reports whether it opened a window; name, if set, names that window.
-
+// reports whether it opened a window; name, if set, names that window: the
+// project, not one task, since a window holds several sessions.
 func openNear(socket, caller, place, cwd, name string) (string, bool, error) {
 	tm := func(args ...string) string {
 		out, err := exec.Command("tmux", TmuxArgs(socket, args...)...).Output()

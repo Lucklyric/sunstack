@@ -40,9 +40,9 @@ func TestLauncherModelArg(t *testing.T) {
 
 func TestParseNames(t *testing.T) {
 	for in, want := range map[string][]string{
-		"":                nil,
-		"[a, b]":          {"a", "b"},
-		"a b":             {"a", "b"},
+		"":                 nil,
+		"[a, b]":           {"a", "b"},
+		"a b":              {"a", "b"},
 		`["acct2","kimi"]`: {"acct2", "kimi"},
 	} {
 		if got := ParseNames(in); !reflect.DeepEqual(got, want) {

@@ -161,11 +161,13 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 		// Beside the caller, or a new window when that pane is too small.
 		var win bool
 		var err error
-		if pane, win, err = openNear(o.Socket, o.Caller, place, p.Root, name); err != nil {
+		if pane, win, err = openNear(o.Socket, o.Caller, place, p.Root, p.Slug()); err != nil {
 			return nil, err
 		}
 		if win {
 			place = "window"
+		} else if n := windowNote(o.Socket, pane, p.Slug()); n != "" {
+			launch.Notes = append(launch.Notes, n)
 		}
 	}
 	window := place == "window"

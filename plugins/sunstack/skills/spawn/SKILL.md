@@ -129,6 +129,11 @@ hire another agent of the same role just to use another launcher or model.
      "Yes, I trust this folder" only in a team folder, in sessions Sunstack starts. To choose, the user runs
      `sunstack prompts --codex-hooks <on|off>` or `--claude-folders <on|off>` in their own
      terminal (on: answer it from now on, off: never); it is refused from this session.
+   - A window Sunstack opens is named for the project (a window holds several sessions and
+     tasks, so never one task's name); the tmux session is the user's own. A `sunstack: this
+     tmux window is named after its program` line means the session was split into a window
+     tmux still names after `zsh` or a CLI version: offer the `tmux rename-window` it shows,
+     with a name for the window's context, and run it only on the user's yes.
    - A `warning:` line means the CLI was not seen running a few seconds after launch: it may
      be at a login or trust prompt, or have exited. Tell the user which pane to look at.
    - **4 `task_taken`**: another session of that agent already has this task label; pick

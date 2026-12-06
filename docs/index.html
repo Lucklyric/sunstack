@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sunstack docs</title>
-<meta name="description" content="Sunstack 0.19.20: the agent-team layer for Claude Code and Codex. Commands, skills and how it works.">
+<meta name="description" content="Sunstack 0.19.21: the agent-team layer for Claude Code and Codex. Commands, skills and how it works.">
 <style>
 :root {
   --bg: #fbfaf7; --panel: #ffffff; --ink: #1d1b16; --muted: #6b665c; --line: #e6e1d6;
@@ -80,7 +80,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
 <body>
 <header>
   <a class="brand" href="#top"><span class="sun"></span>Sunstack <span class="full">docs</span></a>
-  <span class="ver">v0.19.20</span>
+  <span class="ver">v0.19.21</span>
   <span class="spacer"></span>
   <input id="q" type="search" placeholder="Search commands and skills  ( / )" autocomplete="off">
 </header>
@@ -126,7 +126,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
 </nav>
 <main>
   <h1>Sunstack</h1>
-  <p class="lede">The agent-team layer for Claude Code and Codex. Version 0.19.20.</p>
+  <p class="lede">The agent-team layer for Claude Code and Codex. Version 0.19.21.</p>
   <section id="overview" class="prose"><p>Sunstack is a plugin for Claude Code and Codex that manages the agent layer of a project. It lets you hire a team of role agents (builder, reviewer, and others), give the team and each agent project-level constraints called pillars, and align everyone, you included, on dated objectives and key results. Each agent keeps a board of what it is doing and a persistent context of what it has learned.</p>
 <blockquote>
 <p><strong>Status:</strong> early. Team, identity, boards, self-improvement, messaging and the dashboard work.</p>
@@ -1533,7 +1533,12 @@ agent and free sessions idle over 24h and panes whose CLI exited (in a team), a 
 release, mail held on the hub</li>
 <li><code>[blocked]</code>: work waiting on another agent, late key results, tasks open too long, and
 outside a team the tasks this session sent that have no reply yet</li>
-<li><code>[drift]</code>: boards to fix at the owner's next save: unaligned, unverified, stale, untidy</li>
+<li><code>[drift]</code>: boards to fix at the owner's next save: unaligned, unverified, stale, untidy;
+and tmux windows of the team's sessions that are named after their program (<code>zsh</code>, a
+Claude version), named for one task, or whose folder is gone. A window holds several
+sessions, so its name says the context (the project or area), not one task: show the
+suggested <code>tmux rename-window</code> and run it only on the user's yes. <code>sunstack org --attention</code>
+lists the same for every window on this host.</li>
 <li><code>[yours]</code>: this session's own next board entry when it holds an agent; outside a team, a
 message waiting in this session's inbox (<code>sunstack check --session</code>)</li>
 </ul>
@@ -2260,6 +2265,10 @@ the panes that wait); for Claude, it answers
 &quot;Yes, I trust this folder&quot; only in a team folder, in sessions Sunstack starts. To choose, the user runs
 <code>sunstack prompts --codex-hooks &lt;on|off&gt;</code> or <code>--claude-folders &lt;on|off&gt;</code> in their own
 terminal (on: answer it from now on, off: never); it is refused from this session.</li>
+<li>A window Sunstack opens is named for the project (a window holds several sessions and
+tasks, so never one task's name); the tmux session is the user's own. A <code>sunstack: this tmux window is named after its program</code> line means the session was split into a window
+tmux still names after <code>zsh</code> or a CLI version: offer the <code>tmux rename-window</code> it shows,
+with a name for the window's context, and run it only on the user's yes.</li>
 <li>A <code>warning:</code> line means the CLI was not seen running a few seconds after launch: it may
 be at a login or trust prompt, or have exited. Tell the user which pane to look at.</li>
 <li><strong>4 <code>task_taken</code></strong>: another session of that agent already has this task label; pick
@@ -2617,7 +2626,7 @@ After it, run <code>sunstack pickup</code> (or the pickup skill).&quot;</p>
   
   </div>
   <p id="none" class="empty hidden">Nothing matches.</p>
-  <footer>Generated from the Sunstack 0.19.20 sources: the CLI's help, each skill's SKILL.md and the README. Releases: <a href="https://github.com/Lucklyric/sunstack/releases">GitHub</a>.</footer>
+  <footer>Generated from the Sunstack 0.19.21 sources: the CLI's help, each skill's SKILL.md and the README. Releases: <a href="https://github.com/Lucklyric/sunstack/releases">GitHub</a>.</footer>
 </main>
 </div>
 <script>

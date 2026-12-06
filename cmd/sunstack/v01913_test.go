@@ -118,7 +118,9 @@ func TestTaskBetweenFreeSessions(t *testing.T) {
 	must(t, os.WriteFile(agents, []byte(`[{"pid":0,"sessionId":"`+req+`","cwd":"`+filepath.ToSlash(work)+`","kind":"interactive","name":"todo-pm","status":"idle"},`+
 		`{"pid":0,"sessionId":"`+ver+`","cwd":"`+filepath.ToSlash(work)+`","kind":"interactive","name":"verifier","status":"idle"}]`), 0o644))
 	env = append(env, "SUNSTACK_CLAUDE_AGENTS="+agents)
-	as := func(sid string) []string { return append([]string{"CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=" + sid}, env...) }
+	as := func(sid string) []string {
+		return append([]string{"CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=" + sid}, env...)
+	}
 
 	brief := filepath.Join(t.TempDir(), "brief.md")
 	must(t, os.WriteFile(brief, []byte("Goal: Check the todo delivery.\nScope: todo at HEAD, read-only.\nDone when:\n  - every requirement has a verdict\nVerify: Follow references/verifier.md.\nReport: One line per requirement.\n"), 0o644))
