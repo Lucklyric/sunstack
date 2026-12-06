@@ -101,7 +101,7 @@ func WindowIssues(sessions []*HostSession, keep func(*HostSession) bool) []Issue
 		if s.Label != "" && strings.Contains(s.Label, "_") && pw.name == s.Label {
 			w.task = true
 		}
-		if folderGone(pw.dir) {
+		if folderGone(pw.dir) || folderGone(s.Cwd) {
 			w.gone = append(w.gone, who)
 		}
 	}

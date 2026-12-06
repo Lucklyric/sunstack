@@ -48,7 +48,10 @@ func TestWindowNames(t *testing.T) {
 	s := func(p, label string) *HostSession {
 		return &HostSession{Tool: "claude", Pane: p, socket: socket, Label: label, TeamName: "Alpha Team", Cwd: dir}
 	}
-	got := WindowIssues([]*HostSession{s(first, ""), s(pane, ""), s(task, "builder.core_csv"), s(mine, "")}, nil)
+	// Linux tmux may not report a deleted folder as the pane's; the session's own folder says it.
+	moved := s(mine, "")
+	moved.Cwd = gone
+	got := WindowIssues([]*HostSession{s(first, ""), s(pane, ""), s(task, "builder.core_csv"), moved}, nil)
 	var text []string
 	for _, is := range got {
 		text = append(text, is.Text+" -> "+is.Do)
