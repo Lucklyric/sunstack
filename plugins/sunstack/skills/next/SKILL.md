@@ -86,7 +86,8 @@ It prints the top five for the scope above, ranked, each with a `do:` line:
   Claude version), named for one task, or whose folder is gone. A window holds several
   sessions, so its name says the context (the project or area), not one task: show the
   suggested `tmux rename-window` and run it only on the user's yes. `sunstack org --attention`
-  lists the same for every window on this host.
+  lists the same for every window on this host, including Claude Code panes the scan does not
+  list as sessions ("an unlisted claude (pane %1)").
 - `[yours]`: this session's own next board entry when it holds an agent; outside a team, a
   message waiting in this session's inbox (`sunstack check --session`)
 

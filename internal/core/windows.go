@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -40,28 +41,55 @@ func folderGone(dir string) bool {
 }
 
 type paneWindow struct {
-	target, name, dir string
-	auto              bool
+	target, name, dir, cmd string
+	auto                   bool
 }
 
 // paneWindows reads the window of every pane on one tmux server.
 func paneWindows(socket string) map[string]paneWindow {
 	out := map[string]paneWindow{}
-	b, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pane_id}\t#{session_name}:#{window_index}\t#{window_name}\t#{automatic-rename}\t#{pane_current_path}")
+	b, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pane_id}\t#{session_name}:#{window_index}\t#{window_name}\t#{automatic-rename}\t#{pane_current_command}\t#{pane_current_path}")
 	if err != nil {
 		return out
 	}
 	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		if f := strings.SplitN(l, "\t", 5); len(f) == 5 {
-			out[f[0]] = paneWindow{target: f[1], name: f[2], auto: f[3] == "1", dir: f[4]}
+		if f := strings.SplitN(l, "\t", 6); len(f) == 6 {
+			out[f[0]] = paneWindow{target: f[1], name: f[2], auto: f[3] == "1", cmd: f[4], dir: f[5]}
 		}
 	}
 	return out
 }
 
+// claudeVersion is the process name Claude Code gives itself: its version.
+var claudeVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+
+// claudePane says whether a pane's foreground is Claude Code, from tmux's
+// pane_current_command: "claude", "claude.exe" or its version. Codex runs as
+// "node", like a dev server, so it is not told apart here.
+func claudePane(cmd string) bool {
+	switch strings.ToLower(cmd) {
+	case "claude", "claude.exe":
+		return true
+	}
+	return claudeVersion.MatchString(cmd)
+}
+
+// sameSocket says whether two socket paths name one tmux server (/tmp is a
+// link to /private/tmp on macOS).
+func sameSocket(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
+}
+
 // WindowIssues flags the tmux windows that hold one of these sessions and
 // are still named after their program, or run a session whose folder is
-// gone. keep, if set, picks the sessions to look at.
+// gone. keep, if set, picks the sessions to look at. Without keep (the whole
+// host) it also looks at panes whose foreground is Claude Code but that the
+// scan did not list, on the servers of the sessions and the default server.
 func WindowIssues(sessions []*HostSession, keep func(*HostSession) bool) []Issue {
 	type win struct {
 		target, name, slug string
@@ -71,38 +99,80 @@ func WindowIssues(sessions []*HostSession, keep func(*HostSession) bool) []Issue
 	}
 	wins := map[string]*win{}
 	servers := map[string]map[string]paneWindow{}
+	var order []string
+	server := func(socket string) map[string]paneWindow {
+		panes, ok := servers[socket]
+		if !ok {
+			panes = paneWindows(socket)
+			servers[socket] = panes
+			order = append(order, socket)
+		}
+		return panes
+	}
+	listed := map[string]bool{}
+	add := func(socket string, pw paneWindow, who, slug string, gone bool) *win {
+		key := socket + "\x00" + pw.target
+		w := wins[key]
+		if w == nil {
+			w = &win{target: pw.target, name: pw.name, auto: pw.auto, slug: slug}
+			wins[key] = w
+		}
+		w.who = append(w.who, who)
+		if gone {
+			w.gone = append(w.gone, who)
+		}
+		return w
+	}
 	for _, s := range sessions {
 		if s.Pane == "" || (keep != nil && !keep(s)) {
 			continue
 		}
-		panes, ok := servers[s.socket]
-		if !ok {
-			panes = paneWindows(s.socket)
-			servers[s.socket] = panes
-		}
-		pw, ok := panes[s.Pane]
+		pw, ok := server(s.socket)[s.Pane]
 		if !ok {
 			continue
 		}
-		key := s.socket + "\x00" + pw.target
-		w := wins[key]
-		if w == nil {
-			w = &win{target: pw.target, name: pw.name, auto: pw.auto, slug: SessionSlug(s)}
-			wins[key] = w
-		}
+		listed[s.socket+"\x00"+s.Pane] = true
 		who := s.Tool
 		for _, n := range []string{s.Name, s.Agent, s.Label} {
 			if n != "" {
 				who = n
 			}
 		}
-		w.who = append(w.who, strings.SplitN(who, "@", 2)[0])
+		who = strings.SplitN(who, "@", 2)[0]
+		w := add(s.socket, pw, who, SessionSlug(s), folderGone(pw.dir) || folderGone(s.Cwd))
 		// Named for one task: how spawn named a window before v0.19.21.
 		if s.Label != "" && strings.Contains(s.Label, "_") && pw.name == s.Label {
 			w.task = true
 		}
-		if folderGone(pw.dir) || folderGone(s.Cwd) {
-			w.gone = append(w.gone, who)
+	}
+	if keep == nil {
+		if def, _ := DefaultSocket(); def != "" {
+			if _, err := os.Stat(def); err == nil {
+				known := false
+				for _, sock := range order {
+					if sameSocket(sock, def) {
+						known = true
+						break
+					}
+				}
+				if !known {
+					server(def)
+				}
+			}
+		}
+		for _, sock := range append([]string(nil), order...) {
+			ids := make([]string, 0, len(servers[sock]))
+			for id := range servers[sock] {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			for _, id := range ids {
+				pw := servers[sock][id]
+				if !claudePane(pw.cmd) || listed[sock+"\x00"+id] {
+					continue
+				}
+				add(sock, pw, "an unlisted claude (pane "+id+")", Slug(filepath.Base(pw.dir)), folderGone(pw.dir))
+			}
 		}
 	}
 	var out []Issue
@@ -111,7 +181,7 @@ func WindowIssues(sessions []*HostSession, keep func(*HostSession) bool) []Issue
 		if len(w.gone) > 0 {
 			sort.Strings(w.gone)
 			out = append(out, Issue{"drift", "user", fmt.Sprintf("tmux window %s (%s): the folder of %s was deleted or moved", w.target, w.name, strings.Join(w.gone, ", ")),
-				"finish or close that session (sunstack kill <name>), or put its folder back"})
+				"finish or close that session (sunstack kill <name>, or exit it in its pane), or put its folder back"})
 		}
 		if w.task && !w.auto {
 			out = append(out, Issue{"drift", "user", fmt.Sprintf("tmux window %s is named for one task (%s); it holds %s", w.target, w.name, strings.Join(w.who, ", ")),
