@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -89,18 +88,13 @@ func TestWindowNamesUnlisted(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	bin := t.TempDir()
-	sleep, err := exec.LookPath("sleep")
-	must172(t, err)
-	b, err := os.ReadFile(sleep)
-	must172(t, err)
+	// A program of our own under each name: a copy of the system's sleep is
+	// killed on macOS, and on Linux it may be one binary that goes by its name.
+	src := filepath.Join(bin, "main.go")
+	must172(t, os.WriteFile(src, []byte("package main\n\nimport \"time\"\n\nfunc main() { time.Sleep(5 * time.Minute) }\n"), 0o644))
 	for _, n := range []string{"claude", "2.1.337", "node"} {
-		p := filepath.Join(bin, n)
-		must172(t, os.WriteFile(p, b, 0o755))
-		if runtime.GOOS == "darwin" {
-			// macOS kills a copied system binary until it is signed again.
-			if out, err := exec.Command("codesign", "-f", "-s", "-", p).CombinedOutput(); err != nil {
-				t.Skipf("codesign: %v %s", err, out)
-			}
+		if out, err := exec.Command("go", "build", "-o", filepath.Join(bin, n), src).CombinedOutput(); err != nil {
+			t.Fatalf("go build: %v %s", err, out)
 		}
 	}
 	dir := filepath.Join(t.TempDir(), "notes")
