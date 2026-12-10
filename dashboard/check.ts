@@ -1961,10 +1961,11 @@ if (lookRun) {
   app.settle()
   const live0 = P().live
   app.press("x")
-  await rest(200)
+  // A slow machine takes longer than a fixed rest to run the stand-in tmux.
+  await until(() => lines(tmuxLog, tmux0).some((line) => line.includes("send-keys") && line.includes("%9100")), "the key reaches %9100")
   app.press("ctrl+]")
   app.settle()
-  must(live0 && lines(tmuxLog, tmux0).some((line) => line.includes("send-keys") && line.includes("%9100")), `Enter on the box: live mode, and a key typed goes to %9100`)
+  must(live0 && lines(tmuxLog, tmux0).some((line) => line.includes("send-keys") && line.includes("%9100")), `Enter on the box: live mode (${live0}), and a key typed goes to %9100`)
   app.focus("tree")
   rightClick(auditRow.x + 2, auditRow.y)
   app.settle()
