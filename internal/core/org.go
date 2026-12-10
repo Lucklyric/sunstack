@@ -29,6 +29,10 @@ type Org struct {
 	SSH       []SSHPeer      `json:"ssh,omitempty"`     // set only in the snapshot that crosses hosts
 	Trimmed   string         `json:"trimmed,omitempty"` // what the snapshot that crosses hosts left out to fit
 	Issues    map[string]int `json:"issues,omitempty"`  // issue counts by code, last 7 days (§26)
+	// Sessions that ended in the last 7 days (RecentClosed), newest first.
+	// One whose claim still stands names its agent (role and label) and
+	// pane, and is also under its agent, as not seen.
+	Closed []*HostSession `json:"closed,omitempty"`
 }
 
 // OrgTeam is one team on this host.
@@ -109,6 +113,32 @@ func BuildOrg() *Org {
 		groups[gk].Sessions = append(groups[gk].Sessions, s)
 	}
 	sort.Slice(o.Free, func(i, j int) bool { return o.Free[i].Group < o.Free[j].Group })
+	claimed := map[string]*HostSession{}
+	for _, byID := range byAgent {
+		for _, ss := range byID {
+			for _, s := range ss {
+				if s.SessionID != "" {
+					claimed[s.SessionID] = s
+				}
+			}
+		}
+	}
+	for _, s := range RecentClosed(sessions, notes) {
+		if c := claimed[s.SessionID]; c != nil {
+			s.Agent, s.Label, s.Name = c.Agent, c.Label, ""
+			if c.Pane != "" {
+				s.Pane = c.Pane
+			}
+		}
+		if p := TeamOf(s.Cwd, teams); p != nil {
+			tf, ok := p.Team()
+			s.Team, s.TeamName, s.TeamRoot = tf.ID, tf.Name, p.Root
+			if !ok {
+				s.Team = p.Root
+			}
+		}
+		o.Closed = append(o.Closed, s)
+	}
 	for _, is := range o.Next() {
 		o.Attention = append(o.Attention, is.Text+" ("+is.Do+")")
 	}

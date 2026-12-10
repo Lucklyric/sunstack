@@ -206,6 +206,7 @@ func stripActivity(o *core.Org) {
 	for _, g := range o.Free {
 		strip(g.Sessions)
 	}
+	strip(o.Closed)
 }
 
 // PushOnce sends this host's snapshot in one call.

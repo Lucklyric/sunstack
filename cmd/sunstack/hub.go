@@ -505,9 +505,9 @@ func sendRemote(p *core.Project, o core.SendOptions, stdout io.Writer) error {
 	return nil
 }
 
-// sentText lists messages sent to other hosts with their place.
-func sentText(all bool, typ string) string {
-	var b strings.Builder
+// sentRows lists messages sent to other hosts with their place.
+func sentRows(all bool, typ string) []sentRow {
+	var rows []sentRow
 	mail := hub.SentMail()
 	var replies []*core.Message
 	if !all {
@@ -538,10 +538,29 @@ func sentText(all bool, typ string) string {
 		if !all && s.Status == "delivered" && (s.Letter.Type != "task" && s.Letter.Type != "question" || closed(s)) {
 			continue
 		}
+		rows = append(rows, sentRow{ID: s.Mail.ID, Type: s.Letter.Type, Host: s.ToName, To: s.Letter.To, Status: s.Status, Reason: s.Reason})
+	}
+	return rows
+}
+
+// sentRow is one message sent to another host, as sunstack tasks lists it.
+type sentRow struct {
+	ID     string `json:"id"`
+	Type   string `json:"type"`
+	Host   string `json:"host"`
+	To     string `json:"to"`
+	Status string `json:"status"` // queued, at hub, delivered, refused
+	Reason string `json:"reason,omitempty"`
+}
+
+// sentText prints the rows of sentRows.
+func sentText(all bool, typ string) string {
+	var b strings.Builder
+	for _, s := range sentRows(all, typ) {
 		if b.Len() == 0 {
 			b.WriteString("\nSent to other hosts\n")
 		}
-		line := fmt.Sprintf("  %s  %s -> %s:%s  %s", s.Mail.ID, s.Letter.Type, s.ToName, s.Letter.To, s.Status)
+		line := fmt.Sprintf("  %s  %s -> %s:%s  %s", s.ID, s.Type, s.Host, s.To, s.Status)
 		if s.Reason != "" {
 			line += " (" + s.Reason + ")"
 		}

@@ -20,7 +20,7 @@ Options:
 - `--pane %id`: the tmux pane it was opened from (default `$TMUX_PANE`); that session is selected and new panes open beside it
 - `--dir folder`: the current folder, when there is no pane
 - `--order file`: where the folder order, pins and widths are kept (default `dashboard.json` in `$SUNSTACK_HOME`, else `~/.sunstack`)
-- `--popup`: going to a pane ends the app, so the tmux popup closes
+- `--popup`: going to a pane, the tmux prefix then F, or Esc with nothing open ends the app, so the tmux popup closes
 - `--file saved.json`: read this data in place of `sunstack org --json`
 - `--no-motion`: no spinners; `--icons`: Nerd Font icons in the badges
 - `--version`

@@ -29,23 +29,31 @@ import (
 
 // HostSession is one running CLI session on this host.
 type HostSession struct {
-	Tool       string   `json:"tool"`                 // claude or codex
-	Kind       string   `json:"kind,omitempty"`       // interactive or background (Claude)
-	PID        int      `json:"pid,omitempty"`        // 0 for a Claude background session
-	SessionID  string   `json:"session_id,omitempty"` // Claude session ID or Codex thread ID
-	Name       string   `json:"name,omitempty"`
-	Cwd        string   `json:"cwd,omitempty"`
-	Status     string   `json:"status"`            // idle, busy, waiting, blocked, unknown
-	Reach      string   `json:"reach"`             // nudge (a tmux pane: woken at once), next prompt (no pane), background
-	Pending    int      `json:"pending,omitempty"` // messages in its host inbox (sessions without an agent)
-	TTY        string   `json:"tty,omitempty"`
-	Pane       string   `json:"pane,omitempty"`
-	Where      string   `json:"where,omitempty"` // tmux session:window.pane
-	socket     string   // tmux server the pane was found on
-	Dup        []string `json:"-"` // every pane running this session ID, when more than one (§34.1)
-	Transcript string   `json:"-"`
-	ConfigDir  string   `json:"-"` // Claude config folder other than ~/.claude; never leaves the host (it may name an account)
-	Activity   Activity `json:"activity"`
+	Tool      string `json:"tool"`                 // claude or codex
+	Kind      string `json:"kind,omitempty"`       // interactive or background (Claude)
+	PID       int    `json:"pid,omitempty"`        // 0 for a Claude background session
+	SessionID string `json:"session_id,omitempty"` // Claude session ID or Codex thread ID
+	Name      string `json:"name,omitempty"`
+	Cwd       string `json:"cwd,omitempty"`
+	Status    string `json:"status"`            // idle, busy, waiting, blocked, unknown
+	Reach     string `json:"reach"`             // nudge (a tmux pane: woken at once), next prompt (no pane), background
+	Pending   int    `json:"pending,omitempty"` // messages in its host inbox (sessions without an agent)
+	TTY       string `json:"tty,omitempty"`
+	Pane      string `json:"pane,omitempty"`
+	Where     string `json:"where,omitempty"` // tmux session:window.pane
+	// The launcher sunstack started it with (spawn, spawn --free, reopen);
+	// absent for a session sunstack did not start.
+	Launcher string `json:"launcher,omitempty"`
+	// A background session's Claude Code job ID, and the tmux panes where a
+	// claude attach of it runs in the foreground, in tmux order.
+	Job        string         `json:"job,omitempty"`
+	Attached   []AttachedPane `json:"attached,omitempty"`
+	EndedAt    string         `json:"ended_at,omitempty"` // a closed session's last transcript write
+	socket     string         // tmux server the pane was found on
+	Dup        []string       `json:"-"` // every pane running this session ID, when more than one (§34.1)
+	Transcript string         `json:"-"`
+	ConfigDir  string         `json:"-"` // Claude config folder other than ~/.claude; never leaves the host (it may name an account)
+	Activity   Activity       `json:"activity"`
 
 	// Classification
 	Team      string `json:"team,omitempty"` // team ID, or the root when the team has no TEAM file
@@ -57,6 +65,13 @@ type HostSession struct {
 	TeamRoot  string `json:"team_root,omitempty"`
 	Group     string `json:"group,omitempty"` // free sessions outside a team: git remote, else folder
 	SameAgent int    `json:"-"`
+}
+
+// AttachedPane is a tmux pane that shows a background session through
+// claude attach.
+type AttachedPane struct {
+	Pane  string `json:"pane"`
+	Where string `json:"where"` // tmux session:window.pane
 }
 
 // Activity is what a session did last, read from its transcript.
@@ -93,6 +108,11 @@ func ScanSessions() ([]*HostSession, []string) {
 				// A free session started by spawn --free (§20.2).
 				s.Name = p.label
 			}
+			// The mark names the CLI process it was set for: the pane may run
+			// another session since.
+			if name, pid, ok := strings.Cut(p.launcher, " "); ok && s.PID > 0 && pid == strconv.Itoa(s.PID) {
+				s.Launcher = name
+			}
 		}
 		switch {
 		case s.Kind == "background":
@@ -111,6 +131,7 @@ func ScanSessions() ([]*HostSession, []string) {
 			}
 		}
 	}
+	attachViews(out, panes)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].Cwd != out[j].Cwd {
 			return out[i].Cwd < out[j].Cwd
@@ -203,6 +224,7 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 		SessionID string `json:"sessionId"`
 		Cwd       string `json:"cwd"`
 		Kind      string `json:"kind"`
+		ID        string `json:"id"` // a background session's job ID
 		Name      string `json:"name"`
 		Status    string `json:"status"`
 		State     string `json:"state"`
@@ -215,6 +237,9 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 		s := &HostSession{Tool: "claude", Kind: e.Kind, PID: e.PID, SessionID: e.SessionID, Name: e.Name, Cwd: e.Cwd, Status: e.Status, ConfigDir: dir}
 		if s.Status == "" {
 			s.Status = e.State // background sessions report a state instead
+		}
+		if s.Kind == "background" {
+			s.Job = e.ID
 		}
 		if s.Status == "" {
 			s.Status = "unknown"
@@ -708,7 +733,11 @@ func oneLine(s string) string {
 	return ""
 }
 
-type paneInfo struct{ id, where, socket, label, cmd string }
+type paneInfo struct {
+	id, where, socket, label, cmd string
+	launcher                      string // @sunstack_launcher: "<name> <pid>"
+	order                         int    // its place in tmux's list
+}
 
 // tmuxPanes maps terminal names (ttys001, pts/3) to panes, on the default
 // tmux server and the caller's.
@@ -747,7 +776,7 @@ func tmuxPanes() map[string]paneInfo {
 		sockets = append(sockets, strings.SplitN(t, ",", 2)[0])
 	}
 	for _, sock := range sockets {
-		cmd, done := quick("tmux", TmuxArgs(sock, "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}\t#{@sunstack_label}\t#{pane_current_command}")...)
+		cmd, done := quick("tmux", TmuxArgs(sock, "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}\t#{@sunstack_label}\t#{pane_current_command}\t#{@sunstack_launcher}")...)
 		defer done()
 		if sock == "" {
 			// The default server: inside another server, $TMUX would
@@ -776,11 +805,11 @@ func tmuxPanes() map[string]paneInfo {
 			}
 		}
 		for _, l := range strings.Split(string(b), "\n") {
-			f := strings.SplitN(l, "\t", 5)
-			if len(f) == 5 {
+			f := strings.SplitN(l, "\t", 6)
+			if len(f) == 6 {
 				tty := strings.TrimPrefix(f[0], "/dev/")
 				if _, seen := out[tty]; !seen {
-					out[tty] = paneInfo{f[1], f[2], sock, f[3], f[4]}
+					out[tty] = paneInfo{id: f[1], where: f[2], socket: sock, label: f[3], cmd: f[4], launcher: f[5], order: len(out)}
 				}
 			}
 		}
