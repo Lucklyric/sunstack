@@ -176,7 +176,8 @@ func TestReopenInPane(t *testing.T) {
 		want string
 	}{
 		{[]string{"--pane", "%999"}, 1, "there is no pane %999 on this host's tmux"},
-		{[]string{"--pane", busy}, 1, "is not at its shell with nothing else running (it runs cat)"},
+		// Not "(it runs cat)": where sh does not exec its last command, tmux names the sh that runs cat.
+		{[]string{"--pane", busy}, 1, "is not at its shell with nothing else running"},
 		{[]string{"--pane", dead}, 1, "is dead"},
 		{[]string{"--pane", shell, "--place", "here"}, 2, "use --pane or --place, not both"},
 		{[]string{"--pane", "orchard"}, 2, "--pane takes a tmux pane ID"},
