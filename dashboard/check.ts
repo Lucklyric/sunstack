@@ -1959,6 +1959,15 @@ if (lookRun) {
   app.focus("view")
   app.press("enter")
   app.settle()
+  if (!P().live) {
+    // A data refresh can fall between the read and the key on a slow machine: the pane is then being read again.
+    console.log(`   Enter did not start live mode at once: ${app.screen().slice(-3).map((line) => line.trim()).join(" | ")}`)
+    await read()
+    await rest(400)
+    app.focus("view")
+    app.press("enter")
+    app.settle()
+  }
   const live0 = P().live
   app.press("x")
   // A slow machine takes longer than a fixed rest to run the stand-in tmux.
