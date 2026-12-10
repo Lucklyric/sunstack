@@ -2681,7 +2681,10 @@ function enterLive(frame: Frame) {
   if (!node?.session) {
     return
   }
-  if (!now || !paneLive() || tabNow(node) !== "overview") {
+  // A pane whose first read still runs takes live mode too: its picture comes with the read, and
+  // a read that fails ends live mode.
+  const reading = now !== null && now.value === highlighted && now.state === "reading"
+  if (!now || !(paneLive() || reading) || tabNow(node) !== "overview") {
     // Another host's session, one with no pane, or one whose pane cannot be read.
     say(
       !node.host.local

@@ -83,7 +83,11 @@ case "$1" in
 capture-pane)
   case "$*" in
   *" INFO") echo "$*" >> "$dir/tiles.log" ;;
-  *) echo "$*" >> "$dir/capture.log" ;;
+  *)
+    echo "$*" >> "$dir/capture.log"
+    # With a \`hold-read\` file the read of the shown pane ends only once the file is gone.
+    while [ -e "$dir/hold-read" ]; do sleep 0.02; done
+    ;;
   esac
   width=70
   if [ -e "$dir/wide-$pane" ]; then width=110; fi
@@ -162,6 +166,10 @@ list-panes)
   ;;
 *)
   echo "$*" >> "$dir/tmux.log"
+  # With a \`hold-split\` file a split ends only once the file is gone: a step still running.
+  if [ "$1" = split-window ]; then
+    while [ -e "$dir/hold-split" ]; do sleep 0.02; done
+  fi
   ;;
 esac
 `
@@ -1933,18 +1941,30 @@ if (lookRun) {
   must(dialog0.includes("tmux split-window -h -t %9002 -c ~/work/orchard") && dialog0.includes("'claude attach s-bg-aud'") && dialog0.includes("beside pane %9002 (the dashboard's") && !dialog0.includes("paid") && count(tmuxLog) === tmux0, `the dialog names the command and where it opens, has no "paid session" line, and nothing ran yet (${count(tmuxLog) - tmux0} calls)`)
   await rest(700)
   const yes0 = confirmOn("Attach")
+  // The split is held running past the Escape, as a slow machine runs it: while a dialog's
+  // commands run, Escape leaves it open. Left open, it would take the Enter of item 0.
+  writeFileSync(join(scratch, "hold-split"), "")
   app.click(yes0.x + 2, yes0.y)
   await until(() => lines(tmuxLog, tmux0).some((line) => line.includes("split-window")), "the split")
   printed("   on yes, the stand-in tmux got", lines(tmuxLog, tmux0))
   must(lines(tmuxLog, tmux0).includes(`split-window -h -t %9002 -c ${orchardRoot} claude attach s-bg-aud`), `it ran tmux split-window beside the dashboard's pane, in the session's folder, with the job ID (the first 8 characters of the session ID)`)
   app.press("escape")
   app.settle()
+  const runningOpen = app.find("$ tmux split-window") !== null
+  // The data read again after the split names the view it opened.
+  const view9100 = [{ pane: "%9100", where: "orchard:1.1" }]
+  writeFileSync(join(scratch, "org.json"), withAudit("", false, true, { attached: view9100 }))
+  rmSync(join(scratch, "hold-split"))
+  await until(() => app.find("  Done  ") !== null, "the split ends")
+  await until(() => P().tools.includes("go"), "the data read after the split")
+  app.press("escape")
+  app.settle()
+  must(runningOpen && app.find("$ tmux split-window") === null, `Escape while the split runs leaves the dialog open (${runningOpen}); after its Done, Escape closes it`)
 
   console.log(`\n--- R17 item 0. a pane that runs \`claude attach\` is the background session's pane`)
   // Since stage B the CLI finds the views (sunstack org --json, attached) and the app looks for
   // none itself: the stand-in ps must not be asked. The rules for what counts (a foreground
   // \`claude attach <id>\` and nothing else, 8 characters, an ID two sessions share) are Go's tests.
-  const view9100 = [{ pane: "%9100", where: "orchard:1.1" }]
   const looks0 = count(join(scratch, "ps-ax.log"))
   use17(withAudit("", false, true, { attached: view9100 }))
   await until(() => P().tools.includes("go"), "the attached pane from the data")
@@ -1959,15 +1979,6 @@ if (lookRun) {
   app.focus("view")
   app.press("enter")
   app.settle()
-  if (!P().live) {
-    // A data refresh can fall between the read and the key on a slow machine: the pane is then being read again.
-    console.log(`   Enter did not start live mode at once: ${app.screen().slice(-3).map((line) => line.trim()).join(" | ")}`)
-    await read()
-    await rest(400)
-    app.focus("view")
-    app.press("enter")
-    app.settle()
-  }
   const live0 = P().live
   app.press("x")
   // A slow machine takes longer than a fixed rest to run the stand-in tmux.
@@ -1975,6 +1986,51 @@ if (lookRun) {
   app.press("ctrl+]")
   app.settle()
   must(live0 && lines(tmuxLog, tmux0).some((line) => line.includes("send-keys") && line.includes("%9100")), `Enter on the box: live mode (${live0}), and a key typed goes to %9100`)
+  // Enter while a pane's first read still runs (its row was just selected): live mode starts on
+  // that pane, and its picture comes with the read. An ordinary session, then the attached view.
+  writeFileSync(join(scratch, "hold-read"), "")
+  choose("csv-export")
+  app.focus("view")
+  app.press("enter")
+  app.settle()
+  const liveCsv = P().live
+  app.press("ctrl+]")
+  app.settle()
+  const sent0 = count(tmuxLog)
+  choose("nightly-audit")
+  app.focus("view")
+  const readingShown = inBox("reading the pane…")
+  app.press("enter")
+  app.settle()
+  const liveAudit = P().live
+  app.press("y")
+  await until(() => lines(tmuxLog, sent0).some((line) => line.includes("send-keys") && line.includes("%9100")), "the key reaches %9100 during the read")
+  rmSync(join(scratch, "hold-read"))
+  await read()
+  const liveAfter = P().live && inBox("stand-in pane %9100")
+  app.press("ctrl+]")
+  app.settle()
+  const typedAudit = lines(tmuxLog, sent0).some((line) => line.includes("send-keys") && line.includes("%9100"))
+  must(liveCsv && readingShown && liveAudit && typedAudit && liveAfter, `Enter while the first read runs: live mode on csv-export (${liveCsv}) and on nightly-audit's view (${liveAudit}; its box said "reading the pane…": ${readingShown}); the key typed went to %9100 (${typedAudit}), and with the read the picture came, still live (${liveAfter})`)
+  // A refusal for an attached view does not say it has none: its pane cannot be read here.
+  writeFileSync(join(scratch, "gone-%9100"), "")
+  for (let turns = 0; turns < 30 && !inBox("can't find pane"); turns++) {
+    tick()
+    await wait(100)
+    app.settle()
+  }
+  app.focus("view")
+  app.press("enter")
+  app.settle()
+  const goneWhy = P().notice
+  const goneLive = P().live
+  rmSync(join(scratch, "gone-%9100"))
+  for (let turns = 0; turns < 30 && !inBox("stand-in pane %9100"); turns++) {
+    tick()
+    await wait(100)
+    app.settle()
+  }
+  must(!goneLive && goneWhy !== "" && !goneWhy.includes("no attached pane") && inBox("stand-in pane %9100"), `Enter when the view's pane cannot be read: no live mode, and the message line says "${goneWhy}"; the picture is back once tmux has the pane`)
   app.focus("tree")
   rightClick(auditRow.x + 2, auditRow.y)
   app.settle()
@@ -2063,6 +2119,18 @@ if (lookRun) {
   app.settle()
   const side18 = flat(P().side)
   must(side18.includes("views 2 attached views: %9108, %9100") && side18.includes("pane %9108 (attached view of a background session)") && inBox("stand-in pane %9108"), `Details: "2 attached views: %9108, %9100"; the session's pane is %9108, the first in tmux order, and the picture is its`)
+  // With two views, live mode types into the session's pane, the first view.
+  app.focus("view")
+  app.press("enter")
+  app.settle()
+  const live18 = P().live
+  const sent18 = count(tmuxLog)
+  app.press("z")
+  await until(() => lines(tmuxLog, sent18).some((line) => line.includes("send-keys")), "the key reaches a pane")
+  app.press("ctrl+]")
+  app.settle()
+  const keys18 = lines(tmuxLog, sent18).filter((line) => line.includes("send-keys"))
+  must(live18 && keys18.length > 0 && keys18.every((line) => line.includes("%9108")), `two views: one Enter starts live mode (${live18}), and the key goes to %9108: ${keys18.join(" | ")}`)
   const audit18Row = treeSpot("nightly-audit")
   rightClick(audit18Row.x + 2, audit18Row.y)
   app.settle()
