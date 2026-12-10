@@ -46,13 +46,22 @@ if [ -z "$want" ] || [ "$want" != "$got" ]; then
     exit 1
 fi
 
-tar -xzf "$tmp/$name" -C "$tmp" sunstack
+tar -xzf "$tmp/$name" -C "$tmp"
 mkdir -p "$bin_dir"
 # Stage inside the destination so the final rename is atomic on one filesystem.
-staged="$bin_dir/.sunstack-new-$$"
-cp "$tmp/sunstack" "$staged"
-chmod 755 "$staged"
-mv -f "$staged" "$bin_dir/sunstack"
+# The dashboard goes first, so a new sunstack never starts without it; a
+# release from before it shipped has none.
+install_bin() {
+    staged="$bin_dir/.sunstack-new-$$"
+    cp "$tmp/$1" "$staged"
+    chmod 755 "$staged"
+    mv -f "$staged" "$bin_dir/$1"
+}
+if [ -f "$tmp/sunstack-dashboard" ]; then
+    install_bin sunstack-dashboard
+    echo "installed $("$bin_dir/sunstack-dashboard" --version) to $bin_dir/sunstack-dashboard"
+fi
+install_bin sunstack
 echo "installed $("$bin_dir/sunstack" version | head -n 1) to $bin_dir/sunstack"
 
 case ":$PATH:" in

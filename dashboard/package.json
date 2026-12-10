@@ -1,0 +1,11 @@
+{
+  "name": "sunstack-dashboard",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "tui": "0.4.1"
+  },
+  "devDependencies": {
+    "scriptc": "0.5.2"
+  }
+}

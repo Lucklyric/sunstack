@@ -11,6 +11,16 @@ archives:
   # A version-free name lets install.sh use releases/latest/download/.
   - name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
+    # Setting files replaces goreleaser's defaults, so they are listed too.
+    files:
+      - LICENSE*
+      - README*
+      - CHANGELOG*
+      # Built by the release workflow on one runner per platform.
+      - src: "{{ .Env.DASHBOARD_BIN }}/dashboard-{{ .Os }}_{{ .Arch }}/sunstack-dashboard"
+        strip_parent: true
+        info:
+          mode: 0755
 checksum:
   name_template: checksums.txt
 changelog:

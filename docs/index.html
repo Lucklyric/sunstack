@@ -145,13 +145,13 @@ footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
 <pre><code class="language-sh">curl -fsSL https://raw.githubusercontent.com/Lucklyric/sunstack/main/install.sh | sh
 sunstack install
 </code></pre>
-<p>The first line puts the <code>sunstack</code> binary in <code>~/.local/bin</code>. The second adds the plugin to Claude Code and Codex (whichever are on your PATH, or pick one with <code>--claude</code> / <code>--codex</code>). For Claude Code it also offers permission rules: allow <code>Bash(sunstack *)</code>, so you are not asked before every call, and ask before <code>sunstack amend</code>, <code>hire</code>, <code>rename</code>, <code>fire</code>, <code>kill</code>, <code>clean --yes</code>, <code>direct</code>, <code>answer</code> and <code>halt</code>, and before a host joins or leaves an org (<code>org join</code>, <code>org leave</code>, <code>org trust</code>, <code>hub init</code>, <code>hub invite</code>, <code>hub revoke</code>). For Codex it writes <code>~/.codex/rules/sunstack.rules</code> with the same asks.</p>
+<p>The first line puts the <code>sunstack</code> and <code>sunstack-dashboard</code> binaries in <code>~/.local/bin</code>. The second adds the plugin to Claude Code and Codex (whichever are on your PATH, or pick one with <code>--claude</code> / <code>--codex</code>). For Claude Code it also offers permission rules: allow <code>Bash(sunstack *)</code>, so you are not asked before every call, and ask before <code>sunstack amend</code>, <code>hire</code>, <code>rename</code>, <code>fire</code>, <code>kill</code>, <code>clean --yes</code>, <code>direct</code>, <code>answer</code> and <code>halt</code>, and before a host joins or leaves an org (<code>org join</code>, <code>org leave</code>, <code>org trust</code>, <code>hub init</code>, <code>hub invite</code>, <code>hub revoke</code>). For Codex it writes <code>~/.codex/rules/sunstack.rules</code> with the same asks.</p>
 <p>Keep it current with <code>sunstack update</code>. Remove it with <code>sunstack uninstall</code>.</p>
 <h2>Quick start</h2>
 <pre><code class="language-sh">cd your-project
 sunstack init                 # sunstack/, the AGENTS.md block, the .gitignore line
 sunstack hire builder alice   # or ask an agent to recruit one from a description
-sunstack                      # the team dashboard
+sunstack                      # the dashboard: every session on this host
 sunstack next                 # what to do now, ranked, each with its command
 </code></pre>
 <p>Then, in Claude Code, <code>/sunstack:as builder.alice</code> (in Codex, <code>$sunstack:as builder.alice</code>).</p>
@@ -170,7 +170,7 @@ sunstack next                 # what to do now, ranked, each with its command
 <ul>
 <li>On the hub: <code>sunstack hub init &lt;org&gt;</code>, then <code>sunstack hub connect --install</code>, which keeps it listening on its Tailscale address only. For each other host, <code>sunstack hub invite</code> prints a one-time code (10 minutes). On that host: <code>sunstack org join &lt;hub's Tailscale name&gt; --code &lt;code&gt;</code>, then <code>sunstack hub connect --install</code>. No accounts and no SSH keys: each host gets its own token, tied to its Tailscale address.</li>
 <li>Message bodies are sealed to the receiving host and signed by the sender, so the hub carries mail it cannot read or change. Each host remembers the keys it first sees; a key that changes stops that host's mail until you compare fingerprints (<code>sunstack org keys</code> on both machines) and run <code>sunstack org trust &lt;host&gt;</code>.</li>
-<li><code>sunstack org</code> and the TUI's Org and Hosts tabs show every host, with its state and the age of its last contact. Other hosts' prompts, replies and pane text never leave them.</li>
+<li><code>sunstack org</code> and the dashboard show every host, with its state and the age of its last contact. Other hosts' prompts, replies and pane text never leave them.</li>
 <li><code>sunstack send &lt;host&gt;:&lt;team&gt;/&lt;agent&gt; &quot;...&quot;</code> reaches an agent on another host within seconds. A message from another host is a request: the receiving session asks you before anything consequential, and user-only commands never run from another host.</li>
 <li><code>sunstack hub revoke &lt;host&gt;</code> cuts a host off at once.</li>
 <li>A machine that must never reach your home network (a cloud server, say) can be a managed host instead. It runs no connector and no Tailscale: the hub pulls it over SSH every 30 seconds with its own key, which the machine limits to one sunstack command. On the hub: <code>sunstack hub manage &lt;name&gt; --ssh &lt;alias&gt;</code> prints a line to run on that machine, then run it once more. Other hosts see it, message it, peek and spawn there under its own grants. What it sends goes out only as replies to what it got; anything else waits on the hub (<code>sunstack hub held</code>).</li>
@@ -195,8 +195,9 @@ sunstack next                 # what to do now, ranked, each with its command
 <h2>Development</h2>
 <pre><code class="language-sh">go test -race ./...
 go build -o dist/sunstack ./cmd/sunstack
+scripts/build-dashboard.sh dist/sunstack-dashboard   # Node 24 and yarn; see dashboard/README.md
 </code></pre>
-<p>The tests build the binary and run it in separate processes, so the claim and commit races are real. Tagging <code>v*</code> publishes binaries for macOS and Linux through goreleaser. Windows is not supported.</p>
+<p>The tests build the binary and run it in separate processes, so the claim and commit races are real. Tagging <code>v*</code> publishes both binaries for macOS and Linux through goreleaser; the dashboard is built on one runner per platform. Windows is not supported.</p>
 <p>Release only with the script, after bumping the version in both plugin manifests and committing:</p>
 <pre><code class="language-sh">scripts/release.sh vX.Y.Z --update-local
 </code></pre>
@@ -309,16 +310,15 @@ go build -o dist/sunstack ./cmd/sunstack
     <div class="cmd" id="c-wait" data-text="sunstack wait &lt;session&gt; [--timeout s] wait until a session (an agent session too) no longer waits at a menu, approval prompt or trust screen and shows its input box; types nothing"><pre>sunstack wait &lt;session&gt; [--timeout S]</pre><p>wait until a session (an agent session too) no longer waits at a menu, approval prompt or trust screen and shows its input box; types nothing</p></div>
     <div class="cmd" id="c-reopen" data-text="sunstack reopen &lt;session-id&gt; [--place p] [--launcher name] resume a closed session in a tmux pane (beside this one, else a new window; outside tmux its team&#39;s tmux session), so messages wake it at once (exit it where it ran first); with the launcher spawn would pick (its agent&#39;s, the project&#39;s, the host default), or name"><pre>sunstack reopen &lt;session-id&gt; [--place P] [--launcher NAME]</pre><p>resume a closed session in a tmux pane (beside this one, else a new window; outside tmux its team&#39;s tmux session), so messages wake it at once (exit it where it ran first); with the launcher spawn would pick (its agent&#39;s, the project&#39;s, the host default), or NAME</p></div>
     <div class="cmd" id="c-attach" data-text="sunstack attach &lt;session&gt; go to a session&#39;s tmux pane: an agent session&#39;s name, any session&#39;s id or label, or a pane (%12)"><pre>sunstack attach &lt;session&gt;</pre><p>go to a session&#39;s tmux pane: an agent session&#39;s name, any session&#39;s ID or label, or a pane (%12)</p></div>
-    <div class="cmd" id="c-tmux" data-text="sunstack tmux panel show or hide the dashboard as a full-height side panel that follows you to every window and session (tmux options @sunstack-side left|right, @sunstack-size 35%, @sunstack-scope org|team)"><pre>sunstack tmux panel</pre><p>show or hide the dashboard as a full-height side panel that follows you to every window and session (tmux options @sunstack-side left|right, @sunstack-size 35%, @sunstack-scope org|team)</p></div>
-    <div class="cmd" id="c-tmux-2" data-text="sunstack tmux popup the dashboard in a floating window; going to a pane closes it"><pre>sunstack tmux popup</pre><p>the dashboard in a floating window; going to a pane closes it</p></div>
-    <div class="cmd" id="c-tmux-3" data-text="sunstack tmux install [--yes] bind prefix s (panel) and prefix f (popup): writes ~/.config/sunstack/sunstack.tmux and sources it from your tmux config"><pre>sunstack tmux install [--yes]</pre><p>bind prefix S (panel) and prefix F (popup): writes ~/.config/sunstack/sunstack.tmux and sources it from your tmux config</p></div>
+    <div class="cmd" id="c-tmux" data-text="sunstack tmux popup the dashboard in a floating window; going to a pane closes it"><pre>sunstack tmux popup</pre><p>the dashboard in a floating window; going to a pane closes it</p></div>
+    <div class="cmd" id="c-tmux-2" data-text="sunstack tmux install [--yes] bind prefix f to the popup: writes ~/.config/sunstack/sunstack.tmux and sources it from your tmux config"><pre>sunstack tmux install [--yes]</pre><p>bind prefix F to the popup: writes ~/.config/sunstack/sunstack.tmux and sources it from your tmux config</p></div>
     <div class="cmd" id="c-log" data-text="sunstack log [--id id] [--follow] the event log"><pre>sunstack log [--id ID] [--follow]</pre><p>the event log</p></div>
     <div class="cmd" id="c-inbox" data-text="sunstack inbox &lt;id&gt; pending messages, read only"><pre>sunstack inbox &lt;id&gt;</pre><p>pending messages, read only</p></div>
     <div class="cmd" id="c-pillar" data-text="sunstack pillar &lt;id&gt; | --team effective pillars with their source"><pre>sunstack pillar &lt;id&gt; | --team</pre><p>effective pillars with their source</p></div>
     <div class="cmd" id="c-health" data-text="sunstack health read-only checks of the project and the install"><pre>sunstack health</pre><p>read-only checks of the project and the install</p></div>
     <div class="cmd" id="c-issue" data-text="sunstack issue &#34;&lt;text&gt;&#34; [--code c] note what went wrong in this host&#39;s issue log (no bodies or secrets)"><pre>sunstack issue &#34;&lt;text&gt;&#34; [--code C]</pre><p>note what went wrong in this host&#39;s issue log (no bodies or secrets)</p></div>
     <div class="cmd" id="c-issues" data-text="sunstack issues [--since 7d|date|triaged] [--code c] [--json] | --triaged [--upto at] this host&#39;s issue log grouped by code: count, last time, commands, last message; --triaged marks it read up to at, the newest entry read (the issues skill)"><pre>sunstack issues [--since 7d|DATE|triaged] [--code C] [--json] | --triaged [--upto AT]</pre><p>this host&#39;s issue log grouped by code: count, last time, commands, last message; --triaged marks it read up to AT, the newest entry read (the issues skill)</p></div>
-    <div class="cmd" id="c-tui" data-text="sunstack tui [--org] [--compact] [--popup] dashboard: this team, or outside a team a picker of this host&#39;s teams; --org opens the host view of every team and session (also: bare sunstack)"><pre>sunstack tui [--org] [--compact] [--popup]</pre><p>dashboard: this team, or outside a team a picker of this host&#39;s teams; --org opens the host view of every team and session (also: bare sunstack)</p></div>
+    <div class="cmd" id="c-tui" data-text="sunstack tui dashboard: every session on this host and its org, by host, folder and role (also: bare sunstack); runs sunstack-dashboard, installed beside sunstack"><pre>sunstack tui</pre><p>dashboard: every session on this host and its org, by host, folder and role (also: bare sunstack); runs sunstack-dashboard, installed beside sunstack</p></div>
     
   </section>
   
@@ -1691,15 +1691,13 @@ report in a few lines: the goal, what was done, where it stands, and what it wai
 <li><code>sunstack pillar &lt;id&gt;</code> or <code>sunstack pillar --team</code>: the pillars in effect, with their source</li>
 </ul>
 </li>
-<li><strong>A live dashboard</strong>: tell the user to run <code>sunstack</code> (or <code>sunstack tui</code>) in a terminal. In a
-team folder it opens on that team; elsewhere on a picker of this host's teams. Tabs Team,
-Next and Org (tab or n and o), <code>t</code> to switch team, <code>?</code> for the keys. The Team tab is the
-same tree for the current team, and the Org tab one of every team, agent and session: select a session for its details and the end of its pane, then
-<code>enter</code> to go to it, <code>m</code> to message it, <code>R</code> to reopen it in tmux, <code>K</code> to close an agent's
-session (both ask first), <code>/</code> to filter, <code>f</code> to show only what needs the user. <code>sunstack tui --org</code>
-opens on the host view. It reopens on the last tab and team used. In an org, <code>h</code> opens the
-Hosts tab: the hosts drawn around the hub, each with its link state, teams and sessions;
-<code>enter</code> shows that host's sessions in the Org tab.</li>
+<li><strong>A live dashboard</strong>: tell the user to run <code>sunstack</code> (or <code>sunstack tui</code>) in a terminal, or
+press prefix F in tmux for it in a popup (<code>sunstack tmux install</code> binds it). It shows every
+session on this host and the hosts of its org in one tree by host, folder and role, with
+&quot;Active&quot; on top for what needs the user. Select a session for its live pane (enter types into
+it), its conversation, board and tasks; double click goes to its pane, and its actions menu
+reopens, attaches, or kills it (each asks first). <code>N</code> starts a new session in a folder or
+role, <code>/</code> filters, <code>n</code> jumps to the next session that needs the user, <code>?</code> lists the keys.</li>
 </ul>
 <h2>4. Work on another host: sunstack first, SSH for host admin and for starting work there</h2>
 <p>Before acting on another host, read its state from sunstack: <code>sunstack org --by host</code> for its

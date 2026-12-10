@@ -22,7 +22,7 @@ curl -fsSL https://raw.githubusercontent.com/Lucklyric/sunstack/main/install.sh 
 sunstack install
 ```
 
-The first line puts the `sunstack` binary in `~/.local/bin`. The second adds the plugin to Claude Code and Codex (whichever are on your PATH, or pick one with `--claude` / `--codex`). For Claude Code it also offers permission rules: allow `Bash(sunstack *)`, so you are not asked before every call, and ask before `sunstack amend`, `hire`, `rename`, `fire`, `kill`, `clean --yes`, `direct`, `answer` and `halt`, and before a host joins or leaves an org (`org join`, `org leave`, `org trust`, `hub init`, `hub invite`, `hub revoke`). For Codex it writes `~/.codex/rules/sunstack.rules` with the same asks.
+The first line puts the `sunstack` and `sunstack-dashboard` binaries in `~/.local/bin`. The second adds the plugin to Claude Code and Codex (whichever are on your PATH, or pick one with `--claude` / `--codex`). For Claude Code it also offers permission rules: allow `Bash(sunstack *)`, so you are not asked before every call, and ask before `sunstack amend`, `hire`, `rename`, `fire`, `kill`, `clean --yes`, `direct`, `answer` and `halt`, and before a host joins or leaves an org (`org join`, `org leave`, `org trust`, `hub init`, `hub invite`, `hub revoke`). For Codex it writes `~/.codex/rules/sunstack.rules` with the same asks.
 
 Keep it current with `sunstack update`. Remove it with `sunstack uninstall`.
 
@@ -32,7 +32,7 @@ Keep it current with `sunstack update`. Remove it with `sunstack uninstall`.
 cd your-project
 sunstack init                 # sunstack/, the AGENTS.md block, the .gitignore line
 sunstack hire builder alice   # or ask an agent to recruit one from a description
-sunstack                      # the team dashboard
+sunstack                      # the dashboard: every session on this host
 sunstack next                 # what to do now, ranked, each with its command
 ```
 
@@ -57,8 +57,8 @@ Skills run as `/sunstack:<name>` in Claude Code and `$sunstack:<name>` in Codex.
 - **Formal checks:** skill `formal-verify` (no command of its own, works with or without a team): checks one promise of code, a project design or writing against every case in a stated scope, after the check has caught a deliberate break; it can leave a check in the project's `sunstack/formal-verify/` folder to rerun on each change
 - **Delegation:** `tasks` (tasks and questions sent and not yet answered; a verified reply that names its commit shows the commits since), `send --follows` (a follow-up round that quotes the earlier one) → skills `org` and `send`
 - **Staffing:** `hr` → skill `hr` (suggests, from the project and the boards, more sessions of an agent or a wider role before a new hire, and retirements)
-- **Your org on this machine:** `org` (work by team, people, hosts), `teams`, `peek`, `team`, `log`, `inbox`, `pillar` → skill `org`; `tui` (also a bare `sunstack`): in a team folder it opens on the team, outside one on a picker of this host's teams; tabs Team, Next and Org, each a list on the left with the selected item's details on the right. The Team tab is that tree for the current team (each agent with its sessions; an agent shows its pillars and board), and the Org tab is a tree of sessions in one of three orders, `b` cycling them: by project (teams, then folders and repos of sessions outside teams), by team (sessions outside teams under `no team`), or by host; each session names its host, with state marks (● busy, ◐ waiting, ⧗ blocked, ○ idle, ✕ gone); a session shows its doing line, last prompt and reply, and the end of its pane, and `enter` goes to its pane, `m` messages it, `R` reopens it in tmux, `K` closes an agent's session (both ask), `/` filters and `f` shows only what needs you, busy or outside tmux; `t` switches team, `?` lists the keys, `--org` opens on the host view; it reopens on the last tab and team (`~/.sunstack/tui.json`), and a team folder always opens its own team
-- **In tmux:** `tmux panel` shows or hides the dashboard as a full-height side panel that follows you to every window and session, `tmux popup` opens it in a floating window that closes when you go to a pane, and `tmux install` binds prefix S (panel) and prefix F (popup). tmux options: `@sunstack-side left|right`, `@sunstack-size 35%`, `@sunstack-scope org|team`. What you choose in the panel (width, side, scope, open or closed) is kept in `~/.sunstack/panel.json` and wins over them; after a tmux restart the panel reopens where you attach, and a tmux-resurrect restore brings it back in its own cell. The panel runs one column (`tui --compact`, also any screen under 90 columns, `d` for details). The Org tab shows running sessions only (`a` for all) and has a fourth order, by folder. Options show as chips under each list's title, and a click opens their choices. The mouse works: wheel, click to select or go, right click (or `.`) for a row's actions, `N` renames a session through its CLI's `/rename`. The chips' choices are kept with the last tab and team.
+- **Your org on this machine:** `org` (work by team, people, hosts), `teams`, `peek`, `team`, `log`, `inbox`, `pillar` → skill `org`; `tui` (also a bare `sunstack`) opens the dashboard, `sunstack-dashboard`, installed beside `sunstack`: every session on this host and the hosts of its org, in one tree by host, folder and role, under "Active" (what needs you, blocked first) and "Pinned". Each session shows its state (● busy, ◆ waiting, ■ blocked, ○ idle), its launcher and project; the main box shows its live pane, which you can type into, with its neighbors' panes or conversations as tiles beside it, and the details panel its conversation, board and tasks. Double click or the actions menu goes to its pane; the menu also reopens a closed session, attaches to a background one in a pane beside yours, copies its tmux target or kills it, and `N` starts a new session in a folder or role (each dialog shows the command first). `/` filters, `n` jumps to the next session that needs you, `p` pins, `?` lists the keys. Folders and roles reorder by drag or shift+↑↓, and the order, pins and widths are kept in `~/.sunstack/dashboard.json`
+- **In tmux:** `tmux popup` opens the dashboard in a floating window from the pane you are in, and going to a pane closes it; `tmux install` binds it to prefix F
 - **What went wrong:** `issues` (this host's issue log, grouped by code: every failed command, connector failures and notes; `health` flags a code that repeats, and `org` shows each host's counts), `issue "<text>"` (a note from an agent or skill) → skills `as`, `check`, `send`, `spawn` and `save` say when; skill `issues` triages the log: it sorts each code as agent misuse, a Sunstack bug, environment or expected, proposes a fix for each, and `issues --triaged` marks it read (`next` reminds you after 7 days)
 - **Who am I:** `whoami` → skill `as`; `doing` (one line on what a session works on) → skills `as` and `save`
 
@@ -82,7 +82,7 @@ Hosts of one org connect through one always-on host, the hub, over Tailscale. Th
 
 - On the hub: `sunstack hub init <org>`, then `sunstack hub connect --install`, which keeps it listening on its Tailscale address only. For each other host, `sunstack hub invite` prints a one-time code (10 minutes). On that host: `sunstack org join <hub's Tailscale name> --code <code>`, then `sunstack hub connect --install`. No accounts and no SSH keys: each host gets its own token, tied to its Tailscale address.
 - Message bodies are sealed to the receiving host and signed by the sender, so the hub carries mail it cannot read or change. Each host remembers the keys it first sees; a key that changes stops that host's mail until you compare fingerprints (`sunstack org keys` on both machines) and run `sunstack org trust <host>`.
-- `sunstack org` and the TUI's Org and Hosts tabs show every host, with its state and the age of its last contact. Other hosts' prompts, replies and pane text never leave them.
+- `sunstack org` and the dashboard show every host, with its state and the age of its last contact. Other hosts' prompts, replies and pane text never leave them.
 - `sunstack send <host>:<team>/<agent> "..."` reaches an agent on another host within seconds. A message from another host is a request: the receiving session asks you before anything consequential, and user-only commands never run from another host.
 - `sunstack hub revoke <host>` cuts a host off at once.
 - A machine that must never reach your home network (a cloud server, say) can be a managed host instead. It runs no connector and no Tailscale: the hub pulls it over SSH every 30 seconds with its own key, which the machine limits to one sunstack command. On the hub: `sunstack hub manage <name> --ssh <alias>` prints a line to run on that machine, then run it once more. Other hosts see it, message it, peek and spawn there under its own grants. What it sends goes out only as replies to what it got; anything else waits on the hub (`sunstack hub held`).
@@ -112,9 +112,10 @@ Every agent is `<title>.<name>`: the title is the role, the name is one agent in
 ```sh
 go test -race ./...
 go build -o dist/sunstack ./cmd/sunstack
+scripts/build-dashboard.sh dist/sunstack-dashboard   # Node 24 and yarn; see dashboard/README.md
 ```
 
-The tests build the binary and run it in separate processes, so the claim and commit races are real. Tagging `v*` publishes binaries for macOS and Linux through goreleaser. Windows is not supported.
+The tests build the binary and run it in separate processes, so the claim and commit races are real. Tagging `v*` publishes both binaries for macOS and Linux through goreleaser; the dashboard is built on one runner per platform. Windows is not supported.
 
 Release only with the script, after bumping the version in both plugin manifests and committing:
 
