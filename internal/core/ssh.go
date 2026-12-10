@@ -524,12 +524,6 @@ func ShellQuote(v string) string {
 	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
 }
 
-// SSHAttach is the command that attaches to a tmux session on another host
-// through its SSH alias, quoted for the remote shell and for this one.
-func SSHAttach(alias, tmuxSession string) string {
-	return "ssh -t " + ShellQuote(alias) + " " + ShellQuote("tmux attach -t "+ShellQuote("="+tmuxSession))
-}
-
 // SSHAge prints a recorded stamp as an age.
 func SSHAge(stamp string) string { return ageSince(stamp) }
 

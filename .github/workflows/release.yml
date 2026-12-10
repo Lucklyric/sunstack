@@ -5,7 +5,31 @@ on:
 permissions:
   contents: write
 jobs:
+  # scriptc builds only for the platform it runs on: one runner per archive.
+  dashboard:
+    strategy:
+      matrix:
+        include:
+          - { runner: macos-15, platform: darwin_arm64 }
+          - { runner: macos-15-intel, platform: darwin_amd64 }
+          - { runner: ubuntu-24.04, platform: linux_amd64 }
+          - { runner: ubuntu-24.04-arm, platform: linux_arm64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: yarn install --frozen-lockfile
+        working-directory: dashboard
+      - run: scripts/build-dashboard.sh "$RUNNER_TEMP/out/sunstack-dashboard"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-${{ matrix.platform }}
+          path: ${{ runner.temp }}/out/sunstack-dashboard
+          if-no-files-found: error
   release:
+    needs: dashboard
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,9 +39,18 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test -timeout 20m ./...
+      # Outside the checkout, so goreleaser sees a clean tree:
+      # <temp>/dashboard-bin/dashboard-<os>_<arch>/sunstack-dashboard.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dashboard-*
+          path: ${{ runner.temp }}/dashboard-bin
+      # Artifacts lose the executable bit.
+      - run: chmod 755 "$RUNNER_TEMP"/dashboard-bin/*/sunstack-dashboard
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DASHBOARD_BIN: ${{ runner.temp }}/dashboard-bin

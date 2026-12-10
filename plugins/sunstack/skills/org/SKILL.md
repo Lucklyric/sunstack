@@ -91,15 +91,13 @@ first, hand over to the next skill.
   - `sunstack inbox <id>`: messages waiting for an agent (read only)
   - `sunstack log [--id <id>]`: the event log
   - `sunstack pillar <id>` or `sunstack pillar --team`: the pillars in effect, with their source
-- **A live dashboard**: tell the user to run `sunstack` (or `sunstack tui`) in a terminal. In a
-  team folder it opens on that team; elsewhere on a picker of this host's teams. Tabs Team,
-  Next and Org (tab or n and o), `t` to switch team, `?` for the keys. The Team tab is the
-  same tree for the current team, and the Org tab one of every team, agent and session: select a session for its details and the end of its pane, then
-  `enter` to go to it, `m` to message it, `R` to reopen it in tmux, `K` to close an agent's
-  session (both ask first), `/` to filter, `f` to show only what needs the user. `sunstack tui --org`
-  opens on the host view. It reopens on the last tab and team used. In an org, `h` opens the
-  Hosts tab: the hosts drawn around the hub, each with its link state, teams and sessions;
-  `enter` shows that host's sessions in the Org tab.
+- **A live dashboard**: tell the user to run `sunstack` (or `sunstack tui`) in a terminal, or
+  press prefix F in tmux for it in a popup (`sunstack tmux install` binds it). It shows every
+  session on this host and the hosts of its org in one tree by host, folder and role, with
+  "Active" on top for what needs the user. Select a session for its live pane (enter types into
+  it), its conversation, board and tasks; double click goes to its pane, and its actions menu
+  reopens, attaches, or kills it (each asks first). `N` starts a new session in a folder or
+  role, `/` filters, `n` jumps to the next session that needs the user, `?` lists the keys.
 
 ## 4. Work on another host: sunstack first, SSH for host admin and for starting work there
 

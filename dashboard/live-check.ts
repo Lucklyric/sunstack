@@ -1,0 +1,381 @@
+// Live mode against a real tmux: a private server of its own, killed at the end.
+// Run: node live-check.ts
+// It never reaches a pane of your tmux: every tmux call of the app goes through a wrapper that
+// adds `-L sunstack-dashboard-live`. The pane runs a small script that prints each key it receives.
+import { execFileSync } from "node:child_process"
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { createTestApp } from "tui"
+
+const here = import.meta.dirname
+const scratch = join(here, ".check-live")
+const bin = join(scratch, "bin")
+const server = "sunstack-dashboard-live"
+const real = execFileSync("/bin/sh", ["-c", "command -v tmux"], { encoding: "utf8" }).trim()
+const tmux = (...args: string[]) =>
+  execFileSync(real, ["-L", server, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
+
+rmSync(scratch, { recursive: true, force: true })
+mkdirSync(bin, { recursive: true })
+mkdirSync(join(scratch, "work"), { recursive: true })
+writeFileSync(join(bin, "tmux"), `#!/bin/sh\nexec "${real}" -L ${server} "$@"\n`)
+writeFileSync(join(bin, "sunstack"), "#!/bin/sh\nexit 1\n")
+chmodSync(join(bin, "tmux"), 0o755)
+chmodSync(join(bin, "sunstack"), 0o755)
+// A stand-in \`claude\` for \`claude attach <id>\`: it notes that it ran, then prints the keys it
+// gets, as a view would. The real ps sees it as ".../bin/claude attach <id>".
+writeFileSync(
+  join(bin, "claude"),
+  [
+    "#!/usr/bin/env python3",
+    "import os, sys, tty",
+    `open(${JSON.stringify(join(scratch, "attach-ran"))}, "w").write(" ".join(sys.argv[1:]))`,
+    "tty.setraw(0)",
+    "sys.stdout.write('attached view of %s\\r\\n' % sys.argv[2])",
+    "sys.stdout.flush()",
+    "while True:",
+    "    data = os.read(0, 256)",
+    "    if not data:",
+    "        break",
+    "    sys.stdout.write('view got %s\\r\\n' % repr(data)[2:-1])",
+    "    sys.stdout.flush()",
+    "",
+  ].join("\n"),
+)
+chmodSync(join(bin, "claude"), 0o755)
+// The pane's program: it prints every key it gets, in color, as the bytes that arrived.
+writeFileSync(
+  join(scratch, "echo.py"),
+  [
+    "import os, sys, termios, tty",
+    "tty.setraw(0)",
+    "sys.stdout.write('\\x1b[1;35mecho ready\\x1b[0m, a line wider than the peek so that it is cut at its right edge ->|\\r\\n')",
+    "sys.stdout.flush()",
+    "count = 0",
+    "while True:",
+    "    data = os.read(0, 256)",
+    "    if not data:",
+    "        break",
+    "    count += 1",
+    "    sys.stdout.write('\\x1b[36m%02d\\x1b[0m got \\x1b[1;33m%s\\x1b[0m\\r\\n' % (count, repr(data)[2:-1]))",
+    "    sys.stdout.flush()",
+    "",
+  ].join("\n"),
+)
+process.env.PATH = `${bin}:${process.env.PATH}`
+for (const name of ["tmux", "sunstack", "claude"]) {
+  const found = execFileSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim()
+  if (found !== join(bin, name)) {
+    console.error(`stopping: ${name} would be ${found}, not the wrapper`)
+    process.exit(1)
+  }
+}
+try {
+  tmux("kill-server")
+} catch {
+  // No server of that name is running: the usual case.
+}
+tmux("-f", "/dev/null", "new-session", "-d", "-s", "t", "-x", "72", "-y", "16", `python3 ${join(scratch, "echo.py")}`)
+const paneId = tmux("list-panes", "-a", "-F", "#{pane_id}").trim()
+console.log(`a private tmux server "${server}" with one pane ${paneId}, 72x16, running the key printer`)
+// The dashboard's own pane, for Attach to open a view beside: a second window. The panes of a new
+// server are numbered from %0, so the second server below has the same two.
+const dashPane = tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "t:", "sleep 3600").trim()
+process.argv.push("--pane", dashPane)
+
+const sample = {
+  schema: 1,
+  host: { id: "host-test", name: "test-host" },
+  at: "2026-12-08T19:30:00Z",
+  teams: [],
+  free: [
+    {
+      group: join(scratch, "work"),
+      kind: "folder",
+      sessions: [
+        {
+          tool: "claude",
+          session_id: "s-keys",
+          name: "key-printer",
+          cwd: join(scratch, "work"),
+          status: "waiting",
+          pane: paneId,
+          where: "t:0.0",
+          activity: { last_reply: "echo ready" },
+        },
+      ],
+    },
+  ],
+}
+process.on("uncaughtException", (error) => {
+  // A failure on the way must not leave the private server running.
+  try {
+    tmux("kill-server")
+  } catch {
+    // It is gone already.
+  }
+  console.error(error)
+  process.exit(1)
+})
+process.argv.push("--order", join(scratch, "order.json"))
+// A session whose pane cannot be read shows its transcript from HOME: never the real ~/.claude.
+process.env.HOME = scratch
+// The app reads Sunstack's state folder from $SUNSTACK_HOME: never the real one.
+process.env.SUNSTACK_HOME = join(scratch, ".sunstack")
+const { apply, keys, probe, theme, tick, view } = await import("./app.ts")
+apply(JSON.stringify(sample))
+const app = createTestApp({ view, keys, theme, mouse: true, columns: 100, rows: 30 })
+app.settle()
+
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+/** Draws until `text` is on the screen, and says how long that took. */
+async function seen(text: string) {
+  const from = performance.now()
+  for (let tries = 0; tries < 2000; tries++) {
+    app.settle()
+    if (app.find(text)) {
+      return performance.now() - from
+    }
+    await wait(2)
+  }
+  return -1
+}
+function look(value: string) {
+  const at = app.find(value)
+  if (!at) {
+    return "(not on the screen)"
+  }
+  const cell = app.cell(at.x, at.y)
+  return `fg ${cell.fg} bg ${cell.bg}${cell.bold ? " bold" : ""}${cell.inverse ? " reverse" : ""}`
+}
+const pane = () => tmux("capture-pane", "-p", "-t", paneId).trimEnd().split("\n")
+
+// Select the session with the keys, then click inside the peek.
+for (let tries = 0; tries < 6 && !app.find("key-printer · t:0.0"); tries++) {
+  app.press("down")
+  await wait(150)
+  app.settle()
+}
+await seen("echo ready")
+console.log(`\n--- the Overview of the session: the real pane's text, with its colors`)
+console.log(app.screen().join("\n"))
+console.log(`   "echo ready" (the pane printed it bold magenta, SGR 1;35): ${look("echo ready")}`)
+const where = app.find("echo ready")
+if (where) {
+  app.click(where.x + 20, where.y + 1)
+}
+app.settle()
+console.log(`   after a click inside the peek: ${app.find("LIVE · ") ? "live mode" : "not live"}, focus on ${app.focused()}`)
+
+const delays: number[] = []
+/** Types one key in live mode and waits for the pane's answer to show in the peek. */
+async function key(name: string, press: () => void, expect: string) {
+  press()
+  const took = await seen(expect)
+  delays.push(took)
+  console.log(`   ${name.padEnd(22)} the pane printed ${expect.padEnd(22)} shown after ${took < 0 ? "never" : `${took.toFixed(0)} ms`}`)
+}
+console.log(`\n--- keys typed in live mode, what the pane's program received, and the time from the key to the picture`)
+await key("a", () => app.press("a"), "01 got a")
+await key("Enter", () => app.press("enter"), "02 got \\r")
+await key("ctrl+c", () => app.press("ctrl+c"), "03 got \\x03")
+await key("Tab", () => app.press("tab"), "04 got \\t")
+await key("shift+Tab", () => app.press("shift+tab"), "05 got \\x1b[Z")
+await key("Up", () => app.press("up"), "06 got \\x1b[A")
+await key("Backspace", () => app.press("backspace"), "07 got \\x7f")
+await key("Escape", () => app.press("escape"), "08 got \\x1b")
+await key("ctrl+q", () => app.press("ctrl+q"), "09 got \\x11")
+await key("alt+b", () => app.press("alt+b"), "10 got \\x1bb")
+await key("F5", () => app.press("f5"), "11 got \\x1b[15~")
+await key("x", () => app.press("x"), "12 got x")
+await key("; (tmux's own separator)", () => app.press(";"), "13 got ;")
+await key("a paste of two lines", () => app.input("\x1b[200~one\ntwo\x1b[201~"), "one\\ntwo")
+// Keys tmux knows by name. An unknown name would be typed as its letters, so each must arrive as
+// an escape sequence or a control byte, not as text.
+let at = 14
+for (const name of ["home", "end", "pageup", "pagedown", "delete", "insert", "ctrl+left", "shift+up", "alt+enter", "ctrl+space", "alt+;"]) {
+  at++
+  await key(name, () => app.press(name), `${at} got \\x`)
+  const line = app.screen().find((row) => row.includes(`${at} got `)) ?? ""
+  console.log(`      ${line.slice(line.indexOf(`${at} got `)).trim()}`)
+}
+console.log(`   still live: ${app.find("LIVE · ") !== null}, and the dashboard did not quit on ctrl+c or ctrl+q`)
+const sorted = delays.filter((took) => took >= 0).sort((left, right) => left - right)
+console.log(`   key to picture over ${sorted.length} keys: median ${sorted[Math.floor(sorted.length / 2)]?.toFixed(0)} ms, fastest ${sorted[0]?.toFixed(0)} ms, slowest ${sorted[sorted.length - 1]?.toFixed(0)} ms (headless, Node, each key is one tmux call to send and one to read)`)
+console.log(`\n--- the peek after them`)
+console.log(app.screen().slice(8, 28).join("\n"))
+console.log(`   the count column (cyan, 36): ${look("12 got").replace("12", "")}; the bytes (bold yellow, 1;33): ${look("\\x03")}`)
+console.log(`\n--- the real pane, read directly with tmux`)
+console.log(pane().slice(-8).join("\n"))
+
+// More lines than the pane is tall, then the wheel: the peek shows the pane's history.
+for (let index = 0; index < 12; index++) {
+  app.press("z")
+  await wait(40)
+}
+await seen("got z")
+await wait(400)
+tick()
+await wait(200)
+app.settle()
+const top = app.find("echo ready")
+for (let turns = 0; turns < 14; turns++) {
+  app.wheel(70, 16, "up")
+}
+const back = await seen("echo ready")
+console.log(`\n--- after 12 more keys the first line had scrolled off the pane (on the screen: ${top !== null}). The wheel up in live mode: it is back from the history (${back >= 0}), still live: ${app.find("LIVE · ") !== null}`)
+
+app.press("ctrl+]")
+app.settle()
+console.log(`\n--- ctrl+]: ${app.find("LIVE · ") ? "still live" : "live mode left"}; the pane got nothing for it: ${!pane().join("\n").includes("\\x1d")}`)
+app.press("enter")
+app.settle()
+tmux("kill-server")
+app.press("q")
+await wait(600)
+tick()
+await wait(400)
+app.settle()
+console.log(`--- the server is killed while live mode is on, then a key: ${app.find("LIVE · ") ? "still live" : "live mode ended"}`)
+console.log(`   the message line: "${(app.screen()[app.screen().length - 2] ?? "").trim()}"`)
+let gone = false
+try {
+  tmux("list-sessions")
+} catch {
+  gone = true
+}
+if (!gone) {
+  tmux("kill-server")
+}
+console.log(`   the private server is gone: ${gone}`)
+
+// ---- Round 17, items 0 and 0b: a background session, attached in a pane of the private server.
+// A second server of the same name: the dashboard's pane is %1 again, the attach view comes next.
+tmux("-f", "/dev/null", "new-session", "-d", "-s", "d", "-x", "100", "-y", "30", "sleep 3600")
+// The view starts through the shell tmux runs commands with: a plain one, so that no profile puts
+// another claude first on the PATH.
+tmux("set-option", "-g", "default-shell", "/bin/sh")
+const dash2 = tmux("new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "d:", "sleep 3600").trim()
+const background = {
+  schema: 1,
+  host: { id: "host-test", name: "test-host" },
+  at: "2026-12-08T19:30:00Z",
+  teams: [],
+  free: [
+    {
+      group: join(scratch, "work"),
+      kind: "folder",
+      sessions: [
+        {
+          tool: "claude",
+          kind: "background",
+          reach: "background",
+          session_id: "s-livebg-0001-aaaa",
+          name: "bg-view",
+          cwd: join(scratch, "work"),
+          status: "idle",
+          activity: { last_prompt: "watch it", last_reply: "background reply" },
+        },
+      ],
+    },
+  ],
+}
+const data2 = JSON.stringify(background)
+apply(data2)
+app.settle()
+app.focus("tree")
+for (let tries = 0; tries < 6 && probe().selected !== "bg-view"; tries++) {
+  app.press("down")
+  await wait(100)
+  app.settle()
+}
+await wait(300)
+app.settle()
+console.log(`\n--- items 0 and 0b on a second private server: the dashboard's pane is ${dash2} (asked for ${dashPane})`)
+const notAttached = app.find("no tmux pane: background session, not attached") !== null
+console.log(`   bg-view, a background session: "no tmux pane: background session, not attached" ${notAttached}; its buttons: ${probe().tools}`)
+const attachAt = app.find(" Attach ")
+if (attachAt) {
+  app.click(attachAt.x + 2, attachAt.y)
+}
+app.settle()
+await wait(700)
+app.settle()
+const dialogRow = app.screen().findIndex((line) => line.includes(" Cancel ") && line.includes(" Attach "))
+const dialogLine = app.screen()[dialogRow] ?? ""
+const shownCommand = app.screen().filter((line) => line.includes("split-window") || line.includes("claude attach")).map((line) => line.replace(/[│┊]/g, " ").trim())
+console.log(`   the Attach dialog's command: ${shownCommand.join(" / ")}`)
+app.click(dialogLine.indexOf(" Attach ", dialogLine.indexOf(" Cancel ")) + 2, dialogRow)
+for (let tries = 0; tries < 200 && !existsSync(join(scratch, "attach-ran")); tries++) {
+  await wait(25)
+}
+await wait(300)
+app.settle()
+const ran = existsSync(join(scratch, "attach-ran")) ? readFileSync(join(scratch, "attach-ran"), "utf8") : "(did not run)"
+const panes2 = tmux("list-panes", "-a", "-F", "#{pane_id} #{pane_current_path} #{window_index}").trim().split("\n")
+console.log(`   on yes, the stand-in claude ran with: ${ran}; the panes of the server: ${panes2.map((line) => line.replace(scratch, "…")).join(", ")}`)
+app.press("escape")
+// The next read of the data: the stand-in sunstack gives none, so the test hands the same in.
+apply(data2)
+const took = await seen("attached view of s-livebg")
+await wait(300)
+app.settle()
+const viewPane = (panes2.find((line) => !line.startsWith("%0 ") && !line.startsWith(`${dash2} `)) ?? "").split(" ")[0] ?? ""
+console.log(`   found by the real ps and tmux list-panes after ${took < 0 ? "never" : `${took.toFixed(0)} ms`}: the box shows the view's pane ${viewPane}: ${app.find("attached view of s-livebg") !== null}; buttons: ${probe().tools}; the card: ${app.find(`(${viewPane}, attac`) !== null}`)
+console.log(app.screen().slice(0, 14).join("\n"))
+const cardSaid = app.find(`(${viewPane}, attac`) !== null
+const inView = app.find("attached view of s-livebg")
+if (inView) {
+  app.click(inView.x + 10, inView.y + 1)
+}
+app.settle()
+app.press("k")
+const typed = await seen("view got k")
+app.press("ctrl+]")
+app.settle()
+console.log(`   a click in the box, then k: the view printed "view got k" after ${typed < 0 ? "never" : `${typed.toFixed(0)} ms`}; live mode left with ctrl+]: ${app.find("LIVE · ") === null}`)
+// Close attached view, from the ⋯ menu.
+const more = app.find(" ⋯ ")
+if (more) {
+  app.click(more.x + 1, more.y)
+}
+app.settle()
+const closeAt = app.find("Close attached view…")
+if (closeAt) {
+  app.click(closeAt.x + 2, closeAt.y)
+}
+app.settle()
+await wait(700)
+app.settle()
+const closeRow = app.screen().findIndex((line) => line.includes(" Cancel ") && line.includes(" Close view "))
+const closeLine = app.screen()[closeRow] ?? ""
+app.click(closeLine.indexOf(" Close view ", closeLine.indexOf(" Cancel ")) + 2, closeRow)
+let closed = false
+for (let tries = 0; tries < 200 && !closed; tries++) {
+  await wait(25)
+  closed = !tmux("list-panes", "-a", "-F", "#{pane_id}").split("\n").includes(viewPane)
+}
+await wait(300)
+app.settle()
+const said = app.screen().find((line) => line.includes("Closed the attached view")) ?? ""
+console.log(`   Close attached view, yes: pane ${viewPane} is gone from the server: ${closed}; the dialog: "${said.replace(/[│╭╮─┊]/g, " ").replace(/\s+/g, " ").trim().slice(-48)}"`)
+app.press("escape")
+apply(data2)
+await wait(600)
+app.settle()
+console.log(`   the next read: back to no attached pane: ${app.find("no tmux pane: background session, not attached") !== null}; buttons: ${probe().tools}`)
+const passed = notAttached && ran === "attach s-livebg" && took >= 0 && cardSaid && typed >= 0 && closed && probe().tools.startsWith("attach")
+tmux("kill-server")
+let gone2 = false
+try {
+  tmux("list-sessions")
+} catch {
+  gone2 = true
+}
+console.log(`   the second private server is gone: ${gone2}`)
+rmSync(scratch, { recursive: true, force: true })
+if (!passed) {
+  console.error("items 0 and 0b: FAILED")
+  process.exit(1)
+}
+process.exit(0)

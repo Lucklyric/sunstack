@@ -87,10 +87,6 @@ func SelfUpdate(version string) error {
 	if hex.EncodeToString(got[:]) != want {
 		return fmt.Errorf("checksum mismatch for %s", name)
 	}
-	bin, err := extractBinary(arc)
-	if err != nil {
-		return err
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
@@ -98,9 +94,32 @@ func SelfUpdate(version string) error {
 	if exe, err = filepath.EvalSymlinks(exe); err != nil {
 		return err
 	}
-	// Stage in a uniquely named file beside the binary, so the final rename is
-	// atomic and concurrent updates cannot clobber each other's staging file.
-	tmp, err := os.CreateTemp(filepath.Dir(exe), ".sunstack-new-*")
+	return installArchive(arc, exe)
+}
+
+// installArchive puts the release's binaries in place of exe and beside it:
+// sunstack-dashboard first, when the archive has one (releases before it
+// shipped do not), so the new sunstack never starts without its dashboard.
+func installArchive(arc []byte, exe string) error {
+	if runtime.GOOS != "windows" {
+		if dash, err := extractFile(arc, "sunstack-dashboard"); err == nil {
+			if err := replaceFile(filepath.Join(filepath.Dir(exe), "sunstack-dashboard"), dash); err != nil {
+				return err
+			}
+		}
+	}
+	bin, err := extractBinary(arc)
+	if err != nil {
+		return err
+	}
+	return replaceFile(exe, bin)
+}
+
+// replaceFile writes bin to path through a uniquely named file beside it, so
+// the final rename is atomic and concurrent updates cannot clobber each
+// other's staging file.
+func replaceFile(path string, bin []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".sunstack-new-*")
 	if err != nil {
 		return err
 	}
@@ -117,16 +136,16 @@ func SelfUpdate(version string) error {
 		return err
 	}
 	if runtime.GOOS != "windows" {
-		return os.Rename(staged, exe)
+		return os.Rename(staged, path)
 	}
 	// Windows cannot overwrite a running executable, but it can rename it.
 	// Move it aside, put the new one in place, and move it back on failure.
-	old := fmt.Sprintf("%s.old-%d", exe, time.Now().UnixNano())
-	if err := os.Rename(exe, old); err != nil {
+	old := fmt.Sprintf("%s.old-%d", path, time.Now().UnixNano())
+	if err := os.Rename(path, old); err != nil {
 		return err
 	}
-	if err := os.Rename(staged, exe); err != nil {
-		if rerr := os.Rename(old, exe); rerr != nil {
+	if err := os.Rename(staged, path); err != nil {
+		if rerr := os.Rename(old, path); rerr != nil {
 			return fmt.Errorf("%v; restoring the old binary also failed, it is at %s", err, old)
 		}
 		return err
@@ -154,6 +173,11 @@ func extractBinary(arc []byte) ([]byte, error) {
 		}
 		return nil, fmt.Errorf("%s not found in archive", want)
 	}
+	return extractFile(arc, want)
+}
+
+// extractFile reads the regular file called want from a .tar.gz archive.
+func extractFile(arc []byte, want string) ([]byte, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(arc))
 	if err != nil {
 		return nil, err

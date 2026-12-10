@@ -24,7 +24,6 @@ import (
 	"github.com/Lucklyric/sunstack/internal/core"
 	"github.com/Lucklyric/sunstack/internal/hub"
 	"github.com/Lucklyric/sunstack/internal/setup"
-	"github.com/Lucklyric/sunstack/internal/tui"
 	"golang.org/x/term"
 )
 
@@ -46,7 +45,7 @@ const shortUsage = `sunstack — agent-team layer for Claude Code and Codex
   sunstack spawn <id|title>             start a session as that agent
   sunstack clean [--yes --plan <code>]  close idle, released and exited sessions, stale claims (lists first)
   sunstack attach <session>             go to a session's tmux pane
-  sunstack tmux panel|popup|install     the dashboard as a side panel that follows you, or a popup
+  sunstack tmux popup|install           the dashboard in a tmux popup (prefix F)
   sunstack peek <session> [--lines N]   the end of a session's pane, read only
   sunstack drive <session> "<prompt>"    give a session with no agent a prompt, wait, print its reply
   sunstack direct "<text>"              add a directive for the team
@@ -231,11 +230,8 @@ Org (every team and Claude Code or Codex session on this host):
                                                   with the launcher spawn would pick (its agent's, the project's, the host default), or NAME
   sunstack attach <session>                       go to a session's tmux pane: an agent session's name, any session's ID or label,
                                                   or a pane (%12)
-  sunstack tmux panel                             show or hide the dashboard as a full-height side panel that follows you
-                                                  to every window and session (tmux options @sunstack-side left|right,
-                                                  @sunstack-size 35%, @sunstack-scope org|team)
   sunstack tmux popup                             the dashboard in a floating window; going to a pane closes it
-  sunstack tmux install [--yes]                   bind prefix S (panel) and prefix F (popup): writes
+  sunstack tmux install [--yes]                   bind prefix F to the popup: writes
                                                   ~/.config/sunstack/sunstack.tmux and sources it from your tmux config
   sunstack log [--id ID] [--follow]               the event log
   sunstack inbox <id>                             pending messages, read only
@@ -245,8 +241,8 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack issues [--since 7d|DATE|triaged] [--code C] [--json] | --triaged [--upto AT]
                                                   this host's issue log grouped by code: count, last time, commands, last message;
                                                   --triaged marks it read up to AT, the newest entry read (the issues skill)
-  sunstack tui [--org] [--compact] [--popup]      dashboard: this team, or outside a team a picker of this host's teams;
-                                                  --org opens the host view of every team and session (also: bare sunstack)
+  sunstack tui                                    dashboard: every session on this host and its org, by host, folder and role
+                                                  (also: bare sunstack); runs sunstack-dashboard, installed beside sunstack
 
 Hosts (an org: several hosts connected through one hub, over Tailscale):
   sunstack org join <hub> --code CODE             join the org whose hub is there (a Tailscale name or address)
@@ -441,11 +437,9 @@ func detectTool() (tool, session string) {
 
 func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(argv) == 0 {
-		// A bare `sunstack` in a terminal opens the dashboard: on this team,
-		// or outside any team on the team picker.
+		// A bare `sunstack` in a terminal opens the dashboard.
 		if setup.IsTerminal(os.Stdout) {
-			p, _ := core.FindProject("")
-			if err := tui.Run(p, false, false, false); err != nil {
+			if err := dashboard(false); err != nil {
 				core.RecordIssue(core.IssueEntry{Source: "cli", Cmd: "tui", Code: "error", Exit: core.ExitFail})
 				fmt.Fprintf(stderr, "sunstack: error: %v\n", err)
 				return core.ExitFail
@@ -2183,22 +2177,16 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "tui":
-		a, err := parse(rest, "root", "org compact popup")
+		// --org and --compact are the old dashboard's, which older key
+		// bindings still pass: the dashboard is the host view.
+		a, err := parse(rest, "", "org compact popup")
 		if err == nil {
 			err = a.atMost(0, "tui")
 		}
 		if err != nil {
 			return err
 		}
-		p, err := core.FindProject(a.flags["root"])
-		if err != nil {
-			if a.flags["root"] != "" {
-				return err
-			}
-			// Outside any team: the team picker, or the host view with --org.
-			return tui.Run(nil, a.has("org"), a.has("compact"), a.has("popup"))
-		}
-		return tui.Run(p, a.has("org"), a.has("compact"), a.has("popup"))
+		return dashboard(a.has("popup"))
 
 	case "issue":
 		a, err := parse(rest, "code", "")
@@ -2361,6 +2349,13 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 				fmt.Fprintf(out, "sunstack %s is the latest release\n", version)
 			}
 		}
+		// An install from before the dashboard shipped has none, and so does
+		// one an older sunstack just updated (it installs sunstack alone):
+		// this release's archive carries it.
+		if _, err := dashboardPath(); err != nil && version != "dev" {
+			fmt.Fprintf(out, "installing sunstack-dashboard %s\n", version)
+			step("dashboard install", setup.SelfUpdate(version))
+		}
 		if t.Claude {
 			step("claude plugin", setup.UpdateClaude(out))
 			for _, d := range setup.UpdateClaudeDirs(out) {
@@ -2387,6 +2382,8 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 				step("codex rule", setup.SetCodexRules(true))
 			}
 		}
+		// The side panel is gone: an older install's tmux file and hooks go too.
+		tmuxMigrate(out)
 		// Bring the teams on this host up to this version: safe steps now,
 		// the rest is offered by the as and health skills.
 		core.ThisHost()

@@ -21,3 +21,19 @@ jobs:
         run: |
           go run ./scripts/docsgen
           git diff --exit-code docs/ || { echo "docs/index.html is out of date: run go run ./scripts/docsgen and commit"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: yarn install --frozen-lockfile
+        working-directory: dashboard
+      - run: scripts/build-dashboard.sh
+      - run: node check.ts
+        working-directory: dashboard
+      - name: live check (needs tmux and python3)
+        working-directory: dashboard
+        run: |
+          if command -v tmux >/dev/null && command -v python3 >/dev/null; then
+            node live-check.ts
+          else
+            echo "skipped: no tmux on this runner"
+          fi

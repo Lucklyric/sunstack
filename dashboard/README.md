@@ -1,0 +1,43 @@
+# sunstack-dashboard
+
+The Sunstack dashboard: every session on this host and the hosts of its org, in one tree by host, folder and role. Pick a session to read its pane, its conversation, its board and its tasks; go to its pane, type into it, reopen it, attach to a background session or start a new one beside it.
+
+`sunstack` (in a terminal), `sunstack tui` and `sunstack tmux popup` (prefix F) start it. It is a TypeScript program on the [tui](https://www.npmjs.com/package/tui) library, compiled to one native executable with [scriptc](https://www.npmjs.com/package/scriptc). Releases ship it beside `sunstack`.
+
+## Run
+
+Node 24 or newer and yarn:
+
+```sh
+cd dashboard
+yarn install --frozen-lockfile
+node app.ts                      # this host, from sunstack org --json
+node app.ts --file sample.json   # the invented sample data
+```
+
+Options:
+
+- `--pane %id`: the tmux pane it was opened from (default `$TMUX_PANE`); that session is selected and new panes open beside it
+- `--dir folder`: the current folder, when there is no pane
+- `--order file`: where the folder order, pins and widths are kept (default `dashboard.json` in `$SUNSTACK_HOME`, else `~/.sunstack`)
+- `--popup`: going to a pane ends the app, so the tmux popup closes
+- `--file saved.json`: read this data in place of `sunstack org --json`
+- `--no-motion`: no spinners; `--icons`: Nerd Font icons in the badges
+- `--version`
+
+## Build
+
+```sh
+scripts/build-dashboard.sh [output]   # default dashboard/sunstack-dashboard
+```
+
+It builds for the platform it runs on (scriptc does not cross-compile it) and takes the version from `plugins/sunstack/.claude-plugin/plugin.json`. A source checkout of `sunstack` finds the build through `SUNSTACK_DASHBOARD=/path/to/sunstack-dashboard`, or beside its own executable.
+
+## Check
+
+```sh
+node check.ts        # headless: draws the app, drives it, prints each screen
+node live-check.ts   # live typing into a pane, on a private tmux server (needs tmux and python3)
+```
+
+`check.ts` runs the app against `sample.json` with stand-in `tmux`, `sunstack` and `ps` commands and its own folders in `.check/`, so it never reaches a real pane, session or `~/.claude`. With tmux on the machine and the native build present, it also drives `sunstack-dashboard` on a private tmux server. It exits non-zero on the first failed check.

@@ -2,15 +2,15 @@
 
 package main
 
-// v0.18.0 (§40): sunstack tmux panel, popup and install, against a fake tmux
-// that logs its calls.
+// sunstack tmux popup and install, sunstack tui, and the update that takes
+// an older install's side panel away, against a fake tmux that logs its
+// calls or a private tmux server.
 
 import (
-	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/Lucklyric/sunstack/internal/core"
@@ -19,32 +19,21 @@ import (
 const fakeTmux = `#!/bin/sh
 echo "$*" >> "$STATE/log"
 case "$*" in
-  "show-options -gqv @sunstack-panel") cat "$STATE/panel" 2>/dev/null ;;
-  "show-options -gqv @sunstack-side") cat "$STATE/side" 2>/dev/null ;;
-  "show-options -gqv @sunstack-size") cat "$STATE/size" 2>/dev/null ;;
-  "show-options -gqv "*) ;;
-  "set-option -g @sunstack-panel "*) echo "$4" > "$STATE/panel" ;;
-  "set-option -gu @sunstack-panel") rm -f "$STATE/panel" ;;
-  "list-panes -a -F #{pane_id}	#{@sunstack-is-panel}") cat "$STATE/panes" ;;
   *"#{pane_current_path}") echo /work ;;
-  "display-message -p #{window_id}	#{window_zoomed_flag}") cat "$STATE/front" ;;
-  "display-message -p -t %99 #{window_id}	#{window_panes}") cat "$STATE/at" ;;
-  "display-message -p -t %99 #{window_id}	#{window_zoomed_flag}") printf '%s\t0\n' "$(cut -f1 "$STATE/at")" ;;
-  "display-message -p -t %99 #{window_panes}	#{pane_at_left}	#{pane_at_right}") printf '%s\t0\t0\n' "$(cut -f2 "$STATE/at")" ;;
-  "display-message -p -t %99 #{pane_width}	#{window_zoomed_flag}	#{window_layout}") cat "$STATE/width" 2>/dev/null || printf '52\t0\tx\n' ;;
-  "set-option -g @sunstack-size "*) echo "$4" > "$STATE/size" ;;
-  "display-message -p -t @5 #{window_id}	#{window_zoomed_flag}") printf '@5\t0\n' ;;
-  split-window*) [ -f "$STATE/nosplit" ] && exit 1; echo %99 ;;
 esac
 `
+
+// standInDashboard prints the arguments it was started with.
+const standInDashboard = "#!/bin/sh\necho \"dashboard: $*\"\n"
 
 func tmuxEnv(t *testing.T) ([]string, string) {
 	t.Helper()
 	env := isolatedEnv(t)
 	dir, state := t.TempDir(), t.TempDir()
 	must(t, os.WriteFile(filepath.Join(dir, "tmux"), []byte(fakeTmux), 0o755))
-	must(t, os.WriteFile(filepath.Join(state, "panes"), []byte("%1\n%2\n"), 0o644))
-	return append(env, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "STATE="+state, "TMUX=/tmp/fake,1,0", "TMUX_PANE=%1"), state
+	dash := filepath.Join(dir, "sunstack-dashboard")
+	must(t, os.WriteFile(dash, []byte(standInDashboard), 0o755))
+	return append(env, "PATH="+dir+string(os.PathListSeparator)+"/usr/bin:/bin", "STATE="+state, "TMUX=fake,1,0", "TMUX_PANE=%1", "SUNSTACK_DASHBOARD="+dash), state
 }
 
 func tmuxLog(t *testing.T, state string) string {
@@ -54,88 +43,32 @@ func tmuxLog(t *testing.T, state string) string {
 	return string(b)
 }
 
-func TestTmuxPanelShowsFollowsAndHides(t *testing.T) {
-	env, state := tmuxEnv(t)
-	dir := t.TempDir()
-	r := sh(t, dir, env, "tmux", "panel")
-	expect(t, r, 0, "panel")
-	log := tmuxLog(t, state)
-	for _, want := range []string{"split-window -d -t %1 -f -h -l 35% -b -c /work -P -F #{pane_id}", "tui --compact --org",
-		"set-option -g @sunstack-panel %99", "set-option -p -t %99 @sunstack-is-panel 1", "set-hook -g session-window-changed[42] run-shell -b", "set-hook -g client-session-changed[42]", "tmux follow --window '#{window_id}'"} {
-		if !strings.Contains(log, want) {
-			t.Errorf("panel: no %q in\n%s", want, log)
-		}
-	}
-	// It follows into the window in front...
-	must(t, os.WriteFile(filepath.Join(state, "panes"), []byte("%1\n%2\n%99\n"), 0o644))
-	must(t, os.WriteFile(filepath.Join(state, "front"), []byte("@2\t0\n"), 0o644))
-	must(t, os.WriteFile(filepath.Join(state, "at"), []byte("@1\t3\n"), 0o644))
-	expect(t, sh(t, dir, env, "tmux", "follow"), 0, "follow")
-	// At its current width, so a width the user dragged to stays (§41.1).
-	if log := tmuxLog(t, state); !strings.Contains(log, "join-pane -d -f -h -l 52 -b -s %99 -t @2") {
-		t.Errorf("follow: no join-pane in\n%s", log)
-	}
-	// The hook names the window that changed.
-	expect(t, sh(t, dir, env, "tmux", "follow", "--window", "@5"), 0, "follow --window")
-	if log := tmuxLog(t, state); !strings.Contains(log, "join-pane -d -f -h -l 52 -b -s %99 -t @5") {
-		t.Errorf("follow --window: %s", log)
-	}
-	// ...but not into a zoomed window, nor out of a window it is alone in.
-	for _, c := range []struct{ front, at string }{{"@2\t1\n", "@1\t3\n"}, {"@2\t0\n", "@1\t1\n"}, {"@1\t0\n", "@1\t3\n"}} {
-		must(t, os.WriteFile(filepath.Join(state, "front"), []byte(c.front), 0o644))
-		must(t, os.WriteFile(filepath.Join(state, "at"), []byte(c.at), 0o644))
-		expect(t, sh(t, dir, env, "tmux", "follow"), 0, "follow")
-		if log := tmuxLog(t, state); strings.Contains(log, "join-pane") {
-			t.Errorf("follow %q %q moved the panel:\n%s", c.front, c.at, log)
-		}
-	}
-	// The right side.
-	must(t, os.WriteFile(filepath.Join(state, "side"), []byte("right\n"), 0o644))
-	must(t, os.WriteFile(filepath.Join(state, "front"), []byte("@2\t0\n"), 0o644))
-	expect(t, sh(t, dir, env, "tmux", "follow"), 0, "follow right")
-	if log := tmuxLog(t, state); !strings.Contains(log, "join-pane -d -f -h -l 52 -s %99") {
-		t.Errorf("follow right: %s", log)
-	}
-	// A zoomed panel reports the whole window's width: its width comes from
-	// the unzoomed layout, here 61 after a drag.
-	must(t, os.WriteFile(filepath.Join(state, "width"), []byte("200\t1\t9557,200x50,0,0{61x50,0,0,99,138x50,62,0,1}\n"), 0o644))
-	expect(t, sh(t, dir, env, "tmux", "follow", "--window", "@5"), 0, "follow zoomed panel")
-	if log := tmuxLog(t, state); !strings.Contains(log, "join-pane -d -f -h -l 61 -s %99 -t @5") || strings.Contains(panelJSON(t, env), `"size": "200"`) {
-		t.Errorf("zoomed panel width: %s", log)
-	}
-	must(t, os.Remove(filepath.Join(state, "width")))
-	// The same command again hides it and drops the hooks.
-	r = sh(t, dir, env, "tmux", "panel")
-	expect(t, r, 0, "hide")
-	log = tmuxLog(t, state)
-	for _, want := range []string{"set-hook -gu session-window-changed[42]", "set-hook -gu client-session-changed[42]", "kill-pane -t %99"} {
-		if !strings.Contains(log, want) {
-			t.Errorf("hide: no %q in\n%s", want, log)
-		}
-	}
-	// Hiding kept its width and that it is closed (§43).
-	if j := panelJSON(t, env); !strings.Contains(j, `"size": "52"`) || strings.Contains(j, `"open"`) {
-		t.Errorf("panel.json after hide: %s", j)
-	}
-	// A panel closed with q: follow drops the hooks and moves nothing.
-	must(t, os.WriteFile(filepath.Join(state, "panel"), []byte("%99\n"), 0o644))
-	must(t, os.WriteFile(filepath.Join(state, "panes"), []byte("%1\n"), 0o644))
-	expect(t, sh(t, dir, env, "tmux", "follow"), 0, "follow gone")
-	if log := tmuxLog(t, state); !strings.Contains(log, "set-hook -gu session-window-changed[42]") || strings.Contains(log, "join-pane") {
-		t.Errorf("follow after q: %s", log)
-	}
-}
-
 func TestTmuxPopupAndOutsideTmux(t *testing.T) {
 	env, state := tmuxEnv(t)
+	dash := envValue(env, "SUNSTACK_DASHBOARD")
 	expect(t, sh(t, t.TempDir(), env, "tmux", "popup", "--client", "/dev/ttys9"), 0, "popup")
-	if log := tmuxLog(t, state); !strings.Contains(log, "display-popup -E -w 90% -h 85% -T  sunstack  -c /dev/ttys9 -d /work") || !strings.Contains(log, "tui --popup --org") {
+	if log := tmuxLog(t, state); !strings.Contains(log, "display-popup -E -w 90% -h 85% -T  sunstack  -c /dev/ttys9 -d /work "+dash+" --popup --pane %1") {
 		t.Errorf("popup: %s", log)
 	}
-	out := sh(t, t.TempDir(), append(env, "TMUX="), "tmux", "panel")
-	expect(t, out, 2, "panel outside tmux")
+	// The pane the key was pressed in, as the binding passes it.
+	expect(t, sh(t, t.TempDir(), env, "tmux", "popup", "--pane", "%4"), 0, "popup from a pane")
+	if log := tmuxLog(t, state); !strings.Contains(log, dash+" --popup --pane %4") {
+		t.Errorf("popup --pane: %s", log)
+	}
+	out := sh(t, t.TempDir(), append(env, "TMUX="), "tmux", "popup")
+	expect(t, out, 2, "popup outside tmux")
 	if !strings.Contains(out.stderr, "inside tmux") {
 		t.Errorf("outside tmux: %s", out.stderr)
+	}
+	// No dashboard: one line that says how to get it, and no popup.
+	tmuxLog(t, state)
+	out = sh(t, t.TempDir(), append(env, "SUNSTACK_DASHBOARD=", "PATH="+filepath.Dir(dash)+"-none:/usr/bin:/bin"), "tmux", "popup")
+	expect(t, out, 1, "popup without the dashboard")
+	if !strings.Contains(out.stderr, "sunstack update") || !strings.Contains(out.stderr, "scripts/build-dashboard.sh") || strings.Count(strings.TrimSpace(out.stderr), "\n") != 0 {
+		t.Errorf("missing dashboard: %q", out.stderr)
+	}
+	if log := tmuxLog(t, state); strings.Contains(log, "display-popup") {
+		t.Errorf("a popup opened without the dashboard: %s", log)
 	}
 }
 
@@ -172,409 +105,149 @@ func TestTmuxInstall(t *testing.T) {
 	if b, _ := os.ReadFile(conf); string(b) != "set -g mouse on\nsource-file -q ~/.config/sunstack/sunstack.tmux\nset -g x y\n" {
 		t.Errorf("absolute line not replaced:\n%s", b)
 	}
+	// The popup binding, and nothing of the side panel.
 	f, _ := os.ReadFile(filepath.Join(home, ".config", "sunstack", "sunstack.tmux"))
-	for _, want := range []string{`set-hook -g session-created[42] "run-shell -b `, `set-hook -g client-attached[42] "run-shell -b `, ` tmux restore --if-attached --pane '#{pane_id}'`, `set -g @resurrect-hook-pre-restore-all `, ` tmux resurrect before`, ` tmux resurrect after`, `bind-key S run-shell -b "`, ` tmux panel --pane '#{pane_id}'"`, `bind-key F run-shell -b "`, `--client '#{client_name}'"`} {
-		if !strings.Contains(string(f), want) {
-			t.Errorf("sunstack.tmux lacks %q:\n%s", want, f)
+	if !strings.Contains(string(f), `bind-key F run-shell -b "`) || !strings.Contains(string(f), ` tmux popup --pane '#{pane_id}' --client '#{client_name}'"`) {
+		t.Errorf("sunstack.tmux has no popup binding:\n%s", f)
+	}
+	for _, gone := range []string{"bind-key S", "set-hook", "resurrect", "panel"} {
+		if strings.Contains(string(f), gone) {
+			t.Errorf("sunstack.tmux still has %q:\n%s", gone, f)
 		}
 	}
 }
 
-// prefix S hides a panel whose ID the option lost, found by its pane tag;
-// a pane that only looks like one is left alone (§42.1).
-func TestTmuxPanelHidesWithoutOption(t *testing.T) {
+// What older tmux configs and tmux-resurrect still run stays quiet; the
+// panel's own commands say it was removed.
+func TestTmuxPanelCommandsRemoved(t *testing.T) {
 	env, state := tmuxEnv(t)
-	must(t, os.WriteFile(filepath.Join(state, "panes"), []byte("%1\t\n%5\t\n%7\t1\n"), 0o644))
-	r := sh(t, t.TempDir(), env, "tmux", "panel")
-	expect(t, r, 0, "panel")
-	if log := tmuxLog(t, state); !strings.Contains(r.out, "panel hidden") || !strings.Contains(log, "kill-pane -t %7") {
-		t.Errorf("no hide of the found panel: %s\n%s", r.out, log)
+	for _, args := range [][]string{{"panel"}, {"panel", "--pane", "%1"}, {"side", "left"}, {"scope", "org"}} {
+		r := sh(t, t.TempDir(), env, append([]string{"tmux"}, args...)...)
+		expect(t, r, 2, "tmux "+strings.Join(args, " "))
+		// The one line, then the tmux commands' usage.
+		first, help, _ := strings.Cut(r.stderr, "\n")
+		if first != "sunstack: usage: the side panel was removed: use prefix F (sunstack tmux popup)" || strings.Contains(help, "panel") || !strings.Contains(help, "sunstack tmux popup") {
+			t.Errorf("tmux %s: %q", strings.Join(args, " "), r.stderr)
+		}
+	}
+	for _, args := range [][]string{{"restore"}, {"restore", "--if-attached", "--pane", "%1"}, {"resurrect", "before"}, {"resurrect", "after"}, {"follow", "--window", "@5"}} {
+		r := sh(t, t.TempDir(), env, append([]string{"tmux"}, args...)...)
+		expect(t, r, 0, "tmux "+strings.Join(args, " "))
+		if r.out != "" || r.stderr != "" {
+			t.Errorf("tmux %s printed %q %q", strings.Join(args, " "), r.out, r.stderr)
+		}
+	}
+	if log := tmuxLog(t, state); log != "" {
+		t.Errorf("the removed commands called tmux:\n%s", log)
 	}
 }
 
-func panelJSON(t *testing.T, env []string) string {
-	t.Helper()
-	b, _ := os.ReadFile(filepath.Join(envValue(env, "SUNSTACK_HOME"), "panel.json"))
-	return string(b)
-}
+// What versions with the side panel installed and set: the file, sourced
+// into tmux, and the follow hooks of an open panel.
+const oldInstall = `# Sunstack panel and popup, written by sunstack tmux install (§40).
+# Defaults: set -g @sunstack-side left|right, @sunstack-size 35%, @sunstack-scope org|team.
+# What you choose in the panel (width, side, scope, open) is kept in ~/.sunstack/panel.json and wins.
+# Reopens the panel where you attach; tmux-resurrect restores run the two hooks below.
+set-hook -g session-created[42] "run-shell -b \"/old/sunstack tmux restore --if-attached --pane '#{pane_id}'\""
+set-hook -g client-attached[42] "run-shell -b \"/old/sunstack tmux restore --if-attached --pane '#{pane_id}'\""
+if-shell -F "#{&&:#{||:#{==:#{@resurrect-hook-pre-restore-all},},#{m:*sunstack*tmux resurrect*,#{@resurrect-hook-pre-restore-all}}},#{||:#{==:#{@resurrect-hook-post-restore-all},},#{m:*sunstack*tmux resurrect*,#{@resurrect-hook-post-restore-all}}}}" "set -g @resurrect-hook-pre-restore-all \"/old/sunstack tmux resurrect before\" ; set -g @resurrect-hook-post-restore-all \"/old/sunstack tmux resurrect after\""
+bind-key S run-shell -b "/old/sunstack tmux panel --pane '#{pane_id}'"
+bind-key F run-shell -b "/old/sunstack tmux popup --pane '#{pane_id}' --client '#{client_name}'"
+`
 
-func writePanelJSON(t *testing.T, env []string, body string) {
-	t.Helper()
-	dir := envValue(env, "SUNSTACK_HOME")
-	must(t, os.MkdirAll(dir, 0o755))
-	must(t, os.WriteFile(filepath.Join(dir, "panel.json"), []byte(body), 0o600))
-}
-
-// The user's last choices win over the tmux options and outlive tmux
-// (§43): width, side, scope, and whether it was open.
-func TestPanelPrefs(t *testing.T) {
-	env, state := tmuxEnv(t)
-	dir := t.TempDir()
-	writePanelJSON(t, env, `{"side": "right", "size": "60", "scope": "team"}`)
-	expect(t, sh(t, dir, env, "tmux", "panel"), 0, "panel")
-	log := tmuxLog(t, state)
-	if !strings.Contains(log, "split-window -d -t %1 -f -h -l 60 -c /work") || strings.Contains(log, "--org") || strings.Contains(log, "-l 60 -b") {
-		t.Errorf("prefs not used: %s", log)
-	}
-	if !strings.Contains(panelJSON(t, env), `"open": true`) {
-		t.Errorf("open not kept: %s", panelJSON(t, env))
-	}
-	// Restore does nothing while a panel is open...
-	must(t, os.WriteFile(filepath.Join(state, "panes"), []byte("%1\t\n%99\t1\n"), 0o644))
-	expect(t, sh(t, dir, env, "tmux", "restore", "--pane", "%1"), 0, "restore with a panel")
-	if log := tmuxLog(t, state); strings.Contains(log, "split-window") {
-		t.Errorf("restore opened a second panel: %s", log)
-	}
-	// ...and opens it after a tmux restart, when it was open.
-	must(t, os.WriteFile(filepath.Join(state, "panes"), []byte("%1\t\n"), 0o644))
-	must(t, os.Remove(filepath.Join(state, "panel")))
-	expect(t, sh(t, dir, env, "tmux", "restore", "--pane", "%1"), 0, "restore")
-	if log := tmuxLog(t, state); !strings.Contains(log, "split-window -d -t %1") {
-		t.Errorf("restore did not open it: %s", log)
-	}
-	// Closed on purpose: restore leaves it closed.
-	writePanelJSON(t, env, `{"open": false}`)
-	must(t, os.WriteFile(filepath.Join(state, "panes"), []byte("%1\t\n"), 0o644))
-	must(t, os.Remove(filepath.Join(state, "panel")))
-	expect(t, sh(t, dir, env, "tmux", "restore", "--pane", "%1"), 0, "restore closed")
-	if log := tmuxLog(t, state); strings.Contains(log, "split-window") {
-		t.Errorf("restore opened a closed panel: %s", log)
-	}
-	// A new side moves the open panel: out of its window, then back in.
-	must(t, os.WriteFile(filepath.Join(state, "panel"), []byte("%99\n"), 0o644))
-	must(t, os.WriteFile(filepath.Join(state, "panes"), []byte("%1\t\n%99\t1\n"), 0o644))
-	must(t, os.WriteFile(filepath.Join(state, "at"), []byte("@1\t3\n"), 0o644))
-	r := sh(t, dir, env, "tmux", "side", "left")
-	expect(t, r, 0, "side left")
-	if log := tmuxLog(t, state); !strings.Contains(log, "break-pane -d -s %99") || !strings.Contains(log, "join-pane -d -f -h -l 52 -b -s %99 -t @1") {
-		t.Errorf("side move: %s", log)
-	}
-	if !strings.Contains(panelJSON(t, env), `"side": "left"`) {
-		t.Errorf("side not kept: %s", panelJSON(t, env))
-	}
-	expect(t, sh(t, dir, env, "tmux", "side", "up"), 2, "bad side")
-	expect(t, sh(t, dir, env, "tmux", "scope", "org"), 0, "scope")
-	if !strings.Contains(panelJSON(t, env), `"scope": "org"`) {
-		t.Errorf("scope not kept: %s", panelJSON(t, env))
-	}
-}
-
-// Several sessions created at once each run restore: one panel opens (§43).
-func TestPanelRestoreOnce(t *testing.T) {
-	p := t.TempDir()
+// sunstack update rewrites an older sunstack.tmux and takes exactly the
+// side panel's hooks, options and prefix S off the running server; the
+// user's own hooks and keys stay.
+func TestUpdateRemovesTheSidePanel(t *testing.T) {
+	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
-	env := append(append([]string{}, s.env...), "SUNSTACK_TEST_DEFAULT_SOCKET="+s.socket)
-	writePanelJSON(t, env, `{"open": true}`)
-	s.tmux(t, "set-option", "-g", "remain-on-exit", "on") // keep a panel whose dashboard exits here
-	var wg sync.WaitGroup
-	for range 6 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if r := sh(t, p, env, "tmux", "restore", "--pane", s.pane); r.code != 0 {
-				t.Errorf("restore: %d %s %s", r.code, r.out, r.stderr)
-			}
-		}()
-	}
-	wg.Wait()
-	out := s.tmux(t, "list-panes", "-a", "-F", "#{@sunstack-is-panel}")
-	if n := strings.Count(out, "1"); n != 1 {
-		t.Errorf("%d panels after concurrent restores:\n%s", n, out)
-	}
-}
-
-// A hide whose closed state cannot be saved leaves the panel up and fails,
-// so restore cannot reopen a panel the user hid (§43).
-func TestPanelHideNeedsSavedState(t *testing.T) {
-	env, state := tmuxEnv(t)
-	dir := t.TempDir()
-	writePanelJSON(t, env, `{"open": true}`)
-	must(t, os.WriteFile(filepath.Join(state, "panel"), []byte("%99\n"), 0o644))
-	must(t, os.WriteFile(filepath.Join(state, "panes"), []byte("%1\t\n%99\t1\n"), 0o644))
-	held := filepath.Join(envValue(env, "SUNSTACK_HOME"), "locks", "panel-prefs")
-	must(t, os.MkdirAll(held, 0o755))
-	must(t, os.WriteFile(filepath.Join(held, "owner"), []byte("another sunstack\n"), 0o644))
-	r := sh(t, dir, env, "tmux", "panel")
-	if r.code == 0 || strings.Contains(r.out, "panel hidden") {
-		t.Errorf("hide with the settings locked: %d %s", r.code, r.out)
-	}
-	if log := tmuxLog(t, state); strings.Contains(log, "kill-pane") {
-		t.Errorf("the panel was closed anyway: %s", log)
-	}
-	if !strings.Contains(panelJSON(t, env), `"open": true`) {
-		t.Errorf("panel.json changed: %s", panelJSON(t, env))
-	}
-}
-
-// A show that tmux refuses keeps the closed state (§43).
-func TestPanelFailedShowStaysClosed(t *testing.T) {
-	env, state := tmuxEnv(t)
-	writePanelJSON(t, env, `{"size": "70"}`)
-	must(t, os.WriteFile(filepath.Join(state, "nosplit"), nil, 0o644))
-	r := sh(t, t.TempDir(), env, "tmux", "panel")
-	if r.code == 0 || strings.Contains(panelJSON(t, env), `"open": true`) {
-		t.Errorf("failed show: %d %s", r.code, panelJSON(t, env))
-	}
-}
-
-// A show whose open state cannot be saved closes the new panel again (§43).
-func TestPanelShowNeedsSavedState(t *testing.T) {
-	env, state := tmuxEnv(t)
-	writePanelJSON(t, env, `{"size": "70"}`)
-	held := filepath.Join(envValue(env, "SUNSTACK_HOME"), "locks", "panel-prefs")
-	must(t, os.MkdirAll(held, 0o755))
-	must(t, os.WriteFile(filepath.Join(held, "owner"), []byte("another sunstack\n"), 0o644))
-	r := sh(t, t.TempDir(), env, "tmux", "panel")
-	log := tmuxLog(t, state)
-	if r.code == 0 || !strings.Contains(log, "kill-pane -t %99") || strings.Contains(log, "set-hook -g") || strings.Contains(panelJSON(t, env), `"open"`) {
-		t.Errorf("show with the settings locked: %d %s\n%s\n%s", r.code, r.out, log, panelJSON(t, env))
-	}
-}
-
-// resurrectFixture is a private tmux with the panel's settings open and a
-// tmux-resurrect save whose window work:0 had the panel at pane 0 (§43.5).
-func resurrectFixture(t *testing.T, open bool) (*tmuxFixture, []string, string) {
-	t.Helper()
-	p := t.TempDir()
-	s := privateTmux(t, p, isolatedEnv(t))
-	env := append(append([]string{}, s.env...), "SUNSTACK_TEST_DEFAULT_SOCKET="+s.socket)
-	writePanelJSON(t, env, fmt.Sprintf(`{"size": "40", "open": %v}`, open))
-	s.tmux(t, "set-option", "-g", "remain-on-exit", "on")
-	dir := t.TempDir()
-	s.tmux(t, "set-option", "-g", "@resurrect-dir", dir)
-	s.tmux(t, "set-option", "-g", "@resurrect-hook-post-restore-all", "sunstack tmux resurrect after")
-	save := "pane\twork\t0\t1\t:*\t0\tsunstack-panel\t:" + p + "\t0\tsunstack\t:\n" +
-		"pane\twork\t0\t1\t:*\t1\thost\t:" + p + "\t1\tzsh\t:\n"
-	must(t, os.WriteFile(filepath.Join(dir, "tmux_resurrect_1.txt"), []byte(save), 0o644))
-	must(t, os.Symlink("tmux_resurrect_1.txt", filepath.Join(dir, "last")))
-	return s, env, p
-}
-
-// resurrectMakes stands in for tmux-resurrect: the saved window, with a
-// blank shell in each cell.
-func resurrectMakes(t *testing.T, s *tmuxFixture, p string) {
-	t.Helper()
-	s.tmux(t, "new-session", "-d", "-s", "work", "-c", p, "/bin/sh")
-	s.tmux(t, "split-window", "-d", "-h", "-t", "work:0", "-c", p, "/bin/sh")
-}
-
-func workPanes(t *testing.T, s *tmuxFixture) string {
-	return s.tmux(t, "list-panes", "-t", "work:0", "-F", "#{pane_index} #{@sunstack-is-panel} #{pane_title}")
-}
-
-// A restore closes the open panel first, keeps it open in panel.json, holds
-// off the hooks while it runs, then turns the blank pane resurrect left in
-// the panel's cell back into the panel (§43.5).
-func TestResurrectRestoresPanelInItsCell(t *testing.T) {
-	s, env, p := resurrectFixture(t, false)
-	expect(t, sh(t, p, env, "tmux", "panel", "--pane", s.pane), 0, "panel shown")
-	expect(t, sh(t, p, env, "tmux", "resurrect", "before"), 0, "before")
-	if out := s.tmux(t, "list-panes", "-a", "-F", "#{@sunstack-is-panel}"); strings.Contains(out, "1") {
-		t.Errorf("panel still open during the restore:\n%s", out)
-	}
-	if !strings.Contains(panelJSON(t, env), `"open": true`) {
-		t.Errorf("before changed the open state: %s", panelJSON(t, env))
-	}
-	resurrectMakes(t, s, p)
-	if r := sh(t, p, env, "tmux", "restore", "--pane", s.pane); r.code != 0 || strings.Contains(r.out, "shown") {
-		t.Errorf("restore during a resurrect restore: %d %s", r.code, r.out)
-	}
-	r := sh(t, p, env, "tmux", "resurrect", "after")
-	expect(t, r, 0, "panel restored")
-	if got := workPanes(t, s); !strings.HasPrefix(got, "0 1 sunstack-panel\n1  ") || strings.Count(got, "\n") != 1 {
-		t.Errorf("work:0 after the restore:\n%s", got)
-	}
-	if out := s.tmux(t, "list-panes", "-a", "-F", "#{@sunstack-is-panel}"); strings.Count(out, "1") != 1 {
-		t.Errorf("panels:\n%s", out)
-	}
-	if v := s.tmux(t, "show-options", "-gqv", "@sunstack-restoring"); v != "" {
-		t.Errorf("restoring flag left: %q", v)
-	}
-}
-
-// With the panel closed, the blank pane in its cell closes (§43.5).
-func TestResurrectClosedPanelLeavesNoBlankPane(t *testing.T) {
-	s, env, p := resurrectFixture(t, false)
-	expect(t, sh(t, p, env, "tmux", "resurrect", "before"), 0, "before")
-	resurrectMakes(t, s, p)
-	expect(t, sh(t, p, env, "tmux", "resurrect", "after"), 0, "")
-	if got := workPanes(t, s); strings.Count(got, "\n") != 0 || strings.Contains(got, " 1 ") {
-		t.Errorf("work:0:\n%s", got)
-	}
-}
-
-// Panes that were there before the restore are never closed, and after
-// without before closes nothing (§43.5).
-func TestResurrectKeepsPanesItDidNotMake(t *testing.T) {
-	s, env, p := resurrectFixture(t, false)
-	resurrectMakes(t, s, p)
-	expect(t, sh(t, p, env, "tmux", "resurrect", "after"), 0, "after alone")
-	expect(t, sh(t, p, env, "tmux", "resurrect", "before"), 0, "before")
-	expect(t, sh(t, p, env, "tmux", "resurrect", "after"), 0, "after")
-	if got := workPanes(t, s); strings.Count(got, "\n") != 1 {
-		t.Errorf("a pane the restore did not make closed:\n%s", got)
-	}
-}
-
-// The hooks open the panel only in a session someone is attached to, so a
-// background session never gets it (§43.5).
-func TestRestoreIfAttachedSkipsBackground(t *testing.T) {
-	s, env, p := resurrectFixture(t, true)
-	expect(t, sh(t, p, env, "tmux", "restore", "--if-attached", "--pane", s.pane), 0, "")
-	if out := s.tmux(t, "list-panes", "-a", "-F", "#{@sunstack-is-panel}"); strings.Contains(out, "1") {
-		t.Errorf("panel opened in a detached session:\n%s", out)
-	}
-}
-
-// The installed file loads in tmux; a resurrect hook the user set stays, an
-// empty or older sunstack one is set (§43.5).
-func TestInstallResurrectHooks(t *testing.T) {
-	s, env, p := resurrectFixture(t, false)
-	env = append(env, "TMUX=")
-	expect(t, sh(t, p, env, "tmux", "install", "--yes"), 0, "install")
+	env := append(append([]string{}, s.env...), "SUNSTACK_TEST_MODE=exit")
 	file := filepath.Join(envValue(env, "HOME"), ".config", "sunstack", "sunstack.tmux")
-	s.tmux(t, "set-option", "-g", "@resurrect-hook-pre-restore-all", "echo mine")
-	s.tmux(t, "set-option", "-g", "@resurrect-hook-post-restore-all", "/old/sunstack tmux resurrect after")
+	must(t, os.MkdirAll(filepath.Dir(file), 0o755))
+	must(t, os.WriteFile(file, []byte(oldInstall), 0o644))
 	s.tmux(t, "source-file", file)
-	if v := s.tmux(t, "show-options", "-gqv", "@resurrect-hook-pre-restore-all"); v != "echo mine" {
-		t.Errorf("the user's hook was replaced: %q", v)
+	for _, h := range []string{"session-window-changed[42]", "client-session-changed[42]"} {
+		s.tmux(t, "set-hook", "-g", h, `run-shell -b "/old/sunstack tmux follow --window '#{window_id}'"`)
 	}
-	if v := s.tmux(t, "show-options", "-gqv", "@resurrect-hook-post-restore-all"); v != "/old/sunstack tmux resurrect after" {
-		t.Errorf("one hook was set while the other is the user's: %q", v)
+	s.tmux(t, "set-option", "-g", "@sunstack-panel", "%3")
+	// The user's own: another index of the same hook, a hook at 42 of their own, a key.
+	s.tmux(t, "set-hook", "-g", "session-created[0]", "display-message mine")
+	s.tmux(t, "set-hook", "-g", "client-detached[42]", "display-message mine")
+	s.tmux(t, "bind-key", "T", "display-message", "mine")
+	if hooks := s.tmux(t, "show-hooks", "-g"); strings.Count(hooks, "/old/sunstack") != 4 {
+		t.Fatalf("the old install did not load:\n%s", hooks)
 	}
-	// Both free (empty, or an older sunstack's): both set.
-	s.tmux(t, "set-option", "-g", "@resurrect-hook-pre-restore-all", "")
-	s.tmux(t, "source-file", file)
-	for _, h := range []string{"pre", "post"} {
-		if v := s.tmux(t, "show-options", "-gqv", "@resurrect-hook-"+h+"-restore-all"); strings.HasPrefix(v, "/old/") || !strings.Contains(v, " tmux resurrect ") {
-			t.Errorf("%s hook: %q", h, v)
+
+	r := sh(t, p, env, "update", "--skip-binary", "--claude")
+	expect(t, r, 0, "update")
+	if !strings.Contains(r.out, "rewrote "+file) || !strings.Contains(r.out, "removed the side panel's hooks and prefix S") {
+		t.Errorf("update said:\n%s", r.out)
+	}
+	if b, _ := os.ReadFile(file); !strings.HasPrefix(string(b), "# Sunstack popup") || strings.Contains(string(b), "panel") || !strings.Contains(string(b), "bind-key F ") {
+		t.Errorf("sunstack.tmux:\n%s", b)
+	}
+	hooks := s.tmux(t, "show-hooks", "-g")
+	if strings.Contains(hooks, "sunstack") || !strings.Contains(hooks, "session-created[0] display-message mine") || !strings.Contains(hooks, "client-detached[42] display-message mine") {
+		t.Errorf("hooks after update:\n%s", hooks)
+	}
+	for _, opt := range []string{"@resurrect-hook-pre-restore-all", "@resurrect-hook-post-restore-all", "@sunstack-panel"} {
+		if v := s.tmux(t, "show-options", "-gqv", opt); v != "" {
+			t.Errorf("%s is still %q", opt, v)
 		}
 	}
-	if v := s.tmux(t, "show-hooks", "-g", "client-attached"); !strings.Contains(v, "--if-attached") {
-		t.Errorf("client-attached hook: %q", v)
+	keys := s.tmux(t, "list-keys", "-T", "prefix")
+	if strings.Contains(keys, "tmux panel") || !strings.Contains(keys, "display-message mine") || !strings.Contains(keys, "/old/sunstack tmux popup") {
+		t.Errorf("keys after update:\n%s", keys)
+	}
+
+	// Again: nothing left to do, and a file the user wrote is not touched.
+	must(t, os.WriteFile(file, []byte("# mine\n"), 0o644))
+	r = sh(t, p, env, "update", "--skip-binary", "--claude")
+	expect(t, r, 0, "update again")
+	if strings.Contains(r.out, "rewrote") || strings.Contains(r.out, "removed the side panel") {
+		t.Errorf("second update said:\n%s", r.out)
+	}
+	if b, _ := os.ReadFile(file); string(b) != "# mine\n" {
+		t.Errorf("the user's file changed: %q", b)
 	}
 }
 
-// before holds nothing off when the post hook is not sunstack's, so the flag
-// cannot stay set (§43.5).
-func TestResurrectBeforeNeedsAfter(t *testing.T) {
-	s, env, p := resurrectFixture(t, false)
-	expect(t, sh(t, p, env, "tmux", "panel", "--pane", s.pane), 0, "panel shown")
-	s.tmux(t, "set-option", "-g", "@resurrect-hook-post-restore-all", "true")
-	expect(t, sh(t, p, env, "tmux", "resurrect", "before"), 0, "")
-	if v := s.tmux(t, "show-options", "-gqv", "@sunstack-restoring"); v != "" {
-		t.Errorf("flag set without after: %q", v)
-	}
-	if out := s.tmux(t, "list-panes", "-a", "-F", "#{@sunstack-is-panel}"); !strings.Contains(out, "1") {
-		t.Errorf("panel closed without after:\n%s", out)
-	}
-}
-
-// A panel already in its saved cell stays through the restore, so the panes
-// after it keep their indexes; a pane of the user's that resurrect gave the
-// panel's title loses it, and is never taken for the panel (§43.5).
-func TestResurrectKeepsPanelInItsSavedCell(t *testing.T) {
-	s, env, p := resurrectFixture(t, true)
-	s.tmux(t, "new-session", "-d", "-s", "work", "-c", p, "/bin/sh")
-	work := s.tmux(t, "display-message", "-p", "-t", "work:0.0", "#{pane_id}")
-	expect(t, sh(t, p, env, "tmux", "panel", "--pane", work), 0, "panel shown")
-	panel := s.tmux(t, "display-message", "-p", "-t", "work:0.0", "#{pane_id}")
-	expect(t, sh(t, p, env, "tmux", "resurrect", "before"), 0, "before")
-	if got := s.tmux(t, "display-message", "-p", "-t", "work:0.0", "#{pane_id} #{@sunstack-is-panel}"); got != panel+" 1" {
-		t.Fatalf("panel moved or closed: %q, was %s", got, panel)
-	}
-	s.tmux(t, "select-pane", "-t", "work:0.1", "-T", "sunstack-panel") // as resurrect does by index
-	expect(t, sh(t, p, env, "tmux", "resurrect", "after"), 0, "after")
-	if got := workPanes(t, s); got != "0 1 sunstack-panel\n1" {
-		t.Errorf("work:0 after the restore: %q", got)
-	}
-}
-
-// A panel that followed the user to another session goes back to its saved
-// cell before the restore, so the saved window's panes keep their indexes
-// (§43.5).
-func TestResurrectBringsMovedPanelBack(t *testing.T) {
-	s, env, p := resurrectFixture(t, true)
-	s.tmux(t, "new-session", "-d", "-s", "work", "-c", p, "/bin/sh")
-	expect(t, sh(t, p, env, "tmux", "panel", "--pane", s.pane), 0, "panel shown in the first session")
-	expect(t, sh(t, p, env, "tmux", "resurrect", "before"), 0, "before")
-	if got := workPanes(t, s); !strings.HasPrefix(got, "0 1 ") || strings.Count(got, "\n") != 1 {
-		t.Errorf("work:0 before the restore:\n%s", got)
-	}
-	expect(t, sh(t, p, env, "tmux", "resurrect", "after"), 0, "after")
-	if out := s.tmux(t, "list-panes", "-a", "-F", "#{@sunstack-is-panel}"); strings.Count(out, "1") != 1 {
-		t.Errorf("panels:\n%s", out)
-	}
-}
-
-// macOS keeps 15 characters of a process name (§43.5).
-func TestSameProcess(t *testing.T) {
+// sunstack tui runs the dashboard in its place, with the pane it was opened
+// from; the old dashboard's flags are accepted.
+func TestTuiRunsTheDashboard(t *testing.T) {
+	env, _ := tmuxEnv(t)
 	for _, c := range []struct {
-		saved, name string
-		want        bool
-	}{{"sunstack", "sunstack", true}, {"sunstack-long-r", "sunstack-long-renamed-binary", true}, {"sunstack-l", "sunstack-long-renamed-binary", false}, {"zsh", "sunstack", false}} {
-		if got := sameProcess(c.saved, c.name); got != c.want {
-			t.Errorf("sameProcess(%q, %q) = %v", c.saved, c.name, got)
+		args []string
+		more []string
+		want string
+	}{
+		{[]string{"tui"}, nil, "dashboard: --pane %1"},
+		{[]string{"tui", "--org", "--compact"}, nil, "dashboard: --pane %1"},
+		{[]string{"tui", "--popup"}, nil, "dashboard: --pane %1 --popup"},
+		{[]string{"tui"}, []string{"TMUX=", "TMUX_PANE="}, "dashboard:"},
+	} {
+		r := sh(t, t.TempDir(), append(append([]string{}, env...), c.more...), c.args...)
+		expect(t, r, 0, strings.Join(c.args, " "))
+		if strings.TrimSpace(r.out) != c.want {
+			t.Errorf("%v %v: %q", c.args, c.more, r.out)
 		}
 	}
-}
-
-// A panel saved on the right and moved to the left since goes back to its
-// saved cell for the restore, then to the left (§43.5).
-func TestResurrectPanelSavedOnOtherSide(t *testing.T) {
-	s, env, p := resurrectFixture(t, true)
-	dir := s.tmux(t, "show-options", "-gqv", "@resurrect-dir")
-	save := "pane\twork\t0\t1\t:*\t0\thost\t:" + p + "\t1\tzsh\t:\n" +
-		"pane\twork\t0\t1\t:*\t1\thost\t:" + p + "\t0\tzsh\t:\n" +
-		"pane\twork\t0\t1\t:*\t2\tsunstack-panel\t:" + p + "\t0\tsunstack\t:\n"
-	must(t, os.WriteFile(filepath.Join(dir, "tmux_resurrect_1.txt"), []byte(save), 0o644))
-	s.tmux(t, "new-session", "-d", "-s", "work", "-c", p, "/bin/sh")
-	s.tmux(t, "split-window", "-d", "-h", "-t", "work:0.0", "-c", p, "/bin/sh")
-	writePanelJSON(t, env, `{"size": "40", "side": "left", "open": true}`)
-	expect(t, sh(t, p, env, "tmux", "panel", "--pane", s.pane), 0, "panel shown in the first session")
-	expect(t, sh(t, p, env, "tmux", "resurrect", "before"), 0, "before")
-	if got := workPanes(t, s); !strings.Contains(got, "\n2 1 sunstack-panel") {
-		t.Errorf("work:0 before the restore, panel expected at its saved index 2:\n%s", got)
+	// Beside the executable, found through a symlink to it.
+	dir, link := t.TempDir(), t.TempDir()
+	b, err := os.ReadFile(bin)
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(dir, "sunstack"), b, 0o755))
+	must(t, os.WriteFile(filepath.Join(dir, "sunstack-dashboard"), []byte(standInDashboard), 0o755))
+	must(t, os.Symlink(filepath.Join(dir, "sunstack"), filepath.Join(link, "sunstack")))
+	cmd := exec.Command(filepath.Join(link, "sunstack"), "tui")
+	cmd.Env = append(cleanEnv(), append(env, "SUNSTACK_DASHBOARD=", "TMUX=", "TMUX_PANE=")...)
+	if out, err := cmd.Output(); err != nil || strings.TrimSpace(string(out)) != "dashboard:" {
+		t.Errorf("beside the executable: %q %v", out, err)
 	}
-	expect(t, sh(t, p, env, "tmux", "resurrect", "after"), 0, "after")
-	if got := s.tmux(t, "list-panes", "-t", "work:0", "-F", "#{pane_index} #{@sunstack-is-panel}"); !strings.HasPrefix(got, "0 1") {
-		t.Errorf("panel not on the left after the restore:\n%s", got)
-	}
-}
-
-// With pane-base-index 1 a left panel has index 1: the side comes from the
-// save's first index, not from 0 (§43.5).
-func TestResurrectPaneBaseIndexOne(t *testing.T) {
-	s, env, p := resurrectFixture(t, true)
-	s.tmux(t, "set-option", "-g", "pane-base-index", "1")
-	dir := s.tmux(t, "show-options", "-gqv", "@resurrect-dir")
-	save := "pane\twork\t0\t1\t:*\t1\tsunstack-panel\t:" + p + "\t0\tsunstack\t:\n" +
-		"pane\twork\t0\t1\t:*\t2\thost\t:" + p + "\t1\tzsh\t:\n" +
-		"pane\twork\t0\t1\t:*\t3\thost\t:" + p + "\t0\tzsh\t:\n"
-	must(t, os.WriteFile(filepath.Join(dir, "tmux_resurrect_1.txt"), []byte(save), 0o644))
-	s.tmux(t, "new-session", "-d", "-s", "work", "-c", p, "/bin/sh")
-	s.tmux(t, "split-window", "-d", "-h", "-t", "work:0", "-c", p, "/bin/sh")
-	writePanelJSON(t, env, `{"size": "40", "side": "left", "open": true}`)
-	expect(t, sh(t, p, env, "tmux", "panel", "--pane", s.pane), 0, "panel shown in the first session")
-	expect(t, sh(t, p, env, "tmux", "resurrect", "before"), 0, "before")
-	if got := workPanes(t, s); !strings.HasPrefix(got, "1 1 sunstack-panel\n") || strings.Count(got, "\n") != 2 {
-		t.Errorf("work:0 before the restore, panel expected at index 1:\n%s", got)
-	}
-}
-
-// A zoomed panel touches both edges; a side change still moves it (§43.5).
-func TestPanelSideMovesZoomedPanel(t *testing.T) {
-	s, env, p := resurrectFixture(t, false)
-	writePanelJSON(t, env, `{"size": "40", "side": "left"}`)
-	expect(t, sh(t, p, env, "tmux", "panel", "--pane", s.pane), 0, "panel shown")
-	panel := s.tmux(t, "show-options", "-gqv", "@sunstack-panel")
-	s.tmux(t, "resize-pane", "-Z", "-t", panel)
-	expect(t, sh(t, p, env, "tmux", "side", "right"), 0, "side right")
-	if z := s.tmux(t, "display-message", "-p", "-t", panel, "#{window_zoomed_flag}"); z != "1" {
-		t.Errorf("zoom not kept: %q", z)
-	}
-	s.tmux(t, "resize-pane", "-Z", "-t", panel)
-	if got := s.tmux(t, "display-message", "-p", "-t", panel, "#{pane_at_left} #{pane_at_right}"); got != "0 1" {
-		t.Errorf("zoomed panel not moved to the right: %q", got)
+	// Missing: one line that says how to get it.
+	r := sh(t, t.TempDir(), append(env, "SUNSTACK_DASHBOARD=", "PATH=/usr/bin:/bin"), "tui")
+	expect(t, r, 1, "tui without the dashboard")
+	if !strings.Contains(r.stderr, "sunstack-dashboard is not installed: run sunstack update, or scripts/build-dashboard.sh in a source checkout") {
+		t.Errorf("missing dashboard: %q", r.stderr)
 	}
 }

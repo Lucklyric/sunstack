@@ -1,0 +1,15 @@
+{"type":"permission-mode","permissionMode":"default","sessionId":"s-bg-audit"}
+{"type":"user","message":{"role":"user","content":"FIRST PROMPT: audit the nightly export job and list what fails."}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"THINKING TEXT that must not show","signature":"x"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"I will read the job's last three logs first."},{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/var/log/export.log"}}]}}
+{"type":"user","message":{"role":"user","content":[{"tool_use_id":"t1","type":"tool_result","content":"TOOL RESULT TEXT that must not show"}]}}
+{"type":"user","message":{"role":"user","content":"<system-reminder>REMINDER TEXT that must not show</system-reminder>"},"isMeta":true}
+{"type":"user","message":{"role":"user","content":"<command-name>/compact</command-name>"}}
+{"type":"user","message":{"role":"user","content":"COMPACT SUMMARY that must not show"},"isCompactSummary":true}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"SIDECHAIN TEXT that must not show"}]},"isSidechain":true}
+{"type":"attachment","attachment":{"type":"file","content":"ATTACHMENT TEXT that must not show"}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"The export fails on two days of seven. Both runs stop at the same step:\n\n- the upload to the archive bucket times out after 30 s\n- the retry starts before the first upload is closed\n\nThe details are in [the run notes](https://example.com/runs/42) and [the job file](https://example.com/jobs/nightly.yaml)."}]}}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Raise the timeout to 120 s and close the first upload before a retry. See [the ticket](https://example.com/t/7)."},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGVsbG8="}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done. The timeout is 120 s and a retry waits for the first upload to close. I ran the job twice by hand: both runs finished in about 95 s."}]}}
+{"type":"user","message":{"role":"user","content":"Good. Watch tonight's run and tell me when it ends."}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"LAST REPLY: I am watching the run. It started at 02:00 and is at the upload step now."}]}}
