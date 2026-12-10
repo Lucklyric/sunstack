@@ -103,7 +103,7 @@ Boards:
                                                   session's messages
   sunstack pickup --save <file>               store <file> as this session's wrap note for this folder
                                                   (~/.sunstack/wrap/), stamped with the time and each repo's commit
-  sunstack tasks [--all] [--from ID] [--type task|question] [--root DIR]
+  sunstack tasks [--all] [--from ID] [--type task|question] [--root DIR] [--json]
                                                   open tasks and questions (open until a done reply), with replies
   sunstack halt "<reason>" | --off                pause the whole team: work in progress saves, nothing new starts
   sunstack tidy <id> | --team | --all             archive old finished entries by month; creates a missing board
@@ -178,6 +178,10 @@ Org (every team and Claude Code or Codex session on this host):
                                                   --by host: every session including free ones; other hosts
                                                   of the org follow (--refresh fetches them from the hub first)
   sunstack peek <id_task|label|pane-id> [--lines N]  the end of a session's tmux pane: an agent session, a free session's label, or %12 (read only)
+  sunstack peek <session> --chat [--turns N] [--json]
+                                                  a session's recent prompts and replies from its transcript, open or closed,
+                                                  with or without a pane: Claude Code or Codex, by session ID, name or label;
+                                                  a turn is a prompt and its replies (default 10)
   sunstack peek <host>:<team>/<agent>[_task]|<host>:<session-id> [--lines N]
                                                   the same on another host that allows it (org allow), at most 50 lines
   sunstack spawn <host>:<team>/<agent> [--tool T] [--task L] [--note "..."] [--brief FILE] [--yes]
@@ -224,9 +228,10 @@ Org (every team and Claude Code or Codex session on this host):
                                                   the reply; exit 5 still_blocked when it still waits, so remind the user
   sunstack wait <session> [--timeout S]           wait until a session (an agent session too) no longer waits at a menu,
                                                   approval prompt or trust screen and shows its input box; types nothing
-  sunstack reopen <session-id> [--place P] [--launcher NAME]
+  sunstack reopen <session-id> [--place P | --pane %N] [--launcher NAME]
                                                   resume a closed session in a tmux pane (beside this one, else a new window;
                                                   outside tmux its team's tmux session), so messages wake it at once (exit it where it ran first);
+                                                  --pane: in that pane of this host's tmux, when it is at its shell with nothing else running;
                                                   with the launcher spawn would pick (its agent's, the project's, the host default), or NAME
   sunstack attach <session>                       go to a session's tmux pane: an agent session's name, any session's ID or label,
                                                   or a pane (%12)
@@ -968,7 +973,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 
 	case "tasks":
 		// The delegation ledger (§17.2), derived from messages.
-		a, err := parse(rest, "root from type", "all")
+		a, err := parse(rest, "root from type", "all json")
 		if err == nil {
 			err = a.atMost(0, "tasks")
 		}
@@ -981,6 +986,18 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		p, err := core.FindProject(a.flags["root"])
 		if err != nil {
 			return err
+		}
+		if a.has("json") {
+			tasks, sent := p.TaskRows(a.has("all"), a.flags["from"], a.flags["type"]), sentRows(a.has("all"), a.flags["type"])
+			if tasks == nil {
+				tasks = []core.TaskRow{}
+			}
+			if sent == nil {
+				sent = []sentRow{}
+			}
+			b, _ := json.MarshalIndent(map[string]any{"schema": 1, "tasks": tasks, "sent": sent}, "", "  ")
+			fmt.Fprintln(stdout, string(b))
+			return nil
 		}
 		fmt.Fprint(stdout, p.TasksText(a.has("all"), a.flags["from"], a.flags["type"]))
 		fmt.Fprint(stdout, sentText(a.has("all"), a.flags["type"]))
@@ -1909,7 +1926,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "peek":
-		a, err := parse(rest, "root lines", "")
+		a, err := parse(rest, "root lines turns", "chat json")
 		if err == nil {
 			err = a.atMost(1, "peek")
 		}
@@ -1918,6 +1935,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		if len(a.pos) < 1 {
 			return missing("session name or tmux pane (%N)")
+		}
+		if a.has("chat") || a.has("json") || a.flags["turns"] != "" {
+			return peekChat(a, stdout)
 		}
 		n := 30
 		if v := a.flags["lines"]; v != "" {
@@ -2030,9 +2050,12 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "reopen":
-		a, err := parse(rest, "place launcher", "window")
+		a, err := parse(rest, "place launcher pane", "window")
 		if err == nil {
 			err = a.atMost(1, "reopen")
+		}
+		if err == nil && a.flags["pane"] != "" && (a.flags["place"] != "" || a.has("window")) {
+			err = &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "use --pane or --place, not both"}
 		}
 		if err != nil {
 			return err
@@ -2040,7 +2063,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if len(a.pos) < 1 {
 			return missing("session ID")
 		}
-		r, err := core.Reopen(core.ReopenOptions{SessionID: a.pos[0], Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Window: a.has("window"), Place: a.flags["place"], Launcher: a.flags["launcher"]})
+		r, err := core.Reopen(core.ReopenOptions{SessionID: a.pos[0], Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Window: a.has("window"), Place: a.flags["place"], Launcher: a.flags["launcher"], Pane: a.flags["pane"]})
 		if err != nil {
 			return err
 		}
@@ -2126,6 +2149,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			Prompt    string `json:"prompt"`
 		}
 		_ = json.NewDecoder(stdin).Decode(&in)
+		if in.Event != "SessionStart" {
+			recordRan(in.SessionID)
+		}
 		drive := core.DriveNudge(in.Prompt) // a prompt that names a co-worker (§47)
 		p, err := core.FindProject(in.Cwd)
 		if err != nil {
@@ -3176,7 +3202,38 @@ func paneTitle(pane, socket string) string {
 // paneLabel is the label sunstack gave this pane's free session, read under
 // a hard one-second bound so a stalled tmux never holds anything up. It runs
 // on every prompt (the hook), so it never scans the host for the pane.
-func paneLabel() string { return paneOptionAt(tmuxPane(), tmuxSocket(), "@sunstack_label") }
+func paneLabel() string { label, _ := paneMarks(); return label }
+
+// paneMarks are this pane's @sunstack_label and @sunstack_launcher, read
+// once in one tmux call under the same bound.
+var paneMarks = sync.OnceValues(func() (label, launcher string) {
+	pane := tmuxPane()
+	if pane == "" {
+		return "", ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "tmux", core.TmuxArgs(tmuxSocket(), "display-message", "-p", "-t", pane, "#{@sunstack_label}\t#{@sunstack_launcher}")...)
+	cmd.WaitDelay = 200 * time.Millisecond
+	out, err := cmd.Output()
+	if err != nil {
+		return "", ""
+	}
+	label, launcher, _ = strings.Cut(strings.TrimRight(string(out), "\n"), "\t")
+	return strings.TrimSpace(label), strings.TrimSpace(launcher)
+})
+
+// recordRan keeps what this session is while it runs (its name, its pane
+// on this host's tmux, the launcher sunstack started it with), so the closed
+// list still has them after it ends. The prompt hook calls it.
+func recordRan(sid string) {
+	pane := os.Getenv("TMUX_PANE") // the hook runs in the session's own pane
+	if sid == "" || pane == "" {
+		return
+	}
+	label, launcher := paneMarks()
+	core.RecordRan(sid, core.Ran{Name: label, Pane: pane, Launcher: core.LauncherMark(launcher)})
+}
 
 // callerPlace is this session's pane and tmux socket. A Codex command runs
 // away from its pane's terminal, so when the tmux variables and the parent
@@ -3499,4 +3556,53 @@ func launchCommand(rest []string, stdout io.Writer) error {
 		return nil
 	}
 	return usage
+}
+
+// peekChat prints a session's recent conversation (peek --chat): its
+// prompts after a "›" and its replies, or as JSON.
+func peekChat(a *args, stdout io.Writer) error {
+	usage := func(m string) error { return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: m} }
+	switch {
+	case !a.has("chat"):
+		return usage("--json and --turns go with --chat")
+	case a.flags["lines"] != "":
+		return usage("--lines reads the pane; --chat reads the conversation")
+	}
+	if _, _, ok := hub.SplitAddress(a.pos[0]); ok {
+		return usage("peek --chat reads this host's sessions only")
+	}
+	n := 10
+	if v := a.flags["turns"]; v != "" {
+		var err error
+		if n, err = strconv.Atoi(v); err != nil || n < 1 || n > 200 {
+			return usage("--turns must be 1 to 200")
+		}
+	}
+	p, _ := core.FindProject(a.flags["root"])
+	sid, tool, turns, err := core.SessionChat(p, a.pos[0], n)
+	if err != nil {
+		return err
+	}
+	if a.has("json") {
+		if turns == nil {
+			turns = []core.ChatTurn{}
+		}
+		b, _ := json.MarshalIndent(map[string]any{"schema": 1, "session_id": sid, "tool": tool, "turns": turns}, "", "  ")
+		fmt.Fprintln(stdout, string(b))
+		return nil
+	}
+	if len(turns) == 0 {
+		fmt.Fprintf(stdout, "no conversation recorded for %s\n", sid)
+	}
+	for i, t := range turns {
+		if i > 0 {
+			fmt.Fprintln(stdout)
+		}
+		if t.Role == "user" {
+			fmt.Fprintln(stdout, "› "+strings.ReplaceAll(t.Text, "\n", "\n  "))
+		} else {
+			fmt.Fprintln(stdout, t.Text)
+		}
+	}
+	return nil
 }

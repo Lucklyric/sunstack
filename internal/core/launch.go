@@ -497,3 +497,10 @@ func SplitWords(s string) ([]string, error) {
 	}
 	return out, nil
 }
+
+// markLauncher records on a pane the launcher its CLI process pid started
+// with, for the scan: "<name> <pid>", so a CLI started there later by hand is
+// not taken for it.
+func markLauncher(socket, pane, name string, pid int) {
+	quickTmux(socket, "set-option", "-p", "-t", pane, "@sunstack_launcher", name+" "+strconv.Itoa(pid))
+}

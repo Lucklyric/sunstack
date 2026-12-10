@@ -19,7 +19,8 @@ rmSync(scratch, { recursive: true, force: true })
 mkdirSync(bin, { recursive: true })
 mkdirSync(join(scratch, "work"), { recursive: true })
 writeFileSync(join(bin, "tmux"), `#!/bin/sh\nexec "${real}" -L ${server} "$@"\n`)
-writeFileSync(join(bin, "sunstack"), "#!/bin/sh\nexit 1\n")
+// The stand-in sunstack gives the data the test writes, as \`sunstack org --json\` would.
+writeFileSync(join(bin, "sunstack"), `#!/bin/sh\ncase "$1" in org) cat "${join(scratch, "org.json")}" ;; *) exit 1 ;; esac\n`)
 chmodSync(join(bin, "tmux"), 0o755)
 chmodSync(join(bin, "sunstack"), 0o755)
 // A stand-in \`claude\` for \`claude attach <id>\`: it notes that it ran, then prints the keys it
@@ -122,7 +123,7 @@ process.argv.push("--order", join(scratch, "order.json"))
 process.env.HOME = scratch
 // The app reads Sunstack's state folder from $SUNSTACK_HOME: never the real one.
 process.env.SUNSTACK_HOME = join(scratch, ".sunstack")
-const { apply, keys, probe, theme, tick, view } = await import("./app.ts")
+const { apply, keys, probe, redraw, theme, tick, view } = await import("./app.ts")
 apply(JSON.stringify(sample))
 const app = createTestApp({ view, keys, theme, mouse: true, columns: 100, rows: 30 })
 app.settle()
@@ -271,6 +272,7 @@ const background = {
           kind: "background",
           reach: "background",
           session_id: "s-livebg-0001-aaaa",
+          job: "s-livebg",
           name: "bg-view",
           cwd: join(scratch, "work"),
           status: "idle",
@@ -281,6 +283,7 @@ const background = {
   ],
 }
 const data2 = JSON.stringify(background)
+writeFileSync(join(scratch, "org.json"), data2)
 apply(data2)
 app.settle()
 app.focus("tree")
@@ -314,14 +317,22 @@ app.settle()
 const ran = existsSync(join(scratch, "attach-ran")) ? readFileSync(join(scratch, "attach-ran"), "utf8") : "(did not run)"
 const panes2 = tmux("list-panes", "-a", "-F", "#{pane_id} #{pane_current_path} #{window_index}").trim().split("\n")
 console.log(`   on yes, the stand-in claude ran with: ${ran}; the panes of the server: ${panes2.map((line) => line.replace(scratch, "…")).join(", ")}`)
+// The next read of the data names the view, as \`sunstack org --json\` does once its scan finds it.
+const viewPane = (panes2.find((line) => !line.startsWith("%0 ") && !line.startsWith(`${dash2} `)) ?? "").split(" ")[0] ?? ""
+const viewWhere = viewPane ? tmux("display-message", "-p", "-t", viewPane, "#{session_name}:#{window_index}.#{pane_index}").trim() : ""
+const withView = JSON.parse(data2) as { free: { sessions: { attached?: { pane: string; where: string }[] }[] }[] }
+for (const one of withView.free[0]?.sessions ?? []) {
+  one.attached = [{ pane: viewPane, where: viewWhere }]
+}
+const data3 = JSON.stringify(withView)
+writeFileSync(join(scratch, "org.json"), data3)
 app.press("escape")
-// The next read of the data: the stand-in sunstack gives none, so the test hands the same in.
-apply(data2)
+apply(data3)
+redraw()
 const took = await seen("attached view of s-livebg")
 await wait(300)
 app.settle()
-const viewPane = (panes2.find((line) => !line.startsWith("%0 ") && !line.startsWith(`${dash2} `)) ?? "").split(" ")[0] ?? ""
-console.log(`   found by the real ps and tmux list-panes after ${took < 0 ? "never" : `${took.toFixed(0)} ms`}: the box shows the view's pane ${viewPane}: ${app.find("attached view of s-livebg") !== null}; buttons: ${probe().tools}; the card: ${app.find(`(${viewPane}, attac`) !== null}`)
+console.log(`   the data names the view ${viewPane} (${viewWhere}); shown after ${took < 0 ? "never" : `${took.toFixed(0)} ms`}: the box shows the view's pane: ${app.find("attached view of s-livebg") !== null}; buttons: ${probe().tools}; the card: ${app.find(`(${viewPane}, attac`) !== null}`)
 console.log(app.screen().slice(0, 14).join("\n"))
 const cardSaid = app.find(`(${viewPane}, attac`) !== null
 const inView = app.find("attached view of s-livebg")
@@ -360,7 +371,9 @@ app.settle()
 const said = app.screen().find((line) => line.includes("Closed the attached view")) ?? ""
 console.log(`   Close attached view, yes: pane ${viewPane} is gone from the server: ${closed}; the dialog: "${said.replace(/[│╭╮─┊]/g, " ").replace(/\s+/g, " ").trim().slice(-48)}"`)
 app.press("escape")
+writeFileSync(join(scratch, "org.json"), data2)
 apply(data2)
+redraw()
 await wait(600)
 app.settle()
 console.log(`   the next read: back to no attached pane: ${app.find("no tmux pane: background session, not attached") !== null}; buttons: ${probe().tools}`)

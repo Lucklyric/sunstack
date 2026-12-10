@@ -1,0 +1,97 @@
+package core
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// What a session was while it ran, for its entry in the closed list: the
+// name sunstack gave it, the tmux pane it ran in and the launcher sunstack
+// started it with. The plugin's prompt hook records it at each prompt, from
+// inside the session, in $SUNSTACK_HOME/ran/<session-id>.json; a record is
+// written only when it changes and goes after 7 days.
+
+// Ran is one session's record.
+type Ran struct {
+	Name     string `json:"name,omitempty"`
+	Pane     string `json:"pane,omitempty"`
+	Launcher string `json:"launcher,omitempty"`
+}
+
+func ranPath(sid string) string { return filepath.Join(Home(), "ran", sid+".json") }
+
+// RecordRan keeps r as session sid's record. A session ID that is not one
+// (it names the file) records nothing.
+func RecordRan(sid string, r Ran) {
+	if !IsSessionID(sid) || r == (Ran{}) {
+		return
+	}
+	b, _ := json.Marshal(r)
+	path := ranPath(sid)
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
+		return
+	}
+	if os.MkdirAll(filepath.Dir(path), 0o755) == nil {
+		_ = writeAtomic(path, b)
+	}
+}
+
+// readRan is session sid's record, or none.
+func readRan(sid string) Ran {
+	var r Ran
+	if IsSessionID(sid) {
+		if b, err := os.ReadFile(ranPath(sid)); err == nil {
+			_ = json.Unmarshal(b, &r)
+		}
+	}
+	return r
+}
+
+// pruneRan removes the records not written for 7 days.
+func pruneRan() {
+	dir := filepath.Join(Home(), "ran")
+	list, _ := os.ReadDir(dir)
+	since := time.Now().Add(-closedFor)
+	for _, e := range list {
+		if info, err := e.Info(); err == nil && strings.HasSuffix(e.Name(), ".json") && info.ModTime().Before(since) {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+}
+
+// LauncherMark is the launcher a pane's @sunstack_launcher mark ("<name>
+// <pid>") names, when its pid is this process's parent or one of the two
+// above it: the hook runs under the CLI it was set for, often through a
+// shell. A mark left by a CLI that ended names no launcher.
+func LauncherMark(mark string) string {
+	name, p, ok := strings.Cut(mark, " ")
+	pid, err := strconv.Atoi(p)
+	if !ok || err != nil || pid <= 1 {
+		return ""
+	}
+	at := os.Getppid()
+	for i := 0; i < 3 && at > 1; i++ {
+		if at == pid {
+			return name
+		}
+		at = parentPID(at)
+	}
+	return ""
+}
+
+// parentPID is a process's parent, or 0.
+func parentPID(pid int) int {
+	cmd, done := quick("ps", "-o", "ppid=", "-p", strconv.Itoa(pid))
+	defer done()
+	b, err := cmd.Output()
+	if err != nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
+	return n
+}

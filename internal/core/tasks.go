@@ -237,16 +237,37 @@ func (p *Project) taskFindings(today time.Time) []Issue {
 	return out
 }
 
-// TasksText renders sunstack tasks; typ, when set, keeps one type.
-func (p *Project) TasksText(all bool, from, typ string) string {
-	var b strings.Builder
-	n := 0
+// TaskRow is one row of sunstack tasks: what the text prints and --json
+// gives.
+type TaskRow struct {
+	ID      string         `json:"id"`
+	Type    string         `json:"type"` // task or question
+	From    string         `json:"from"`
+	To      string         `json:"to"`    // the session it went to, else the agent
+	State   string         `json:"state"` // pending, taken, acked, returned by <label> <age> ago, or closed
+	Since   string         `json:"since"` // the day it was sent
+	Goal    string         `json:"goal,omitempty"`
+	Follows string         `json:"follows,omitempty"`
+	Replies []TaskRowReply `json:"replies,omitempty"`
+}
+
+// TaskRowReply is a done reply to a task row.
+type TaskRowReply struct {
+	ID       string `json:"id"`
+	Status   string `json:"status"` // as the text prints it: done with verified:, answered, …
+	Verified bool   `json:"verified"`
+	Rev      string `json:"rev,omitempty"`
+}
+
+// TaskRows lists the delegation ledger's rows: open ones, or all; from one
+// sender; of one type.
+func (p *Project) TaskRows(all bool, from, typ string) []TaskRow {
+	var rows []TaskRow
 	since := map[string]string{} // one git call per commit, however many replies name it
 	for _, t := range p.Tasks() {
 		if (!all && !t.Open) || (from != "" && t.From != from) || (typ != "" && t.Type != typ) {
 			continue
 		}
-		n++
 		to := t.To
 		if t.Session != "" {
 			to = t.Session
@@ -258,17 +279,7 @@ func (p *Project) TasksText(all bool, from, typ string) string {
 			label, at := (&Message{Returned: t.Returned}).ReturnedBy()
 			state = "returned by " + label + " " + Ago(at) + " ago"
 		}
-		kind := ""
-		if t.Type == "question" {
-			kind = "question  "
-		}
-		fmt.Fprintf(&b, "%s  %s%s -> %s  %s  since %s\n", t.ID, kind, t.From, to, state, strings.SplitN(t.At, "T", 2)[0])
-		if t.Goal != "" {
-			fmt.Fprintf(&b, "    %s\n", t.Goal)
-		}
-		if t.Follows != "" {
-			fmt.Fprintf(&b, "    follows %s\n", t.Follows)
-		}
+		row := TaskRow{ID: t.ID, Type: t.Type, From: t.From, To: to, State: state, Since: strings.SplitN(t.At, "T", 2)[0], Goal: t.Goal, Follows: t.Follows}
 		for _, r := range t.Replies {
 			v := "done with verified:"
 			if !r.Verified {
@@ -287,10 +298,34 @@ func (p *Project) TasksText(all bool, from, typ string) string {
 			if t.Type == "question" {
 				v = "answered"
 			}
-			fmt.Fprintf(&b, "    reply %s: %s\n", r.ID, v)
+			row.Replies = append(row.Replies, TaskRowReply{ID: r.ID, Status: v, Verified: r.Verified, Rev: r.Rev})
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// TasksText prints the rows of TaskRows.
+func (p *Project) TasksText(all bool, from, typ string) string {
+	var b strings.Builder
+	rows := p.TaskRows(all, from, typ)
+	for _, t := range rows {
+		kind := ""
+		if t.Type == "question" {
+			kind = "question  "
+		}
+		fmt.Fprintf(&b, "%s  %s%s -> %s  %s  since %s\n", t.ID, kind, t.From, t.To, t.State, t.Since)
+		if t.Goal != "" {
+			fmt.Fprintf(&b, "    %s\n", t.Goal)
+		}
+		if t.Follows != "" {
+			fmt.Fprintf(&b, "    follows %s\n", t.Follows)
+		}
+		for _, r := range t.Replies {
+			fmt.Fprintf(&b, "    reply %s: %s\n", r.ID, r.Status)
 		}
 	}
-	if n == 0 {
+	if len(rows) == 0 {
 		if all {
 			return "no tasks\n"
 		}

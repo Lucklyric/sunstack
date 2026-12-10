@@ -58,14 +58,14 @@ vault or code root), then look again. `sunstack teams --prune` drops teams that 
 For a session outside tmux that should be reachable, offer the options: leave it (it sees
 messages at its next prompt), or move it into tmux: the user exits it where it runs (`/exit`),
 then `sunstack reopen <session id>` resumes the same conversation beside this pane, or in a
-new window when it is too small (`--place window` or `--place team` to choose). An
-agent's claim follows it to the new pane. `sunstack attach <session>` goes to a session's pane.
+new window when it is too small (`--place window` or `--place team` to choose), or in a pane
+that is back at its shell (`--pane %N`). An agent's claim follows it to the new pane. `sunstack attach <session>` goes to a session's pane.
 
 **Asks.** Agents' questions for the user (`<id>#Q<n> asks the user: ...`) are answered with the
 board skill, `--root` for another team.
 
 **Open tasks.** `sunstack tasks` lists tasks sent and not yet answered, with replies;
-`--all` shows closed ones too, `--from <id>` one sender's. Check progress read-only (tasks,
+`--all` shows closed ones too, `--from <id>` one sender's, `--json` the same rows as JSON. Check progress read-only (tasks,
 `org --by agent`, `peek` on this host, the recipient's board; on another host `peek` is the
 user's, so use `tasks` and `org`). Never send "are you done?".
 
@@ -81,10 +81,11 @@ first, hand over to the next skill.
 - **One session's screen**: `sunstack peek <id_task>` or `sunstack peek %<pane>`
   (`--lines N`, default 30).
 - **Summarize a session**: `sunstack org --json` gives its transcript-free facts (title, last
-  prompt, last reply, last active). For a fuller summary, read the session's transcript: Claude
-  Code keeps it at `~/.claude/projects/*/<session_id>.jsonl`, Codex at the rollout file under
-  `~/.codex/sessions/` whose name ends in its thread ID. Read only the end of the file, and
-  report in a few lines: the goal, what was done, where it stands, and what it waits on.
+  prompt, last reply, last active, the launcher Sunstack started it with), and under `closed`
+  the sessions that ended in the last 7 days. For a fuller summary,
+  `sunstack peek <session> --chat --turns 20` prints its last 20 prompts, each with its replies,
+  from its transcript, open or closed; report in a few lines: the goal, what was done, where it stands,
+  and what it waits on.
 - **One team**, from inside its project (or with `--root <dir>`):
   - `sunstack team`: who is on it and their sessions
   - `sunstack board`: objectives and key results (the board skill handles changes)

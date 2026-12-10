@@ -148,6 +148,13 @@ display-message)
   esac
   echo "$*" >> "$dir/tmux.log"
   ;;
+show-options)
+  # The prefix keys a popup reads: C-b, and no prefix2.
+  case "$*" in
+  *prefix2*) echo "prefix2 None" ;;
+  *prefix*) echo "prefix C-b" ;;
+  esac
+  ;;
 list-panes)
   # The panes with their terminals: the \`panes\` file, or none. A log of its own.
   echo "$*" >> "$dir/panes.log"
@@ -165,6 +172,8 @@ dir="${scratch}"
 echo "(in ~\${PWD#$dir}) sunstack $*" >> "$dir/sunstack.log"
 case "$1" in
 org)
+  # With an \`org-fail\` file it fails, as a scan that could not run.
+  if [ -e "$dir/org-fail" ]; then echo "sunstack: error: the scan failed" >&2; exit 1; fi
   cat "$dir/org.json"
   ;;
 launch)
@@ -175,18 +184,19 @@ launch)
   echo "here, codex starts with launcher codex (built-in)"
   ;;
 reopen)
-  # As today's CLI: no --pane. With --place it "reopens" by putting the session back in the data.
-  # With a \`silent-reopen\` file it fails and prints nothing.
+  # It "reopens" by putting the session back in the data. With a \`silent-reopen\` file it fails
+  # and prints nothing; with a \`pane-busy\` file a --pane is refused as the CLI refuses it.
   if [ -e "$dir/silent-reopen" ]; then exit 3; fi
   case "$*" in
   *--pane*)
-    # What today's CLI says to an option it does not have (cmd/sunstack/main.go).
-    echo "sunstack: usage: unknown option: --pane (text that starts with -- goes after a lone --)" >&2
-    exit 2
+    if [ -e "$dir/pane-busy" ]; then
+      echo "sunstack: error: pane $4 is not at its shell with nothing else running (it runs vim)" >&2
+      exit 1
+    fi
     ;;
   esac
   if [ -e "$dir/org-reopened.json" ]; then cp "$dir/org-reopened.json" "$dir/org.json"; fi
-  echo "reopened $2 in a new pane"
+  echo "reopened $2 in a pane"
   ;;
 spawn)
   # It starts nothing. With a \`spawn-fail\` file it fails as the CLI does, printing that file;
@@ -197,26 +207,29 @@ spawn)
   echo "sunstack: started (a stand-in: nothing was started)"
   ;;
 peek)
+  case "$*" in
+  *--chat*)
+    if [ -e "$dir/chat-$2.json" ]; then cat "$dir/chat-$2.json"; else echo '{"schema":1,"turns":[]}'; fi
+    exit 0
+    ;;
+  esac
   echo "stand-in peek of $2"
   echo "$ yarn test"
   echo "42 passed"
   ;;
 tasks)
+  # As sunstack tasks --json gives them.
   case "$PWD" in
   */lantern)
-    echo "no open tasks"
-    echo
-    echo "Sent to other hosts"
-    echo "  20261008T225332Z-user-ffb60a  task -> assistant:quarry/pm.lead  delivered"
+    echo '{"schema":1,"tasks":[],"sent":[{"id":"20261008T225332Z-user-ffb60a","type":"task","host":"assistant","to":"quarry/pm.lead","status":"delivered"}]}'
     exit 0
     ;;
   esac
-  echo "20261201T101500Z-user-a1b2c3  user -> builder.core_picker-rewrite  open  since 2026-12-01"
-  echo "    Goal: make the picker load its rows lazily and keep the keyboard order"
-  echo "20261203T143000Z-pm.lead-d4e5f6  task  pm.lead -> builder.core  open  since 2026-12-03"
-  echo "    Find why import.test fails one run in ten"
-  echo "20261204T090000Z-pm.lead-0718aa  question  pm.lead -> reviewer.core  open  since 2026-12-04"
-  echo "    Question: is the export format final?"
+  echo '{"schema":1,"tasks":['
+  echo '{"id":"20261201T101500Z-user-a1b2c3","type":"task","from":"user","to":"builder.core_picker-rewrite","state":"taken","since":"2026-12-01","goal":"Goal: make the picker load its rows lazily and keep the keyboard order"},'
+  echo '{"id":"20261203T143000Z-pm.lead-d4e5f6","type":"task","from":"pm.lead","to":"builder.core","state":"pending","since":"2026-12-03","goal":"Find why import.test fails one run in ten"},'
+  echo '{"id":"20261204T090000Z-pm.lead-0718aa","type":"question","from":"pm.lead","to":"reviewer.core","state":"pending","since":"2026-12-04","goal":"Question: is the export format final?"}'
+  echo '],"sent":[]}'
   ;;
 kill)
   if [ "$3" != "--yes" ]; then
@@ -333,7 +346,7 @@ apply(sample)
 const app = createTestApp({ view, keys, theme, mouse: true, columns: 100, rows: 31 })
 app.settle()
 // The launchers are read in the background at the start: the screens below come after that.
-for (let tries = 0; tries < 200 && probe().launchPending > 0; tries++) {
+for (let tries = 0; tries < 200 && !lines(sunLog).some((line) => line.includes("sunstack launch list")); tries++) {
   app.settle()
   await new Promise((done) => setTimeout(done, 25))
 }
@@ -1214,19 +1227,33 @@ if (lookRun) {
   const runningTools = P().tools
   must(!runningTools.includes("resume"), `a running session has no Resume button: ${runningTools}`)
   // A pinned session whose pane is gone: dim, "closed", and Resume runs reopen --place here.
+  // The sessions that leave the data go to its "closed" list, as the CLI lists them: no pane.
   const without = (...panes: string[]) => {
-    const data = JSON.parse(sample) as { teams: { agents?: { sessions?: { pane?: string }[] }[]; free?: { pane?: string }[] }[]; free?: { sessions?: { pane?: string }[] }[] }
+    type One = { pane?: string; where?: string; status?: string; ended_at?: string }
+    const data = JSON.parse(sample) as { teams: { agents?: { sessions?: One[] }[]; free?: One[] }[]; free?: { sessions?: One[] }[]; closed?: One[] }
+    const closed: One[] = []
+    const keep = (list: One[] | undefined) =>
+      (list ?? []).filter((one) => {
+        if (panes.includes(one.pane ?? "")) {
+          closed.push({ ...one, pane: undefined, where: undefined, status: "closed", ended_at: "2026-12-08T18:00:00Z" })
+          return false
+        }
+        return true
+      })
     for (const team of data.teams) {
       for (const agent of team.agents ?? []) {
-        agent.sessions = (agent.sessions ?? []).filter((one) => !panes.includes(one.pane ?? ""))
+        agent.sessions = keep(agent.sessions)
       }
-      team.free = (team.free ?? []).filter((one) => !panes.includes(one.pane ?? ""))
+      team.free = keep(team.free)
     }
     for (const group of data.free ?? []) {
-      group.sessions = (group.sessions ?? []).filter((one) => !panes.includes(one.pane ?? ""))
+      group.sessions = keep(group.sessions)
     }
+    data.closed = closed
     return JSON.stringify(data)
   }
+  // Gone from the data and not in its closed list: an older CLI, or a session it does not list.
+  const dropped = (...panes: string[]) => JSON.stringify({ ...(JSON.parse(without(...panes)) as object), closed: [] })
   app.resize(190, 48)
   writeFileSync(join(scratch, "gone-%9003"), "")
   apply(without("%9003"))
@@ -1269,7 +1296,7 @@ if (lookRun) {
   app.settle()
   rmSync(join(scratch, "org-reopened.json"))
   // A session that exited while its pane stays open at a shell: the row stays, the pane shows,
-  // and Resume asks for reopen --pane, which today's CLI refuses.
+  // and Resume reopens it in its own pane, which the CLI checks again.
   choose("flaky-test")
   await read()
   // The pane is at a shell, in the session's folder.
@@ -1294,9 +1321,27 @@ if (lookRun) {
   await rest(700)
   const yes2 = confirmButton()
   app.click(yes2.x + 2, yes2.y)
-  await until(() => app.find("needs a newer Sunstack") !== null, "the refusal")
-  show("   today's CLI has no --pane: the dialog says so", 8, 32)
-  must(message().includes("unknown option: --pane") && lines(sunLog, sun1).some((line) => line.includes("reopen s-builder-flaky --pane %9009")) && app.find("This needs a newer Sunstack") !== null, `the message line: "${message()}", and the dialog says "This needs a newer Sunstack"`)
+  await until(() => app.find("Resumed flaky-test") !== null, "the resume")
+  must(lines(sunLog, sun1).some((line) => line.includes("reopen s-builder-flaky --pane %9009")) && app.find("needs a newer Sunstack") === null, `confirmed: the CLI ran "sunstack reopen s-builder-flaky --pane %9009" and the dialog says "Resumed flaky-test"`)
+  app.press("escape")
+  app.settle()
+  // The data again without it: a pane the CLI finds busy is refused, and its reason is the message line.
+  writeFileSync(join(scratch, "org.json"), without("%9009"))
+  apply(without("%9009"))
+  redraw()
+  app.settle()
+  await rest(300)
+  writeFileSync(join(scratch, "pane-busy"), "")
+  choose("flaky-test")
+  app.click(spot(" Resume ").x + 2, P().toolRow)
+  app.settle()
+  await rest(700)
+  const yesBusy = confirmButton()
+  app.click(yesBusy.x + 2, yesBusy.y)
+  await until(() => message().includes("not at its shell"), "the refusal")
+  show("   the CLI refuses a pane that runs something else: its reason is the message line", 8, 32)
+  must(message() === "sunstack: error: pane %9009 is not at its shell with nothing else running (it runs vim)", `the message line: "${message()}"`)
+  rmSync(join(scratch, "pane-busy"))
   app.press("escape")
   app.settle()
   // A CLI that fails and prints nothing: the exit code, not node's "Command failed".
@@ -1324,7 +1369,13 @@ if (lookRun) {
   await until(() => count(join(scratch, "shell.log")) > asked, "the pane's command is asked again")
   await rest(200)
   app.settle()
-  must(!tree().includes("flaky-test"), `the next load asks tmux again (${count(join(scratch, "shell.log")) - asked} time); its pane runs a program now, so flaky-test's row is gone and the selection moved to ${P().selected}`)
+  choose("flaky-test")
+  app.click(spot(" Resume ").x + 2, P().toolRow)
+  app.settle()
+  const placeHere = app.find("sunstack reopen s-builder-flaky --place here") !== null
+  app.press("escape")
+  app.settle()
+  must(tree().includes("flaky-test") && placeHere, `the next load asks tmux again (${count(join(scratch, "shell.log")) - asked} time); its pane runs a program now: flaky-test stays, closed, as the data lists it, and Resume opens it in a new pane (--place here)`)
   // A session that exited with its pane gone, not pinned: its row goes.
   writeFileSync(join(scratch, "gone-%9001"), "")
   writeFileSync(join(scratch, "org.json"), without("%9009", "%9001"))
@@ -1334,7 +1385,7 @@ if (lookRun) {
   await until(() => count(join(scratch, "shell.log")) > shellReads + 1, "the pane's command is asked")
   await rest(200)
   app.settle()
-  must(app.find("release-plan") === null || !tree().includes("release-plan"), `release-plan left the data and tmux has no pane for it: its row is gone`)
+  must(tree().includes("release-plan") && app.find("closed") !== null, `release-plan left the data and tmux has no pane for it: the data's closed list keeps its row, closed`)
   rmSync(join(scratch, "gone-%9001"))
   // Unpin: p on a closed pin, then "Unpin" in a running one's menu.
   writeFileSync(join(scratch, "gone-%9003"), "")
@@ -1348,7 +1399,7 @@ if (lookRun) {
   app.focus("tree")
   app.press("p")
   await rest(150)
-  must(pinnedNames().join(", ") === "tui-proto" && !tree().includes("csv-export"), `p on csv-export, closed with no pane: it is unpinned, and with nothing to keep it its row is gone: "Pinned" holds ${pinnedNames().join(", ")}`)
+  must(pinnedNames().join(", ") === "tui-proto" && tree().includes("csv-export"), `p on csv-export, closed with no pane: it is unpinned, and the data's closed list keeps its row in the tree: "Pinned" holds ${pinnedNames().join(", ")}`)
   rmSync(join(scratch, "gone-%9003"))
   writeFileSync(join(scratch, "org.json"), sample)
   apply(sample)
@@ -1431,8 +1482,8 @@ if (lookRun) {
   await tilesRead()
   const before13 = P().tiles.map((tile) => `${tile.name} ${tile.x},${tile.y}`)
   const gone13 = P().tiles[0] ?? slot13
-  // Gone from the data: since round 17 a session with no pane keeps its tile.
-  apply(without("%9003"))
+  // Gone from the data, and not in its closed list: its tile goes.
+  apply(dropped("%9003"))
   redraw()
   app.settle()
   await tilesRead()
@@ -1549,13 +1600,14 @@ if (lookRun) {
    * The data with a session of Orchard that has no pane: a CLI outside tmux, or with `background`
    * a Claude Code background session. `flaky` makes flaky-test a Claude session too.
    */
-  const withAudit = (tty: string, flaky = false, background = false, more: { pid?: number; twin?: boolean; tool?: string } = {}) => {
+  // more.attached: the panes the data says show it through claude attach, as the CLI finds them.
+  const withAudit = (tty: string, flaky = false, background = false, more: { pid?: number; twin?: boolean; tool?: string; attached?: { pane: string; where: string }[]; job?: string } = {}) => {
     const data = JSON.parse(sample) as { teams: { name: string; free?: unknown[]; agents?: { sessions?: { session_id?: string; tool: string }[] }[] }[] }
     const orchard = data.teams.find((team) => team.name === "Orchard")
-    orchard?.free?.push({ tool: more.tool ?? "claude", kind: background ? "background" : "interactive", reach: background ? "background" : "next prompt", session_id: "s-bg-audit", name: "nightly-audit", cwd: orchardRoot, status: "idle", ...(tty ? { tty } : {}), ...(more.pid ? { pid: more.pid } : {}), activity: { last_prompt: "Good. Watch tonight's run.", last_reply: "LAST REPLY in the data", last_active: "2026-12-08T19:20:00Z" } })
+    orchard?.free?.push({ tool: more.tool ?? "claude", kind: background ? "background" : "interactive", reach: background ? "background" : "next prompt", session_id: "s-bg-audit", name: "nightly-audit", cwd: orchardRoot, status: "idle", ...(tty ? { tty } : {}), ...(more.pid ? { pid: more.pid } : {}), ...(background ? { job: more.job ?? "s-bg-aud" } : {}), ...(more.attached ? { attached: more.attached } : {}), activity: { last_prompt: "Good. Watch tonight's run.", last_reply: "LAST REPLY in the data", last_active: "2026-12-08T19:20:00Z" } })
     if (more.twin) {
       // Another background session whose ID starts with the same 8 characters.
-      orchard?.free?.push({ tool: "claude", kind: "background", reach: "background", session_id: "s-bg-audit-twin", name: "nightly-twin", cwd: orchardRoot, status: "idle", activity: { last_prompt: "Twin prompt.", last_reply: "Twin reply.", last_active: "2026-12-08T19:10:00Z" } })
+      orchard?.free?.push({ tool: "claude", kind: "background", reach: "background", session_id: "s-bg-audit-twin", job: "s-bg-twi", name: "nightly-twin", cwd: orchardRoot, status: "idle", activity: { last_prompt: "Twin prompt.", last_reply: "Twin reply.", last_active: "2026-12-08T19:10:00Z" } })
     }
     for (const agent of orchard?.agents ?? []) {
       for (const one of agent.sessions ?? []) {
@@ -1889,46 +1941,21 @@ if (lookRun) {
   app.settle()
 
   console.log(`\n--- R17 item 0. a pane that runs \`claude attach\` is the background session's pane`)
-  // What the stand-in ps and tmux now say: a \`claude attach\` on the terminal of pane %9100, a
-  // background process with no terminal, and others that are no attach view.
-  // The look that the Attach step's read of the data started ends first, so the count below is this read's alone.
-  await rest(400)
-  // Since round 18 only a foreground \`claude attach <id>\` and nothing else counts: the others are
-  // a command that only has the words in it, a stopped attach, and one a shell left behind.
-  writeFileSync(
-    join(scratch, "ps-ax"),
-    [
-      "ttys040  100  100  100 Ss+  -zsh",
-      "ttys050  200  200  200 S+   /Users/demo/.local/bin/claude attach s-bg-aud",
-      "??       300  300    0 Ss   /Users/demo/.local/bin/claude bg-spare --session s-bg-audit",
-      "ttys051  400  400  400 S+   vim notes-claude attach s-bg-aud.md",
-      "ttys052  500  500  500 S+   claude attach s-bg",
-      "ttys053  600  600  600 S+   grep claude attach s-bg-aud",
-      "ttys054  700  700  700 S+   echo claude attach s-bg-aud",
-      "ttys055  800  800  900 T    /Users/demo/.local/bin/claude attach s-bg-aud",
-      "ttys055  900  900  900 Ss+  -zsh",
-      "ttys056 1000 1000 1100 S    /Users/demo/.local/bin/claude attach s-bg-aud",
-      "ttys056 1100 1100 1100 S+   vim notes.md",
-      "",
-    ].join("\n"),
-  )
-  writeFileSync(
-    join(scratch, "panes"),
-    // The decoys come first in tmux order: one that matched would be taken as the session's pane.
-    ["%9002 /dev/ttys040 orchard:1.0", "%9101 /dev/ttys052 orchard:1.2", "%9103 /dev/ttys051 orchard:1.3", "%9104 /dev/ttys053 orchard:1.4", "%9105 /dev/ttys054 orchard:1.5", "%9106 /dev/ttys055 orchard:1.6", "%9107 /dev/ttys056 orchard:1.7", "%9100 /dev/ttys050 orchard:1.1", ""].join("\n"),
-  )
+  // Since stage B the CLI finds the views (sunstack org --json, attached) and the app looks for
+  // none itself: the stand-in ps must not be asked. The rules for what counts (a foreground
+  // \`claude attach <id>\` and nothing else, 8 characters, an ID two sessions share) are Go's tests.
+  const view9100 = [{ pane: "%9100", where: "orchard:1.1" }]
   const looks0 = count(join(scratch, "ps-ax.log"))
-  use17(withAudit("", false, true))
-  await until(() => P().tools.includes("go"), "the attached pane is found")
+  use17(withAudit("", false, true, { attached: view9100 }))
+  await until(() => P().tools.includes("go"), "the attached pane from the data")
   await read()
   app.settle()
   const attachedTools = P().tools
   const looked0 = count(join(scratch, "ps-ax.log")) - looks0
   show("   nightly-audit with its attached pane %9100", P().card.y, P().card.y + P().card.rows)
-  must(looked0 === 1 && inBox("stand-in pane %9100") && attachedTools.startsWith("type go") && !attachedTools.includes("attach") && !inBox("read-only view"), `one ps call for the read of the data (${looked0}); its picture is pane %9100's; its buttons: ${attachedTools}`)
+  must(looked0 === 0 && inBox("stand-in pane %9100") && attachedTools.startsWith("type go") && !attachedTools.includes("attach") && !inBox("read-only view"), `the data names pane %9100; no ps call (${looked0}); its picture is pane %9100's; its buttons: ${attachedTools}`)
   // At this width the Details panel wraps the line after "view".
-  must(app.find("pane %9100 (attached view") !== null && app.find("of a background session)") !== null && app.find("orchard:1.1") !== null && app.find("attached views") === null, `Details: "pane %9100 (attached view of a background session)", and its tmux target orchard:1.1 in the title; no "attached views" line: %9100 is the one view, though %9101 to %9107 come first in tmux order`)
-  // A short ID (s-bg, under 8 characters) names no session: %9101 is nobody's pane.
+  must(app.find("pane %9100 (attached view") !== null && app.find("of a background session)") !== null && app.find("orchard:1.1") !== null && app.find("attached views") === null, `Details: "pane %9100 (attached view of a background session)", and its tmux target orchard:1.1 in the title; no "attached views" line: %9100 is the one view`)
   app.focus("view")
   app.press("enter")
   app.settle()
@@ -1937,7 +1964,7 @@ if (lookRun) {
   await rest(200)
   app.press("ctrl+]")
   app.settle()
-  must(live0 && lines(tmuxLog, tmux0).some((line) => line.includes("send-keys") && line.includes("%9100")) && !lines(tmuxLog, tmux0).some((line) => /%910[1-7]/.test(line)), `Enter on the box: live mode, and a key typed goes to %9100 (and nothing to %9101 to %9107: a short ID, a command that only has the words in it, a stopped attach, one a shell left behind)`)
+  must(live0 && lines(tmuxLog, tmux0).some((line) => line.includes("send-keys") && line.includes("%9100")), `Enter on the box: live mode, and a key typed goes to %9100`)
   app.focus("tree")
   rightClick(auditRow.x + 2, auditRow.y)
   app.settle()
@@ -1949,9 +1976,26 @@ if (lookRun) {
   show("   Close attached view: what it closes and what keeps running", 8, 30)
   const dialog1 = app.screen().join("\n")
   must(dialog1.includes("tmux kill-pane -t %9100") && dialog1.includes("Only this view closes: the background session keeps running") && !dialog1.includes("sunstack kill") && !dialog1.includes("Kill session"), `the dialog says only the view closes, with the command tmux kill-pane -t %9100; no sunstack kill`)
-  // Before the pane closes, the dashboard looks again: here the view has gone, so nothing closes.
-  rmSync(join(scratch, "ps-ax"))
+  // Before the pane closes, the dashboard reads the data again. A read that fails closes nothing.
+  writeFileSync(join(scratch, "org-fail"), "")
   const tmux1 = count(tmuxLog)
+  await rest(700)
+  const yesFail = confirmOn("Close view")
+  app.click(yesFail.x + 2, yesFail.y)
+  await until(() => app.find("could not be read again") !== null, "the failed read")
+  must(!lines(tmuxLog, tmux1).some((line) => line.includes("kill-pane")), `the data could not be read again before the yes: "skipped: the data could not be read again, so pane %9100 was not closed", and no kill-pane ran`)
+  rmSync(join(scratch, "org-fail"))
+  app.press("escape")
+  app.settle()
+  use17(withAudit("", false, true, { attached: view9100 }))
+  await until(() => P().tools.includes("go"), "the attached pane again")
+  rightClick(auditRow.x + 2, auditRow.y)
+  app.settle()
+  const closeOnce = spot("Close attached view…")
+  app.click(closeOnce.x + 2, closeOnce.y)
+  app.settle()
+  // Here the view has gone by the next read, so nothing closes.
+  writeFileSync(join(scratch, "org.json"), withAudit("", false, true))
   await rest(700)
   const yes1 = confirmOn("Close view")
   app.click(yes1.x + 2, yes1.y)
@@ -1962,8 +2006,7 @@ if (lookRun) {
   await until(() => P().tools.includes("attach"), "back to no attached pane")
   must(inBox("no tmux pane: background session, not attached"), `the session is back to its conversation and its Attach button: ${P().tools}`)
   // With the view there: the yes closes it.
-  writeFileSync(join(scratch, "ps-ax"), "ttys050 200 200 200 S+ /Users/demo/.local/bin/claude attach s-bg-aud\n")
-  use17(withAudit("", false, true))
+  use17(withAudit("", false, true, { attached: view9100 }))
   await until(() => P().tools.includes("go"), "the attached pane is found again")
   rightClick(auditRow.x + 2, auditRow.y)
   app.settle()
@@ -2000,11 +2043,10 @@ if (lookRun) {
       .join(" ")
       .replace(/[│╭╮╰╯─]/g, " ")
       .replace(/\s+/g, " ")
-  // Two foreground views of nightly-audit, one by a stand-in under an interpreter. tmux lists
-  // %9108 first, so that one is the session's pane, whatever order ps gives.
-  writeFileSync(join(scratch, "ps-ax"), ["ttys050  200  200  200 S+   /Users/demo/.local/bin/claude attach s-bg-aud", "ttys057 1200 1200 1200 S+   python3 /opt/stand-in/bin/claude attach s-bg-audit", ""].join("\n"))
-  writeFileSync(join(scratch, "panes"), ["%9002 /dev/ttys040 orchard:1.0", "%9108 /dev/ttys057 orchard:1.8", "%9100 /dev/ttys050 orchard:1.1", ""].join("\n"))
-  use17(withAudit("", false, true))
+  // Two views of nightly-audit, in tmux order as the data gives them: %9108 first, so that one is
+  // the session's pane.
+  const views18 = [{ pane: "%9108", where: "orchard:1.8" }, ...view9100]
+  use17(withAudit("", false, true, { attached: views18 }))
   choose("nightly-audit")
   await until(() => flat(P().side).includes("2 attached views"), "the two views")
   await read()
@@ -2032,12 +2074,9 @@ if (lookRun) {
   app.press("escape")
   app.settle()
   must(killed18.join(" | ") === "kill-pane -t %9108", `on yes, the stand-in tmux got: ${killed18.join(" | ")} (nothing for %9100)`)
-  // One view, whose ID starts two background sessions' IDs: it is neither's, and that is said once.
-  writeFileSync(join(scratch, "ps-ax"), "ttys050 200 200 200 S+ /Users/demo/.local/bin/claude attach s-bg-aud\n")
-  writeFileSync(join(scratch, "panes"), ["%9002 /dev/ttys040 orchard:1.0", "%9100 /dev/ttys050 orchard:1.1", ""].join("\n"))
+  // A view whose ID two background sessions share: the CLI gives it to neither (Go's tests), so the
+  // data names no view for either, and each keeps its own Attach, with its own job ID.
   use17(withAudit("", false, true, { twin: true }))
-  await until(() => P().notice.includes("matches 2 sessions"), "the ID two sessions share")
-  const shared18 = P().notice
   choose("nightly-audit")
   await rest(200)
   const auditTools = P().tools
@@ -2045,21 +2084,21 @@ if (lookRun) {
   choose("nightly-twin")
   await rest(200)
   const twinTools = P().tools
-  must(shared18 === "pane %9100 runs claude attach s-bg-aud, which matches 2 sessions (nightly-audit, nightly-twin): it is shown for neither" && auditTools.startsWith("attach") && auditBox && twinTools.startsWith("attach"), `the message line: "${shared18}"; neither has a pane: nightly-audit ${auditTools}, nightly-twin ${twinTools}`)
-  // Another message, then two more reads of the data: the shared ID is not said again.
-  app.focus("view")
-  app.press("enter")
+  app.click(spot(" Attach ").x + 2, P().toolRow)
   app.settle()
-  const other18 = P().notice
-  const looks18 = count(join(scratch, "ps-ax.log"))
-  use17(withAudit("", false, true, { twin: true }))
-  await rest(200)
-  use17(withAudit("", false, true, { twin: true }))
-  await rest(200)
-  app.focus("tree")
-  must(P().notice === other18 && other18.startsWith("nightly-twin is a background session") && count(join(scratch, "ps-ax.log")) - looks18 === 2, `after two more reads (${count(join(scratch, "ps-ax.log")) - looks18} ps calls), the message line still says "${P().notice}"`)
-  rmSync(join(scratch, "ps-ax"))
-  rmSync(join(scratch, "panes"))
+  const twinAttach = app.find("claude attach s-bg-twi") !== null
+  app.press("escape")
+  app.settle()
+  must(auditTools.startsWith("attach") && auditBox && twinTools.startsWith("attach") && twinAttach, `neither has a pane: nightly-audit ${auditTools}, nightly-twin ${twinTools}; nightly-twin's Attach names its own job ID, s-bg-twi`)
+  // No job ID in the data (an older CLI): no Attach, never a guess from the session ID.
+  const noJob = JSON.parse(withAudit("", false, true)) as { teams: { name: string; free?: { job?: string }[] }[] }
+  for (const one of noJob.teams.find((team) => team.name === "Orchard")?.free ?? []) {
+    delete one.job
+  }
+  use17(JSON.stringify(noJob))
+  choose("nightly-audit")
+  await rest(150)
+  must(!P().tools.includes("attach"), `with no job ID in the data, nightly-audit has no Attach: ${P().tools}`)
   use17(withAudit("ttys035"))
   await rest(200)
 
@@ -2074,9 +2113,9 @@ if (lookRun) {
     }
     return found.join(" | ")
   }
-  // nightly-audit as a background session with a process, which Claude Code's daemon started.
-  writeFileSync(join(scratch, "ps-7001"), "7000 claude bg-spare --bg-spare /run/cc-daemon-1000/spare/a1.claim.sock\n")
-  writeFileSync(join(scratch, "ps-7000"), "1 claude bg-pty-host --bg-pty-host /run/cc-daemon-1000/spare/a1.pty\n")
+  // nightly-audit as a background session with a process and no launcher in the data: Sunstack did
+  // not start it. The app reads no process to guess one.
+  const psAsked18 = count(join(scratch, "ps.log"))
   use17(withAudit("", false, true, { pid: 7001 }))
   choose("nightly-audit")
   await until(() => launcher18().includes("not known"), "the launcher of nightly-audit")
@@ -2090,7 +2129,7 @@ if (lookRun) {
   must(badge18.text === "C" && String(badge18.fg) === String(claudeBadge.fg) && claudeBadge.text === "C", `its badge in the tree: "${badge18.text}" in ${badge18.fg}, as picker-rewrite's built-in claude (${claudeBadge.text} ${claudeBadge.fg})`)
   must(/^○ C Orchard › nightly-audit/.test(title18) && !title18.includes("launcher unknown") && !title18.includes("· claude"), `the main box's title, with its status mark back and no launcher: "${title18.replace(/─{3,}.*$/, "").trim()}"`)
   must(group18 === "name: not known | started by Claude Code in the background | tool: claude", `Details: ${group18}`)
-  printed("   the stand-in ps was asked about", [lines(join(scratch, "ps.log")).filter((line) => ["7001", "7000"].includes(line)).join(", ") + " (nightly-audit's process and its parent)"])
+  must(count(join(scratch, "ps.log")) === psAsked18, `the stand-in ps was not asked about nightly-audit's process`)
   // The same session as a CLI outside tmux with no process in the data, then with a tool not known.
   use17(withAudit("ttys035"))
   choose("nightly-audit")
@@ -2102,6 +2141,116 @@ if (lookRun) {
   await rest(150)
   const odd18 = app.cell(treeSpot("nightly-audit").x - 2, treeSpot("nightly-audit").y)
   must(cli18 === "name: not known | tool: claude" && cliBadge === "C" && odd18.text === "?" && String(odd18.fg) === "#8b949e", `a CLI outside tmux, no pid: "${cli18}", badge ${cliBadge}; a tool not known: "${odd18.text}" in ${odd18.fg}`)
+  use17(withAudit("ttys035"))
+  await rest(200)
+
+  console.log(`\n--- Stage B. the data the CLI gives: closed sessions, a Codex conversation, the tasks as JSON`)
+  app.resize(190, 48)
+  // A session the data lists as closed, which this run never saw: in its folder, dim, with Resume
+  // in a new pane (the data names no pane).
+  const closedB = JSON.parse(withAudit("ttys035")) as { closed?: unknown[] }
+  closedB.closed = [{ tool: "claude", session_id: "s-closed-export", name: "old-export", cwd: orchardRoot, status: "closed", reach: "", ended_at: "2026-12-08T17:00:00Z", activity: { last_prompt: "Export the March orders.", last_reply: "Done: 412 rows.", last_active: "2026-12-08T17:00:00Z" } }]
+  use17(JSON.stringify(closedB))
+  choose("old-export")
+  await rest(150)
+  const closedRowB = (app.screen()[treeSpot("old-export").y] ?? "").slice(0, P().divider)
+  app.click(spot(" Resume ").x + 2, P().toolRow)
+  app.settle()
+  const resumeB = app.find("sunstack reopen s-closed-export --place here") !== null
+  app.press("escape")
+  app.settle()
+  must(closedRowB.trimEnd().endsWith("closed") && P().tools.startsWith("resume") && resumeB && inBox("Done: 412 rows."), `old-export, in the data's closed list: "${closedRowB.trim()}", its buttons ${P().tools}, Resume runs reopen --place here, and the box shows its last prompt and reply`)
+  // A closed session that names the launcher it ran on: Resume asks for the same one.
+  const launchedB = JSON.parse(JSON.stringify(closedB)) as { closed: { launcher?: string }[] }
+  for (const one of launchedB.closed) {
+    one.launcher = "account2"
+  }
+  use17(JSON.stringify(launchedB))
+  choose("old-export")
+  await rest(150)
+  app.click(spot(" Resume ").x + 2, P().toolRow)
+  app.settle()
+  const withLauncherB = app.find("--launcher account2") !== null && app.find("--place here") !== null && app.find("on launcher account2") !== null
+  app.press("escape")
+  app.settle()
+  must(withLauncherB, `its data names launcher account2: Resume runs "sunstack reopen s-closed-export --place here --launcher account2"`)
+  // An agent session whose claim stands, as the CLI gives it: not seen under its agent, and in the
+  // closed list with its agent. It is closed, under its role, with Resume.
+  const agentB = JSON.parse(withAudit("ttys035")) as { closed?: unknown[] }
+  agentB.closed = [{ tool: "claude", session_id: "s-builder-flaky", agent: "builder.core", label: "builder.core_flaky-test@demo-host", pane: "%9009", cwd: orchardRoot, status: "closed", reach: "", ended_at: "2026-12-08T18:30:00Z", activity: {} }]
+  use17(JSON.stringify(agentB))
+  choose("flaky-test")
+  await rest(150)
+  const flakyRowB = (app.screen()[treeSpot("flaky-test").y] ?? "").slice(0, P().divider)
+  const flakyTools = P().tools
+  must(flakyRowB.trimEnd().endsWith("closed") && flakyTools.startsWith("resume") && P().selected === "flaky-test", `flaky-test, not seen under builder.core and in the closed list: "${flakyRowB.trim()}", its buttons ${flakyTools}`)
+
+  console.log("--- Stage B2: closed sessions by session ID")
+  // Three closed sessions in one folder, as org --json lists them: two started by hand with no
+  // name, and pear, which spawn --free named and started on acct2 in pane %9301 (now at its shell).
+  // An open session with no name is there too. Each is a row of its own; the three called claude
+  // end in their short IDs.
+  const sameB = JSON.parse(withAudit("ttys035")) as { teams: { name: string; free?: unknown[] }[]; closed?: unknown[] }
+  sameB.teams.find((team) => team.name === "Orchard")?.free?.push({ tool: "claude", kind: "interactive", session_id: "e2e00000-0000-4000-8000-000000ccccc3", cwd: orchardRoot, status: "idle", reach: "nudge", pane: "%9302", where: "orchard:1.2", team_root: orchardRoot, activity: {} })
+  const endedB = (id: string, more: Record<string, string>) => ({ tool: "claude", session_id: id, cwd: orchardRoot, status: "closed", reach: "", ended_at: "2026-12-09T08:00:00Z", team_root: orchardRoot, activity: { last_prompt: `prompt of ${id.slice(-6)}`, last_active: "2026-12-09T08:00:00Z" }, ...more })
+  sameB.closed = [
+    endedB("e2e00000-0000-4000-8000-000000aaaaa1", { pane: "%9303" }),
+    endedB("e2e00000-0000-4000-8000-000000bbbbb2", {}),
+    endedB("e2e00000-0000-4000-8000-000000ddddd4", { name: "pear", pane: "%9301", launcher: "acct2" }),
+  ]
+  writeFileSync(join(scratch, "shell-%9301"), orchardRoot)
+  use17(JSON.stringify(sameB))
+  await rest(300)
+  use17(JSON.stringify(sameB))
+  const rowsB2 = ["claude ·aaaaa1", "claude ·bbbbb2", "claude ·ccccc3", "pear"].map((name) => (app.screen()[treeSpot(name).y] ?? "").slice(0, P().divider).trimEnd())
+  must(rowsB2[0]!.endsWith("closed") && rowsB2[1]!.endsWith("closed") && !rowsB2[2]!.endsWith("closed") && rowsB2[3]!.endsWith("closed"), `four rows, three closed: ${rowsB2.map((row) => `"${row.trim()}"`).join(", ")}`)
+  const resumedB2: string[] = []
+  for (const [name, id] of [["claude ·aaaaa1", "aaaaa1"], ["claude ·bbbbb2", "bbbbb2"], ["pear", "ddddd4"]] as const) {
+    choose(name)
+    await rest(150)
+    app.click(spot(" Resume ").x + 2, P().toolRow)
+    app.settle()
+    // The dialog wraps its command: its words are looked for one by one.
+    const dialog = app.screen().join("\n")
+    resumedB2.push(`${name}: ${dialog.includes(`000000${id}`) ? "own ID" : "WRONG ID"}${dialog.includes("--pane") && dialog.includes("%9301 --launcher") ? ", --pane %9301" : ""}${dialog.includes("--launcher acct2") ? ", --launcher acct2" : ""}${dialog.includes("--place") ? ", --place here" : ""}`)
+    app.press("escape")
+    app.settle()
+  }
+  must(resumedB2.join("; ") === "claude ·aaaaa1: own ID, --place here; claude ·bbbbb2: own ID, --place here; pear: own ID, --pane %9301, --launcher acct2", `each closed row resumes its own session: ${resumedB2.join("; ")}`)
+  // Pinned one of the two closed claude rows: the pin stays on that session, not the other one
+  // or the open one with the same name.
+  choose("claude ·bbbbb2")
+  app.press("p")
+  app.settle()
+  use17(JSON.stringify(sameB))
+  await rest(300)
+  const orderB2 = process.argv[process.argv.indexOf("--order") + 1] ?? orderFile
+  const pinsB2 = (JSON.parse(readFileSync(orderB2, "utf8")) as { pins?: Record<string, { id: string; name: string }[]> }).pins ?? {}
+  const pinnedB2 = Object.values(pinsB2).flat().filter((pin) => pin.name === "claude")
+  const pinRowB2 = app.screen().slice(0, 12).join("\n")
+  must(pinnedB2.length === 1 && pinnedB2[0]!.id.endsWith("bbbbb2") && pinRowB2.includes("claude ·bbbbb2") && !pinRowB2.includes("claude ·aaaaa1") && !pinRowB2.includes("claude ·ccccc3"), `the pin is on bbbbb2 alone: ${JSON.stringify(pinnedB2)}, Pinned shows it`)
+  choose("claude ·bbbbb2")
+  app.press("p")
+  app.settle()
+  rmSync(join(scratch, "shell-%9301"))
+  // A Codex session with no pane: its conversation from sunstack peek --chat --json.
+  const codexB = JSON.parse(withAudit("ttys035")) as { teams: { name: string; free?: unknown[] }[] }
+  codexB.teams.find((team) => team.name === "Orchard")?.free?.push({ tool: "codex", kind: "interactive", reach: "next prompt", session_id: "s-codex-trainer", name: "trainer", cwd: orchardRoot, status: "idle", tty: "ttys036", activity: { last_prompt: "data prompt", last_reply: "data reply" } })
+  writeFileSync(join(scratch, "chat-s-codex-trainer.json"), JSON.stringify({ schema: 1, session_id: "s-codex-trainer", tool: "codex", turns: [{ role: "user", text: "Train the model on the [new data](https://example.com/d)." }, { role: "assistant", text: "Training: epoch 3 of 10." }] }))
+  const peeksB = lines(sunLog).length
+  use17(JSON.stringify(codexB))
+  choose("trainer")
+  await until(() => inBox("Training: epoch 3 of 10."), "the Codex conversation")
+  must(inBox("› Train the model on the new data.") && !inBox("data reply") && lines(sunLog, peeksB).some((line) => line.endsWith("sunstack peek s-codex-trainer --chat --json --turns 20")), `trainer, a Codex session with no pane: its turns come from "sunstack peek s-codex-trainer --chat --json --turns 20", links as their text`)
+  // The tasks of a team, read as JSON.
+  choose("Orchard")
+  app.focus("view")
+  app.press("]")
+  app.settle()
+  await until(() => app.find("Find why import.test fails one run in ten") !== null, "the tasks")
+  must(lines(sunLog).some((line) => line.endsWith("sunstack tasks --json")) && app.find("question  pm.lead -> reviewer.core  pending") !== null, `the Tasks tab runs sunstack tasks --json and shows its rows: "question  pm.lead -> reviewer.core  pending"`)
+  app.press("[")
+  app.focus("tree")
   use17(withAudit("ttys035"))
   await rest(200)
 
@@ -2641,7 +2790,7 @@ if (lookRun) {
   app.settle()
 
   // ---- Round 13: the launcher in the details
-  console.log(`\n--- R13. the launcher in the details: from the data, else from the session's parent processes`)
+  console.log(`\n--- R13. the launcher in the details: from the data only (stage B), else "not known"`)
   app.resize(340, 95)
   const launcherGroup = () => {
     const rows = app.screen().slice(P().side.y + 1, P().side.y + P().side.rows - 1).map((line) => line.slice(P().side.x + 2, P().side.x + P().side.columns - 2).trimEnd())
@@ -2652,41 +2801,28 @@ if (lookRun) {
     }
     return found.join(" | ")
   }
+  const psAsked13 = count(join(scratch, "ps.log"))
   choose("picker-rewrite")
   await read()
-  await until(() => launcherGroup().includes("command"), "the launcher of picker-rewrite")
-  must(launcherGroup() === "name: C claude | tool: claude | command: built-in | default: here, for claude", `picker-rewrite, whose parents run no launcher: ${launcherGroup()}`)
+  await until(() => launcherGroup() !== "", "the launcher group of picker-rewrite")
+  const pickerGroup = launcherGroup()
   app.press("/")
   app.type("meeting")
   app.press("enter")
   app.settle()
-  await until(() => P().selected === "meeting-notes" && launcherGroup().includes("cc-mux"), "the launcher of meeting-notes")
-  const meetingRow = treeSpot("meeting-notes")
-  const meetingBadge = cellLook(meetingRow.x - 2, meetingRow.y)
+  await until(() => P().selected === "meeting-notes" && launcherGroup() !== "", "the launcher group of meeting-notes")
   const meetingGroup = launcherGroup()
   const meetingTitle = titleRow()
-  // reading-list's data names kimi: its badge is the one to match.
+  // reading-list's data names kimi.
   app.press("escape")
   app.press("/")
   app.type("reading")
   app.press("enter")
   app.settle()
-  const readingRow = treeSpot("reading-list")
-  const readingBadge = cellLook(readingRow.x - 2, readingRow.y)
   await rest(150)
-  must(launcherGroup().includes("kimi | tool: claude | command: cc-mux kimi-k3.1-pro -- | model: kimi-k3.1-pro (its own)"), `reading-list, whose data names kimi: the details still come from \`sunstack launch list\`: ${launcherGroup()}`)
-  // The answer is kept per process: selecting meeting-notes again asks \`ps\` nothing more.
-  const asks = () => lines(join(scratch, "ps.log")).filter((line) => line === String(pidOf["meeting-notes"])).length
-  const asked0 = asks()
-  app.press("escape")
-  app.press("/")
-  app.type("meeting")
-  app.press("enter")
-  app.settle()
-  await rest(200)
-  must(asks() === asked0 && launcherGroup().includes("kimi"), `meeting-notes selected again: ps was asked about its process ${asked0} time(s) in all, no more`)
-  must(meetingGroup.startsWith("name: ") && meetingGroup.includes("kimi | tool: claude | command: cc-mux kimi-k3.1-pro -- | model: kimi-k3.1-pro (its own)") && meetingBadge === readingBadge && meetingTitle.includes("· kimi"), `meeting-notes runs under \`node …/cc-mux kimi-k3.1-pro -- claude\`: ${meetingGroup}; its badge in the tree is reading-list's, whose data names kimi (${meetingBadge}); its title: "${meetingTitle.replace(/─{6,}.*$/, "").trim()}"`)
-  printed("   the stand-in ps was asked about", [lines(join(scratch, "ps.log")).filter((line) => ["6001", "6002"].includes(line)).join(", ") + " (the parents of meeting-notes)"])
+  must(launcherGroup().includes("kimi | tool: claude | command: cc-mux kimi-k3.1-pro -- | model: kimi-k3.1-pro (its own)"), `reading-list, whose data names kimi: the details come from \`sunstack launch list\`: ${launcherGroup()}`)
+  must(pickerGroup === "name: not known | tool: claude" && meetingGroup === "name: not known | tool: claude" && !meetingTitle.includes("· kimi"), `picker-rewrite and meeting-notes, whose data names no launcher: "${pickerGroup}", "${meetingGroup}"; no launcher in the title`)
+  must(count(join(scratch, "ps.log")) === psAsked13, `the stand-in ps was asked about no process: the launcher is never guessed from a process chain`)
   app.press("escape")
   app.settle()
   const remote13 = spot("nightly-import", true)
@@ -4052,7 +4188,7 @@ console.log(`   its tabs: Board ${lookOf(" Board ")}, Tasks ${lookOf(" Tasks ")}
 app.press("home")
 app.press("]")
 await until(() => app.find("Reading the tasks…") === null && app.find("$ sunstack tasks") !== null, "the tasks")
-show("    its Tasks tab (]): the text of `sunstack tasks` as it is, run in the team's folder", 2, 16)
+show("    its Tasks tab (]): the rows of `sunstack tasks --json`, run in the team's folder", 2, 16)
 printed("   the stand-in sunstack was called with", lines(sunLog).filter((line) => line.includes(" tasks")))
 app.press("[")
 app.settle()
@@ -4485,10 +4621,48 @@ if (!existsSync(join(here, "sunstack-dashboard")) || !realTmux) {
     await wait(1500)
     const wentQ = lines(tmuxLog, switches).filter((line) => line.startsWith("switch-client"))
     must(wentQ.length === 2 && rowIn("p:q", "ENDED") === 0 && rowIn("p:q", "went to picker-rewrite") > 0, `without --popup: the same double click ran switch-client again and the app stays open, saying "went to picker-rewrite"`)
+    // In a popup every key reaches the app: the tmux prefix, then F, closes it; Esc with nothing
+    // to cancel does too, while an Esc that clears the filter does not.
+    const popupIn = (name: string) => tm("new-window", "-d", "-t", "p", "-n", name, `cd '${here}' && PATH='${bin}':/usr/bin:/bin ./sunstack-dashboard --file sample.json --no-motion --popup --order '${join(scratch, `order-${name}.json`)}'; echo "ENDED $?"; sleep 30`)
+    const endedIn = (name: string) => (tm("capture-pane", "-p", "-t", `p:${name}`).stdout ?? "").split("\n").find((line) => line.startsWith("ENDED")) ?? ""
+    for (const name of ["f", "e", "g"]) {
+      popupIn(name)
+    }
+    await wait(2500)
+    tm("send-keys", "-t", "p:f", "C-b")
+    await wait(300)
+    tm("send-keys", "-t", "p:f", "j")
+    await wait(300)
+    const afterOther = endedIn("f")
+    tm("send-keys", "-t", "p:f", "C-b")
+    await wait(300)
+    tm("send-keys", "-t", "p:f", "F")
+    tm("send-keys", "-t", "p:e", "Escape")
+    tm("send-keys", "-t", "p:g", "/")
+    await wait(300)
+    tm("send-keys", "-t", "p:g", "-l", "kite")
+    await wait(300)
+    tm("send-keys", "-t", "p:g", "Escape")
+    for (let tries = 0; tries < 30 && (endedIn("f") === "" || endedIn("e") === ""); tries++) {
+      await wait(150)
+    }
+    await wait(500)
+    const footerE = (tm("capture-pane", "-p", "-t", "p:g").stdout ?? "").includes(" esc  close ")
+    const filterEsc = endedIn("g")
+    tm("send-keys", "-t", "p:g", "Escape")
+    for (let tries = 0; tries < 30 && endedIn("g") === ""; tries++) {
+      await wait(150)
+    }
+    must(afterOther === "" && endedIn("f") === "ENDED 0", `--popup: C-b then j does nothing to the app ("${afterOther}"); C-b then F closes it: "${endedIn("f")}"`)
+    must(endedIn("e") === "ENDED 0" && filterEsc === "" && footerE && endedIn("g") === "ENDED 0", `--popup: Esc on the tree closes it ("${endedIn("e")}"); an Esc that clears the filter does not ("${filterEsc}"), the footer then says "esc close", and the next Esc closes it ("${endedIn("g")}")`)
   } finally {
     tm("kill-server")
   }
 }
+
+// Since stage B the CLI gives the launchers and the attached views: the app never runs ps.
+console.log("\n--- no ps")
+must(count(join(scratch, "ps.log")) === 0 && count(join(scratch, "ps-ax.log")) === 0, `the stand-in ps was never run by the app (${count(join(scratch, "ps.log"))} process reads, ${count(join(scratch, "ps-ax.log"))} process lists)`)
 
 // A new process reads the order file as the app does at start.
 for (const mode of ["--again", "--nodir"]) {

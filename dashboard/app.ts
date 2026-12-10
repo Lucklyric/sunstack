@@ -39,15 +39,16 @@ import {
 // Only the fields the screen reads. A field that is missing in some sessions is optional:
 // the native build checks parsed JSON against these types and throws on a mismatch.
 interface Activity {
+  /** Claude Code's title for it: on this host only, the CLI does not send it to others. */
+  title?: string
   last_prompt?: string
   last_reply?: string
   last_active?: string
 }
 interface Session {
   tool: string
-  /** The Sunstack launcher it was started with. `sunstack org --json` does not give it yet. */
+  /** The Sunstack launcher it was started with; absent for a session Sunstack did not start. */
   launcher?: string
-  /** Its process on its own host: the launcher is found from its parents when the data names none. */
   pid?: number
   status: string
   session_id?: string
@@ -57,9 +58,17 @@ interface Session {
   /** interactive or background (a Claude Code background session), and how a message reaches it. */
   kind?: string
   reach?: string
-  /** Set here, not by the data: its pane is a `claude attach` view of this background session. */
-  attached?: boolean
-  /** Set here too: every pane that is such a view, in tmux order, the first being `pane`. */
+  /** A background session's Claude Code job ID, which `claude attach` takes. */
+  job?: string
+  /** The tmux panes where `claude attach <job>` shows a background session, in tmux order. */
+  attached?: { pane: string; where: string }[] | null
+  /** When a closed session last wrote its transcript (the `closed` list). */
+  ended_at?: string
+  /** The agent whose claim it held: a closed session's role. */
+  agent?: string
+  /** Set here, not by the data: its pane is the first of `attached`. */
+  viewed?: boolean
+  /** Set here too: every pane of `attached`, the first being `pane`. */
   views?: string[]
   where?: string
   label?: string
@@ -95,6 +104,8 @@ interface Snapshot {
   at: string
   teams?: Team[] | null
   free?: Group[] | null
+  /** Sessions that ended lately, newest first: a Sunstack that has the list gives it. */
+  closed?: Session[] | null
 }
 /** This host's data. A saved file may carry other hosts' snapshots in `others`. */
 interface Org {
@@ -102,6 +113,7 @@ interface Org {
   at: string
   teams?: Team[] | null
   free?: Group[] | null
+  closed?: Session[] | null
   others?: Snapshot[] | null
 }
 /** A file the sunstack connector keeps for each other host of the org. */
@@ -446,6 +458,10 @@ const stateDir = process.env.SUNSTACK_HOME || join(process.env.HOME ?? "", ".sun
 const orderPath = arg("--order") || join(stateDir, "dashboard.json")
 // Opened by `sunstack tmux popup`: going to a pane closes it.
 const popup = process.argv.includes("--popup")
+// In a popup tmux gives every key to it, so the prefix and F close it, as they opened it: the
+// prefix keys (prefix, prefix2) read from the tmux server at the start, as ctrl and a letter.
+let prefixKeys: string[] = popup ? ["b"] : []
+let prefixArmed = false
 const typeahead = createTypeahead()
 const none: Rect = { x: 0, y: 0, columns: 0, rows: 0 }
 
@@ -578,22 +594,9 @@ let chatFor = ""
 // Its lines as last drawn: lines that come while it is scrolled back leave the view where it is.
 let chatTotal = 0
 let chatReads = 0
-// The panes that show a background session through `claude attach`, by session ID, as the last
-// look found them: each with its tmux target. Looked for after each read of the data.
-interface AttachView {
-  pane: string
-  where: string
-  /** Every pane that shows the session, in tmux order: `pane` is the first. */
-  all: string[]
-}
-let attachedPanes = new Map<string, AttachView>()
-let attachLooking = false
-// A look was asked for while one ran: the data may have changed since its `ps` call, so one more follows.
-let attachAgain = false
-// The attach commands that matched more than one session, by terminal and ID: each is said once.
-const attachAmbiguous = new Set<string>()
-// An interpreter that may run the `claude` program, as a stand-in for it: any folder, any version.
-const INTERPRETER = /^(node|python|sh|bash)[\d.]*$/i
+// What waits for the next read of the data, told whether it was read: the check before an
+// attached view is closed.
+let afterLoad: ((read: boolean) => void)[] = []
 // The host whose title line is held at the top of the tree while its rows scroll, as an index of
 // the shown rows, or -1.
 let stickyHost = -1
@@ -819,24 +822,9 @@ function statusMark(status: string) {
             : "·"
 }
 
-/** The launcher a session runs on: the one the data names, else its tool, which is all the CLI gives today. */
-/**
- * The launcher a session runs on: the one the data names, else the one found on this host from
- * its parent processes. "" when it is not known: on another host, a process that cannot be read,
- * or while it is being read. Never a guess.
- */
+/** The launcher Sunstack started a session with, as the data names it, or "" when it is not known. */
 function launcherOf(session: Session) {
-  if (session.launcher) {
-    return session.launcher
-  }
-  if (!localSessions.has(session) || !session.pid || launchFailed) {
-    return ""
-  }
-  const found = launchByPid.get(session.pid)
-  if (found === undefined && launchRead) {
-    findLauncher(session.pid, session.tool, session.kind === "background" || session.reach === "background")
-  }
-  return found === undefined || found === "?" ? "" : found
+  return session.launcher ?? ""
 }
 
 /** A launcher as `sunstack launch list` gives it: its tool, its command, the model it runs or takes. */
@@ -850,12 +838,6 @@ let launchDefs: LaunchDef[] = []
 // Each tool's default launcher on this host.
 let launchDefaults: Record<string, string> = {}
 let launchAsked = false
-let launchRead = false
-let launchFailed = false
-// The launcher found for each session process: "" while it is read, "?" when it cannot be.
-const launchByPid = new Map<number, string>()
-// The sessions of this host, the only ones whose processes can be read here.
-const localSessions = new Set<Session>()
 
 /** Reads the launchers of this host, read only: at the start and on a refresh the user asks for. */
 function readLaunchers() {
@@ -866,15 +848,11 @@ function readLaunchers() {
         if (!error) {
           parseLaunchers(stdout)
         }
-        // With no list, a session's launcher cannot be told from the plain CLI: unknown, not built-in.
-        launchFailed = !!error
-        launchRead = true
         rebuild()
         current?.redraw()
       })
     } catch {
-      launchFailed = true
-      launchRead = true
+      // No list: the dialogs offer the built-in launchers only.
     }
   }, 0)
 }
@@ -908,62 +886,6 @@ function parseLaunchers(text: string) {
   }
   launchDefs = defs
   launchDefaults = defaults
-}
-
-/** Whether a process's command runs a launcher's command: its words in a row, programs by their base name. */
-function runsCommand(command: string, wanted: string) {
-  const want = wanted.split(/\s+/).filter((word) => word !== "" && word !== "--")
-  const words = command.split(/\s+/).map((word) => baseName(word))
-  if (want.length === 0) {
-    return false
-  }
-  want[0] = baseName(want[0] ?? "")
-  for (let at = 0; at + want.length <= words.length; at++) {
-    if (want.every((word, index) => words[at + index] === word)) {
-      return true
-    }
-  }
-  return false
-}
-
-/**
- * Walks up a session's parent processes, read only (`ps -o ppid=,command= -p <pid>`), until one
- * runs a launcher of its tool. None means the tool's built-in launcher, except for a background
- * session: Claude Code's own background processes start it, whatever launcher asked for it, so
- * its launcher is not known. A session process that cannot be read is unknown.
- */
-function findLauncher(pid: number, tool: string, background: boolean) {
-  launchByPid.set(pid, "")
-  const done = (name: string) => {
-    launchByPid.set(pid, name)
-    rebuild()
-    current?.redraw()
-  }
-  const step = (at: number, depth: number) => {
-    try {
-      execFile("ps", ["-o", "ppid=,command=", "-p", String(at)], (error, stdout) => {
-        const said = stdout.trim()
-        const space = said.indexOf(" ")
-        if (error || space < 0) {
-          done(depth === 0 || background ? "?" : tool)
-          return
-        }
-        const parent = Number(said.slice(0, space))
-        const command = said.slice(space + 1).trim()
-        const found = launchDefs.find((def) => def.tool === tool && runsCommand(command, def.command))
-        if (found) {
-          done(found.name)
-        } else if (!(parent > 1) || depth >= 12) {
-          done(background ? "?" : tool)
-        } else {
-          step(parent, depth + 1)
-        }
-      })
-    } catch {
-      done("?")
-    }
-  }
-  setTimeout(() => step(pid, 0), 0)
 }
 
 // The colors of the projects: a lime, a mint, a peach, a pale lime and a rose. Each is at least 29
@@ -1179,27 +1101,52 @@ function pinned(node: Node) {
   return node.kind === "folder" && node.current
 }
 
+/** The end of a session's ID (random in both CLIs' IDs), else its pane. */
+function shortId(session: Session) {
+  const id = (session.session_id ?? "").replace(/-/g, "")
+  return id ? id.slice(-6) : (session.pane ?? "")
+}
+
 /** What a pin or a remembered session is matched by: its folder, its role and its name. */
 function pinKey(folder: string, role: string, name: string) {
   return `${folder}|${role}|${name}`
 }
 
-/** A session row's pin key, or "" for any other row. */
-function keyOf(node: Node | undefined) {
-  return node?.session ? pinKey(node.path, nodes.get(node.parent)?.agent?.id ?? "", node.label) : ""
+/** A session row's name without the short ID that tells same-named rows apart. */
+function plainName(node: Node, map: Map<string, Node> = nodes) {
+  return node.session ? taskName(node.session, map.get(node.parent)?.agent?.id ?? "") : node.label
 }
 
-/** The pin of a session row on this host, if it is pinned. */
+/** A session row's pin key, or "" for any other row. */
+function keyOf(node: Node | undefined) {
+  return node?.session ? pinKey(node.path, nodes.get(node.parent)?.agent?.id ?? "", plainName(node)) : ""
+}
+
+// The session IDs of this host's rows, open and closed: a pin whose session is one of them is
+// that row's, whatever the row is called now.
+let localIds = new Set<string>()
+
+/**
+ * The pin of a session row on this host, if it is pinned: the pin with its session ID, else one
+ * with its folder, role and name whose session is in no row.
+ */
 function pinOf(node: Node | undefined) {
+  if (!node?.session || !node.host.local) {
+    return undefined
+  }
+  const pins = order.pins[node.host.id] ?? []
+  const id = node.session.session_id ?? ""
   const key = keyOf(node)
-  return node && key && node.host.local ? (order.pins[node.host.id] ?? []).find((pin) => pinKey(pin.folder, pin.role, pin.name) === key) : undefined
+  return pins.find((pin) => !!id && pin.id === id) ?? pins.find((pin) => pinKey(pin.folder, pin.role, pin.name) === key && !(pin.id && localIds.has(pin.id)))
 }
 
 /**
- * Puts the closed sessions of this host back into its folders, dim, so they keep their rows: one
- * this run saw while tmux still has its pane at a shell, and a pinned one that is not running.
+ * Puts a host's closed sessions into its folders, dim: those its data lists as ended lately, and
+ * this host's pinned ones that are not running. Each is where it would be now (its folder, and
+ * its role if it has one), with the name it had while this run saw it. A pane this run saw it in
+ * is kept while tmux has that pane at a shell: Resume reopens the session there.
  */
-function addClosed(host: Host, folders: Map<string, Folder>, folderAt: (path: string) => Folder) {
+function addClosed(host: Host, data: Snapshot, folders: Map<string, Folder>, folderAt: (path: string) => Folder) {
   const ids = new Set<string>()
   const keys = new Set<string>()
   for (const folder of folders.values()) {
@@ -1229,32 +1176,96 @@ function addClosed(host: Host, folders: Map<string, Folder>, folderAt: (path: st
       at.roles.push({ id: role, sessions: [closed] })
     }
   }
-  const pins = order.pins[host.id] ?? []
-  for (const one of seen.values()) {
-    const key = pinKey(one.folder, one.role, one.name)
-    if (ids.has(one.session.session_id ?? "") || keys.has(key)) {
+  // What this run saw of a session while it ran, and what the pins kept, by its ID: where it
+  // was, its name, its pane, its launcher.
+  const memory = new Map<string, Seen>()
+  if (host.local) {
+    for (const pin of order.pins[host.id] ?? []) {
+      if (pin.id && !ids.has(pin.id) && !seen.has(`pin:${pin.id}`)) {
+        seen.set(`pin:${pin.id}`, pinSeen(pin))
+      }
+    }
+    for (const one of seen.values()) {
+      if (one.session.session_id) {
+        memory.set(one.session.session_id, one)
+      }
+    }
+  }
+  const paneOf = (one: Seen | undefined) => {
+    if (!one) {
+      return ""
+    }
+    checkShell(one)
+    return one.shell === "gone" ? "" : (one.session.pane ?? "")
+  }
+  for (const ended of data.closed ?? []) {
+    const id = ended.session_id ?? ""
+    if (!id) {
       continue
     }
-    // It has just left the data: its pane is asked about, and it keeps its row meanwhile.
-    checkShell(one)
-    const kept = one.shell === "checking" || one.shell === "open" || pins.some((pin) => pinKey(pin.folder, pin.role, pin.name) === key)
-    if (kept) {
-      add(one.folder, one.role, one.shell === "gone" ? { ...one.session, pane: "" } : one.session)
-      keys.add(key)
+    if (ids.has(id)) {
+      // Under its agent as not seen (its claim stands): the data says it ended, so it is closed,
+      // with Resume, in its pane while that is at a shell.
+      for (const folder of folders.values()) {
+        for (const agent of folder.roles) {
+          for (const one of agent.sessions ?? []) {
+            if (one.session_id === id && one.status === "not seen") {
+              one.status = CLOSED
+              one.ended_at = ended.ended_at
+              one.pane = paneOf(memory.get(id))
+              one.launcher = one.launcher || memory.get(id)?.session.launcher
+            }
+          }
+        }
+      }
+      continue
     }
+    // Each closed session is a row of its own, by its ID, whatever it is called. Where this run
+    // saw it, or else what the data recorded: its name, the pane it ran in, its launcher.
+    let one = memory.get(id)
+    if (!one && host.local && ended.pane) {
+      one = seen.get(`closed:${id}`)
+      if (!one) {
+        one = { folder: ended.cwd || "(no folder)", role: ended.agent ?? "", name: taskName(ended, ended.agent ?? ""), session: ended, shell: "" }
+        seen.set(`closed:${id}`, one)
+      }
+    }
+    const folder = one?.folder ?? (ended.cwd || "(no folder)")
+    const role = one?.role ?? ended.agent ?? ""
+    const name = one?.name ?? taskName(ended, role)
+    ids.add(id)
+    keys.add(pinKey(folderAt(folder).path, role, name))
+    // Another host's pane is not one this host's tmux can check: its row has none.
+    const pane = host.local ? paneOf(one) : ""
+    add(folder, role, { ...ended, name: role ? "" : name, label: role ? `${role}_${name}` : ended.label, pane, where: pane ? one?.session.where : "", launcher: ended.launcher || one?.session.launcher })
   }
-  // A pin this run has not seen: from what the order file kept. Its pane is checked like the others.
-  for (const pin of pins) {
+  if (!host.local) {
+    return
+  }
+  // A pin that is not running and not in the list: from what the order file kept. Its pane is
+  // checked like the others.
+  for (const pin of order.pins[host.id] ?? []) {
     const key = pinKey(pin.folder, pin.role, pin.name)
-    if (!keys.has(key) && !ids.has(pin.id) && !seen.has(`pin:${key}`)) {
-      const session: Session = { tool: pin.tool, launcher: pin.launcher || undefined, status: CLOSED, session_id: pin.id, pane: pin.pane, label: pin.role ? `${pin.role}_${pin.name}` : "", name: pin.role ? "" : pin.name }
-      const one: Seen = { folder: pin.folder, role: pin.role, name: pin.name, session, shell: "" }
-      seen.set(`pin:${key}`, one)
+    if (pin.id ? !ids.has(pin.id) : !keys.has(key)) {
+      let one = seen.get(`pin:${pin.id || key}`)
+      if (!one) {
+        one = pinSeen(pin)
+        seen.set(`pin:${pin.id || key}`, one)
+      }
+      if (pin.id) {
+        ids.add(pin.id)
+      }
       checkShell(one)
-      add(pin.folder, pin.role, one.shell === "gone" ? { ...session, pane: "" } : session)
+      add(pin.folder, pin.role, one.shell === "gone" ? { ...one.session, pane: "" } : one.session)
       keys.add(key)
     }
   }
+}
+
+/** What a pin kept of its session, as this run's memory of it. */
+function pinSeen(pin: Pin): Seen {
+  const session: Session = { tool: pin.tool, launcher: pin.launcher || undefined, status: CLOSED, session_id: pin.id, pane: pin.pane, label: pin.role ? `${pin.role}_${pin.name}` : "", name: pin.role ? "" : pin.name }
+  return { folder: pin.folder, role: pin.role, name: pin.name, session, shell: "" }
 }
 
 /**
@@ -1303,18 +1314,32 @@ function askShell(one: Seen) {
 /** Remembers this host's running sessions, notices the ones that left, and keeps the pins' IDs current. */
 function remember(map: Map<string, Node>) {
   const running = new Set<string>()
+  const runningIds = new Set<string>()
   let changed = false
+  localIds = new Set<string>()
+  for (const node of map.values()) {
+    if (node.session?.session_id && node.host.local) {
+      localIds.add(node.session.session_id)
+    }
+  }
   for (const node of map.values()) {
     const session = node.session
     if (!session || !node.host.local || session.status === CLOSED) {
       continue
     }
     const role = map.get(node.parent)?.agent?.id ?? ""
-    const key = pinKey(node.path, role, node.label)
+    const name = plainName(node, map)
+    const key = pinKey(node.path, role, name)
+    const id = session.session_id ?? ""
     running.add(key)
-    seen.set(node.value, { folder: node.path, role, name: node.label, session, shell: "" })
+    runningIds.add(id)
+    seen.set(node.value, { folder: node.path, role, name, session, shell: "" })
     for (const pin of order.pins[node.host.id] ?? []) {
-      if (pinKey(pin.folder, pin.role, pin.name) === key && (pin.id !== (session.session_id ?? "") || pin.pane !== (session.pane ?? "") || pin.tool !== session.tool)) {
+      // A pin is its session's: it follows another with the same name only when its own is in
+      // no row, open or closed.
+      const mine = pin.id ? pin.id === id : false
+      const follows = !mine && pinKey(pin.folder, pin.role, pin.name) === key && !(pin.id && localIds.has(pin.id))
+      if ((mine || follows) && (pin.id !== id || pin.pane !== (session.pane ?? "") || pin.tool !== session.tool)) {
         pin.id = session.session_id ?? ""
         pin.pane = session.pane ?? ""
         pin.tool = session.tool
@@ -1324,13 +1349,15 @@ function remember(map: Map<string, Node>) {
     }
   }
   for (const [value, one] of seen) {
-    if (running.has(pinKey(one.folder, one.role, one.name))) {
-      if (value.startsWith("pin:")) {
+    const id = one.session.session_id ?? ""
+    if (id ? runningIds.has(id) : running.has(pinKey(one.folder, one.role, one.name))) {
+      if (value.startsWith("pin:") || value.startsWith("closed:")) {
         seen.delete(value)
       }
       continue
     }
-    if (one.shell === "gone" && !isPinnedKey(pinKey(one.folder, one.role, one.name))) {
+    // A closed session the data recorded keeps its answer: asked again, tmux would say the same.
+    if (one.shell === "gone" && !value.startsWith("closed:") && !isPinnedSeen(one)) {
       seen.delete(value)
     }
   }
@@ -1339,10 +1366,12 @@ function remember(map: Map<string, Node>) {
   }
 }
 
-/** Whether a folder, role and name are pinned on this host. */
-function isPinnedKey(key: string) {
+/** Whether a remembered session is pinned on this host: by its ID, or its folder, role and name. */
+function isPinnedSeen(one: Seen) {
   const host = local ? local.host.id || local.host.name : ""
-  return (order.pins[host] ?? []).some((pin) => pinKey(pin.folder, pin.role, pin.name) === key)
+  const id = one.session.session_id ?? ""
+  const key = pinKey(one.folder, one.role, one.name)
+  return (order.pins[host] ?? []).some((pin) => (!!id && pin.id === id) || pinKey(pin.folder, pin.role, pin.name) === key)
 }
 
 // What "Pinned" says while nothing is pinned.
@@ -1364,7 +1393,7 @@ function togglePin(node: Node | undefined) {
     say(`unpinned ${node.label}`)
   } else {
     const session = node.session
-    list.push({ folder: node.path, role: nodes.get(node.parent)?.agent?.id ?? "", name: node.label, id: session.session_id ?? "", pane: session.pane ?? "", tool: session.tool, launcher: session.launcher ?? "" })
+    list.push({ folder: node.path, role: nodes.get(node.parent)?.agent?.id ?? "", name: plainName(node), id: session.session_id ?? "", pane: session.pane ?? "", tool: session.tool, launcher: session.launcher ?? "" })
     order.pins[node.host.id] = list
     say(`pinned ${node.label}`)
   }
@@ -1377,9 +1406,8 @@ function pinRows() {
   const rows: (Node | null)[] = []
   const host = local ? local.host.id || local.host.name : ""
   for (const pin of order.pins[host] ?? []) {
-    const key = pinKey(pin.folder, pin.role, pin.name)
     for (const node of nodes.values()) {
-      if (node.session && node.host.local && keyOf(node) === key && rows.indexOf(node) < 0 && (!filter || matches(node))) {
+      if (node.session && node.host.local && pinOf(node) === pin && rows.indexOf(node) < 0 && (!filter || matches(node))) {
         rows.push(node)
         break
       }
@@ -1425,9 +1453,7 @@ function buildHost(host: Host, data: Snapshot, made: TreeItem[], map: Map<string
       folderAt(innermost(anchors, cwd) || cwd).free.push(session)
     }
   }
-  if (host.local) {
-    addClosed(host, folders, folderAt)
-  }
+  addClosed(host, data, folders, (cwd) => folderAt(innermost(anchors, cwd) || cwd))
   const listed = order.folders[host.id] ?? []
   // The order of a host's folders: the current one first, then the order the user dragged them
   // into. Folders the user has not placed follow, those that need a look (blocked or waiting)
@@ -1489,7 +1515,9 @@ function buildHost(host: Host, data: Snapshot, made: TreeItem[], map: Map<string
       named.sort((left, right) => compare(left.name.toLowerCase(), right.name.toLowerCase()))
       const rows: TreeItem[] = []
       const values: string[] = []
-      for (const { session, index, name } of named) {
+      for (const { session, index, name: plain } of named) {
+        // Rows with the same name here end in their session's short ID, so each can be told apart.
+        const name = named.filter((other) => other.name === plain).length > 1 ? `${plain} ·${shortId(session)}` : plain
         const value = `${parent}|session:${session.session_id || index}`
         rows.push({ value, label: name })
         values.push(value)
@@ -1718,16 +1746,10 @@ function rebuild() {
   if (!launchAsked) {
     readLaunchers()
   }
-  localSessions.clear()
-  for (const node of map.values()) {
-    if (node.session && node.host.local) {
-      localSessions.add(node.session)
-    }
-  }
   remember(map)
   if (resumeKey) {
     for (const node of map.values()) {
-      if (keyOf(node) === resumeKey && node.session?.status !== CLOSED) {
+      if (node.session?.session_id === resumeKey && node.session?.status !== CLOSED) {
         resumeKey = ""
         locate(node)
         break
@@ -1832,7 +1854,6 @@ function apply(raw: string) {
       throw new Error("not the output of sunstack org --json")
     }
     local = next
-    // The attached views found last time stay until the look below says otherwise.
     attachKnown()
     // A closed session is asked about again with each load of the data: its pane may run
     // something else now, be gone, or (for a pin read from the order file) be back.
@@ -1852,7 +1873,6 @@ function apply(raw: string) {
     }
     rebuild()
     failure = ""
-    findAttached(null)
   } catch (error) {
     failure = `bad data: ${error instanceof Error ? error.message : String(error)}`
   }
@@ -1873,153 +1893,37 @@ function sessionsOf(org: Org | null) {
   return list
 }
 
-/** Gives each background session of this host the pane that shows it through `claude attach`, as last found. */
+/**
+ * Gives each background session of this host the first pane where the data says `claude attach`
+ * shows it: its picture and live typing use that pane.
+ */
 function attachKnown() {
   for (const session of sessionsOf(local)) {
-    if (session.attached) {
-      session.pane = ""
-      session.where = ""
-      session.attached = false
-      session.views = undefined
-    }
-    const found = session.reach === "background" && !session.pane ? attachedPanes.get(session.session_id ?? "") : undefined
-    if (found) {
-      session.pane = found.pane
-      session.where = found.where
-      session.attached = true
-      session.views = found.all
+    const views = session.reach === "background" && !session.pane ? (session.attached ?? []) : []
+    const first = views[0]
+    if (first) {
+      session.pane = first.pane
+      session.where = first.where
+      session.viewed = true
+      session.views = views.map((view) => view.pane)
     }
   }
 }
 
-// What waits for the look that is running: the check before a view is closed.
-let attachThen: (() => void)[] = []
-
-/**
- * The ID a process's command attaches to, or "": the command is `claude attach <id>` and nothing
- * else, where `claude` is a program of that name in any folder, which one interpreter word may run
- * (a stand-in). A command that only has those words in it (an editor, a grep, an echo) is none.
- */
-function attachId(command: string) {
-  const words = command.trim().split(/\s+/)
-  const at = words.length === 4 && INTERPRETER.test(baseName(words[0] ?? "")) ? 1 : 0
-  if (words.length !== at + 3 || baseName(words[at] ?? "") !== "claude" || words[at + 1] !== "attach") {
-    return ""
-  }
-  return words[at + 2] ?? ""
-}
-
-/**
- * Finds the panes that show a background session of this host: a process running
- * `claude attach <id>` in the foreground of a tmux pane's terminal, where the ID is the session's
- * job ID (its first 8 characters) or more of it, and names no other background session. One `ps`
- * and one `tmux` call, and none when no background session needs a pane.
- */
-function findAttached(then: (() => void) | null) {
-  if (then) {
-    attachThen.push(then)
-  }
-  if (attachLooking) {
-    attachAgain = true
-    return
-  }
-  const done = (found: Map<string, AttachView>) => {
-    attachLooking = false
-    if (attachAgain) {
-      // What waits runs after the look that follows, which sees the latest data.
-      attachAgain = false
-      findAttached(null)
-      return
-    }
-    const changed = attachSaid(found) !== attachSaid(attachedPanes)
-    attachedPanes = found
-    if (changed) {
-      attachKnown()
-      rebuild()
-      current?.redraw()
-    }
-    const waiting = attachThen
-    attachThen = []
-    for (const one of waiting) {
-      one()
+/** The panes the data says show a background session of this host, by its session ID. */
+function viewsOf(id: string) {
+  for (const session of sessionsOf(local)) {
+    if (session.session_id === id) {
+      return (session.attached ?? []).map((view) => view.pane)
     }
   }
-  const wanted = sessionsOf(local).filter((session) => session.reach === "background" && (!session.pane || !!session.attached) && !!session.session_id)
-  if (wanted.length === 0) {
-    done(new Map<string, AttachView>())
-    return
-  }
-  attachLooking = true
-  execFile("ps", ["-ax", "-o", "tty=,pid=,pgid=,tpgid=,stat=,command="], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
-    // The terminal of each `claude attach` in its terminal's foreground, and the ID it names. One
-    // that was stopped, or that a shell left behind while it runs something else, is not.
-    const ids = new Map<string, string>()
-    for (const line of error ? [] : stdout.split("\n")) {
-      const parts = /^(\S+)\s+(\d+)\s+(\d+)\s+(-?\d+)\s+(\S+)\s+(.*)$/.exec(line.trim())
-      if (!parts) {
-        continue
-      }
-      const tty = parts[1] ?? ""
-      const front = (parts[5] ?? "").includes("+") || (Number(parts[4]) > 0 && parts[3] === parts[4])
-      const id = attachId(parts[6] ?? "")
-      if (id && front && tty !== "??" && tty !== "?") {
-        ids.set(tty, id)
-      }
-    }
-    if (ids.size === 0) {
-      done(new Map<string, AttachView>())
-      return
-    }
-    execFile("tmux", ["list-panes", "-a", "-F", "#{pane_id} #{pane_tty} #{session_name}:#{window_index}.#{pane_index}"], (failed, out) => {
-      const found = new Map<string, AttachView>()
-      for (const line of failed ? [] : out.split("\n")) {
-        const parts = line.trim().split(" ")
-        const pane = parts[0] ?? ""
-        const tty = (parts[1] ?? "").replace(/^\/dev\//, "")
-        const id = ids.get(tty) ?? ""
-        // A short ID would match more than one session: a job ID has 8 characters.
-        if (!pane.startsWith("%") || id.length < 8) {
-          continue
-        }
-        const matched = wanted.filter((session) => (session.session_id ?? "").startsWith(id))
-        if (matched.length > 1) {
-          // The ID names two sessions: the view is neither's, and the message line says so once.
-          const key = `${tty} ${id}`
-          if (!attachAmbiguous.has(key)) {
-            attachAmbiguous.add(key)
-            say(`pane ${pane} runs claude attach ${id}, which matches ${matched.length} sessions (${matched.map((one) => one.name || one.label || one.session_id).join(", ")}): it is shown for ${matched.length === 2 ? "neither" : "none of them"}`)
-          }
-          continue
-        }
-        const sid = matched[0]?.session_id ?? ""
-        const had = found.get(sid)
-        if (!sid) {
-          continue
-        } else if (had) {
-          had.all.push(pane)
-        } else {
-          found.set(sid, { pane, where: parts.slice(2).join(" "), all: [pane] })
-        }
-      }
-      done(found)
-    })
-  })
-}
-
-/** The attached views as one text, to tell whether a look changed them. */
-function attachSaid(found: Map<string, AttachView>) {
-  let said = ""
-  for (const id of found.keys()) {
-    const one = found.get(id)
-    said += `${id} ${one?.pane ?? ""} ${one?.where ?? ""} ${one?.all.join(",") ?? ""};`
-  }
-  return said
+  return []
 }
 
 /** Whether a background session of this host can be opened in a pane with `claude attach`. */
 function canAttach(node: Node | undefined) {
   const session = node?.session
-  return !!node && !!session && node.host.local && !session.pane && session.reach === "background" && session.tool === "claude" && session.status !== CLOSED && !!session.session_id
+  return !!node && !!session && node.host.local && !session.pane && session.reach === "background" && session.tool === "claude" && session.status !== CLOSED && !!session.job
 }
 
 function firstLine(value: string) {
@@ -2089,6 +1993,11 @@ function load() {
     } else {
       apply(raw)
     }
+    const waiting = afterLoad
+    afterLoad = []
+    for (const one of waiting) {
+      one(!error && !failure)
+    }
     current?.redraw()
   }
   if (file) {
@@ -2122,7 +2031,17 @@ function loadOrder() {
   }
 }
 
+// One save at a time: two writes of the file at once could leave the end of the longer one
+// behind the shorter. A save asked for meanwhile runs after it, with what is current then.
+let saving = false
+let saveAgain = false
+
 function saveOrder() {
+  if (saving) {
+    saveAgain = true
+    return
+  }
+  saving = true
   const saved: SavedOrder = { folders: order.folders, roles: order.roles }
   if (Object.keys(order.pins).length > 0) {
     saved.pins = order.pins
@@ -2134,13 +2053,19 @@ function saveOrder() {
     saved.panel = order.panel
   }
   // The state folder may not be there yet on a new host.
+  const done = (error: Error | null) => {
+    if (error) {
+      say(`order not saved: ${firstLine(error.message)}`)
+      current?.redraw()
+    }
+    saving = false
+    if (saveAgain) {
+      saveAgain = false
+      saveOrder()
+    }
+  }
   mkdir(dirname(orderPath), { recursive: true }, () => {
-    writeFile(orderPath, `${JSON.stringify(saved, null, 2)}\n`, (error) => {
-      if (error) {
-        say(`order not saved: ${firstLine(error.message)}`)
-        current?.redraw()
-      }
-    })
+    writeFile(orderPath, `${JSON.stringify(saved, null, 2)}\n`, done)
   })
 }
 
@@ -2238,7 +2163,7 @@ function menuItems(node: Node): MenuItem[] {
       ? [{ action: "attach", label: "Attach in a pane…", enabled: !!currentPane, danger: false, why: currentPane ? "" : "the dashboard's own tmux pane is not known, so there is no pane to open it beside" }]
       : []
     // Closing the pane of an attached view ends only the view: the background session runs on.
-    const close: MenuItem = session.attached
+    const close: MenuItem = session.viewed
       ? { action: "detach", label: "Close attached view…", enabled: here, danger: true }
       : {
           action: "kill",
@@ -2906,13 +2831,21 @@ function doc(key: string) {
     if (gone) {
       done("failed", gone)
     } else if (key.startsWith("tasks:")) {
-      // Read only. The CLI prints its tasks as text: it has no JSON for them.
+      // Read only: the team's open tasks and the messages sent to other hosts, as JSON.
       execFile(
         "sunstack",
-        ["tasks"],
+        ["tasks", "--json"],
         { cwd: key.slice(6), maxBuffer: BUFFER },
         (error, stdout, stderr) => {
-          done(error ? "failed" : "ready", error ? firstLine(stderr) || firstLine(error.message) : stdout)
+          if (error) {
+            done("failed", firstLine(stderr) || firstLine(error.message))
+            return
+          }
+          try {
+            done("ready", tasksText(JSON.parse(stdout) as TaskList))
+          } catch {
+            done("failed", "not the output of sunstack tasks --json")
+          }
         },
       )
     } else {
@@ -2923,6 +2856,40 @@ function doc(key: string) {
     }
   }
   return found
+}
+
+/** `sunstack tasks --json`: the open tasks and questions, and what was sent to other hosts. */
+interface TaskList {
+  tasks?: { id: string; type: string; from: string; to: string; state: string; since: string; goal?: string; follows?: string; replies?: { id: string; status: string }[] | null }[] | null
+  sent?: { id: string; type: string; host: string; to: string; status: string; reason?: string }[] | null
+}
+
+/** The rows as lines: each task with its goal and replies, then what was sent to other hosts. */
+function tasksText(list: TaskList) {
+  const lines: string[] = []
+  for (const task of list.tasks ?? []) {
+    lines.push(`${task.id}  ${task.type === "question" ? "question  " : ""}${task.from} -> ${task.to}  ${task.state}  since ${task.since}`)
+    if (task.goal) {
+      lines.push(`    ${task.goal}`)
+    }
+    if (task.follows) {
+      lines.push(`    follows ${task.follows}`)
+    }
+    for (const reply of task.replies ?? []) {
+      lines.push(`    reply ${reply.id}: ${reply.status}`)
+    }
+  }
+  if (lines.length === 0) {
+    lines.push("no open tasks")
+  }
+  const sent = list.sent ?? []
+  if (sent.length > 0) {
+    lines.push("", "Sent to other hosts")
+    for (const one of sent) {
+      lines.push(`  ${one.id}  ${one.type} -> ${one.host}:${one.to}  ${one.status}${one.reason ? ` (${one.reason})` : ""}`)
+    }
+  }
+  return `${lines.join("\n")}\n`
 }
 
 /** A role's board, or the team's for a folder. */
@@ -3500,11 +3467,15 @@ function openAsk(kind: string, node: Node) {
   pressedOn = ""
   if (kind === "resume" && node.session) {
     // `sunstack reopen` starts the session again from its ID. In its own pane while that is at a
-    // shell (`--pane`, which the CLI does not have yet), else in a new pane beside this one.
+    // shell (`--pane`: the CLI checks it again), else in a new pane beside this one.
     const session = node.session
     const id = session.session_id ?? ""
     const inPane = livePane(node) !== ""
     const args = inPane ? ["reopen", id, "--pane", session.pane ?? ""] : ["reopen", id, "--place", "here"]
+    // The launcher it ran on, when known: it comes back on the same account or mode.
+    if (session.launcher) {
+      args.push("--launcher", session.launcher)
+    }
     const cwd = node.path
     field(lines, width, "session", node.label)
     field(lines, width, "project", projectOf(node))
@@ -3517,7 +3488,7 @@ function openAsk(kind: string, node: Node) {
     } else {
       field(lines, width, "on confirm", `sunstack ${args.join(" ")}`, accent)
       note(lines, "")
-      note(lines, "It starts the session again, on the launcher Sunstack picks for it.", quiet)
+      note(lines, session.launcher ? `It starts the session again, on launcher ${session.launcher}, the one it ran on.` : "It starts the session again, on the launcher Sunstack picks for it.", quiet)
       steps.push({ args, cwd })
     }
     ask = {
@@ -3533,13 +3504,12 @@ function openAsk(kind: string, node: Node) {
       bad: 0,
       skipped: [],
     }
-    resumeWanted = keyOf(node)
+    resumeWanted = node.session?.session_id ?? ""
   } else if (kind === "attach" && node.session) {
-    // A view of a running background session, in a new pane beside the dashboard's own. The
-    // data gives no job ID: it is the first 8 characters of the session ID.
+    // A view of a running background session by its job ID, in a new pane beside the dashboard's own.
     const session = node.session
     const cwd = session.cwd || node.path
-    const args = ["split-window", "-h", "-t", currentPane, "-c", cwd, `claude attach ${(session.session_id ?? "").slice(0, 8)}`]
+    const args = ["split-window", "-h", "-t", currentPane, "-c", cwd, `claude attach ${session.job ?? ""}`]
     field(lines, width, "session", node.label)
     field(lines, width, "project", projectOf(node))
     field(lines, width, "folder", shortPath(cwd))
@@ -3655,7 +3625,7 @@ function openAsk(kind: string, node: Node) {
         style: { fg: plain },
         flat: false,
       }
-      if (idle && name && !session.attached) {
+      if (idle && name && !session.viewed) {
         if (steps.length === 0) {
           note(lines, "Kills: idle and not seen", bright)
         }
@@ -3795,12 +3765,18 @@ function runAsk(mine: Ask, index: number) {
     return
   }
   if (mine.kind === "detach" && !step.checked) {
-    // The pane may show something else by now: it closes only while it is still this view.
-    findAttached(() => {
+    // The pane may show something else by now: the data is read again, and the pane closes only
+    // while it still says the pane is this view.
+    afterLoad.push((read) => {
       if (ask !== mine) {
         return
       }
-      if ((attachedPanes.get(step.id ?? "")?.all ?? []).includes(step.args[2] ?? "")) {
+      if (!read) {
+        note(mine.lines, `skipped: the data could not be read again, so pane ${step.args[2] ?? ""} was not closed`, waiting)
+        mine.skipped.push(step.args[2] ?? "")
+        mine.offset = 1_000_000
+        runAsk(mine, index + 1)
+      } else if (viewsOf(step.id ?? "").includes(step.args[2] ?? "")) {
         step.checked = true
         runAsk(mine, index)
       } else {
@@ -3811,6 +3787,9 @@ function runAsk(mine: Ask, index: number) {
       }
       current?.redraw()
     })
+    if (!loading) {
+      load()
+    }
     return
   }
   const program = step.program ?? "sunstack"
@@ -3844,16 +3823,11 @@ function runAsk(mine: Ask, index: number) {
         // Its output is printed above: the line says only how it ended.
         note(mine.lines, mine.kind === "resume" ? `sunstack reopen failed (exit ${run.exitCode ?? "?"})` : `exit ${run.exitCode ?? "?"}: ${firstLine(error.message)}`, danger)
         if (mine.kind === "resume") {
-          // What the CLI said goes to the message line too. Resuming in its own pane needs
-          // `reopen --pane`, which today's CLI does not have.
+          // What the CLI said goes to the message line too.
           // The CLI's own words when it printed any, else its exit code.
           // With no exit code it did not start at all: node's reason is the one there is.
           const said = firstLine(stderr) || firstLine(stdout) || (run.exitCode === null ? firstLine(error.message) : `sunstack reopen failed (exit ${run.exitCode})`)
           say(said.startsWith("sunstack") ? said : `sunstack: ${said}`)
-          // Today's CLI answers --pane with a usage error (exit 2, "unknown option: --pane").
-          if (step.args.indexOf("--pane") >= 0 && run.exitCode === 2 && printed.indexOf("unknown option: --pane") >= 0) {
-            note(mine.lines, "This needs a newer Sunstack: its reopen has no --pane yet.", waiting)
-          }
         }
       } else {
         if (mine.kind === "resume") {
@@ -3893,6 +3867,9 @@ function closeAsk() {
 /** The dialog's own keys, before its buttons: the arrows move between them and scroll. */
 function askKeys(key: Key) {
   const mine = ask
+  if (popupKey(key)) {
+    return true
+  }
   if (matchesShortcut(key, "ctrl+q")) {
     quit()
     return true
@@ -4906,9 +4883,11 @@ function treeKeys(key: Key) {
   } else if (key.name === "enter" && key.alone) {
     act("menu")
   } else if (key.name === "escape") {
-    // Escape clears the filter, from the list too.
+    // Escape clears the filter, from the list too. With nothing to clear, it closes a popup.
     if (filter) {
       setFilter("")
+    } else if (popup) {
+      quit()
     }
     say("")
   } else if (key.name === "home" || key.name === "end") {
@@ -4982,10 +4961,43 @@ function globalKeys(key: Key, frame: Frame) {
   return true
 }
 
+/** Reads the tmux prefix keys for a popup: `C-b` is ctrl and b. Others (C-Space, none) do not close it. */
+function readPrefix() {
+  execFile("tmux", ["show-options", "-g", "prefix"], (error, stdout) => {
+    execFile("tmux", ["show-options", "-g", "prefix2"], (failed, more) => {
+      const keys: string[] = []
+      for (const line of `${error ? "" : stdout}\n${failed ? "" : more}`.split("\n")) {
+        const found = /^prefix2? C-([a-z])$/.exec(line.trim())
+        if (found) {
+          keys.push(found[1] ?? "")
+        }
+      }
+      // No answer from tmux: its default, C-b.
+      prefixKeys = error ? ["b"] : keys
+    })
+  })
+}
+
+/** In a popup: the prefix, then F, closes it. The prefix alone is taken; any other key after it is as it is. */
+function popupKey(key: Key) {
+  if (!popup || key.mouse) {
+    return false
+  }
+  if (prefixArmed && key.name === "char" && key.text === "F" && !key.ctrl && !key.alt) {
+    quit()
+    return true
+  }
+  prefixArmed = key.name === "char" && key.ctrl && !key.alt && prefixKeys.includes(key.text.toLowerCase())
+  return prefixArmed
+}
+
 /** One key or mouse report, from the part that has the focus (`where`) or from the app. */
 function handle(where: string, key: Key, frame: Frame) {
   if (key.mouse) {
     return mouse(key, frame)
+  }
+  if (popupKey(key)) {
+    return true
   }
   if (live) {
     if (where === "view") {
@@ -5588,9 +5600,8 @@ function launcherLines(lines: Line[], width: number, node: Node, session: Sessio
   })
   const name = launcherOf(session)
   if (!name) {
-    const reading = node.host.local && !!session.pid && launchByPid.get(session.pid) === ""
-    field(lines, width, "name", reading ? "reading…" : "not known", quiet)
-    if (!reading && (session.kind === "background" || session.reach === "background")) {
+    field(lines, width, "name", "not known", quiet)
+    if (session.kind === "background" || session.reach === "background") {
       field(lines, width, "", "started by Claude Code in the background", quiet)
     }
     field(lines, width, "tool", session.tool)
@@ -5634,7 +5645,7 @@ function detailLines(node: Node, width: number) {
     field(lines, width, "host", here ? `${node.host.name} (this host)` : node.host.name)
     field(lines, width, "folder", shortPath(session.cwd || node.path))
     const pane = session.pane ? ` (${session.pane})` : ""
-    field(lines, width, "tmux", session.attached ? `pane ${session.pane ?? ""} (attached view of a background session)` : `${session.where || "no pane"}${pane}`)
+    field(lines, width, "tmux", session.viewed ? `pane ${session.pane ?? ""} (attached view of a background session)` : `${session.where || "no pane"}${pane}`)
     if ((session.views ?? []).length > 1) {
       field(lines, width, "views", `${(session.views ?? []).length} attached views: ${(session.views ?? []).join(", ")}`)
     }
@@ -6267,11 +6278,11 @@ function drawInfo(frame: Frame, rect: Rect, node: Node) {
   const parent = nodes.get(node.parent)
   const active = session.activity?.last_active ?? ""
   // A pane that shows a background session through `claude attach` says so, in short.
-  const where = `${session.where || "no pane"}${session.pane ? ` (${session.pane}${session.attached ? ", attached view" : ""})` : ""}`
+  const where = `${session.where || "no pane"}${session.pane ? ` (${session.pane}${session.viewed ? ", attached view" : ""})` : ""}`
   const pairs: [string, string, Color][] = [
     ["status", pill(session.status).text, statusColor(session.status)],
     ["role", parent?.agent ? parent.agent.id : "free", plain],
-    ["launch", launcherOf(session) || (node.host.local && session.pid && launchByPid.get(session.pid) !== "?" ? "reading…" : "not known"), plain],
+    ["launch", launcherOf(session) || "not known", plain],
     ["tmux", where, plain],
     ["folder", shortPath(session.cwd || node.path), plain],
     ["active", active ? ago(active, node.host.at) : "not known", plain],
@@ -6396,11 +6407,51 @@ function readChat(chat: Chat) {
   }
 }
 
+// A Codex session's conversation, from `sunstack peek <id> --chat --json`, by session ID: read
+// again with each read of the data, not on the tiles' timer, since each read starts a process.
+const peeks = new Map<string, { round: number; busy: boolean; turns: Turn[] }>()
+
+/** A Codex session's recent turns as the CLI reads them from its rollout, or none yet. */
+function peekTurns(node: Node) {
+  const id = node.session?.session_id ?? ""
+  if (node.session?.tool !== "codex" || !node.host.local || !id || file) {
+    return []
+  }
+  let entry = peeks.get(id)
+  if (!entry) {
+    entry = { round: -1, busy: false, turns: [] }
+    peeks.set(id, entry)
+  }
+  if (entry.round < round && !entry.busy) {
+    const mine = entry
+    mine.busy = true
+    mine.round = round
+    execFile("sunstack", ["peek", id, "--chat", "--json", "--turns", "20"], { maxBuffer: BUFFER }, (error, stdout) => {
+      mine.busy = false
+      if (!error) {
+        try {
+          const said = JSON.parse(stdout) as { turns?: { role: string; text: string }[] | null }
+          mine.turns = (said.turns ?? []).map((turn) => ({ user: turn.role === "user", text: linkText(turn.text) }))
+        } catch {
+          mine.turns = []
+        }
+      }
+      current?.redraw()
+    })
+  }
+  return entry.turns
+}
+
 /**
  * A session's conversation: the end of its transcript, read the first time it is drawn and then
- * on the tiles' timer. With no transcript, or none with text, its last prompt and its last reply.
+ * on the tiles' timer, or for Codex what `sunstack peek --chat` gives. With neither, its last
+ * prompt and its last reply.
  */
 function turnsFor(node: Node) {
+  const peeked = peekTurns(node)
+  if (peeked.length > 0) {
+    return { turns: peeked, whole: true }
+  }
   const path = transcriptPath(node)
   let chat = chats.get(node.value)
   if (!chat || chat.path !== path) {
@@ -6564,8 +6615,8 @@ function drawTasks(frame: Frame, rect: Rect, node: Node) {
     return
   }
   const found = doc(`tasks:${node.path}`)
-  note(lines, `$ sunstack tasks   (in ${shortPath(node.path)})`, accent)
-  for (const part of wrap("The team's open tasks, as the CLI prints them.", Math.max(8, rect.columns))) {
+  note(lines, `$ sunstack tasks --json   (in ${shortPath(node.path)})`, accent)
+  for (const part of wrap("The team's open tasks and questions, with their replies.", Math.max(8, rect.columns))) {
     note(lines, part, quiet)
   }
   note(lines, "")
@@ -7142,6 +7193,9 @@ function drawFooter(frame: Frame, rect: Rect) {
     list = [hint("", "type", "to filter"), hint("", "↑↓", "move"), hint("", "enter", "keep"), hint("", "esc", "clear")]
   } else {
     list = [hint("", "↑↓", "move")]
+    if (popup && !filter) {
+      list.push(hint("quit", "esc", "close"))
+    }
     if (areaOn !== "all") {
       list.push(hint("locate", "enter", "show in the tree"))
     } else {
@@ -7408,6 +7462,9 @@ function main() {
   }
   // With no terminal there is no screen to draw and no key to quit with. The native build gets
   // no end of input from /dev/null either, so it would run until killed.
+  if (popup) {
+    readPrefix()
+  }
   if (process.stdin.isTTY !== true || process.stdout.isTTY !== true) {
     console.error("sunstack dashboard: it needs a terminal for its input and its output")
     process.exit(1)
@@ -7463,8 +7520,6 @@ function probe() {
     tileGrid: tileBoxes.map((box) => `${box.x},${box.y} ${box.columns}x${box.rows}`).join("; "),
     badgeColors: BADGE_COLORS.map((color) => String(color)),
     projectColors: PROJECT_COLORS.map((color) => String(color)),
-    // Sessions of this host whose launcher is still being read.
-    launchPending: [...localSessions].filter((session) => !session.launcher && !!session.pid && !launchFailed && (!launchRead || (launchByPid.get(session.pid) ?? "") === "")).length,
     statusColors: STATUSES.map((status) => String(statusColor(status))),
     tools: toolSpots.map((spot) => spot.key).join(" "),
     toolRow: toolAt,

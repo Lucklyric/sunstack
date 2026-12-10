@@ -126,6 +126,15 @@ func main() {
 			}
 			os.Exit(1)
 		}
+		// The process list the scan reads for claude attach views: a fixture.
+		if len(args) == 2 && args[0] == "-axo" && args[1] == "tty=,pid=,pgid=,tpgid=,stat=,command=" {
+			b, err := os.ReadFile(os.Getenv("SUNSTACK_TEST_PS_AX"))
+			if err != nil {
+				os.Exit(1)
+			}
+			os.Stdout.Write(b)
+			return
+		}
 		if len(args) == 4 && args[0] == "-o" && args[1] == "tty=" && args[2] == "-p" {
 			var ttys map[string]string
 			json.Unmarshal([]byte(os.Getenv("SUNSTACK_TEST_PROCESS_TTYS")), &ttys)

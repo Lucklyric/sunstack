@@ -23,6 +23,7 @@ type ReopenOptions struct {
 	Window    bool   // a new window instead of a pane beside the caller
 	Place     string // team, here or window; default team for a session in a team (§20.1)
 	Launcher  string // the launcher to resume with; default as spawn picks it
+	Pane      string // an existing pane at its shell to resume in, instead of a new one
 }
 
 // ReopenResult says where the session was reopened.
@@ -111,6 +112,12 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 		}
 	}
 	res := &ReopenResult{Tool: tool, Cwd: cwd, Command: cmd, Launch: launch}
+	if o.Pane != "" {
+		if o.Place != "" || o.Window {
+			return nil, fail(ExitUsage, "usage", "use --pane or --place, not both")
+		}
+		return reopenInPane(o, res, tool, cmd)
+	}
 	place := o.Place
 	switch {
 	case o.Window:
@@ -162,12 +169,54 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	return finishReopen(o, res, tool, cmd, pane)
 }
 
+// reopenInPane resumes the session in o.Pane, an existing pane of this
+// host's tmux at its shell with nothing else running: the pane a session ran
+// in, kept after it ended. Anything else is refused and nothing changes.
+func reopenInPane(o ReopenOptions, res *ReopenResult, tool, cmd string) (*ReopenResult, error) {
+	if !strings.HasPrefix(o.Pane, "%") {
+		return nil, fail(ExitUsage, "usage", "--pane takes a tmux pane ID (%%N)")
+	}
+	if o.Socket == "" {
+		o.Socket, _ = DefaultSocket()
+	}
+	q := exec.Command("tmux", TmuxArgs(o.Socket, "display-message", "-p", "-t", o.Pane, "#{pane_id}\t#{pane_dead}\t#{pane_current_command}\t#{pane_pid}\t#{pane_current_path}\t#{pid}")...)
+	q.Env = withoutTMUX(os.Environ())
+	out, err := q.Output()
+	f := strings.Split(strings.TrimRight(string(out), "\r\n"), "\t")
+	switch {
+	case err != nil || len(f) != 6 || f[0] != o.Pane:
+		return nil, fail(ExitFail, "no_pane", "there is no pane %s on this host's tmux", o.Pane)
+	case f[1] == "1":
+		return nil, fail(ExitFail, "pane_busy", "pane %s is dead (its program ended); close it, or reopen without --pane", o.Pane)
+	case !isShell(f[2]) || !onlyShells(f[3]):
+		return nil, fail(ExitFail, "pane_busy", "pane %s is not at its shell with nothing else running (it runs %s)", o.Pane, f[2])
+	}
+	if _, err := exec.LookPath(res.Launch.Launcher.Program()); err != nil {
+		return nil, fail(ExitFail, "no_cli", "%s is not on PATH (launcher %s)", res.Launch.Launcher.Program(), res.Launch.Name)
+	}
+	if o.Server == "" {
+		o.Server = f[5]
+	}
+	// The shell may be in another folder: the session runs in its own.
+	if realPath(f[4]) != realPath(res.Cwd) {
+		cmd = "cd " + ShellQuote(res.Cwd) + " && " + cmd
+	}
+	// A released mark names an earlier session here; clean must not take
+	// this one for it.
+	quickTmux(o.Socket, "set-option", "-p", "-u", "-t", o.Pane, "@sunstack_released")
+	return finishReopen(o, res, tool, cmd, o.Pane)
+}
+
 // finishReopen resumes the session in its new pane and moves a claim that
 // recorded it there.
 func finishReopen(o ReopenOptions, res *ReopenResult, tool, cmd, pane string) (*ReopenResult, error) {
 	err := exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "-l", cmd)...).Run()
 	if err == nil {
 		err = exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "Enter")...).Run()
+	}
+	if err != nil && o.Pane != "" {
+		// The user's own pane: it stays.
+		return nil, fail(ExitFail, "tmux", "could not start %s in pane %s: %v", tool, pane, err)
 	}
 	if err != nil {
 		exec.Command("tmux", TmuxArgs(o.Socket, "kill-pane", "-t", pane)...).Run()
@@ -205,6 +254,7 @@ func finishReopen(o ReopenOptions, res *ReopenResult, tool, cmd, pane string) (*
 	_, notTeam := FindProject(res.Cwd)
 	res.Prompt = StartPrompt(o.Socket, pane, tool, notTeam == nil, ok)
 	if ok {
+		markLauncher(o.Socket, pane, res.Launch.Name, pid)
 		for _, p := range IndexedProjects() {
 			for _, id := range p.Agents() {
 				unlock, err := p.lock(id)

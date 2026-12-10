@@ -272,6 +272,9 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 		time.Sleep(250 * time.Millisecond)
 		running = paneRunsTool(h.socket, h.pane, o.Tool)
 	}
+	if pid, _, ok := paneToolProc(h.socket, h.pane, o.Tool); running && ok {
+		markLauncher(h.socket, h.pane, launch.Name, pid)
+	}
 	_, notTeam := FindProject(cwd)
 	prompt := StartPrompt(h.socket, h.pane, o.Tool, notTeam == nil, running)
 	if running && o.Tool == "codex" && o.Note == "" {

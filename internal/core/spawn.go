@@ -263,6 +263,7 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	// The claim names the CLI it started, so a later CLI in this pane is
 	// not taken for it (§34.10).
 	if pid, _, ok := paneToolProc(o.Socket, pane, o.Tool); running && ok {
+		markLauncher(o.Socket, pane, launch.Name, pid)
 		if unlock, err := p.lock(id); err == nil {
 			if cs, _ := p.Claims(id); findToken(cs, l.Token) != nil {
 				c := findToken(cs, l.Token)

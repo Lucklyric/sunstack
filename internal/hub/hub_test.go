@@ -15,13 +15,19 @@ func TestSnapshotCarriesNoPrivateText(t *testing.T) {
 	act := core.Activity{Title: "SECRET-TITLE", LastPrompt: "SECRET-PROMPT", LastReply: "SECRET-REPLY", LastActive: "2026-10-07T00:00:00Z"}
 	s := func() *core.HostSession { return &core.HostSession{Tool: "claude", Status: "idle", Activity: act} }
 	o := &core.Org{Schema: 1,
-		Teams: []*core.OrgTeam{{Name: "t", Agents: []*core.OrgAgent{{ID: "builder.alice", Sessions: []*core.HostSession{s()}}}, Free: []*core.HostSession{s()}}},
-		Free:  []*core.FreeGroup{{Group: "g", Sessions: []*core.HostSession{s()}}},
+		Teams:  []*core.OrgTeam{{Name: "t", Agents: []*core.OrgAgent{{ID: "builder.alice", Sessions: []*core.HostSession{s()}}}, Free: []*core.HostSession{s()}}},
+		Free:   []*core.FreeGroup{{Group: "g", Sessions: []*core.HostSession{s()}}},
+		Closed: []*core.HostSession{s()},
 	}
+	// A closed session's name, pane and launcher go as an open one's do.
+	o.Closed[0].Name, o.Closed[0].Pane, o.Closed[0].Launcher = "pear", "%7", "acct2"
 	stripActivity(o)
 	b, _ := json.Marshal(o)
 	if strings.Contains(string(b), "SECRET") {
 		t.Fatalf("private text reaches the wire: %s", b)
+	}
+	if c := o.Closed[0]; c.Name != "pear" || c.Pane != "%7" || c.Launcher != "acct2" {
+		t.Errorf("the closed session's name, pane or launcher was dropped: %+v", c)
 	}
 	if !strings.Contains(string(b), act.LastActive) {
 		t.Error("the last active time was dropped")
