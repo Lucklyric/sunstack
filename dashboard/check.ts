@@ -166,10 +166,8 @@ list-panes)
   ;;
 *)
   echo "$*" >> "$dir/tmux.log"
-  # With a \`hold-split\` file a split ends only once the file is gone: a step still running.
-  if [ "$1" = split-window ]; then
-    while [ -e "$dir/hold-split" ]; do sleep 0.02; done
-  fi
+  # With a \`hold-<command>\` file the command ends only once the file is gone: a step still running.
+  while [ -e "$dir/hold-$1" ]; do sleep 0.02; done
   ;;
 esac
 `
@@ -1632,6 +1630,17 @@ if (lookRun) {
     redraw()
     app.settle()
   }
+  /**
+   * Closes a dialog whose commands ran: Escape is taken only after its Done, and the data it reads
+   * again then must be in before the next data is put in, or it would replace it.
+   */
+  const closeDone = async (what: string) => {
+    await until(() => app.find("  Done  ") !== null, `${what}: Done`)
+    await until(() => !P().loading, `${what}: the data read again`)
+    app.press("escape")
+    app.settle()
+    must(app.find("  Done  ") === null, `${what}: after its Done and the data read again, Escape closes the dialog`)
+  }
   use17(withAudit("ttys035"))
   choose("nightly-audit")
   app.settle()
@@ -1943,7 +1952,7 @@ if (lookRun) {
   const yes0 = confirmOn("Attach")
   // The split is held running past the Escape, as a slow machine runs it: while a dialog's
   // commands run, Escape leaves it open. Left open, it would take the Enter of item 0.
-  writeFileSync(join(scratch, "hold-split"), "")
+  writeFileSync(join(scratch, "hold-split-window"), "")
   app.click(yes0.x + 2, yes0.y)
   await until(() => lines(tmuxLog, tmux0).some((line) => line.includes("split-window")), "the split")
   printed("   on yes, the stand-in tmux got", lines(tmuxLog, tmux0))
@@ -1954,7 +1963,7 @@ if (lookRun) {
   // The data read again after the split names the view it opened.
   const view9100 = [{ pane: "%9100", where: "orchard:1.1" }]
   writeFileSync(join(scratch, "org.json"), withAudit("", false, true, { attached: view9100 }))
-  rmSync(join(scratch, "hold-split"))
+  rmSync(join(scratch, "hold-split-window"))
   await until(() => app.find("  Done  ") !== null, "the split ends")
   await until(() => P().tools.includes("go"), "the data read after the split")
   app.press("escape")
@@ -2051,8 +2060,7 @@ if (lookRun) {
   await until(() => app.find("could not be read again") !== null, "the failed read")
   must(!lines(tmuxLog, tmux1).some((line) => line.includes("kill-pane")), `the data could not be read again before the yes: "skipped: the data could not be read again, so pane %9100 was not closed", and no kill-pane ran`)
   rmSync(join(scratch, "org-fail"))
-  app.press("escape")
-  app.settle()
+  await closeDone("the failed read")
   use17(withAudit("", false, true, { attached: view9100 }))
   await until(() => P().tools.includes("go"), "the attached pane again")
   rightClick(auditRow.x + 2, auditRow.y)
@@ -2067,8 +2075,7 @@ if (lookRun) {
   app.click(yes1.x + 2, yes1.y)
   await until(() => app.find("no longer shows this session") !== null, "the second look")
   must(!lines(tmuxLog, tmux1).some((line) => line.includes("kill-pane")), `the view went away before the yes: "skipped: pane %9100 no longer shows this session", and no kill-pane ran`)
-  app.press("escape")
-  app.settle()
+  await closeDone("the second look")
   await until(() => P().tools.includes("attach"), "back to no attached pane")
   must(inBox("no tmux pane: background session, not attached"), `the session is back to its conversation and its Attach button: ${P().tools}`)
   // With the view there: the yes closes it.
@@ -2083,12 +2090,11 @@ if (lookRun) {
   const yes2b = confirmOn("Close view")
   app.click(yes2b.x + 2, yes2b.y)
   await until(() => lines(tmuxLog, tmux1).some((line) => line.includes("kill-pane")), "the kill-pane")
-  await rest(200)
+  await until(() => app.find("  Done  ") !== null, "the close ends")
   const title1 = app.screen().find((line) => line.includes("Closed the attached view")) ?? ""
   printed("   on yes, the stand-in tmux got", lines(tmuxLog, tmux1).filter((line) => !line.startsWith("tmux send-keys")))
   must(lines(tmuxLog, tmux1).includes("kill-pane -t %9100") && title1 !== "" && lines(sunLog).filter((line) => line.includes(" kill ")).length === kills17, `it ran tmux kill-pane -t %9100 and no sunstack kill; the dialog: "${title1.replace(/[│╭╮─]/g, "").trim()}"`)
-  app.press("escape")
-  app.settle()
+  await closeDone("the close")
   // A neighbor's tile: the attached pane's picture.
   app.resize(340, 95)
   choose("picker-rewrite")
@@ -2147,10 +2153,8 @@ if (lookRun) {
   const yes18 = confirmOn("Close view")
   app.click(yes18.x + 2, yes18.y)
   await until(() => lines(tmuxLog, kills18).some((line) => line.includes("kill-pane")), "the kill-pane of %9108")
-  await rest(200)
   const killed18 = lines(tmuxLog, kills18).filter((line) => line.includes("kill-pane"))
-  app.press("escape")
-  app.settle()
+  await closeDone("the close of %9108")
   must(killed18.join(" | ") === "kill-pane -t %9108", `on yes, the stand-in tmux got: ${killed18.join(" | ")} (nothing for %9100)`)
   // A view whose ID two background sessions share: the CLI gives it to neither (Go's tests), so the
   // data names no view for either, and each keeps its own Attach, with its own job ID.
@@ -2577,7 +2581,8 @@ if (lookRun) {
   const held16 = spawns().length
   await wait(500)
   app.press("enter")
-  await rest(900)
+  // The new session comes with the data read after the spawn; the next data goes in after it.
+  await until(() => P().selected === "ship-notes" && !P().loading, "the new session in the data read after the spawn")
   const ran16 = spawns().at(-1) ?? ""
   const paneEnv = lines(join(scratch, "spawn-env.log")).at(-1) ?? ""
   must(held16 === 0, `Enter twice at once after the one that reached the buttons: ${held16} spawn calls`)

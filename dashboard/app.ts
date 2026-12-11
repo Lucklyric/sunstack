@@ -7527,6 +7527,8 @@ function probe() {
     tools: toolSpots.map((spot) => spot.key).join(" "),
     toolRow: toolAt,
     live: live !== null,
+    // A read of the data is running: what it brings is not on the screen yet.
+    loading,
     filter,
     filtering,
     chatReads,

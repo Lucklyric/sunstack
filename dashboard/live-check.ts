@@ -141,6 +141,20 @@ async function seen(text: string) {
   }
   return -1
 }
+/**
+ * Closes a dialog whose command ran: Escape is taken only after its Done, and the data it reads
+ * again must be in before the next data is put in. Says whether it closed.
+ */
+async function closeDone() {
+  for (let tries = 0; tries < 400 && (app.find("  Done  ") === null || probe().loading); tries++) {
+    await wait(25)
+    app.settle()
+  }
+  const done = app.find("  Done  ") !== null
+  app.press("escape")
+  app.settle()
+  return done && app.find("  Done  ") === null
+}
 function look(value: string) {
   const at = app.find(value)
   if (!at) {
@@ -312,8 +326,7 @@ app.click(dialogLine.indexOf(" Attach ", dialogLine.indexOf(" Cancel ")) + 2, di
 for (let tries = 0; tries < 200 && !existsSync(join(scratch, "attach-ran")); tries++) {
   await wait(25)
 }
-await wait(300)
-app.settle()
+const attachClosed = await closeDone()
 const ran = existsSync(join(scratch, "attach-ran")) ? readFileSync(join(scratch, "attach-ran"), "utf8") : "(did not run)"
 const panes2 = tmux("list-panes", "-a", "-F", "#{pane_id} #{pane_current_path} #{window_index}").trim().split("\n")
 console.log(`   on yes, the stand-in claude ran with: ${ran}; the panes of the server: ${panes2.map((line) => line.replace(scratch, "…")).join(", ")}`)
@@ -326,7 +339,6 @@ for (const one of withView.free[0]?.sessions ?? []) {
 }
 const data3 = JSON.stringify(withView)
 writeFileSync(join(scratch, "org.json"), data3)
-app.press("escape")
 apply(data3)
 redraw()
 const took = await seen("attached view of s-livebg")
@@ -366,18 +378,21 @@ for (let tries = 0; tries < 200 && !closed; tries++) {
   await wait(25)
   closed = !tmux("list-panes", "-a", "-F", "#{pane_id}").split("\n").includes(viewPane)
 }
-await wait(300)
-app.settle()
+for (let tries = 0; tries < 400 && app.find("  Done  ") === null; tries++) {
+  await wait(25)
+  app.settle()
+}
 const said = app.screen().find((line) => line.includes("Closed the attached view")) ?? ""
 console.log(`   Close attached view, yes: pane ${viewPane} is gone from the server: ${closed}; the dialog: "${said.replace(/[│╭╮─┊]/g, " ").replace(/\s+/g, " ").trim().slice(-48)}"`)
-app.press("escape")
+const closeClosed = await closeDone()
+console.log(`   Escape after each dialog's Done and its read of the data closes it: Attach ${attachClosed}, Close attached view ${closeClosed}`)
 writeFileSync(join(scratch, "org.json"), data2)
 apply(data2)
 redraw()
 await wait(600)
 app.settle()
 console.log(`   the next read: back to no attached pane: ${app.find("no tmux pane: background session, not attached") !== null}; buttons: ${probe().tools}`)
-const passed = notAttached && ran === "attach s-livebg" && took >= 0 && cardSaid && typed >= 0 && closed && probe().tools.startsWith("attach")
+const passed = attachClosed && closeClosed && notAttached && ran === "attach s-livebg" && took >= 0 && cardSaid && typed >= 0 && closed && probe().tools.startsWith("attach")
 tmux("kill-server")
 let gone2 = false
 try {
