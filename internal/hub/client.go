@@ -357,6 +357,12 @@ func queueLetter(hostName string, l *Letter, keep bool) (*Sent, error) {
 		h = r.byName(hostName)
 	}
 	if h == nil {
+		// A host that joined after this host's last roster: read the roster again.
+		if r, err := PullOnce(); err == nil {
+			h = r.byName(hostName)
+		}
+	}
+	if h == nil {
 		return nil, failErr("not_found", "no host %s in the org (sunstack org --refresh, then sunstack org --by host)", hostName)
 	}
 	if h.ID == core.ThisHost().ID {

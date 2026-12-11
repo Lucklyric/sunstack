@@ -263,6 +263,21 @@ func TestRemoteUpdate(t *testing.T) {
 		return strings.Count(hubHost.run(t, "hub", "hosts").out, "version unknown") == 0
 	})
 
+	// The hub host's cached roster as it was before the laptop joined: the
+	// request reads the roster again instead of saying there is no laptop.
+	var cached map[string]any
+	must(t, json.Unmarshal([]byte(readText(t, hubHost.file("remote/roster.json"))), &cached))
+	ro := cached["roster"].(map[string]any)
+	var kept []any
+	for _, h := range ro["hosts"].([]any) {
+		if h.(map[string]any)["name"] != "laptop" {
+			kept = append(kept, h)
+		}
+	}
+	ro["hosts"] = kept
+	stale, _ := json.Marshal(cached)
+	must(t, os.WriteFile(hubHost.file("remote/roster.json"), stale, 0o600))
+
 	r := hubHost.run(t, "org", "update", "laptop", "--yes")
 	expect(t, r, 1, "update without a grant")
 	requireContains(t, r.out, "not allowed")
