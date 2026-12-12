@@ -94,11 +94,14 @@ func TestNextSuggestsRenameCodex(t *testing.T) {
 	}
 }
 
-func TestNextSkillHint(t *testing.T) {
+// The next skill routes a typed request, names /rename, and leads with this
+// conversation unless the team is halted.
+func TestNextSkillWording(t *testing.T) {
 	b, err := os.ReadFile("../../plugins/sunstack/skills/next/SKILL.md")
 	must(t, err)
 	s := strings.Join(strings.Fields(string(b)), " ")
 	requireContains(t, s, "the Sunstack skill that fits it", "/rename")
+	requireContains(t, s, "Lead with this conversation", "`--team`: the whole team's list", "Offer this conversation's next step first", "when the team is halted: then lead with the halt")
 }
 
 func TestNextSuggestsRenameFreeSession(t *testing.T) {

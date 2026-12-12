@@ -125,7 +125,11 @@ func TestReview172bLeavePendingWatchUploads(t *testing.T) {
 	must172(t, saveConfig(&Config{OrgID: "0123456789abcdef", Hub: "h", HubURL: ts.URL, Token: "old-token"}))
 	ended := make(chan error, 1)
 	go func() { ended <- Connect(io.Discard) }()
-	<-started
+	select {
+	case <-started:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the connector did not start")
+	}
 	err := Leave()
 	t.Logf("leave returned=%v configMissing=%v connectorRunning=%v", err, func() bool { _, e := os.Stat(configPath()); return os.IsNotExist(e) }(), ConnectorRunning())
 	t.Setenv("SUNSTACK_HOST_NAME", "after-leave-private-marker")
@@ -173,7 +177,11 @@ func TestReview172bConnectorExpiredCleanup(t *testing.T) {
 	_, ae := os.Stat(filepath.Join(askedDir(), id+".json"))
 	_, re := os.Stat(filepath.Join(repliesDir(), id+".json"))
 	must172(t, os.Remove(configPath()))
-	<-ended
+	select {
+	case <-ended:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the connector did not end once the host left")
+	}
 	t.Logf("after startup and six push/ping cycles expiredRequestPresent=%v expiredReplyPresent=%v", ae == nil, re == nil)
 	if ae == nil || re == nil {
 		t.Error("connector did not clean expired requests and replies")

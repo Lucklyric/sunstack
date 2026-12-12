@@ -23,9 +23,32 @@ func TestTrustWatchUnsafeScreens(t *testing.T) {
 				tool = "claude"
 				expect(t, sh(t, p, s.env, "prompts", "--claude-folders", "on"), 0, "prompts")
 			}
-			r := sh(t, p, s.env, "spawn", "reviewer", "--tool", tool, "--place", "here")
+			// The watch reads the pane every 300 ms until its 15 s end. Once it has
+			// read the screen three times, the stand-in shows its input box and the
+			// watch ends there: a screen that does not change gets the same answer
+			// on every read.
+			events := envValue(s.env, "SUNSTACK_TEST_EVENTS")
+			done := make(chan result, 1)
+			go func() { done <- sh(t, p, s.env, "spawn", "reviewer", "--tool", tool, "--place", "here") }()
+			var r result
+			deadline := time.After(20 * time.Second)
+		watch:
+			for {
+				select {
+				case r = <-done:
+					break watch
+				case <-deadline:
+					t.Fatal("spawn did not end within 20 s")
+				case <-time.After(50 * time.Millisecond):
+				}
+				pane, _ := os.ReadFile(filepath.Join(events, "unsafe-pane"))
+				reads, _ := os.ReadFile(filepath.Join(events, "capture.log"))
+				if len(pane) > 0 && strings.Count(string(reads), "-t "+string(pane)+"\n") >= 3 {
+					must(t, os.WriteFile(filepath.Join(events, "unsafe-release"), nil, 0o600))
+				}
+			}
 			expect(t, r, 0, "spawn")
-			files, _ := filepath.Glob(filepath.Join(envValue(s.env, "SUNSTACK_TEST_EVENTS"), "input-*.jsonl"))
+			files, _ := filepath.Glob(filepath.Join(events, "input-*.jsonl"))
 			for _, f := range files {
 				if b, _ := os.ReadFile(f); len(strings.TrimSpace(string(b))) > 0 {
 					t.Errorf("Enter was pressed on a screen that is not the exact trust menu: %s", b)

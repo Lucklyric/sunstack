@@ -4,7 +4,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 )
@@ -68,11 +67,4 @@ func TestNextScopedToSession(t *testing.T) {
 	if strings.Contains(r.out, "more item(s)") {
 		t.Errorf("the team is listed, not counted:\n%s", r.out)
 	}
-}
-
-func TestNextSkillLeadsWithSession(t *testing.T) {
-	b, err := os.ReadFile("../../plugins/sunstack/skills/next/SKILL.md")
-	must(t, err)
-	s := strings.Join(strings.Fields(string(b)), " ")
-	requireContains(t, s, "Lead with this conversation", "`--team`: the whole team's list", "Offer this conversation's next step first", "when the team is halted: then lead with the halt")
 }

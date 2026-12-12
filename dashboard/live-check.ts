@@ -150,10 +150,27 @@ async function closeDone() {
     await wait(25)
     app.settle()
   }
-  const done = app.find("  Done  ") !== null
+  // At the limit: no Done, or its read of the data still running, is a failure.
+  const ready = app.find("  Done  ") !== null && !probe().loading
   app.press("escape")
   app.settle()
-  return done && app.find("  Done  ") === null
+  return ready && app.find("  Done  ") === null
+}
+/**
+ * Where to click the open dialog's confirm button, on the row of its Cancel. The app takes a click
+ * on it only 600 ms after the dialog opened (a sooner one is the second press of a double click),
+ * so this waits for the button and for that time. -1 when the button never shows.
+ */
+async function confirmAt(label: string) {
+  const opened = performance.now()
+  let y = -1
+  for (let tries = 0; tries < 200 && (y < 0 || performance.now() - opened < 650); tries++) {
+    await wait(25)
+    app.settle()
+    y = app.screen().findIndex((line) => line.includes(" Cancel ") && line.includes(` ${label} `))
+  }
+  const line = app.screen()[y] ?? ""
+  return { x: line.indexOf(` ${label} `, line.indexOf(" Cancel ")) + 2, y }
 }
 function look(value: string) {
   const at = app.find(value)
@@ -180,7 +197,8 @@ if (where) {
   app.click(where.x + 20, where.y + 1)
 }
 app.settle()
-console.log(`   after a click inside the peek: ${app.find("LIVE · ") ? "live mode" : "not live"}, focus on ${app.focused()}`)
+const liveOnClick = app.find("LIVE · ") !== null
+console.log(`   after a click inside the peek: ${liveOnClick ? "live mode" : "not live"}, focus on ${app.focused()}`)
 
 const delays: number[] = []
 /** Types one key in live mode and waits for the pane's answer to show in the peek. */
@@ -214,7 +232,9 @@ for (const name of ["home", "end", "pageup", "pagedown", "delete", "insert", "ct
   const line = app.screen().find((row) => row.includes(`${at} got `)) ?? ""
   console.log(`      ${line.slice(line.indexOf(`${at} got `)).trim()}`)
 }
-console.log(`   still live: ${app.find("LIVE · ") !== null}, and the dashboard did not quit on ctrl+c or ctrl+q`)
+const keysLive = app.find("LIVE · ") !== null
+const keysShown = delays.every((took) => took >= 0)
+console.log(`   still live: ${keysLive}, and the dashboard did not quit on ctrl+c or ctrl+q; every key's answer shown: ${keysShown}`)
 const sorted = delays.filter((took) => took >= 0).sort((left, right) => left - right)
 console.log(`   key to picture over ${sorted.length} keys: median ${sorted[Math.floor(sorted.length / 2)]?.toFixed(0)} ms, fastest ${sorted[0]?.toFixed(0)} ms, slowest ${sorted[sorted.length - 1]?.toFixed(0)} ms (headless, Node, each key is one tmux call to send and one to read)`)
 console.log(`\n--- the peek after them`)
@@ -229,28 +249,35 @@ for (let index = 0; index < 12; index++) {
   await wait(40)
 }
 await seen("got z")
-await wait(400)
-tick()
-await wait(200)
-app.settle()
+// The pane is read again on the timer's turn: until the first line has left the picture.
+for (let tries = 0; tries < 100 && app.find("echo ready") !== null; tries++) {
+  tick()
+  await wait(50)
+  app.settle()
+}
 const top = app.find("echo ready")
 for (let turns = 0; turns < 14; turns++) {
   app.wheel(70, 16, "up")
 }
 const back = await seen("echo ready")
+const scrolled = top === null && back >= 0 && app.find("LIVE · ") !== null
 console.log(`\n--- after 12 more keys the first line had scrolled off the pane (on the screen: ${top !== null}). The wheel up in live mode: it is back from the history (${back >= 0}), still live: ${app.find("LIVE · ") !== null}`)
 
 app.press("ctrl+]")
 app.settle()
+const leftLive = app.find("LIVE · ") === null && !pane().join("\n").includes("\\x1d")
 console.log(`\n--- ctrl+]: ${app.find("LIVE · ") ? "still live" : "live mode left"}; the pane got nothing for it: ${!pane().join("\n").includes("\\x1d")}`)
 app.press("enter")
 app.settle()
 tmux("kill-server")
 app.press("q")
-await wait(600)
-tick()
-await wait(400)
-app.settle()
+// The next read of the pane fails: live mode ends.
+for (let tries = 0; tries < 100 && app.find("LIVE · ") !== null; tries++) {
+  tick()
+  await wait(50)
+  app.settle()
+}
+const endedLive = app.find("LIVE · ") === null
 console.log(`--- the server is killed while live mode is on, then a key: ${app.find("LIVE · ") ? "still live" : "live mode ended"}`)
 console.log(`   the message line: "${(app.screen()[app.screen().length - 2] ?? "").trim()}"`)
 let gone = false
@@ -316,13 +343,10 @@ if (attachAt) {
   app.click(attachAt.x + 2, attachAt.y)
 }
 app.settle()
-await wait(700)
-app.settle()
-const dialogRow = app.screen().findIndex((line) => line.includes(" Cancel ") && line.includes(" Attach "))
-const dialogLine = app.screen()[dialogRow] ?? ""
+const attachYes = await confirmAt("Attach")
 const shownCommand = app.screen().filter((line) => line.includes("split-window") || line.includes("claude attach")).map((line) => line.replace(/[│┊]/g, " ").trim())
 console.log(`   the Attach dialog's command: ${shownCommand.join(" / ")}`)
-app.click(dialogLine.indexOf(" Attach ", dialogLine.indexOf(" Cancel ")) + 2, dialogRow)
+app.click(attachYes.x, attachYes.y)
 for (let tries = 0; tries < 200 && !existsSync(join(scratch, "attach-ran")); tries++) {
   await wait(25)
 }
@@ -368,11 +392,8 @@ if (closeAt) {
   app.click(closeAt.x + 2, closeAt.y)
 }
 app.settle()
-await wait(700)
-app.settle()
-const closeRow = app.screen().findIndex((line) => line.includes(" Cancel ") && line.includes(" Close view "))
-const closeLine = app.screen()[closeRow] ?? ""
-app.click(closeLine.indexOf(" Close view ", closeLine.indexOf(" Cancel ")) + 2, closeRow)
+const closeYes = await confirmAt("Close view")
+app.click(closeYes.x, closeYes.y)
 let closed = false
 for (let tries = 0; tries < 200 && !closed; tries++) {
   await wait(25)
@@ -392,7 +413,9 @@ redraw()
 await wait(600)
 app.settle()
 console.log(`   the next read: back to no attached pane: ${app.find("no tmux pane: background session, not attached") !== null}; buttons: ${probe().tools}`)
-const passed = attachClosed && closeClosed && notAttached && ran === "attach s-livebg" && took >= 0 && cardSaid && typed >= 0 && closed && probe().tools.startsWith("attach")
+const first = { liveOnClick, keysShown, keysLive, scrolled, leftLive, endedLive, serverGone: gone }
+console.log(`   the first server: ${JSON.stringify(first)}`)
+const passed = Object.values(first).every(Boolean) && attachYes.y >= 0 && closeYes.y >= 0 && attachClosed && closeClosed && notAttached && ran === "attach s-livebg" && took >= 0 && cardSaid && typed >= 0 && closed && probe().tools.startsWith("attach")
 tmux("kill-server")
 let gone2 = false
 try {
@@ -403,7 +426,7 @@ try {
 console.log(`   the second private server is gone: ${gone2}`)
 rmSync(scratch, { recursive: true, force: true })
 if (!passed) {
-  console.error("items 0 and 0b: FAILED")
+  console.error("live check: FAILED")
   process.exit(1)
 }
 process.exit(0)

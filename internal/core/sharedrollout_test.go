@@ -53,11 +53,26 @@ func TestPickSharedRollout(t *testing.T) {
 	}
 }
 
-// Two windows without their own thread in one folder: neither is guessed.
+// Two windows without their own thread in one folder: neither is guessed,
+// though the shared process holds a thread there that one window alone gets.
 func TestCodexPoolTwoWindowsOneFolder(t *testing.T) {
+	home := filepath.Join(t.TempDir(), ".codex")
+	t.Setenv("CODEX_HOME", home)
+	day := filepath.Join(home, "sessions", "2026", "11", "30")
+	if err := os.MkdirAll(day, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	cwd := t.TempDir()
-	pool := &codexPool{windows: []codexWindow{{pid: 1, cwd: cwd}, {pid: 2, cwd: cwd}}}
-	if got := pool.threadFor(pool.windows[0]); got != "" {
-		t.Fatalf("got %q", got)
+	started := time.Date(2026, 11, 30, 5, 45, 12, 0, time.UTC)
+	thread := filepath.Join(day, "rollout-only.jsonl")
+	writeLines(t, thread, `{"type":"session_meta","payload":{"id":"only","timestamp":"2026-11-30T06:00:00Z","cwd":`+strconv.Quote(cwd)+`,"source":"cli"}}`)
+	one := codexWindow{pid: 1, cwd: cwd, started: started}
+	alone := &codexPool{windows: []codexWindow{one}, shared: []string{thread}}
+	if got := alone.threadFor(one); got != thread {
+		t.Fatalf("one window in the folder: got %q, want %q", got, thread)
+	}
+	pool := &codexPool{windows: []codexWindow{one, {pid: 2, cwd: cwd, started: started}}, shared: []string{thread}}
+	if got := pool.threadFor(one); got != "" {
+		t.Fatalf("two windows in the folder: got %q, want none", got)
 	}
 }

@@ -166,9 +166,7 @@ func TestCleanExitedShellWithSubshell(t *testing.T) {
 	proc, err := os.FindProcess(pid)
 	must(t, err)
 	must(t, proc.Kill())
-	for i := 0; i < 50 && s.tmux(t, "display-message", "-p", "-t", pane, "#{pane_current_command}") != "sh"; i++ {
-		time.Sleep(100 * time.Millisecond)
-	}
+	eventually(t, "the pane back at its shell", func() bool { return atShell(t, s, pane) })
 	r = sh(t, p, s.env, "clean")
 	requireContains(t, r.stderr, "bg (free, claude exited)")
 

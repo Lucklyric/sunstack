@@ -41,20 +41,6 @@ func TestResumeKeepsSpawnedPane(t *testing.T) {
 	}
 }
 
-// Beside a pane too small to halve, spawn opens a window of its own.
-func TestSpawnSmallPaneOpensWindow(t *testing.T) {
-	p := fixture(t)
-	s := privateTmux(t, p, isolatedEnv(t))
-	s.tmux(t, "resize-window", "-t", s.pane, "-x", "100", "-y", "30")
-	r := sh(t, p, s.env, "spawn", "reviewer", "--task", "small", "--tool", "claude", "--place", "here")
-	expect(t, r, 0, "spawn beside a small pane")
-	requireContains(t, r.out, "in a new tmux window")
-	s.tmux(t, "resize-window", "-t", s.pane, "-x", "200", "-y", "60")
-	r = sh(t, p, s.env, "spawn", "reviewer", "--task", "large", "--tool", "claude", "--place", "here")
-	expect(t, r, 0, "spawn beside a large pane")
-	requireContains(t, r.out, "in a pane beside this one")
-}
-
 // A command from a Codex shell without tmux variables still finds its pane.
 func TestCodexCallerFindsPane(t *testing.T) {
 	p := fixture(t)

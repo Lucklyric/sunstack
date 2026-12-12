@@ -165,9 +165,19 @@ func (s *tmuxFixture) tmux(t *testing.T, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// atShell says whether the CLI in pane has exited: its shell is in front
+// again. /bin/sh shows as sh, bash or dash, by the system.
+func atShell(t *testing.T, s *tmuxFixture, pane string) bool {
+	t.Helper()
+	got := s.tmux(t, "display-message", "-p", "-t", pane, "#{pane_current_command}")
+	return got != "" && got != "claude" && got != "codex"
+}
+
+// eventually waits up to 15 s for f, a budget a loaded machine holds; it
+// returns as soon as f does.
 func eventually(t *testing.T, label string, f func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if f() {
 			return

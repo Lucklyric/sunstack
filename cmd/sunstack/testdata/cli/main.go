@@ -56,6 +56,14 @@ func main() {
 		if !privateSocket(args[1]) {
 			os.Exit(1)
 		}
+		// Each read of a pane is written down, so a test can tell the watch
+		// that reads it has looked.
+		if ev := os.Getenv("SUNSTACK_TEST_EVENTS"); ev != "" && len(args) > 2 && args[2] == "capture-pane" {
+			if f, err := os.OpenFile(filepath.Join(ev, "capture.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+				fmt.Fprintln(f, strings.Join(args[2:], " "))
+				f.Close()
+			}
+		}
 		if utf8 {
 			args = append([]string{"-u"}, args...)
 		}
@@ -333,6 +341,43 @@ func msg(typ string, text string) map[string]any {
 
 // submit starts a turn for a prompt; redraw runs when the screen changes.
 // Call with d.mu held.
+// held waits for the file name in SUNSTACK_TEST_HOLD, a folder the test
+// writes signals to; it reports false when stop closes first. With no such
+// folder nothing is held.
+func held(name string, stop <-chan struct{}) bool {
+	hold := os.Getenv("SUNSTACK_TEST_HOLD")
+	if hold == "" {
+		return true
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(hold, name)); err == nil {
+			return true
+		}
+		select {
+		case <-stop:
+			return false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+// over closes when turn n ends: after its length, and, while the test holds
+// turns, once it wrote release-<n>.
+func (d *driver) over(n int, abort <-chan struct{}) <-chan struct{} {
+	ch := make(chan struct{})
+	go func() {
+		select {
+		case <-abort:
+			return
+		case <-time.After(d.turn):
+		}
+		if held(fmt.Sprintf("release-%d", n), abort) {
+			close(ch)
+		}
+	}()
+	return ch
+}
+
 func (d *driver) submit(prompt string, redraw func()) {
 	body := prompt
 	if m := driveFile.FindStringSubmatch(prompt); m != nil {
@@ -361,7 +406,7 @@ func (d *driver) submit(prompt string, redraw func()) {
 			} else {
 				d.emit(msg("user", "[Request interrupted by user]"))
 			}
-		case <-time.After(d.turn):
+		case <-d.over(d.turns, abort):
 			d.mu.Lock()
 			if d.twist == "approval" {
 				d.approval, d.answer = true, make(chan struct{})
@@ -440,6 +485,27 @@ func interactive(tool string, args []string) {
 	ready := time.Now()
 	if ms, err := strconv.Atoi(os.Getenv("SUNSTACK_TEST_SLOW_MS")); err == nil {
 		ready = ready.Add(time.Duration(ms) * time.Millisecond)
+	}
+	// While the test holds it, loading lasts until it writes ready-<pane>.
+	var loaded chan struct{}
+	if os.Getenv("SUNSTACK_TEST_HOLD") != "" && os.Getenv("SUNSTACK_TEST_SLOW_MS") != "" {
+		loaded = make(chan struct{})
+		ready = time.Now().Add(100 * 365 * 24 * time.Hour)
+		go func() {
+			held("ready-"+os.Getenv("TMUX_PANE"), nil)
+			close(loaded)
+		}()
+	}
+	loading := func() bool {
+		if loaded != nil {
+			select {
+			case <-loaded:
+				return false
+			default:
+				return true
+			}
+		}
+		return time.Now().Before(ready)
 	}
 	wrap, _ := strconv.Atoi(os.Getenv("SUNSTACK_TEST_WRAP"))
 	wrapped := func(text string) string {
@@ -536,7 +602,7 @@ func interactive(tool string, args []string) {
 			fmt.Print("Trust this folder?\r\n› 1. Yes\r\n  2. No\r\nEnter to confirm · Esc to cancel\r\n")
 			return
 		}
-		if time.Now().Before(ready) {
+		if loading() {
 			fmt.Print("Starting, loading plugins ...\r\n")
 			return
 		}
@@ -577,7 +643,14 @@ func interactive(tool string, args []string) {
 		}()
 	}
 	draw()
-	if time.Now().Before(ready) {
+	if loaded != nil {
+		go func() {
+			<-loaded
+			drv.mu.Lock()
+			draw()
+			drv.mu.Unlock()
+		}()
+	} else if time.Now().Before(ready) {
 		go func() {
 			time.Sleep(time.Until(ready))
 			drv.mu.Lock()
@@ -585,13 +658,32 @@ func interactive(tool string, args []string) {
 			drv.mu.Unlock()
 		}()
 	}
+	// An adversarial trust screen says it is drawn (unsafe-pane), and shows
+	// the input box once the test writes unsafe-release: the watch then ends.
+	if strings.HasPrefix(twist, "unsafe") {
+		if ev := os.Getenv("SUNSTACK_TEST_EVENTS"); ev != "" {
+			os.WriteFile(filepath.Join(ev, "unsafe-pane"), []byte(os.Getenv("TMUX_PANE")), 0o600)
+			go func() {
+				for {
+					if _, err := os.Stat(filepath.Join(ev, "unsafe-release")); err == nil {
+						break
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
+				drv.mu.Lock()
+				trust, mode, draft = nil, "", nil
+				draw()
+				drv.mu.Unlock()
+			}()
+		}
+	}
 	rd := bufio.NewReader(os.Stdin)
 	for {
 		ch, _, err := rd.ReadRune()
 		if err != nil {
 			return
 		}
-		if time.Now().Before(ready) {
+		if loading() {
 			continue
 		}
 		drv.mu.Lock()

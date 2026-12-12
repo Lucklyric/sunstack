@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -33,10 +34,31 @@ func TestDriveFreshSession(t *testing.T) {
 		t.Run(c.tool+"-"+c.drive, func(t *testing.T) {
 			p := fixture(t)
 			s := privateTmux(t, p, isolatedEnv(t))
+			events := envValue(s.env, "SUNSTACK_TEST_EVENTS")
+			// Only the loading is held here: each worker's one turn runs.
+			must(t, os.WriteFile(filepath.Join(events, "release-1"), nil, 0o600))
 			for i := 0; i < 2; i++ {
-				// Still loading for 1.5 s: keys typed then are lost.
-				w := s.worker(t, c.tool, "SUNSTACK_TEST_SLOW_MS=1500 SUNSTACK_TEST_DRIVE="+c.drive)
-				r := sh(t, p, s.env, "drive", w, "reply OK")
+				// Still loading until the test says ready: keys typed then are lost.
+				w := s.worker(t, c.tool, "SUNSTACK_TEST_SLOW_MS=1 SUNSTACK_TEST_HOLD="+events+" SUNSTACK_TEST_DRIVE="+c.drive)
+				done := make(chan result, 1)
+				go func() { done <- sh(t, p, s.env, "drive", w, "reply OK") }()
+				// drive reads the pane while it loads, twice, before it may go ready.
+				eventually(t, "the loading screen", func() bool {
+					return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "Starting, loading plugins")
+				})
+				reads := func() int {
+					b, _ := os.ReadFile(filepath.Join(events, "capture.log"))
+					return strings.Count(string(b), "-t "+w+"\n")
+				}
+				seen := reads()
+				eventually(t, "drive reads the loading screen", func() bool { return reads() >= seen+2 })
+				must(t, os.WriteFile(filepath.Join(events, "ready-"+w), nil, 0o600))
+				var r result
+				select {
+				case r = <-done:
+				case <-time.After(60 * time.Second):
+					t.Fatalf("round %d: drive did not end; screen: %q; files: %v", i, s.tmux(t, "capture-pane", "-p", "-t", w), func() []string { m, _ := filepath.Glob(filepath.Join(events, "*")); return m }())
+				}
 				expect(t, r, 0, "drive a fresh session")
 				if strings.TrimSpace(r.out) != "reply: reply OK" {
 					t.Fatalf("round %d: reply %q, stderr %q", i, r.out, r.stderr)
@@ -88,7 +110,10 @@ func TestDriveTurn(t *testing.T) {
 		t.Run(tool, func(t *testing.T) {
 			p := fixture(t)
 			s := privateTmux(t, p, isolatedEnv(t))
-			w := s.worker(t, tool, "SUNSTACK_TEST_TURN_MS=6000 SUNSTACK_TEST_DRIVE=1")
+			// Each turn runs until the test writes release-<n> into the hold folder.
+			hold := envValue(s.env, "SUNSTACK_TEST_EVENTS")
+			release := func(n int) { must(t, os.WriteFile(filepath.Join(hold, "release-"+strconv.Itoa(n)), nil, 0o600)) }
+			w := s.worker(t, tool, "SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_HOLD="+hold+" SUNSTACK_TEST_DRIVE=1")
 			expect(t, sh(t, p, s.env, "drive", w, "--reply"), 1, "no transcript or no turn yet")
 
 			r := sh(t, p, s.env, "drive", w, "first", "--no-wait")
@@ -99,6 +124,7 @@ func TestDriveTurn(t *testing.T) {
 			r = sh(t, p, s.env, "drive", w, "--wait", "--timeout", "1")
 			expect(t, r, 5, "timeout")
 			requireContains(t, r.stderr, "timeout", "--wait")
+			release(1)
 			r = sh(t, p, s.env, "drive", w, "--wait")
 			expect(t, r, 0, "wait")
 			if strings.TrimSpace(r.out) != "reply: first" {
@@ -116,7 +142,8 @@ func TestDriveTurn(t *testing.T) {
 			expect(t, r, 0, "cancel")
 			requireContains(t, r.out, "stopped the turn")
 			requireContains(t, sh(t, p, s.env, "drive", w, "--cancel").out, "no turn is running")
-			// The session takes the next prompt.
+			// The session takes the next prompt. Turn 2 was the cancelled one.
+			release(3)
 			r = sh(t, p, s.env, "drive", w, "fourth")
 			expect(t, r, 0, "after a cancel")
 			requireContains(t, r.out, "reply: fourth")

@@ -33,9 +33,7 @@ func TestKillIdleFreeAndExited(t *testing.T) {
 	for _, pn := range []string{gone, scratch, recent, left} {
 		ttyOf[pn] = strings.TrimPrefix(s.tmux(t, "display-message", "-p", "-t", pn, "#{pane_tty}"), "/dev/")
 	}
-	for i := 0; i < 50 && len(launches(t, s.env)) < 4; i++ {
-		time.Sleep(100 * time.Millisecond)
-	}
+	eventually(t, "four launches", func() bool { return len(launches(t, s.env)) >= 4 })
 	for _, e := range launches(t, s.env) {
 		// The real ps, not the stand-in on PATH. It shortens ttys005 to
 		// s005 on macOS; pts/5 stays as is on Linux.
@@ -78,13 +76,7 @@ func TestKillIdleFreeAndExited(t *testing.T) {
 		must(t, err)
 		must(t, proc.Kill())
 	}
-	for i := 0; i < 50; i++ {
-		if s.tmux(t, "display-message", "-p", "-t", gone, "#{pane_current_command}") == "sh" &&
-			s.tmux(t, "display-message", "-p", "-t", left, "#{pane_current_command}") == "sh" {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	eventually(t, "both panes back at their shell", func() bool { return atShell(t, s, gone) && atShell(t, s, left) })
 
 	r := sh(t, p, s.env, "next", "--all")
 	requireContains(t, r.out, "1 free session(s) idle over 24h: scratch (free) (2d)", "2 pane(s) whose CLI exited",

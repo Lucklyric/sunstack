@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -274,6 +275,13 @@ func (h *orgHost) team(t *testing.T, name string) string {
 // connector runs hub connect on a host until the test ends or stop is called.
 func (h *orgHost) connector(t *testing.T) (stop func(), log func() string) {
 	t.Helper()
+	stop, log, _ = h.connectorProc(t)
+	return stop, log
+}
+
+// connectorProc is connector, with a channel closed when the process exits.
+func (h *orgHost) connectorProc(t *testing.T) (stop func(), log func() string, exited <-chan struct{}) {
+	t.Helper()
 	cmd := exec.Command(bin, "hub", "connect")
 	cmd.Dir = h.home
 	cmd.Env = append(cleanEnv(), h.env...)
@@ -311,7 +319,7 @@ func (h *orgHost) connector(t *testing.T) (stop func(), log func() string) {
 				return mu.String()
 			}
 		}
-	}
+	}, done
 }
 
 // soon waits up to 15 s for f.
@@ -398,8 +406,20 @@ func TestHubMail(t *testing.T) {
 	must(t, json.Unmarshal([]byte(readText(t, sentFile)), &s))
 	must(t, os.WriteFile(copyOf, s.Mail, 0o600))
 	must(t, os.WriteFile(again, s.Mail, 0o600))
-	stop, _ = b.connector(t)
-	soon(t, "the second ack", func() bool { _, err := os.Stat(again); return err != nil })
+	var blog func() string
+	stop, blog = b.connector(t)
+	// A mail the host could not take yet (a busy lock under load) is sent
+	// again after the hub's resend delay, 30 s: the wait covers one resend,
+	// and the connector's log says why a mail waited.
+	for i := 0; ; i++ {
+		if _, err := os.Stat(again); err != nil {
+			break
+		}
+		if i == 450 {
+			t.Fatalf("timed out waiting for the second ack; connector log:\n%s", blog())
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 	stop()
 	if n := len(inboxFiles(t, pb, "builder.alice")); n != 1 {
 		t.Errorf("%d messages after a resend, want 1", n)
@@ -481,7 +501,12 @@ func TestHubConnectorEndsOnRevoke(t *testing.T) {
 	must(t, cmd.Start())
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	time.Sleep(time.Second)
+	// The connector holds its lock, its owner file naming its process.
+	pid := "pid " + strconv.Itoa(cmd.Process.Pid)
+	soon(t, "the connector's lock", func() bool {
+		f := strings.Fields(readFileOr(a.file("locks/_hub_connect_/owner")))
+		return strings.Contains(" "+strings.Join(f, " ")+" ", " "+pid+" ")
+	})
 	expect(t, a.run(t, "hub", "connect"), 4, "a second connector")
 	expect(t, hub.run(t, "hub", "revoke", "laptop"), 0, "revoke")
 	select {
@@ -539,7 +564,9 @@ func TestHubStartsWithoutRetry(t *testing.T) {
 	hub, _, _ := newOrg(t)
 	stop, log := hub.connector(t)
 	defer stop()
-	time.Sleep(1500 * time.Millisecond)
+	// Its own connection is made once the hub has seen this host.
+	seen := filepath.Join(hub.file("hub"), orgOf(t, hub).OrgID, "seen", hostID(t, hub))
+	soon(t, "the hub's own connection", func() bool { _, err := os.Stat(seen); return err == nil })
 	if l := log(); strings.Contains(l, "connection ended") || !strings.Contains(l, "hub listening on") {
 		t.Errorf("hub log:\n%s", l)
 	}

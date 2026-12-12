@@ -146,11 +146,16 @@ func TestSendWait(t *testing.T) {
 			if got := submitted(t, s.env); len(got) != 1 || !strings.Contains(got[0], "sunstack:check") {
 				t.Fatalf("typed %q", got)
 			}
-			// --wait never goes with --no-nudge, and --timeout needs --wait.
-			expect(t, sh(t, p, env, "send", "reviewer", "x", "--wait", "--no-nudge"), 2, "--wait --no-nudge")
-			expect(t, sh(t, p, env, "send", "reviewer", "x", "--timeout", "5"), 2, "--timeout without --wait")
 		})
 	}
+	// --wait never goes with --no-nudge, and --timeout needs --wait: both are
+	// refused with the arguments, before any session or tool is looked up.
+	t.Run("options", func(t *testing.T) {
+		p := fixture(t)
+		env := isolatedEnv(t)
+		expect(t, sh(t, p, env, "send", "reviewer", "x", "--wait", "--no-nudge"), 2, "--wait --no-nudge")
+		expect(t, sh(t, p, env, "send", "reviewer", "x", "--timeout", "5"), 2, "--timeout without --wait")
+	})
 	// No live session: the message waits, and the caller hears there is no reply to wait for.
 	t.Run("no session", func(t *testing.T) {
 		p := fixture(t)

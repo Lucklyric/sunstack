@@ -32,9 +32,7 @@ func TestCleanOutsideTeam(t *testing.T) {
 	for _, pn := range []string{scratch, left, inTeam} {
 		ttyOf[pn] = strings.TrimPrefix(s.tmux(t, "display-message", "-p", "-t", pn, "#{pane_tty}"), "/dev/")
 	}
-	for i := 0; i < 50 && len(launches(t, s.env)) < 3; i++ {
-		time.Sleep(100 * time.Millisecond)
-	}
+	eventually(t, "three launches", func() bool { return len(launches(t, s.env)) >= 3 })
 	for _, e := range launches(t, s.env) {
 		out, _ := exec.Command("/bin/ps", "-o", "tty=", "-p", strconv.Itoa(e.PID)).Output()
 		got := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(string(out)), "/dev/"), "tty")
@@ -72,9 +70,7 @@ func TestCleanOutsideTeam(t *testing.T) {
 	proc, err := os.FindProcess(pidOf[left])
 	must(t, err)
 	must(t, proc.Kill())
-	for i := 0; i < 50 && s.tmux(t, "display-message", "-p", "-t", left, "#{pane_current_command}") != "sh"; i++ {
-		time.Sleep(100 * time.Millisecond)
-	}
+	eventually(t, "the pane back at its shell", func() bool { return atShell(t, s, left) })
 
 	r := sh(t, loose, s.env, "clean")
 	expect(t, r, 2, "clean outside a team needs a confirmation")

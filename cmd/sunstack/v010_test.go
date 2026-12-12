@@ -249,61 +249,75 @@ func TestRemoteSpawn(t *testing.T) {
 // Remote update (§20.6): the asked host updates, answers with its version,
 // then ends its connector; the restarted connector sends the reply.
 func TestRemoteUpdate(t *testing.T) {
-	hubHost, addr, hosts := newOrg(t, "laptop")
-	laptop := hosts[0]
+	hubHost, addr, hosts := newOrg(t, "desk", "laptop")
+	desk, laptop := hosts[0], hosts[1]
 	laptop.env = append(laptop.env, "SUNSTACK_SERVICE=1", "SUNSTACK_UPDATE_CMD=echo updated", "SUNSTACK_NO_UPDATE_CHECK=1")
 	hubHost.env = append(hubHost.env, "SUNSTACK_NO_UPDATE_CHECK=1")
+	desk.env = append(desk.env, "SUNSTACK_NO_UPDATE_CHECK=1")
+	// The desk joins before the laptop and runs no connector yet: its cached
+	// roster has no laptop, and nothing renews it.
+	desk.join(t, hubHost, addr)
 	laptop.join(t, hubHost, addr)
-	laptop.connector(t)
+	_, _, firstExited := laptop.connectorProc(t)
 	soon(t, "both hosts pinned", func() bool {
 		return strings.Contains(hubHost.run(t, "org", "keys").out, "laptop") && strings.Contains(laptop.run(t, "org", "keys").out, "hub-host")
 	})
 	// The roster carries each host's version.
-	soon(t, "versions in the roster", func() bool {
-		return strings.Count(hubHost.run(t, "hub", "hosts").out, "version unknown") == 0
-	})
-
-	// The hub host's cached roster as it was before the laptop joined: the
-	// request reads the roster again instead of saying there is no laptop.
-	var cached map[string]any
-	must(t, json.Unmarshal([]byte(readText(t, hubHost.file("remote/roster.json"))), &cached))
-	ro := cached["roster"].(map[string]any)
-	var kept []any
-	for _, h := range ro["hosts"].([]any) {
-		if h.(map[string]any)["name"] != "laptop" {
-			kept = append(kept, h)
+	soon(t, "the laptop's version in the roster", func() bool {
+		for _, l := range strings.Split(hubHost.run(t, "hub", "hosts").out, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(l), "laptop") {
+				return !strings.Contains(l, "version unknown")
+			}
 		}
-	}
-	ro["hosts"] = kept
-	stale, _ := json.Marshal(cached)
-	must(t, os.WriteFile(hubHost.file("remote/roster.json"), stale, 0o600))
+		return false
+	})
 
 	r := hubHost.run(t, "org", "update", "laptop", "--yes")
 	expect(t, r, 1, "update without a grant")
 	requireContains(t, r.out, "not allowed")
 
+	// A request from a host whose cached roster has no laptop reads the
+	// roster again instead of saying there is no laptop. Its connector starts
+	// once the request is queued, to bring the answer.
+	if strings.Contains(readText(t, desk.file("remote/roster.json")), `"laptop"`) {
+		t.Fatal("the desk's cached roster already lists the laptop")
+	}
+	asked := make(chan result, 1)
+	go func() { asked <- desk.run(t, "org", "update", "laptop", "--yes") }()
+	soon(t, "the desk's request queued", func() bool {
+		select {
+		case r = <-asked:
+			t.Fatalf("the desk's request ended before it was queued: %s%s", r.out, r.stderr)
+		default:
+		}
+		m, _ := filepath.Glob(desk.file("remote/asked/*.json"))
+		return len(m) == 1
+	})
+	desk.connector(t)
+	select {
+	case r = <-asked:
+	case <-time.After(90 * time.Second):
+		t.Fatal("no answer to the desk's request")
+	}
+	expect(t, r, 1, "update from the desk without a grant")
+	requireContains(t, r.out, "not allowed")
+
 	expect(t, laptop.run(t, "org", "allow", "hub-host", "update"), 0, "allow update")
 	done := make(chan result, 1)
 	go func() { done <- hubHost.run(t, "org", "update", "laptop", "--yes") }()
-	// The laptop's connector ends after queuing its reply; start it again,
-	// as the service manager would.
+	// The laptop's connector ends after queuing its reply; once it has, start
+	// it again, as the service manager would.
 	soon(t, "the update ran", func() bool {
-		// The request before the grant was answered at once, never journaled.
+		// The requests before the grant were answered at once, never journaled.
 		j := readFileOr(laptop.file("remote/requests.json"))
 		return strings.Count(j, `"status": "done"`)+strings.Count(j, `"status":"done"`) == 1
 	})
-	// Until the old connector has exited, a new one finds it busy.
-	var logs func() string
-	soon(t, "a new connector", func() bool {
-		var stop func()
-		stop, logs = laptop.connector(t)
-		time.Sleep(500 * time.Millisecond)
-		if strings.Contains(logs(), "busy") {
-			stop()
-			return false
-		}
-		return true
-	})
+	select {
+	case <-firstExited:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the laptop's connector did not end after the update")
+	}
+	_, logs := laptop.connector(t)
 	select {
 	case r = <-done:
 	case <-time.After(90 * time.Second):
