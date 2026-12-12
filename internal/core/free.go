@@ -173,8 +173,8 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 			g = cwd
 		}
 		scope = "group:" + g
-		project = filepath.Base(g)
-		home = HomeName(strings.TrimSuffix(filepath.Base(g), ".git"), "", g)
+		project = freeName(cwd, g)
+		home = HomeName(project, "", g)
 		if unlock, err = LockDir(filepath.Join(Home(), "locks", "free"), "free sessions"); err != nil {
 			return nil, err
 		}
@@ -213,7 +213,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 		}
 	}
 	// The title says the project (§48), unless the user gave one.
-	slug := Slug(strings.TrimSuffix(project, ".git"))
+	slug := Slug(project)
 	if terr == nil {
 		slug = team.Slug()
 	}
@@ -475,4 +475,16 @@ func renameCodex(socket, pane, title string) {
 			return // a screen for the user
 		}
 	}
+}
+
+// freeName is the name a free session outside any team shows (its window,
+// its title, its tmux home): the repository's, from g (its remote, else the
+// folder), in the repository's top folder or with no git; the folder's own
+// in a subfolder, so the subprojects of one repository differ. The scope
+// stays the repository's.
+func freeName(cwd, g string) string {
+	if top := gitTop(cwd); top != "" && realPath(top) != realPath(cwd) {
+		return filepath.Base(cwd)
+	}
+	return strings.TrimSuffix(filepath.Base(g), ".git")
 }

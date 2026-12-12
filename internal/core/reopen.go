@@ -158,9 +158,15 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 		return finishReopen(o, res, tool, cmd, h.pane)
 	}
 	// A window is named for its project, as spawn names one.
-	slug := Slug(filepath.Base(cwd))
+	var slug string
 	if terr == nil {
 		slug = team.Slug()
+	} else {
+		g := gitRemote(cwd)
+		if g == "" {
+			g = cwd
+		}
+		slug = Slug(freeName(cwd, g))
 	}
 	pane, _, err := openNear(o.Socket, o.Caller, place, cwd, slug)
 	if err != nil {

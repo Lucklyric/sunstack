@@ -496,6 +496,19 @@ func gitRemote(dir string) string {
 	return r
 }
 
+// gitTop is the top folder of the repository dir is in, or "".
+func gitTop(dir string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), gitWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--show-toplevel")
+	cmd.WaitDelay = gitWait
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
 // OrgView renders the snapshot: "attention", "team", "agent" or "host".
 func (o *Org) Text(view string) string {
 	var b strings.Builder
