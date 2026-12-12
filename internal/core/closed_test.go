@@ -79,4 +79,24 @@ func TestRecentClosed(t *testing.T) {
 	if got := RecentClosed([]*HostSession{{SessionID: open}}, nil); len(got) != 1 || got[0].Tool != "claude" {
 		t.Errorf("with the Codex scan off: %d", len(got))
 	}
+	t.Setenv("SUNSTACK_CODEX_SCAN", "")
+
+	// sunstack org --closed-days and --closed-max: further back, fewer rows; 0 is the default.
+	t.Cleanup(func() { SetClosedLimits(0, 0) })
+	ids := func() string {
+		var out []string
+		for _, s := range RecentClosed([]*HostSession{{SessionID: open}}, nil) {
+			out = append(out, s.SessionID[len(s.SessionID)-2:])
+		}
+		return strings.Join(out, " ")
+	}
+	for _, c := range []struct {
+		days, max int
+		want      string
+	}{{10, 0, "45 41 43"}, {0, 1, "45"}, {10, 2, "45 41"}, {0, 0, "45 41"}} {
+		SetClosedLimits(c.days, c.max)
+		if got := ids(); got != c.want {
+			t.Errorf("days %d, max %d: %q, want %q", c.days, c.max, got, c.want)
+		}
+	}
 }

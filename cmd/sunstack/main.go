@@ -171,12 +171,14 @@ Team (run these yourself):
                                                   version; safe steps run on update and as, the rest on --apply all
 
 Org (every team and Claude Code or Codex session on this host):
-  sunstack org [--by team|agent|host] [--attention] [--json] [--refresh]
+  sunstack org [--by team|agent|host] [--attention] [--json] [--refresh] [--closed-days N] [--closed-max N]
                                                   how many things need you, then work by team; --attention:
                                                   what waits on you in every team and host, ranked like next;
                                                   --by agent: people,
                                                   --by host: every session including free ones; other hosts
-                                                  of the org follow (--refresh fetches them from the hub first)
+                                                  of the org follow (--refresh fetches them from the hub first);
+                                                  --closed-days (1-90, default 7) and --closed-max (1-200,
+                                                  default 20): how far back and how many rows --json lists as closed
   sunstack peek <id_task|label|pane-id> [--lines N]  the end of a session's tmux pane: an agent session, a free session's label, or %12 (read only)
   sunstack peek <session> --chat [--turns N] [--json]
                                                   a session's recent prompts and replies from its transcript, open or closed,
@@ -1705,13 +1707,34 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if len(rest) > 0 && (rest[0] == "join" || rest[0] == "leave" || rest[0] == "keys" || rest[0] == "trust" || rest[0] == "allow" || rest[0] == "deny" || rest[0] == "update" || rest[0] == "managed" || rest[0] == "managed-serve") {
 			return orgMembership(rest, stdin, stdout)
 		}
-		a, err := parse(rest, "by", "attention all json refresh")
+		a, err := parse(rest, "by closed-days closed-max", "attention all json refresh")
 		if err == nil {
 			err = a.atMost(0, "org")
 		}
 		if err != nil {
 			return err
 		}
+		// How far back and how many rows the closed list goes (the dashboard's settings).
+		limit := func(name string, most int) (int, error) {
+			v, ok := a.flags[name]
+			if !ok {
+				return 0, nil
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > most {
+				return 0, &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: fmt.Sprintf("--%s takes 1 to %d", name, most)}
+			}
+			return n, nil
+		}
+		days, err := limit("closed-days", 90)
+		if err != nil {
+			return err
+		}
+		most, err := limit("closed-max", 200)
+		if err != nil {
+			return err
+		}
+		core.SetClosedLimits(days, most)
 		view := a.flags["by"]
 		switch view {
 		case "", "team", "agent", "host":

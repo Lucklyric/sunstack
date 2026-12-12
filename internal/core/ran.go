@@ -52,11 +52,13 @@ func readRan(sid string) Ran {
 	return r
 }
 
-// pruneRan removes the records not written for 7 days.
+// pruneRan removes the records not written for the closed list's days, and
+// never sooner than its default 7: a shorter list asked for once must not
+// lose what the next default one shows.
 func pruneRan() {
 	dir := filepath.Join(Home(), "ran")
 	list, _ := os.ReadDir(dir)
-	since := time.Now().Add(-closedFor)
+	since := time.Now().Add(-max(closedFor, closedForDefault))
 	for _, e := range list {
 		if info, err := e.Info(); err == nil && strings.HasSuffix(e.Name(), ".json") && info.ModTime().Before(since) {
 			_ = os.Remove(filepath.Join(dir, e.Name()))

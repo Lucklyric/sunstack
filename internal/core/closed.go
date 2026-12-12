@@ -19,11 +19,30 @@ import (
 // each one's transcript says where it ran, what it did last and when.
 
 const (
-	closedMax     = 20                 // sessions listed at most
-	closedFor     = 7 * 24 * time.Hour // ended within
-	historyTail   = 256 << 10          // how much of a history's end is read
-	closedPerFile = 200                // history entries looked at per file
+	closedMaxDefault = 20                 // sessions listed at most
+	closedForDefault = 7 * 24 * time.Hour // ended within
+	historyTail      = 256 << 10          // how much of a history's end is read
+	closedPerFile    = 200                // history entries looked at per file
 )
+
+// The closed list's limits: the defaults, or what sunstack org --closed-days
+// and --closed-max asked for.
+var (
+	closedMax = closedMaxDefault
+	closedFor = closedForDefault
+)
+
+// SetClosedLimits sets how many days back and how many sessions the closed
+// list goes; 0 is the default (7 days, 20 sessions).
+func SetClosedLimits(days, max int) {
+	closedFor, closedMax = closedForDefault, closedMaxDefault
+	if days > 0 {
+		closedFor = time.Duration(days) * 24 * time.Hour
+	}
+	if max > 0 {
+		closedMax = max
+	}
+}
 
 // closedEntry is one session a history names, newest prompt first.
 type closedEntry struct {

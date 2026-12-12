@@ -400,6 +400,20 @@ func TestOrgClosed(t *testing.T) {
 	if s := orgSession(o, agent); s == nil || s.Agent != "reviewer" {
 		t.Errorf("the claimed session is not under its agent: %+v", s)
 	}
+
+	// --closed-max and --closed-days (the dashboard's settings): fewer rows, bounded values.
+	r := sh(t, p, env, "org", "--json", "--closed-max", "1", "--closed-days", "30")
+	expect(t, r, 0, "org --json with closed limits")
+	var one core.Org
+	must(t, json.Unmarshal([]byte(r.out), &one))
+	if len(one.Closed) != 1 {
+		t.Errorf("--closed-max 1 lists %d closed sessions", len(one.Closed))
+	}
+	for _, bad := range [][]string{{"--closed-max", "0"}, {"--closed-max", "201"}, {"--closed-days", "91"}, {"--closed-days", "a week"}} {
+		r := sh(t, p, env, append([]string{"org", "--json"}, bad...)...)
+		expect(t, r, 2, strings.Join(bad, " "))
+		requireContains(t, r.stderr, "takes 1 to")
+	}
 }
 
 // The prompt hook records what a session is while it runs, so its closed

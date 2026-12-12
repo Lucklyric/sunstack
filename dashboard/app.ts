@@ -133,6 +133,9 @@ interface Order {
   main: Record<string, number>
   /** Whether the side panel of the wide layout is open. */
   panel: boolean
+  /** The rows hidden by hand, and the settings. */
+  hidden: Hidden[]
+  settings: Settings
 }
 interface SavedOrder {
   folders?: Record<string, string[]>
@@ -140,6 +143,42 @@ interface SavedOrder {
   pins?: Record<string, Pin[]>
   main?: Record<string, number>
   panel?: boolean
+  hidden?: Hidden[]
+  settings?: SavedSettings
+}
+/**
+ * A row hidden by hand, in this dashboard only: by its session ID, or for a closed row with none,
+ * by the key the closed list uses (folder, role and name). `active` is the session's newest time
+ * when it was hidden: a newer one unhides it. `seen` is the last day it was in the data.
+ */
+interface Hidden {
+  id: string
+  key: string
+  active: string
+  seen: string
+}
+/** What the settings dialog sets. A new setting is a field here and an entry in SETTINGS. */
+interface Settings {
+  /** Rows with no activity for this many days are hidden; 0: never. */
+  hideDays: number
+  showHidden: boolean
+  /** The closed list: how many days back and how many rows (sunstack org --closed-days, --closed-max). */
+  closedDays: number
+  closedMax: number
+  /** Seconds between two reads of the data. */
+  refresh: number
+  /** The New session dialog's tool and launcher; "": as the host's defaults. */
+  tool: string
+  launcher: string
+}
+interface SavedSettings {
+  hideDays?: number
+  showHidden?: boolean
+  closedDays?: number
+  closedMax?: number
+  refresh?: number
+  tool?: string
+  launcher?: string
 }
 /**
  * A pinned session: by its folder, its role and its name, so a new session of that name is the
@@ -193,6 +232,8 @@ interface Node {
   current: boolean
   /** Said dim beside the name: the parent folder, when two folders of a host share a name. */
   note?: string
+  /** A session row shown while "show hidden rows" is on: hidden by hand or by age. */
+  hidden?: string
 }
 interface Folder {
   path: string
@@ -503,7 +544,11 @@ const statusOf = new Map<string, string>()
 const flashAt = new Map<string, number>()
 let motionTimer: ReturnType<typeof setInterval> | null = null
 let running = false
-let order: Order = { folders: {}, roles: {}, pins: {}, main: {}, panel: true }
+const DEFAULTS: Settings = { hideDays: 30, showHidden: false, closedDays: 7, closedMax: 20, refresh: 10, tool: "", launcher: "" }
+let order: Order = { folders: {}, roles: {}, pins: {}, main: {}, panel: true, hidden: [], settings: { ...DEFAULTS } }
+// How many rows are hidden now, by hand and by age, and why each shown hidden session is.
+let hiddenCount = { hand: 0, age: 0 }
+let hiddenWhy = new Map<Session, string>()
 const seen = new Map<string, Seen>()
 // The commands a pane runs at its prompt: a session that exited left its pane at one of them.
 const SHELLS = ["zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "nu"]
@@ -728,6 +773,9 @@ let needCount = -1
 let needUpAt = 0
 let needLast = ""
 let needSpot = { from: 0, to: 0 }
+let settingsSpot = { from: 0, to: 0 }
+// The settings dialog's row the keys are on: an entry of SETTINGS, or its length for "restore".
+let settingsAt = 0
 // The hosts whose data the last count covered: a host read for the first time is no rise.
 let needHosts = ""
 // When the keys reached the dialog's buttons: Enter there takes no press right after.
@@ -1417,6 +1465,129 @@ function pinRows() {
 }
 
 /** Adds one host's rows: its folders, each folder's roles, then its free sessions. */
+/** The newest time the data gives for a session: its last activity, what it did, or when it ended. "" for none. */
+function newestOf(session: Session) {
+  let best = ""
+  for (const at of [session.activity?.last_active, session.doing_at, session.ended_at]) {
+    if (at && (Date.parse(at) || 0) > (Date.parse(best) || 0)) {
+      best = at
+    }
+  }
+  return best
+}
+
+/** The key a hidden row with no session ID is known by: the closed list's (folder, role, name). */
+function hiddenKey(folder: string, role: string, session: Session) {
+  return session.session_id ? "" : pinKey(folder, role, taskName(session, role))
+}
+
+/**
+ * Whether a session's row is hidden here: "hand" (Hide), "age" (no activity for the days the
+ * settings say), or "". A pinned row, the dashboard's own session and a busy or waiting one never
+ * are. A row hidden by hand comes back by itself once the session is active again.
+ */
+function hiddenOf(host: Host, folder: string, role: string, session: Session) {
+  const status = session.status
+  if (status === "busy" || status === "waiting") {
+    unhide(session, folder, role)
+    return ""
+  }
+  if (host.local && currentPane && session.pane === currentPane && status !== CLOSED) {
+    return ""
+  }
+  const name = taskName(session, role)
+  for (const pin of host.local ? (order.pins[host.id] ?? []) : []) {
+    if ((pin.id && pin.id === session.session_id) || (!pin.id && pinKey(pin.folder, pin.role, pin.name) === pinKey(folder, role, name))) {
+      return ""
+    }
+  }
+  const newest = newestOf(session)
+  const entry = hiddenEntry(session, folder, role)
+  if (entry) {
+    // Once a day at most, so the file is not written on every read of the data.
+    if (entry.seen !== today()) {
+      entry.seen = today()
+      hiddenChanged = true
+    }
+    if (newest && (Date.parse(newest) || 0) > (Date.parse(entry.active) || 0)) {
+      // A new prompt since it was hidden: it may need the user again.
+      unhide(session, folder, role)
+    } else {
+      return "hand"
+    }
+  }
+  const days = order.settings.hideDays
+  // With no time in the data its age is not known: it is never hidden by age.
+  if (days > 0 && newest && (Date.parse(host.at) || Date.now()) - (Date.parse(newest) || 0) > days * DAY) {
+    return "age"
+  }
+  return ""
+}
+
+const DAY = 24 * 60 * 60 * 1000
+
+/** The day, as the hidden list keeps when a row was last in the data. */
+function today() {
+  return new Date(Date.now()).toISOString().slice(0, 10)
+}
+
+function hiddenEntry(session: Session, folder: string, role: string) {
+  const id = session.session_id ?? ""
+  const key = hiddenKey(folder, role, session)
+  return order.hidden.find((one) => (id ? one.id === id : one.key === key)) ?? null
+}
+
+/** Takes a row off the hidden list, and saves it after this turn. */
+function unhide(session: Session, folder: string, role: string) {
+  const entry = hiddenEntry(session, folder, role)
+  if (entry) {
+    order.hidden = order.hidden.filter((one) => one !== entry)
+    hiddenChanged = true
+  }
+}
+let hiddenChanged = false
+
+/**
+ * Hides a session's row in this dashboard, or shows it again. A pinned row is unpinned first:
+ * "Pinned" is for what the user keeps at hand.
+ */
+function toggleHidden(node: Node | undefined) {
+  const session = node?.session
+  if (!node || !session) {
+    say("only a session's row can be hidden")
+    return
+  }
+  const role = nodes.get(node.parent)?.agent?.id ?? ""
+  if (hiddenEntry(session, node.path, role) || node.hidden) {
+    unhide(session, node.path, role)
+    if (node.hidden === "age") {
+      say(`${node.label} is hidden by age: set "Hide rows inactive for" in the settings (,) to change that`)
+      return
+    }
+    say(`${node.label} is shown again`)
+  } else {
+    let unpinned = ""
+    if (pinOf(node)) {
+      togglePin(node)
+      unpinned = " and unpinned"
+    }
+    order.hidden.push({ id: session.session_id ?? "", key: hiddenKey(node.path, role, session), active: newestOf(session), seen: today() })
+    say(`hid ${node.label}${unpinned} in this dashboard: the session itself is untouched (show hidden rows in the settings, ,)`)
+  }
+  saveOrder()
+  rebuild()
+}
+
+/** Drops from the hidden list the rows not in the data for 7 days. */
+function pruneHidden() {
+  const since = new Date(Date.now() - 7 * DAY).toISOString().slice(0, 10)
+  const kept = order.hidden.filter((one) => one.seen >= since)
+  if (kept.length !== order.hidden.length) {
+    order.hidden = kept
+    hiddenChanged = true
+  }
+}
+
 function buildHost(host: Host, data: Snapshot, made: TreeItem[], map: Map<string, Node>) {
   const hostValue = `host:${host.id}`
   const folders = new Map<string, Folder>()
@@ -1454,6 +1625,20 @@ function buildHost(host: Host, data: Snapshot, made: TreeItem[], map: Map<string
     }
   }
   addClosed(host, data, folders, (cwd) => folderAt(innermost(anchors, cwd) || cwd))
+  // Rows hidden by hand or by age leave every list: the tree, "Active", "Pinned", the counts.
+  // While "show hidden rows" is on they stay, marked.
+  for (const folder of folders.values()) {
+    const keep = (role: string, session: Session) => {
+      const why = hiddenOf(host, folder.path, role, session)
+      if (why) {
+        hiddenCount[why === "hand" ? "hand" : "age"]++
+        hiddenWhy.set(session, why)
+      }
+      return !why || order.settings.showHidden
+    }
+    folder.free = folder.free.filter((session) => keep("", session))
+    folder.roles = folder.roles.map((agent): Agent => ({ id: agent.id, tool: agent.tool, duty: agent.duty, pending: agent.pending, sessions: (agent.sessions ?? []).filter((session) => keep(agent.id, session)) }))
+  }
   const listed = order.folders[host.id] ?? []
   // The order of a host's folders: the current one first, then the order the user dragged them
   // into. Folders the user has not placed follow, those that need a look (blocked or waiting)
@@ -1535,6 +1720,7 @@ function buildHost(host: Host, data: Snapshot, made: TreeItem[], map: Map<string
           session,
           sessions: [session],
           current: folder.current,
+          hidden: hiddenWhy.get(session) ?? "",
         })
       }
       children.set(parent, values)
@@ -1726,6 +1912,8 @@ function rebuild() {
   const made: TreeItem[] = []
   const map = new Map<string, Node>()
   children = new Map<string, string[]>()
+  hiddenCount = { hand: 0, age: 0 }
+  hiddenWhy = new Map<Session, string>()
   const localId = local.host.id || local.host.name
   buildHost({ id: localId, name: local.host.name, at: local.at, local: true }, local, made, map)
   const hosts: Host[] = []
@@ -1778,7 +1966,7 @@ function rebuild() {
     if (node.session && launcherOf(node.session) && launchers.indexOf(launcherOf(node.session)) < 0) {
       launchers.push(launcherOf(node.session))
     }
-    const status = node.session?.status ?? ""
+    const status = node.hidden ? "" : (node.session?.status ?? "")
     if (status === "blocked" || status === "waiting") {
       needs.push(node)
     } else if (status === "busy") {
@@ -1842,6 +2030,11 @@ function rebuild() {
   }
   if (menu && !map.has(menu.value)) {
     menu = null
+  }
+  pruneHidden()
+  if (hiddenChanged) {
+    hiddenChanged = false
+    saveOrder()
   }
 }
 
@@ -2008,7 +2201,7 @@ function load() {
     // scriptc wants the options written here, as an object literal.
     child = execFile(
       "sunstack",
-      ["org", "--json"],
+      orgArgs(),
       { maxBuffer: 64 * 1024 * 1024 },
       (error, stdout, stderr) => {
         child = null
@@ -2024,7 +2217,24 @@ function load() {
 function loadOrder() {
   try {
     const saved = JSON.parse(readFileSync(orderPath, "utf8")) as SavedOrder
-    order = { folders: saved.folders ?? {}, roles: saved.roles ?? {}, pins: saved.pins ?? {}, main: saved.main ?? {}, panel: saved.panel ?? true }
+    const set = saved.settings ?? {}
+    order = {
+      folders: saved.folders ?? {},
+      roles: saved.roles ?? {},
+      pins: saved.pins ?? {},
+      main: saved.main ?? {},
+      panel: saved.panel ?? true,
+      hidden: saved.hidden ?? [],
+      settings: {
+        hideDays: set.hideDays ?? DEFAULTS.hideDays,
+        showHidden: set.showHidden ?? DEFAULTS.showHidden,
+        closedDays: set.closedDays ?? DEFAULTS.closedDays,
+        closedMax: set.closedMax ?? DEFAULTS.closedMax,
+        refresh: set.refresh ?? DEFAULTS.refresh,
+        tool: set.tool ?? DEFAULTS.tool,
+        launcher: set.launcher ?? DEFAULTS.launcher,
+      },
+    }
     panelChosen = saved.panel !== undefined
   } catch {
     // No file yet: folders sort by name and roles by ID.
@@ -2042,15 +2252,27 @@ function saveOrder() {
     return
   }
   saving = true
-  const saved: SavedOrder = { folders: order.folders, roles: order.roles }
-  if (Object.keys(order.pins).length > 0) {
-    saved.pins = order.pins
+  // Only what differs from the defaults: an old file and a new one read the same. Each object is
+  // made in one literal, so its keys come in one order (JSON.stringify leaves out the undefined).
+  const now = order.settings
+  const set: SavedSettings = {
+    hideDays: now.hideDays !== DEFAULTS.hideDays ? now.hideDays : undefined,
+    showHidden: now.showHidden !== DEFAULTS.showHidden ? now.showHidden : undefined,
+    closedDays: now.closedDays !== DEFAULTS.closedDays ? now.closedDays : undefined,
+    closedMax: now.closedMax !== DEFAULTS.closedMax ? now.closedMax : undefined,
+    refresh: now.refresh !== DEFAULTS.refresh ? now.refresh : undefined,
+    tool: now.tool !== DEFAULTS.tool ? now.tool : undefined,
+    launcher: now.launcher !== DEFAULTS.launcher ? now.launcher : undefined,
   }
-  if (Object.keys(order.main).length > 0) {
-    saved.main = order.main
-  }
-  if (panelChosen) {
-    saved.panel = order.panel
+  const anySet = Object.values(set).some((value) => value !== undefined)
+  const saved: SavedOrder = {
+    folders: order.folders,
+    roles: order.roles,
+    pins: Object.keys(order.pins).length > 0 ? order.pins : undefined,
+    main: Object.keys(order.main).length > 0 ? order.main : undefined,
+    panel: panelChosen ? order.panel : undefined,
+    hidden: order.hidden.length > 0 ? order.hidden : undefined,
+    settings: anySet ? set : undefined,
   }
   // The state folder may not be there yet on a new host.
   const done = (error: Error | null) => {
@@ -2172,12 +2394,24 @@ function menuItems(node: Node): MenuItem[] {
           danger: true,
           why: noPaneWhy(node, "sunstack kill closes a pane, so end it where it runs"),
         }
+    // A background session (it has a job) can be stopped or taken off Claude Code's list, with
+    // or without an attached view: after the view's own Close, as they end more than a view.
+    const job: MenuItem[] =
+      session.job && session.status !== CLOSED
+        ? [
+            { action: "stop", label: "Stop…", enabled: here, danger: true, why: here ? "" : "only a session on this host can be stopped from here" },
+            { action: "remove", label: "Remove…", enabled: here, danger: true, why: here ? "" : "only a session on this host can be removed from here" },
+          ]
+        : []
+    const shown = node.hidden || hiddenEntry(session, node.path, nodes.get(node.parent)?.agent?.id ?? "")
     return [
       ...attach,
       { action: "go", label: `Go to pane${none}`, enabled: here && !!session.pane, danger: false, why: noPaneWhy(node, "there is no pane to go to") },
       { action: "copy", label: `Copy tmux target${none}`, enabled: !!target(session), danger: false, why: noPaneWhy(node, "there is no tmux target to copy") },
       { action: "pin", label: pinOf(node) ? "Unpin" : "Pin", enabled: here, danger: false },
+      { action: "hide", label: shown ? "Unhide" : "Hide (this dashboard only)", enabled: true, danger: false },
       close,
+      ...job,
     ]
   }
   // A folder, a role or "Free Sessions": a new session there, from this host only.
@@ -2238,11 +2472,13 @@ function runMenu(action: string, frame: Frame) {
     go(node)
   } else if (action === "pin") {
     togglePin(node)
+  } else if (action === "hide") {
+    toggleHidden(node)
   } else if (action === "copy") {
     const where = target(node.session)
     frame.copy(where)
     say(`copied ${where}`)
-  } else if (action === "kill" || action === "idle" || action === "clean" || action === "attach" || action === "detach") {
+  } else if (action === "kill" || action === "idle" || action === "clean" || action === "attach" || action === "detach" || action === "stop" || action === "remove") {
     openAsk(action, node)
   } else if (action === "spawn") {
     openSpawn(node)
@@ -2958,6 +3194,8 @@ const HELP_KEYS: [string, string][] = [
   ["pgup pgdn", "A page up or down."],
   ["shift+↑ ↓", "Move a folder or a role among its siblings."],
   ["p", "Pin a session, or unpin it: \"Pinned\", over \"Active\", keeps it at hand, and keeps it after it closes. The ⚑ Pin button of a session and the ⚑ at the right end of its row do the same."],
+  ["-", "Hide a session's row in this dashboard, or show it again. The session itself is untouched. A row comes back by itself when the session is active again."],
+  [",", "Settings: hiding by age, hidden rows, the closed list, the details panel, the data refresh, the New session dialog's tool and launcher. The Settings button in the header does the same."],
   ["n", "The next session that needs you: blocked first, then waiting, the longest wait first. The button in the header does the same."],
   ["N", "On a folder, a role or \"Free Sessions\": start a new session there. A dialog shows the command first."],
   ["a letter", "The next row that starts with it (n and N and p are taken)."],
@@ -2972,7 +3210,7 @@ const HELP_LIVE: [string, string][] = [
 const HELP_MOUSE: [string, string][] = [
   ["click", "A row: select it. A folder, role or host also folds or unfolds. In the pane: live mode. A row of \"Active\" or of a sessions table, or a neighbor's tile: show that session. A button in a box's title row, a tab, an area's title, the filter field and its ×, a hint in the footer: what it says."],
   ["double click", "A session: go to its pane. The tmux client switches to it."],
-  ["right click", "A row's actions, as the ⋯ button shows them for a session. A session: go to pane, copy tmux target, kill. A folder, a role or \"Free Sessions\": a new session. A role: kill its idle sessions. A team's folder: clean up."],
+  ["right click", "A row's actions, as the ⋯ button shows them for a session. A session: go to pane, copy tmux target, pin, hide, kill; a background session also stop and remove. A folder, a role or \"Free Sessions\": a new session. A role: kill its idle sessions. A team's folder: clean up."],
   ["drag", "A folder or a role: reorder it. A divider: resize. A scrollbar's thumb: scroll."],
   ["wheel", "Scrolls what is under the pointer. With shift over the pane: sideways."],
 ]
@@ -3013,13 +3251,216 @@ function openHelp() {
   ask = { kind: "help", title: "Keys and mouse", lines, steps: [], confirm: "", phase: "done", offset: 0, subject: "", ok: 0, bad: 0, skipped: [] }
 }
 
+
+/**
+ * One setting of the settings dialog: what it is called, its values in order (Enter, space and
+ * → take the next, ← the one before), its default, and how a value reads. A new setting is one
+ * entry here and a field of Settings.
+ */
+interface Setting {
+  label: string
+  def: string
+  values: () => string[]
+  get: () => string
+  set: (value: string) => void
+  show: (value: string) => string
+}
+
+/** A number setting of Settings, bounded by its list of values. */
+function numberSetting(label: string, values: number[], get: () => number, set: (value: number) => void, def: number, show: (value: number) => string): Setting {
+  return {
+    label,
+    def: String(def),
+    values: () => values.map(String),
+    get: () => String(get()),
+    set: (value) => set(Number(value)),
+    show: (value) => show(Number(value)),
+  }
+}
+
+const SETTINGS: Setting[] = [
+  numberSetting("Hide rows inactive for", [0, 7, 14, 30, 60, 90, 180, 365], () => order.settings.hideDays, (value) => {
+    order.settings.hideDays = value
+  }, DEFAULTS.hideDays, (value) => (value === 0 ? "never" : `${value} days`)),
+  {
+    label: "Show hidden rows",
+    def: "off",
+    values: () => ["off", "on"],
+    get: () => (order.settings.showHidden ? "on" : "off"),
+    set: (value) => {
+      order.settings.showHidden = value === "on"
+    },
+    show: (value) => (value === "on" ? "on, dimmed" : "off"),
+  },
+  numberSetting("Closed list keeps", [1, 3, 7, 14, 30, 60, 90], () => order.settings.closedDays, (value) => {
+    order.settings.closedDays = value
+  }, DEFAULTS.closedDays, (value) => `${value} ${value === 1 ? "day" : "days"}`),
+  numberSetting("Closed list rows", [5, 10, 20, 50, 100, 200], () => order.settings.closedMax, (value) => {
+    order.settings.closedMax = value
+  }, DEFAULTS.closedMax, (value) => `at most ${value}`),
+  {
+    label: "Details panel at start",
+    def: "by width",
+    values: () => ["by width", "open", "closed"],
+    get: () => (panelChosen ? (order.panel ? "open" : "closed") : "by width"),
+    set: (value) => {
+      panelChosen = value !== "by width"
+      order.panel = value !== "closed"
+    },
+    show: (value) => value,
+  },
+  numberSetting("Data refresh", [5, 10, 15, 30, 60, 120], () => order.settings.refresh, (value) => {
+    order.settings.refresh = value
+  }, DEFAULTS.refresh, (value) => `every ${value} s`),
+  {
+    label: "New session tool",
+    def: "",
+    values: () => ["", "claude", "codex"],
+    get: () => order.settings.tool,
+    set: (value) => {
+      order.settings.tool = value
+      // A launcher of another tool no longer fits.
+      if (value && launchDefs.some((one) => one.name === order.settings.launcher && one.tool !== value)) {
+        order.settings.launcher = ""
+      }
+    },
+    show: (value) => value || "as today",
+  },
+  {
+    label: "New session launcher",
+    def: "",
+    values: () => ["", ...launchDefs.filter((one) => !order.settings.tool || one.tool === order.settings.tool).map((one) => one.name)],
+    get: () => order.settings.launcher,
+    set: (value) => {
+      order.settings.launcher = value
+    },
+    show: (value) => value || "host default",
+  },
+]
+
+/** The launcher a new session of a tool starts with in the New session dialog: the one the settings name, else the host's default. */
+function preferredLauncher(tool: string) {
+  const wanted = order.settings.launcher
+  return wanted && launchDefs.some((one) => one.name === wanted && one.tool === tool) ? wanted : launchDefault(tool)
+}
+
+function openSettings() {
+  hover = ""
+  pressedOn = ""
+  menu = null
+  settingsAt = 0
+  ask = { kind: "settings", title: "Settings", lines: [], steps: [], confirm: "", phase: "done", offset: 0, subject: "", ok: 0, bad: 0, skipped: [] }
+}
+
+/** The settings dialog's rows: each setting with its value and its default, then "restore", then the launchers, read only. */
+function settingsRows(columns: number): Seg[][] {
+  const rows: Seg[][] = []
+  const valueAt = 26
+  SETTINGS.forEach((one, index) => {
+    const on = settingsAt === index
+    const value = one.get()
+    const changed = value !== one.def
+    // The value, then the default in a column of its own where it fits.
+    const shown = truncate(one.show(value), Math.max(4, columns - valueAt))
+    const defaultAt = valueAt + 22
+    const row: Seg[] = [
+      { at: 0, text: `${on ? "›" : " "} ${one.label}`, style: { fg: on ? bright : plain, bold: on }, key: `set:${index}` },
+      { at: valueAt, text: shown, style: { fg: changed ? accent : plain, bold: on }, key: `set:${index}` },
+    ]
+    const said = `default: ${one.show(one.def)}`
+    if (valueAt + widthOf(shown) + 2 <= defaultAt && defaultAt + widthOf(said) <= columns) {
+      row.push({ at: defaultAt, text: said, style: { fg: faint } })
+      rows.push(row)
+    } else {
+      rows.push(row)
+      rows.push([{ at: valueAt, text: truncate(said, Math.max(4, columns - valueAt)), style: { fg: faint } }])
+    }
+  })
+  rows.push([])
+  const on = settingsAt === SETTINGS.length
+  rows.push([{ at: 0, text: `${on ? "›" : " "} Restore all defaults`, style: { fg: on ? bright : plain, bold: on }, key: "set:reset" }])
+  rows.push([])
+  rows.push([{ at: 0, text: "Launchers on this host", style: { fg: bright } }])
+  for (const def of launchDefs) {
+    rows.push([{ at: 2, text: truncate(`${def.name} (${def.tool}): ${def.command}`, Math.max(4, columns - 2)), style: { fg: quiet } }])
+  }
+  if (launchDefs.length === 0) {
+    rows.push([{ at: 2, text: "only the built-in claude and codex", style: { fg: quiet } }])
+  }
+  rows.push([{ at: 2, text: truncate("They are changed with sunstack launch set, in a terminal.", Math.max(4, columns - 2)), style: { fg: faint } }])
+  rows.push([])
+  rows.push([{ at: 0, text: truncate("↑↓ moves, enter, space or → changes, ← back, esc closes. Saved at once.", Math.max(4, columns)), style: { fg: faint } }])
+  return rows
+}
+
+/** Moves a setting to its next value (step 1) or the one before (-1), or restores every default. */
+function changeSetting(index: number, step: number) {
+  const one = SETTINGS[index]
+  if (!one) {
+    for (const each of SETTINGS) {
+      each.set(each.def)
+    }
+    say("every setting is back to its default")
+  } else {
+    const list = one.values()
+    const at = Math.max(0, list.indexOf(one.get()))
+    one.set(list[(at + step + list.length) % list.length] ?? one.def)
+  }
+  settingsApply()
+}
+
+/** What a changed setting does at once: the rows, the data's next read, the timer. Then it is saved. */
+function settingsApply() {
+  saveOrder()
+  if (running && timer !== null) {
+    clearInterval(timer)
+    timer = setInterval(load, order.settings.refresh * 1000)
+  }
+  rebuild()
+  // The closed list's limits are the CLI's: the data is read again with them.
+  load()
+  current?.redraw()
+}
+
+function settingsKeys(key: Key) {
+  if (key.name === "up" || key.name === "down") {
+    settingsAt = Math.max(0, Math.min(SETTINGS.length, settingsAt + (key.name === "up" ? -1 : 1)))
+  } else if ((key.name === "enter" && key.alone) || (key.name === "char" && key.text === " ") || key.name === "right") {
+    changeSetting(settingsAt, 1)
+  } else if (key.name === "left") {
+    changeSetting(settingsAt, -1)
+  } else {
+    return false
+  }
+  return true
+}
+
+/** A click on a setting's row: it is chosen and moves to its next value. */
+function settingsClick(name: string) {
+  const which = name.slice(name.indexOf(":") + 1)
+  settingsAt = which === "reset" ? SETTINGS.length : Number(which)
+  changeSetting(settingsAt, 1)
+}
+
+/** The arguments of `sunstack org --json`: the closed list's limits only when they are not the defaults, so any CLI reads a default setup. */
+function orgArgs() {
+  const args = ["org", "--json"]
+  if (order.settings.closedDays !== DEFAULTS.closedDays) {
+    args.push("--closed-days", String(order.settings.closedDays))
+  }
+  if (order.settings.closedMax !== DEFAULTS.closedMax) {
+    args.push("--closed-max", String(order.settings.closedMax))
+  }
+  return args
+}
+
 /** Reads this host's data again, apart from the refresh. It hands on "" when it could not. */
 function reread(then: (raw: string) => void) {
   if (file) {
     readFile(file, "utf8", (error, data) => then(error ? "" : data))
     return
   }
-  const run = execFile("sunstack", ["org", "--json"], { maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
+  const run = execFile("sunstack", orgArgs(), { maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
     then(error ? "" : stdout)
   })
   run.stdin?.end()
@@ -3065,6 +3506,12 @@ function resultTitle(mine: Ask) {
   }
   if (mine.kind === "detach") {
     return mine.ok > 0 ? `Closed the attached view of ${mine.subject}` : `Did not close the view of ${mine.subject}`
+  }
+  if (mine.kind === "stop") {
+    return mine.ok > 0 ? `Stopped ${mine.subject}` : `Could not stop ${mine.subject}`
+  }
+  if (mine.kind === "remove") {
+    return mine.ok > 0 ? `Removed ${mine.subject}` : `Did not remove ${mine.subject}`
   }
   if (mine.kind === "idle") {
     const killed = mine.ok === 0 ? "no session" : mine.ok === 1 ? "1 session" : `${mine.ok} sessions`
@@ -3163,8 +3610,8 @@ function openSpawn(node: Node) {
   const kinds = node.kind === "role" && node.agent ? [node.agent.id] : node.kind === "free" ? [""] : [...roles, ""]
   // A role starts with its own tool: no --tool until one is picked. A free session needs one.
   const kind = kinds[0] ?? ""
-  const tool = kind ? "" : "claude"
-  const form: Form = { folder: folder.value, from: node.value, kinds, kind, name: "", tool, picked: false, launcher: tool ? launchDefault(tool) : "", field: kinds.length > 1 ? "kind" : "name" }
+  const tool = kind ? "" : order.settings.tool || "claude"
+  const form: Form = { folder: folder.value, from: node.value, kinds, kind, name: "", tool, picked: false, launcher: tool ? preferredLauncher(tool) : "", field: kinds.length > 1 ? "kind" : "name" }
   askedAt = Date.now()
   askOn = "confirm"
   hover = ""
@@ -3310,8 +3757,8 @@ function setChoice(form: Form, field: string, value: string) {
     form.kind = value
     // A tool the user picked stays. Else a role goes back to its own, and a free session takes claude.
     if (!value && !form.tool) {
-      form.tool = "claude"
-      form.launcher = launchDefault("claude")
+      form.tool = order.settings.tool || "claude"
+      form.launcher = preferredLauncher(form.tool)
     } else if (value && !form.picked) {
       form.tool = ""
       form.launcher = ""
@@ -3319,7 +3766,7 @@ function setChoice(form: Form, field: string, value: string) {
   } else if (field === "tool") {
     form.tool = value
     form.picked = value !== ""
-    form.launcher = value ? launchDefault(value) : ""
+    form.launcher = value ? preferredLauncher(value) : ""
   } else if (field === "launcher") {
     form.launcher = value
   }
@@ -3327,6 +3774,10 @@ function setChoice(form: Form, field: string, value: string) {
 
 /** A click in the form: on a field it takes the keys, on a choice it picks it. */
 function formClick(name: string) {
+  if (ask?.kind === "settings") {
+    settingsClick(name)
+    return
+  }
   const form = ask?.form
   if (!form || ask?.phase !== "ask") {
     return
@@ -3534,6 +3985,44 @@ function openAsk(kind: string, node: Node) {
       lines,
       steps,
       confirm: gone ? "" : "Attach",
+      phase: "ask",
+      offset: 0,
+      subject: node.label,
+      ok: 0,
+      bad: 0,
+      skipped: [],
+    }
+  } else if ((kind === "stop" || kind === "remove") && node.session) {
+    // Claude Code's own commands for its background sessions, by the job ID, as Attach runs claude.
+    const session = node.session
+    const cwd = session.cwd || node.path
+    const args = [kind === "stop" ? "stop" : "rm", session.job ?? ""]
+    field(lines, width, "session", node.label)
+    field(lines, width, "project", projectOf(node))
+    field(lines, width, "job", session.job ?? "")
+    note(lines, "")
+    const gone = noFolder(cwd)
+    if (gone) {
+      warn(lines, `It cannot be ${kind === "stop" ? "stopped" : "removed"} from here: ${gone}.`)
+    } else {
+      field(lines, width, "on confirm", `claude ${args.join(" ")}`, waiting)
+      note(lines, "")
+      const said =
+        kind === "stop"
+          ? "It stops the background session. Its conversation is kept: claude attach resumes it later."
+          : "If it is safe, it takes the session off Claude Code's list and deletes its worktree. Its conversation is kept: claude --resume lists it. Where it is not safe, claude says why and nothing is removed."
+      for (const part of wrap(said, Math.max(8, width))) {
+        note(lines, part, quiet)
+      }
+      steps.push({ program: "claude", args, cwd })
+    }
+    const verb = kind === "stop" ? "Stop" : "Remove"
+    ask = {
+      kind,
+      title: gone ? `Cannot ${verb.toLowerCase()} ${node.label}` : `${verb} ${node.label}?`,
+      lines,
+      steps,
+      confirm: gone ? "" : verb,
       phase: "ask",
       offset: 0,
       subject: node.label,
@@ -3882,6 +4371,9 @@ function askKeys(key: Key) {
   }
   if (mine.form) {
     return formKeys(key, mine, mine.form)
+  }
+  if (mine.kind === "settings" && settingsKeys(key)) {
+    return true
   }
   if (mine.kind === "help" && key.name === "char" && key.text === "?") {
     closeAsk()
@@ -4357,7 +4849,8 @@ function zoneAt(x: number, y: number) {
         return `ask:${spot.key}`
       }
     }
-    for (const spot of ask.form ? formSpots : []) {
+    // The New session form's choices, and the settings dialog's rows.
+    for (const spot of ask.form || ask.kind === "settings" ? formSpots : []) {
       if (y === spot.y && x >= spot.from && x < spot.to) {
         return `form:${spot.key}`
       }
@@ -4373,9 +4866,12 @@ function zoneAt(x: number, y: number) {
     }
     return ""
   }
-  // The header's "need you" button.
+  // The header's "need you" button, and its settings button.
   if (y === 0 && x >= needSpot.from && x < needSpot.to) {
     return "need"
+  }
+  if (y === 0 && x >= settingsSpot.from && x < settingsSpot.to) {
+    return "settings"
   }
   const rows = y >= 1 && y < footerAt - 1
   if (treeBar.size > 0 && x === treeBar.x && y >= treeBar.y && y < treeBar.y + treeBar.rows) {
@@ -4478,6 +4974,8 @@ function clicked(zone: string, frame: Frame) {
     formClick(name)
   } else if (zone === "need") {
     nextNeed()
+  } else if (zone === "settings") {
+    openSettings()
   } else if (zone === "peek") {
     enterLive(frame)
   } else if (zone.startsWith("title:")) {
@@ -4763,7 +5261,7 @@ function mouse(key: Key, frame: Frame) {
     }
     return true
   }
-  if (zone.startsWith("hint:") || zone === "peek" || zone.startsWith("title:") || zone.startsWith("pick:") || zone.startsWith("tile:") || zone.startsWith("tool:") || zone.startsWith("filter") || zone.startsWith("pinflag:") || zone === "need") {
+  if (zone.startsWith("hint:") || zone === "peek" || zone.startsWith("title:") || zone.startsWith("pick:") || zone.startsWith("tile:") || zone.startsWith("tool:") || zone.startsWith("filter") || zone.startsWith("pinflag:") || zone === "need" || zone === "settings") {
     // A click in the peek enters live mode, when the button comes up there too.
     pressedOn = wasLive ? "" : zone
     return true
@@ -4901,7 +5399,9 @@ function treeKeys(key: Key) {
     const step = Math.max(1, treeRect.rows - 1) * (key.name === "pageup" ? -1 : 1)
     const next = Math.max(0, Math.min(shown.length - 1, rowIndex(highlighted) + step))
     setHighlight(shown[next]?.value ?? highlighted)
-  } else if (key.name === "char" && !key.ctrl && !key.alt && "[]{}\\?/".indexOf(key.text) < 0) {
+  } else if (key.name === "char" && key.text === "-" && !key.ctrl && !key.alt) {
+    toggleHidden(nodes.get(highlighted))
+  } else if (key.name === "char" && !key.ctrl && !key.alt && "[]{}\\?/,-".indexOf(key.text) < 0) {
     // A letter goes to the next row that starts with it.
     const values = shown.map((row) => row.value)
     const found = typeahead.find(values, (value) => nodes.get(value)?.label ?? value, highlighted, key)
@@ -4950,6 +5450,8 @@ function globalKeys(key: Key, frame: Frame) {
     togglePanel()
   } else if (key.name === "char" && !key.ctrl && !key.alt && key.text === "?") {
     openHelp()
+  } else if (key.name === "char" && !key.ctrl && !key.alt && key.text === ",") {
+    openSettings()
   } else if (key.name === "char" && !key.ctrl && !key.alt && key.text === "n") {
     nextNeed()
   } else if (key.name === "char" && !key.ctrl && !key.alt && key.text === "/") {
@@ -5346,8 +5848,18 @@ function drawLeft(frame: Frame, rect: Rect) {
   }
   // One empty row between the two areas.
   y += rows + 1
+  // How many rows are hidden, on the left side's last line: none, no line.
+  const hiddenRows = hiddenCount.hand + hiddenCount.age
+  const bottom = hiddenRows > 0 ? 1 : 0
+  if (bottom > 0) {
+    const parts = [hiddenCount.hand > 0 ? `${hiddenCount.hand} by hand` : "", hiddenCount.age > 0 ? `${hiddenCount.age} by age` : ""].filter((one) => one)
+    // The settings key is always kept: on a narrow side only the counts are cut.
+    const key = " · , settings"
+    const said = `${hiddenRows} hidden (${parts.join(", ")})${order.settings.showHidden ? ", dimmed" : ""}`
+    text(frame, rect.x + 1, rect.y + rect.rows - 1, truncate(said, Math.max(1, rect.columns - 1 - widthOf(key))) + key, { fg: faint }, rect)
+  }
   // No title over the tree: each host's row is a title line of its own.
-  treeRect = { x: rect.x, y, columns: rect.columns, rows: areaOpen.all ? Math.max(0, rect.y + rect.rows - y) : 0 }
+  treeRect = { x: rect.x, y, columns: rect.columns, rows: areaOpen.all ? Math.max(0, rect.y + rect.rows - y - bottom) : 0 }
   areaRects.all = treeRect
   drawTree(frame, treeRect)
   // The tree's scrollbar is on the divider itself. With no divider it has a column of its own.
@@ -5468,10 +5980,10 @@ function drawTree(frame: Frame, rect: Rect) {
       // The launcher's badge, in a column of its own before the name.
       const badge = badgeOf(node.session)
       text(frame, x + 2, y, badge.text, { ...base, fg: off ? faint : badge.color, bold: true }, rect)
-      if (!lit && node.session.status === "not seen") {
-        look = { ...base, fg: quiet }
-      } else if (!lit && node.session.status === CLOSED) {
+      if (!lit && (node.session.status === CLOSED || node.hidden)) {
         look = { ...base, fg: faint }
+      } else if (!lit && node.session.status === "not seen") {
+        look = { ...base, fg: quiet }
       }
     } else {
       const arrow = row.hasChildren ? (row.expanded ? "▾" : "▸") : " "
@@ -5535,6 +6047,10 @@ function drawTree(frame: Frame, rect: Rect) {
     if (node.session && currentPane && node.host.local && node.session.pane === currentPane && node.session.status !== CLOSED) {
       note = "you are here"
       fg = lit ? bright : accent
+    } else if (node.hidden) {
+      // Shown while "show hidden rows" is on: why it is hidden.
+      note = node.hidden === "hand" ? "◌ hidden" : "◌ hidden by age"
+      fg = faint
     } else if (node.session?.status === CLOSED) {
       note = CLOSED
       fg = faint
@@ -7002,7 +7518,7 @@ function drawMenu(frame: Frame) {
 function drawAsk(frame: Frame) {
   const now = ask
   const columns = Math.max(20, Math.min(76, screen.columns - 4))
-  const filled = now?.form ? formRows(now.form, columns - 4).length : (now?.lines.length ?? 0)
+  const filled = now?.form ? formRows(now.form, columns - 4).length : now?.kind === "settings" ? settingsRows(columns - 4).length : (now?.lines.length ?? 0)
   const rows = Math.max(7, Math.min(screen.rows - 2, filled + 5))
   const rect = {
     x: screen.x + Math.floor((screen.columns - columns) / 2),
@@ -7045,7 +7561,7 @@ function drawAsk(frame: Frame) {
             // The whole dialog takes the pointer: its wheel, and the press and release on a button.
             Area.Text(area, inner, () => {
               // The New session form: its rows are laid out again on each draw, from its choices.
-              const form = now.form ? formRows(now.form, body.columns) : []
+              const form = now.form ? formRows(now.form, body.columns) : now.kind === "settings" ? settingsRows(body.columns) : []
               for (let row = 0; row < body.rows && row < form.length; row++) {
                 for (const seg of form[row] ?? []) {
                   const from = body.x + seg.at
@@ -7055,7 +7571,7 @@ function drawAsk(frame: Frame) {
                   }
                 }
               }
-              for (let row = 0; !now.form && row < body.rows && now.offset + row < now.lines.length; row++) {
+              for (let row = 0; !now.form && now.kind !== "settings" && row < body.rows && now.offset + row < now.lines.length; row++) {
                 const line = now.lines[now.offset + row]
                 if (!line) {
                   continue
@@ -7116,10 +7632,13 @@ function drawAsk(frame: Frame) {
 
 function drawHeader(frame: Frame, rect: Rect) {
   const x = text(frame, rect.x, rect.y, "Sunstack", { fg: bright, bold: true }, rect)
-  // The right end holds only how old this host's data is. Messages have a line of their own.
+  // The right end holds how old this host's data is, after the settings button. Messages have a line of their own.
   const shownState = local ? dataAge(local.at) : "loading…"
-  const right = rect.x + rect.columns - widthOf(shownState)
-  text(frame, right, rect.y, shownState, { fg: loading ? accent : quiet }, rect)
+  const settingsLabel = " Settings "
+  const gear = rect.x + rect.columns - widthOf(shownState) - widthOf(settingsLabel) - 2
+  settingsSpot = { from: gear, to: text(frame, gear, rect.y, settingsLabel, buttonStyle("settings", false), rect) }
+  const right = gear - 1
+  text(frame, rect.x + rect.columns - widthOf(shownState), rect.y, shownState, { fg: loading ? accent : quiet }, rect)
   let after = x
   if (local && x + 2 + widthOf(local.host.name) < right - 1) {
     after = text(frame, x + 2, rect.y, local.host.name, { fg: quiet }, rect)
@@ -7482,7 +8001,7 @@ function main() {
   // The current folder first: it decides which rows start open.
   findCurrent(() => {
     load()
-    timer = setInterval(load, REFRESH)
+    timer = setInterval(load, order.settings.refresh * 1000)
     poller = setInterval(tick, LIVE_POLL)
   })
 }
@@ -7529,6 +8048,9 @@ function probe() {
     live: live !== null,
     // A read of the data is running: what it brings is not on the screen yet.
     loading,
+    hidden: { ...hiddenCount },
+    refreshMs: order.settings.refresh * 1000,
+    settingsAt,
     filter,
     filtering,
     chatReads,

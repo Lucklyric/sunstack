@@ -289,12 +289,27 @@ echo "$pid" >> "$dir/ps.log"
 if [ -e "$dir/ps-$pid" ]; then cat "$dir/ps-$pid"; else exit 1; fi
 `
 
+// Stand-in claude: Stop and Remove run claude stop and claude rm. It stops and removes nothing:
+// every call is written down. With an \`rm-refuse\` file, rm refuses as Claude Code does when it
+// is not safe, and names the flags that would force it.
+const CLAUDE = `#!/bin/sh
+dir="${scratch}"
+echo "(in ~\${PWD#$dir}) claude $*" >> "$dir/claude.log"
+if [ "$1" = rm ] && [ -e "$dir/rm-refuse" ]; then
+  echo "claude rm: $2 has unpushed commits in its worktree; pass --discard-unpushed or --force-remove-worktree to remove it anyway" >&2
+  exit 1
+fi
+echo "claude $1: done ($2)"
+`
+
 if (!again && !nodir && !still && !badgeRun && (!lookRun || made)) {
   rmSync(scratch, { recursive: true, force: true })
   mkdirSync(bin, { recursive: true })
   writeFileSync(join(bin, "tmux"), TMUX)
   writeFileSync(join(bin, "sunstack"), SUNSTACK)
   writeFileSync(join(bin, "ps"), PS)
+  writeFileSync(join(bin, "claude"), CLAUDE)
+  chmodSync(join(bin, "claude"), 0o755)
   chmodSync(join(bin, "tmux"), 0o755)
   chmodSync(join(bin, "sunstack"), 0o755)
   chmodSync(join(bin, "ps"), 0o755)
@@ -321,7 +336,7 @@ if (!again && !nodir && !still && !badgeRun && (!lookRun || made)) {
 process.env.PATH = `${bin}:${process.env.PATH}`
 process.env.TMUX = "stand-in"
 // The app must find the stand-ins first, or a key could reach the real tmux or a real session.
-for (const name of ["tmux", "sunstack", "ps"]) {
+for (const name of ["tmux", "sunstack", "ps", "claude"]) {
   const found = execFileSync("/bin/sh", ["-c", `command -v ${name}`], { encoding: "utf8" }).trim()
   if (found !== join(bin, name)) {
     console.error(`stopping: ${name} would be ${found}, not the stand-in`)
@@ -435,7 +450,7 @@ async function until(done: () => boolean, what: string) {
     }
     await wait(25)
   }
-  console.log(`   (waited 5 s and it did not happen: ${what})`)
+  throw new Error(`check failed: waited 5 s and it did not happen: ${what}`)
 }
 /** Waits for the shown pane to be read. */
 async function read() {
@@ -463,19 +478,31 @@ if (still) {
   await new Promise((done) => setTimeout(done, 250))
   redraw()
   app.settle()
-  console.log(`   with --no-motion the busy mark is ${first}, and 250 ms later ${at ? app.cell(at.x - 4, at.y).text : "?"}`)
+  const later = at ? app.cell(at.x - 4, at.y).text : "?"
+  must(at !== null && first === later, `with --no-motion the busy mark is ${first}, and 250 ms later ${later}`)
   pick("Orchard")
   app.press("left")
   app.settle()
-  console.log(`   with --no-motion closed Orchard has its counts and no running mark: "${(app.screen()[treeRow("Orchard").y] ?? "").slice(0, divider()).trimEnd()}"`)
+  const orchardLine = (app.screen()[treeRow("Orchard").y] ?? "").slice(0, divider()).trimEnd()
+  // The running mark is a spinner of braille cells; the counts stay.
+  must(orchardLine.includes("▸ Orchard") && !/[\u2800-\u28ff]/.test(orchardLine) && /\d/.test(orchardLine), `with --no-motion closed Orchard has its counts and no running mark: "${orchardLine}"`)
   process.exit(0)
 }
 if (again) {
   show("started again in a new process: the order is kept", 0, 20)
+  // The first run moved pm.lead above builder.core in Orchard and saved it in the order file.
+  const saved = readFileSync(orderFile, "utf8")
+  const roles = (JSON.parse(saved) as { roles?: Record<string, string[]> }).roles ?? {}
+  const orchard = Object.entries(roles).find(([key]) => key.endsWith("/work/orchard"))?.[1] ?? []
+  must(orchard.indexOf("pm.lead") >= 0 && orchard.indexOf("pm.lead") < orchard.indexOf("builder.core") && treeRow("pm.lead").y < treeRow("builder.core").y, `the order file puts pm.lead before builder.core in Orchard (${orchard.join(", ")}), and the new process shows them so`)
   process.exit(0)
 }
 if (nodir) {
   show("with no current folder: only the folders with a busy or waiting session are open", 0, 24)
+  // Orchard has busy sessions; Lantern's only session is blocked. With no order file the roles
+  // are in the data's order.
+  const mark = (name: string) => app.cell(treeRow(name).x - 2, treeRow(name).y).text
+  must(mark("Orchard") === "▾" && mark("Lantern") === "▸" && treeRow("builder.core").y < treeRow("pm.lead").y, `Orchard is open (${mark("Orchard")}), Lantern is closed (${mark("Lantern")}), and Orchard's roles are in the data's order`)
   process.exit(0)
 }
 /** The tree's and the details' widths, from where the divider is on a 100 column screen. */
@@ -1030,8 +1057,26 @@ if (lookRun) {
   must(P().selected === "picker-rewrite" && slots().join(", ") === first12.join(", "), `a second click on the same slot returns to the first session: the selection is on ${P().selected}, the slots ${slots().join(", ")}`)
   // A data refresh where the order of "Active" changes: kite-experiments now needs the user and
   // schema-migration works. The slots stay as they are.
-  const reordered = sample.replace(/("status": )"blocked"/, '$1"busy"').replace(/("status": )"busy"(,[^}]*"pane": "%9007")/, '$1"blocked"$2')
-  must(reordered !== sample && reordered.includes('"blocked"'), `the refreshed data differs: schema-migration busy, kite-experiments blocked`)
+  const refreshed = JSON.parse(sample) as unknown
+  const statusOf: Record<string, string> = { "%9005": "busy", "%9007": "blocked" }
+  const setStatus = (value: unknown) => {
+    if (Array.isArray(value)) {
+      value.forEach(setStatus)
+    } else if (value && typeof value === "object") {
+      const one = value as Record<string, unknown>
+      const to = typeof one.pane === "string" ? statusOf[one.pane] : undefined
+      if (to && typeof one.status === "string") {
+        one.status = to
+        delete statusOf[one.pane as string]
+      }
+      Object.values(one).forEach(setStatus)
+    }
+  }
+  setStatus(refreshed)
+  if (Object.keys(statusOf).length > 0) {
+    throw new Error(`the sample has no session in pane ${Object.keys(statusOf).join(", ")}`)
+  }
+  const reordered = JSON.stringify(refreshed)
   const slot2 = P().tiles[2] ?? tile0
   app.click(slot2.x + 20, slot2.y + 5)
   await read()
@@ -2996,7 +3041,6 @@ if (lookRun) {
   app.click(det9.x + 3, det9.y)
   await rest(150)
   console.log(`   a click on Details closes the side panel: details ${box(P().side)}; the button is now ${cellLook(spot(" Details ").x + 1, det9.y)}; the order file holds the choice: ${readFileSync(join(scratch, "look-order.json"), "utf8").includes('"panel": false')}`)
-  await until(() => P().tasks.columns > 0, "the tasks")
   // Since round 13: with no room for neighbors, the side column is there only while the details
   // are open, and the main box takes the rest. No selection changes that.
   const closedMain = P().card.columns
@@ -3189,8 +3233,7 @@ if (lookRun) {
   app.press("escape")
   app.settle()
   const run = (...more: string[]) => execFileSync(process.execPath, [join(here, "check.ts"), "--badges", ...more], { encoding: "utf8" }).trim()
-  const first = run()
-  console.log(`   two more runs, each a new process, read the legend's letters and colors:\n      ${first}\n      ${run()}`)
+  console.log(`   a new process reads the legend's letters and colors:\n      ${run()}`)
   console.log(`   with no launcher in the data, as the CLI gives it today, a color is the same, since it comes from the name alone: ${run("--tools")}`)
   console.log(`   with --icons (Nerd Font): ${run("--nerd")}`)
   console.log(`   the width of each icon used, as the library counts it: claude U+F06A9 ${widthOf("\u{f06a9}")}, codex U+F121 ${widthOf("\u{f121}")}`)
@@ -3222,6 +3265,280 @@ if (lookRun) {
   app.click(help9.x + 1, help9.y)
   app.settle()
   console.log(`   a click on the ? key cap opens the help box: ${app.find("Keys and mouse") !== null}`)
+  app.press("escape")
+  app.settle()
+
+  // ---- Stop and Remove, Hide, hiding by age, and the settings dialog
+  console.log(`\n--- S1. a background session: Stop… and Remove… run claude stop and claude rm, after a yes`)
+  app.resize(190, 48)
+  const lookOrder = join(scratch, "look-order.json")
+  const claudeLog = join(scratch, "claude.log")
+  const savedOrder = () => (existsSync(lookOrder) ? (JSON.parse(readFileSync(lookOrder, "utf8")) as { hidden?: { id: string; key: string; active: string; seen: string }[]; settings?: Record<string, unknown>; pins?: Record<string, unknown[]> }) : {})
+  /** A menu's labels, as its rows show them. */
+  const menuLabels = () => app.screen().map((line) => (line.match(/[›\s] ((Attach in a pane…|Go to pane|Copy tmux target|Pin|Unpin|Hide \(this dashboard only\)|Unhide|Kill session…|Close attached view…|Stop…|Remove…)[^│]*?)\s*│/) ?? [])[1]).filter((one) => one)
+  /** The confirm button of the open dialog, once a click on it counts: the app takes none in its first 600 ms. */
+  const confirmReady = async (label: string) => {
+    const opened = Date.now()
+    await until(() => app.screen().some((line) => line.includes(" Cancel ") && line.includes(` ${label} `)) && Date.now() - opened > 650, `the ${label} button`)
+    return confirmOn(label)
+  }
+  use17(withAudit("", false, true))
+  choose("nightly-audit")
+  const bgRow = treeSpot("nightly-audit")
+  rightClick(bgRow.x + 2, bgRow.y)
+  app.settle()
+  const bgItems = menuLabels()
+  must(bgItems.join(", ") === "Attach in a pane…, Go to pane (no tmux pane), Copy tmux target (no tmux pane), Pin, Hide (this dashboard only), Kill session… (no tmux pane), Stop…, Remove…", `its menu: ${bgItems.join(", ")}`)
+  app.click(spot("Stop…").x + 2, spot("Stop…").y)
+  app.settle()
+  show("   Stop…: what it does and the command", 8, 30)
+  const stopText = app.screen().join("\n")
+  const claude0 = count(claudeLog)
+  must(dialogTitle().includes("Stop nightly-audit?") && stopText.includes("claude stop s-bg-aud") && stopText.includes("Its conversation is kept") && count(claudeLog) === claude0, `the dialog: "${dialogTitle().trim()}", on confirm claude stop s-bg-aud; nothing ran yet`)
+  const stopYes = await confirmReady("Stop")
+  app.click(stopYes.x + 2, stopYes.y)
+  await until(() => app.find("  Done  ") !== null, "the stop")
+  const stopRan = lines(claudeLog, claude0)
+  must(stopRan.join(" | ") === "(in ~/work/orchard) claude stop s-bg-aud" && dialogTitle().includes("Stopped nightly-audit"), `the stand-in claude got: ${stopRan.join(" | ")}; the title: "${dialogTitle().trim()}"`)
+  await closeDone("the stop")
+  // claude rm refuses where it is not safe: what it said is shown, and no flag is ever added.
+  writeFileSync(join(scratch, "rm-refuse"), "")
+  rightClick(bgRow.x + 2, bgRow.y)
+  app.settle()
+  app.click(spot("Remove…").x + 2, spot("Remove…").y)
+  app.settle()
+  const removeText = app.screen().join("\n")
+  must(dialogTitle().includes("Remove nightly-audit?") && removeText.includes("claude rm s-bg-aud") && removeText.includes("deletes its worktree") && count(claudeLog) === claude0 + 1, `the dialog: "${dialogTitle().trim()}", on confirm claude rm s-bg-aud; nothing ran yet`)
+  const removeYes = await confirmReady("Remove")
+  app.click(removeYes.x + 2, removeYes.y)
+  await until(() => app.find("  Done  ") !== null, "the refused remove")
+  show("   Remove… where claude rm refuses: its words, and nothing more", 8, 30)
+  const refused = app.screen().join("\n")
+  must(lines(claudeLog, claude0 + 1).join(" | ") === "(in ~/work/orchard) claude rm s-bg-aud" && refused.includes("--discard-unpushed") && dialogTitle().includes("Did not remove nightly-audit"), `the stand-in claude got: ${lines(claudeLog, claude0 + 1).join(" | ")}, no flag added; the dialog shows its refusal; the title: "${dialogTitle().trim()}"`)
+  await closeDone("the refused remove")
+  rmSync(join(scratch, "rm-refuse"))
+
+  console.log(`\n--- S2. Hide: the row leaves every list, in this dashboard only; - and the menu`)
+  use17(withAudit("ttys035"))
+  /** The number at the end of a folder's row in the tree: all its sessions. */
+  const allOf = (name: string) => Number(((app.screen()[treeSpot(name).y] ?? "").slice(0, P().divider).trim().split(/\s+/).pop() ?? "").replace(/\D/g, "")) || 0
+  /** Whether a row is in the tree's own rows, not the message line under it. */
+  const inTree = (name: string) => app.screen().slice(P().tree.y, P().tree.y + P().tree.rows).some((line) => line.slice(0, P().divider).includes(name))
+  const hiddenLine = () => app.screen().find((line) => line.slice(0, P().divider).includes("hidden (")) ?? ""
+  const orchard0 = allOf("Orchard")
+  choose("scratch-notes")
+  app.press("-")
+  app.settle()
+  await until(() => (savedOrder().hidden ?? []).length === 1, "the hidden row saved")
+  const hid = savedOrder().hidden?.[0]
+  must(!inTree("scratch-notes") && allOf("Orchard") === orchard0 - 1 && hiddenLine().includes("1 hidden (1 by hand) · , settings") && hid?.id === "s-orchard-free" && hid.active === "2026-12-08T15:10:00Z" && P().notice.includes("the session itself is untouched"), `- on scratch-notes: gone from the tree, Orchard ${orchard0} → ${allOf("Orchard")}, the line "${hiddenLine().trim()}", saved ${JSON.stringify(hid)}; "${P().notice}"`)
+  // A pinned row is unpinned when it is hidden: "Pinned" is for what is kept at hand.
+  choose("csv-export")
+  app.press("p")
+  app.settle()
+  const csvRowS = treeSpot("csv-export")
+  rightClick(csvRowS.x + 2, csvRowS.y)
+  app.settle()
+  app.click(spot("Hide (this dashboard only)").x + 2, spot("Hide (this dashboard only)").y)
+  app.settle()
+  await until(() => (savedOrder().hidden ?? []).length === 2, "the second hidden row saved")
+  must(!inTree("csv-export") && Object.keys(savedOrder().pins ?? {}).length === 0 && hiddenLine().includes("2 hidden (2 by hand)"), `Hide in the menu of a pinned csv-export: unpinned and hidden; the line "${hiddenLine().trim()}"`)
+  // Show hidden rows: dimmed and marked, with Unhide in their menu.
+  app.press(",")
+  app.settle()
+  app.press("down")
+  app.press("enter")
+  app.settle()
+  await until(() => savedOrder().settings?.showHidden === true, "show hidden rows saved")
+  app.press("escape")
+  app.settle()
+  const shownHidden = (app.screen()[treeSpot("scratch-notes").y] ?? "").slice(0, P().divider)
+  const scratchRow = treeSpot("scratch-notes")
+  // Read before the right click, which selects the row.
+  const hiddenFg = String(app.cell(scratchRow.x, scratchRow.y).fg)
+  rightClick(scratchRow.x + 2, scratchRow.y)
+  app.settle()
+  const hiddenMenu = menuLabels()
+  app.press("escape")
+  app.settle()
+  must(shownHidden.includes("◌ hidden") && hiddenFg === "#6e7681" && hiddenMenu.includes("Unhide") && hiddenLine().includes(", dimmed · , settings"), `with "show hidden rows" on: "${shownHidden.trim()}" in ${hiddenFg}, its menu: ${hiddenMenu.join(", ")}`)
+  choose("csv-export")
+  app.press("-")
+  app.settle()
+  await until(() => (savedOrder().hidden ?? []).length === 1, "csv-export unhidden")
+  must(!(app.screen()[treeSpot("csv-export").y] ?? "").includes("◌ hidden"), `- on the shown hidden csv-export: it is back`)
+  app.press(",")
+  app.press("down")
+  app.press("enter")
+  app.press("escape")
+  app.settle()
+  await until(() => savedOrder().settings === undefined, "show hidden rows off again")
+  // A new prompt in a hidden session brings it back by itself.
+  const prompted = JSON.parse(withAudit("ttys035")) as { teams: { name: string; free?: { name?: string; activity?: { last_active?: string } }[] }[] }
+  for (const one of prompted.teams.find((team) => team.name === "Orchard")?.free ?? []) {
+    if (one.name === "scratch-notes" && one.activity) {
+      one.activity.last_active = "2026-12-08T19:29:00Z"
+    }
+  }
+  use17(JSON.stringify(prompted))
+  await until(() => savedOrder().hidden === undefined, "the hidden list emptied")
+  must(inTree("scratch-notes") && hiddenLine() === "", `scratch-notes has a prompt newer than when it was hidden: it is back, the list is empty, and there is no hidden line`)
+  // A hidden row whose session left the data is dropped from the list after 7 days.
+  use17(withAudit("ttys035"))
+  choose("scratch-notes")
+  app.press("-")
+  app.settle()
+  await until(() => (savedOrder().hidden ?? []).length === 1, "hidden again")
+  const noScratch = JSON.parse(withAudit("ttys035")) as { teams: { name: string; free?: { name?: string }[] }[] }
+  const orchardTeam = noScratch.teams.find((team) => team.name === "Orchard")
+  if (orchardTeam) {
+    orchardTeam.free = (orchardTeam.free ?? []).filter((one) => one.name !== "scratch-notes")
+  }
+  use17(JSON.stringify(noScratch))
+  const kept6 = (savedOrder().hidden ?? []).length
+  const clockWas = Date.now
+  Date.now = () => clockWas() + 8 * 24 * 60 * 60 * 1000
+  use17(JSON.stringify(noScratch))
+  Date.now = clockWas
+  await until(() => savedOrder().hidden === undefined, "the old entry dropped")
+  must(kept6 === 1, `out of the data, the entry stays (${kept6}); 8 days on, it is dropped from the file`)
+
+  console.log(`\n--- S3. hiding by age: no activity for the days the settings say`)
+  const aged = JSON.parse(withAudit("ttys035")) as { teams: { name: string; free?: { name?: string; status?: string; activity?: { last_active?: string } }[]; agents?: { sessions?: { label?: string; status?: string; activity?: { last_active?: string }; doing_at?: string }[] }[] }[] }
+  for (const team of aged.teams) {
+    for (const one of team.free ?? []) {
+      if (one.name === "scratch-notes" && one.activity) {
+        one.activity.last_active = "2026-10-01T10:00:00Z"
+      }
+    }
+    for (const agent of team.agents ?? []) {
+      for (const one of agent.sessions ?? []) {
+        // A busy session is never hidden, however old its last prompt.
+        if ((one.label ?? "").startsWith("builder.core_picker-rewrite") && one.activity) {
+          one.activity.last_active = "2026-10-01T10:00:00Z"
+          one.doing_at = "2026-10-01T10:00:00Z"
+        }
+      }
+    }
+  }
+  use17(JSON.stringify(aged))
+  must(!inTree("scratch-notes") && inTree("picker-rewrite") && hiddenLine().includes("1 hidden (1 by age)") && savedOrder().hidden === undefined, `scratch-notes idle since 2026-10-01 is hidden by age, picker-rewrite busy is not; "${hiddenLine().trim()}"; nothing written to the hidden list`)
+  // researcher.docs has no time in the data: its age is not known, so it is not hidden. Only scratch-notes is.
+  must(P().hidden.age === 1 && P().hidden.hand === 0, `hidden by age: ${P().hidden.age} (scratch-notes); researcher.docs, with no time in the data, is not`)
+  // Both counts on the line: whole at this width, and at the narrowest left side only the counts are cut.
+  must(inTree("csv-export"), `csv-export is in the tree`)
+  choose("csv-export")
+  app.press("-")
+  app.settle()
+  await until(() => (savedOrder().hidden ?? []).length === 1, "csv-export hidden")
+  const bothLine = hiddenLine().slice(0, divider()).trim()
+  const dividerWas = divider()
+  down(dividerWas, 8)
+  move(2, 8)
+  up(2, 8)
+  app.settle()
+  const narrowLine = (app.screen().find((line) => line.slice(0, divider()).includes("· , settings")) ?? "").slice(0, divider()).trim()
+  const narrowAt = divider()
+  down(narrowAt, 8)
+  move(dividerWas, 8)
+  up(dividerWas, 8)
+  app.settle()
+  must(bothLine.startsWith("2 hidden (1 by hand, 1 by age) · , settings") && narrowLine.endsWith("· , settings") && narrowLine.startsWith("2 hidden") && divider() === dividerWas, `the hidden line "${bothLine}"; with the left side at its narrowest (divider at ${narrowAt}): "${narrowLine}"`)
+  // csv-export back: shown dimmed, - on it, then hidden rows not shown again.
+  app.press(",")
+  app.press("down")
+  app.press("enter")
+  app.press("escape")
+  app.settle()
+  choose("csv-export")
+  app.press("-")
+  app.press(",")
+  app.press("down")
+  app.press("enter")
+  app.press("escape")
+  app.settle()
+  await until(() => savedOrder().hidden === undefined && savedOrder().settings === undefined, "csv-export unhidden, show hidden off")
+  // 0 days: never. The setting is the dialog's first entry.
+  app.press(",")
+  app.settle()
+  // From 30 days, three steps back: 14, 7, never.
+  for (let turns = 0; turns < 3; turns++) {
+    app.press("left")
+  }
+  app.settle()
+  await until(() => savedOrder().settings?.hideDays === 0, "hide days 0 saved")
+  app.press("escape")
+  app.settle()
+  must(inTree("scratch-notes") && hiddenLine() === "", `"Hide rows inactive for" set to never: scratch-notes is back`)
+
+  console.log(`\n--- S4. the settings dialog: , and the header's Settings button`)
+  const gearAt = spot(" Settings ")
+  app.click(gearAt.x + 2, gearAt.y)
+  app.settle()
+  show("   the settings dialog", 4, 44)
+  const dialogS = app.screen().join("\n")
+  const listed = ["Hide rows inactive for", "Show hidden rows", "Closed list keeps", "Closed list rows", "Details panel at start", "Data refresh", "New session tool", "New session launcher", "Restore all defaults", "Launchers on this host", "sunstack launch set"]
+  must(dialogTitle().includes("Settings") && listed.every((one) => dialogS.includes(one)) && dialogS.includes("default: 30 days") && dialogS.includes("default: every 10 s"), `a click on Settings opens it: every setting with its default, restore, and the launchers read only (missing: ${listed.filter((one) => !dialogS.includes(one)).join(", ") || "none"}; title "${dialogTitle().trim()}")`)
+  // Data refresh: the sixth entry, one step on.
+  for (let turns = 0; turns < 5; turns++) {
+    app.press("down")
+  }
+  app.press("enter")
+  app.settle()
+  await until(() => savedOrder().settings?.refresh === 15, "refresh saved")
+  must(P().refreshMs === 15000, `Data refresh: every 15 s (${P().refreshMs} ms), saved`)
+  // The closed list: its days go to sunstack org --json.
+  const sunS0 = count(sunLog)
+  app.press("up")
+  app.press("up")
+  app.press("up")
+  app.press("enter")
+  app.settle()
+  await until(() => lines(sunLog, sunS0).some((line) => line.includes("org --json --closed-days 14")), "the read with --closed-days")
+  must(savedOrder().settings?.closedDays === 14, `Closed list keeps 14 days: the data is read with ${lines(sunLog, sunS0).filter((line) => line.includes("org")).pop()}`)
+  // New session tool (the seventh entry): codex, as the dialog then preselects it for a free session.
+  for (let turns = 0; turns < 4; turns++) {
+    app.press("down")
+  }
+  app.press("enter")
+  app.press("enter")
+  app.settle()
+  await until(() => savedOrder().settings?.tool === "codex", "the tool saved")
+  app.press("escape")
+  app.settle()
+  choose("Free Sessions")
+  app.press("N")
+  app.settle()
+  const spawnCodex = P().spawn
+  app.press("escape")
+  app.settle()
+  must(spawnCodex.includes("--tool codex"), `New session on Free Sessions with the tool setting codex: ${spawnCodex}`)
+  // Restore all defaults: the file has no settings left.
+  app.press(",")
+  app.settle()
+  for (let turns = 0; turns < 9; turns++) {
+    app.press("down")
+  }
+  app.press("enter")
+  app.settle()
+  await until(() => savedOrder().settings === undefined, "the defaults")
+  app.press("escape")
+  app.settle()
+  must(P().refreshMs === 10000 && app.find("Settings ") !== null, `Restore all defaults: nothing left in the file, every 10 s again`)
+  // The same by mouse: a click on a row moves the cursor there and takes the next value.
+  app.press(",")
+  app.settle()
+  const refreshAt = app.find("Data refresh")
+  must(refreshAt !== null && P().settingsAt === 0, `the settings dialog opens on its first row (${P().settingsAt})`)
+  app.click((refreshAt?.x ?? 0) + 2, refreshAt?.y ?? 0)
+  app.settle()
+  await until(() => savedOrder().settings?.refresh === 15, "the refresh saved by a click")
+  must(P().settingsAt === 5 && P().refreshMs === 15000 && app.screen().some((row) => row.includes("› Data refresh") && row.includes("every 15 s")), `a click on "Data refresh": its row has the cursor, every 15 s, saved`)
+  const resetAt = app.find("Restore all defaults")
+  app.click((resetAt?.x ?? 0) + 2, resetAt?.y ?? 0)
+  app.settle()
+  await until(() => savedOrder().settings === undefined, "the defaults by a click")
+  must(P().settingsAt === 8 && app.find("› Restore all defaults") !== null && P().refreshMs === 10000, `a click on "Restore all defaults": nothing left in the file, every 10 s again`)
   app.press("escape")
   app.settle()
   if (made) {
@@ -3529,7 +3846,7 @@ app.settle()
   rmSync(join(scratch, "sandbox", "kite"), { recursive: true })
   rmSync(join(scratch, "work", "harbor"), { recursive: true })
   reach("kite", "kite-experiments")
-  menuOn("kite-experiments", 3)
+  menuOn("kite-experiments", 4)
   app.press("enter")
   app.settle()
   show("R7g. \"Kill session…\" on a session whose folder is not on this machine: it says so, and there is no confirm button", 8, 20)
@@ -4120,10 +4437,8 @@ app.settle()
 
 // The pane vanishes between two reads.
 writeFileSync(join(scratch, "gone-%9002"), "")
-tick()
-await wait(1100)
-tick()
-await until(() => app.find("A live pane is not available") !== null, "the pane is gone")
+// The timer's turn reads the pane again once its last read is a second old.
+await until(() => (tick(), app.find("its pane %9002 cannot be read") !== null), "the pane is gone")
 show("16. the pane closes behind the dashboard: the Overview keeps the information and says why there is no pane, with the last reply", 2, 16)
 app.focus("view")
 app.press("enter")
@@ -4311,7 +4626,7 @@ console.log(`   the buttons: Cancel ${lookOf("  Cancel  ")}, the confirm button 
 app.press("enter")
 await rest()
 console.log(`   Enter (on Cancel): the dialog is ${app.find("  Cancel  ") ? "open" : "closed"}, calls that close: ${closing().length - closed}, focus is back on ${app.focused()}`)
-menuOn("picker-rewrite", 3)
+menuOn("picker-rewrite", 4)
 app.press("enter")
 app.settle()
 show("    the same for a busy session: a line in the warning color says what is lost", 7, 20)
@@ -4319,12 +4634,12 @@ const lost = app.find("busy: work in progress will be lost")
 console.log(`   that line is ${lost ? look(lost.x, lost.y) : "(not there)"}`)
 app.press("escape")
 await rest()
-menuOn("csv-export", 3)
+menuOn("csv-export", 4)
 app.press("enter")
 app.press("escape")
 await rest()
 console.log(`   opened again, then Escape: the dialog is ${app.find("  Cancel  ") ? "open" : "closed"}, calls that close: ${closing().length - closed}`)
-menuOn("csv-export", 3)
+menuOn("csv-export", 4)
 app.press("enter")
 app.settle()
 const was = lit()
@@ -4364,7 +4679,7 @@ console.log(`   Enter on Done: the dialog is ${app.find("  Done  ") ? "open" : "
 
 // With the mouse: the dialog opens under the pointer, so a double click on the menu's item
 // could put its second press on the confirm button.
-menuOn("csv-export", 3)
+menuOn("csv-export", 4)
 app.press("enter")
 app.settle()
 yes = app.find("  Kill session  ")
@@ -4392,7 +4707,7 @@ if (yes && entry) {
 }
 closed = closing().length
 
-menuOn("scratch-notes", 3)
+menuOn("scratch-notes", 4)
 app.press("enter")
 app.settle()
 show("    a free session: it is killed from its own folder, by its name", 9, 14)
@@ -4585,7 +4900,7 @@ for (const [name, command] of [["node app.ts", ""], ["sunstack-dashboard", join(
     encoding: "utf8",
     timeout: 8000,
   })
-  console.log(`   ${name}: ${run.status === null ? "still running after 8 s, killed" : `exit ${run.status}`}, it wrote ${run.stdout.length} bytes to the output and said: ${run.stderr.trim() || "(nothing)"}`)
+  must(run.status === 1 && run.stdout === "" && run.stderr.includes("it needs a terminal for its input and its output"), `${name}: ${run.status === null ? "still running after 8 s, killed" : `exit ${run.status}`}, it wrote ${run.stdout.length} bytes to the output and said: ${run.stderr.trim() || "(nothing)"}`)
 }
 
 // Round 12b: the drag the user reported, in the native build, with the bytes a terminal sends.
