@@ -5,7 +5,8 @@
 #   1. checks: on main, clean tree, the plugin manifests say X.Y.Z, the tag is new
 #   2. the docs page matches the sources (scripts/docsgen); nothing local
 #      (home folder, host name, session trailer) is in what
-#      goes out; then go vet and go test locally
+#      goes out; then go vet locally (the full go test runs in CI, step 3,
+#      and again in the release build)
 #   3. pushes main and waits for CI; stops unless the macOS and Linux jobs pass
 #      (scripts/ci-green.sh)
 #   4. tags and pushes vX.Y.Z, and waits for the release build to succeed
@@ -61,9 +62,8 @@ elif [ $? -gt 1 ]; then
   stop "the scan for local paths failed"
 fi
 
-step "local tests"
+step "go vet"
 go vet ./... || stop "go vet failed"
-go test -count=1 -timeout 20m ./... || stop "go test failed"
 
 step "push main"
 if ! git push -q origin main 2>/dev/null; then

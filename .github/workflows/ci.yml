@@ -10,10 +10,14 @@ jobs:
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # The private-tmux tests and the live check need tmux; the macOS runner has none.
+      - name: tmux on macOS
+        if: matrix.os == 'macos-latest'
+        run: brew install tmux
       - run: go vet ./...
       - run: go test -race -timeout 20m ./...
       - name: docs page matches the sources
@@ -21,7 +25,7 @@ jobs:
         run: |
           go run ./scripts/docsgen
           git diff --exit-code docs/ || { echo "docs/index.html is out of date: run go run ./scripts/docsgen and commit"; exit 1; }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: yarn install --frozen-lockfile
@@ -32,8 +36,6 @@ jobs:
       - name: live check (needs tmux and python3)
         working-directory: dashboard
         run: |
-          if command -v tmux >/dev/null && command -v python3 >/dev/null; then
-            node live-check.ts
-          else
-            echo "skipped: no tmux on this runner"
-          fi
+          command -v tmux >/dev/null || { echo "no tmux on this runner"; exit 1; }
+          command -v python3 >/dev/null || { echo "no python3 on this runner"; exit 1; }
+          node live-check.ts
