@@ -17,7 +17,6 @@ func SessionTitle(tool, sid string) (title string, known bool) {
 	if !IsSessionID(sid) {
 		return "", false
 	}
-	home, _ := os.UserHomeDir()
 	var path string
 	var mark []byte
 	switch tool {
@@ -28,7 +27,7 @@ func SessionTitle(tool, sid string) (title string, known bool) {
 		}
 		mark = []byte(`"type":"custom-title"`)
 	case "codex":
-		path, mark = filepath.Join(home, ".codex", "session_index.jsonl"), []byte(`"id":"`+sid+`"`)
+		path, mark = filepath.Join(codexHome(), "session_index.jsonl"), []byte(`"id":"`+sid+`"`)
 	default:
 		return "", false
 	}

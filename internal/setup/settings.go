@@ -398,8 +398,10 @@ const codexRulesHeader = "# Managed by sunstack install."
 
 // CodexRulesState says whether the Codex rule file is missing, ours and
 // current, ours but outdated, or someone else's.
-func CodexRulesState() string {
-	path := CodexRulesPath()
+func CodexRulesState() string { return CodexRulesStateAt(CodexRulesPath()) }
+
+// CodexRulesStateAt checks a launcher home without changing the caller's environment.
+func CodexRulesStateAt(path string) string {
 	st, err := os.Lstat(path)
 	if os.IsNotExist(err) {
 		return "missing"

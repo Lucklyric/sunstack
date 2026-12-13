@@ -10,7 +10,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
 )
@@ -290,9 +289,13 @@ func TestNudgeClearsBrokenNudge(t *testing.T) {
 
 			// The user's own draft is never touched.
 			s.tmux(t, "send-keys", "-t", s.pane, "-l", "my own words")
-			time.Sleep(500 * time.Millisecond)
+			eventually(t, "the draft shows", func() bool {
+				return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", s.pane), "my own words")
+			})
+			checkKeys := s.noKeys(t)
 			sh(t, p, env, "send", "reviewer", "again", "--type", "fyi")
-			time.Sleep(time.Second)
+			checkKeys()
+
 			if got := submitted(t, s.env); len(got) != 1 {
 				t.Fatalf("typed into a draft: %q", got)
 			}

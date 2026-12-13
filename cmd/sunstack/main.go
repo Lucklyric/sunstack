@@ -211,10 +211,11 @@ Org (every team and Claude Code or Codex session on this host):
         [--read-only | --full-auto] [--model M] [--effort low|medium|high|xhigh|max|ultra] [--launcher NAME]
                                                   start a plain session that holds no agent, placed as spawn is, working in the team
                                                   root, in DIR, or in the folder of another session; sunstack kill LABEL closes it.
-                                                  --read-only: Codex may not write files; --full-auto: Codex writes in its folder
-                                                  and Claude Code accepts edits, without asking; neither: the user's own settings.
-                                                  --model and --effort pick the model and its reasoning effort for that session;
-                                                  it is titled <project>/<label>, or --title as given
+                                                  --read-only passes -s read-only to Codex without enabling network access.
+                                                  --full-auto passes -s workspace-write -c sandbox_workspace_write.network_access=true
+                                                  to Codex, or acceptEdits to Claude Code. Codex inherits the approval policy.
+                                                  --model selects the model. Support for --effort depends on the model.
+                                                  The pane title is <project>/<label> or --title. Codex /rename is best effort.
   sunstack doing <id> "<line>" --token T [--root DIR]  one line on what this session is doing now ("" clears)
   sunstack name [<session>] <name> [--title T]    give this session, or another one in a tmux pane, a new name: the task
                                                   label of an agent session (<id>_<name>, titled <project>/<id>:<name>), else a
@@ -1052,7 +1053,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 				return err
 			}
 		}
-		fmt.Fprintf(stdout, "codex hooks: %s (Codex's hook review; on picks \"Trust all and continue\" in every Codex pane in tmux, which trusts every current hook of every plugin)\nclaude folders: %s (Claude Code's folder trust check in a team folder; on answers \"Yes, I trust this folder\")\n", pr.CodexHooks, pr.ClaudeFolders)
+		fmt.Fprintf(stdout, "codex hooks: %s (Codex's hook review; on picks \"Trust all and continue\" in every Codex pane in tmux, which trusts every pending hook in Codex's list, not only Sunstack's)\nclaude folders: %s (Claude Code's folder trust check in a team folder; on answers \"Yes, I trust this folder\")\n", pr.CodexHooks, pr.ClaudeFolders)
 		return nil
 
 	case "halt":
@@ -1757,8 +1758,11 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		o := core.BuildOrg()
 		if a.has("json") {
-			// This host's snapshot only: it is what the hub receives.
-			b, _ := json.MarshalIndent(o, "", "  ")
+			// Add account folders here only. The hub marshals core.Org directly.
+			b, _ := json.MarshalIndent(struct {
+				*core.Org
+				Configs map[string]string `json:"background_configs,omitempty"`
+			}{o, o.BackgroundConfigs}, "", "  ")
 			fmt.Fprintln(stdout, string(b))
 			return nil
 		}
@@ -2172,6 +2176,12 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			Prompt    string `json:"prompt"`
 		}
 		_ = json.NewDecoder(stdin).Decode(&in)
+		if in.Event == "SessionStart" && in.Source == "fork" {
+			// A copied conversation can contain the parent's state and even
+			// run in the same pane. Do not recover its claim by pane.
+			sessionStartContext(stdout, "[sunstack] This fork has no inherited claim. Ignore any copied session state and tokens. Take a new identity with sunstack as only if requested.")
+			return nil
+		}
 		if in.Event != "SessionStart" {
 			recordRan(in.SessionID)
 		}
@@ -2365,7 +2375,7 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 			err := setup.SetCodexRules(true)
 			step("codex rule", err)
 			if err == nil {
-				fmt.Fprintf(out, "wrote %s: Codex asks before sunstack amend, hire, rename, fire, kill, direct, answer and halt\n", setup.CodexRulesPath())
+				fmt.Fprintf(out, "wrote %s: Codex may ask or route an automatic review before sunstack amend, hire, rename, fire, kill, direct, answer and halt\n", setup.CodexRulesPath())
 			}
 			if setup.CodexAutoReviewsApprovals() {
 				fmt.Fprintln(out, "note: your Codex config sets approvals_reviewer, so Codex approval prompts go to an automatic reviewer, not to you. The rule then cannot guarantee you see each amend; the skill still asks you before every rule change.")
@@ -2556,13 +2566,37 @@ func installChecks() []core.Check {
 	if _, err := exec.LookPath("codex"); err == nil {
 		switch setup.CodexRulesState() {
 		case "current":
-			cs = append(cs, core.Check{Level: "ok", Area: "install", Msg: "Codex asks before amend, hire, rename, fire, kill, direct, answer and halt (" + setup.CodexRulesPath() + ")"})
+			cs = append(cs, core.Check{Level: "ok", Area: "install", Msg: "Codex may ask or route an automatic review before amend, hire, rename, fire, kill, direct, answer and halt (" + setup.CodexRulesPath() + ")"})
 		case "outdated":
 			cs = append(cs, core.Check{Level: "warn", Area: "migrate", Msg: "Codex rules are from an older sunstack", Fix: "sunstack update"})
 		case "foreign":
 			cs = append(cs, core.Check{Level: "warn", Area: "install", Msg: setup.CodexRulesPath() + " was not written by sunstack", Fix: "merge the sunstack rules by hand"})
 		default:
 			cs = append(cs, core.Check{Level: "warn", Area: "install", Msg: "Codex rules for amend, hire, rename, fire, kill, direct, answer and halt are missing", Fix: "sunstack install --codex"})
+		}
+		if cfg, err := core.LoadLaunch(); err == nil {
+			var names []string
+			for name, l := range cfg.Launchers {
+				if l.Tool == "codex" && l.Env["CODEX_HOME"] != "" {
+					names = append(names, name)
+				}
+			}
+			sort.Strings(names)
+			seen := map[string]bool{setup.CodexRulesPath(): true}
+			for _, name := range names {
+				path := filepath.Join(core.ExpandHome(cfg.Launchers[name].Env["CODEX_HOME"]), "rules", "sunstack.rules")
+				if seen[path] {
+					continue
+				}
+				seen[path] = true
+				state := setup.CodexRulesStateAt(path)
+				c := core.Check{Level: "ok", Area: "install", Msg: "Codex launcher " + name + ": rules " + state}
+				if state != "current" {
+					c.Level = "warn"
+					c.Fix = "review the rules in that launcher's CODEX_HOME"
+				}
+				cs = append(cs, c)
+			}
 		}
 		if setup.CodexAutoReviewsApprovals() {
 			cs = append(cs, core.Check{Level: "warn", Area: "install", Msg: "Codex approvals_reviewer sends approval prompts to an automatic reviewer; rule changes rely on the skill asking you"})
@@ -2998,12 +3032,28 @@ func printMessages(w io.Writer, ms []*core.Message) {
 }
 
 func sessionStartContext(stdout io.Writer, ctx string) {
-	b, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "SessionStart", "additionalContext": ctx}})
-	fmt.Fprintln(stdout, string(b))
+	writeHookContext(stdout, "SessionStart", ctx, "For more, run sunstack whoami, then sunstack pillar <id> and sunstack board before continuing.")
 }
 
 func hookContext(stdout io.Writer, ctx string) {
-	b, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": "UserPromptSubmit", "additionalContext": ctx}})
+	writeHookContext(stdout, "UserPromptSubmit", ctx, "For more, run sunstack whoami, then sunstack inbox <id> for each agent and sunstack check --session.")
+}
+
+// Leave room under the hook's 10,000-character limit even after JSON escaping.
+func writeHookContext(stdout io.Writer, event, ctx, more string) {
+	if encoded, _ := json.Marshal(ctx); len(encoded) > 9800 {
+		r := []rune(ctx)
+		n := sort.Search(min(len(r), 9501), func(i int) bool {
+			b, _ := json.Marshal(string(r[:i]))
+			return len(b) > 9500
+		})
+		ctx = string(r[:n-1])
+		if i := strings.LastIndexAny(ctx, "\n;"); i > 0 {
+			ctx = ctx[:i]
+		}
+		ctx += "\n… " + more
+	}
+	b, _ := json.Marshal(map[string]any{"hookSpecificOutput": map[string]string{"hookEventName": event, "additionalContext": ctx}})
 	fmt.Fprintln(stdout, string(b))
 }
 

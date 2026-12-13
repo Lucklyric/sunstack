@@ -149,3 +149,31 @@ func TestPaneWaits(t *testing.T) {
 		t.Fatal("Claude's permission prompt not seen")
 	}
 }
+
+// Codex 0.177 animates single dots over the splash, including the prompt
+// and the row between it and the footer. Only the placeholder is dim.
+func TestCodexSplashDraft(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\nprintf '%s' \"$SCREEN\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	const hint = "\x1b[2mAsk Codex to do anything\x1b[0m"
+	for _, tc := range []struct {
+		box   string
+		empty bool
+	}{
+		{hint + "   ⠂     ⠈\n  ⠠⢀    ⠄      ⡀", true},
+		{hint + "   ⠄", true},
+		{hint + "\n  ⠠    ⠈", true},
+		{"my draft    ⠂\n  ⠠  ⠈", false},
+		{hint + "  ⠄\n  my draft", false},
+		{"Ask Codex to do anything   ⠂", false},
+		{"⠂", false},
+	} {
+		t.Setenv("SCREEN", "⠁    ⠄   ⢀\n› "+tc.box+"\n  GPT high · project\n  ? for shortcuts")
+		if empty, known := boxEmpty("", "%1", "codex"); !known || empty != tc.empty {
+			t.Errorf("box %q: empty=%v known=%v, want empty=%v", tc.box, empty, known, tc.empty)
+		}
+	}
+}

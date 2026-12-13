@@ -279,6 +279,7 @@ func GrantsText() string {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	hasAgents := false
 	for _, id := range ids {
 		g := gs[id]
 		name := g.Name
@@ -290,10 +291,14 @@ func GrantsText() string {
 			}
 		}
 		if len(g.Teams) > 0 {
+			hasAgents = true
 			fmt.Fprintf(&b, "  %s: %s, teams %s, max %d, key %s, age %s%s\n", name, strings.Join(g.Kinds, ", "), strings.Join(teamNames(g.Teams), ", "), g.Max, g.Fingerprint, core.SSHAge(g.At), state)
 		} else {
 			fmt.Fprintf(&b, "  %s: %s, key %s%s\n", name, strings.Join(g.Kinds, ", "), g.Fingerprint, state)
 		}
+	}
+	if hasAgents {
+		b.WriteString("Agent requests are not built yet, so agent grants have no effect.\n")
 	}
 	return b.String()
 }

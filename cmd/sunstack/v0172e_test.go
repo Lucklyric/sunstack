@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func review172cEditClaim(t *testing.T, p string, f func(map[string]any)) map[string]any {
@@ -51,8 +50,6 @@ func TestReview172cPeekLegacySameSecond(t *testing.T) {
 	soon(t, "peer pinned", func() bool { return strings.Contains(hubHost.run(t, "org", "keys").out, "laptop") })
 	expect(t, hubHost.run(t, "org", "allow", "laptop", "peek"), 0, "grant peek")
 	claim := append(append(append([]string{}, hubHost.env...), s.env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=00000000-0000-4000-8000-000000000031")
-	target := time.Now().Truncate(time.Second).Add(time.Second + 10*time.Millisecond)
-	time.Sleep(time.Until(target))
 	r := sh(t, p, claim, "as", "builder.alice")
 	expect(t, r, 0, "claim")
 	old := review172cEditClaim(t, p, func(v map[string]any) { delete(v, "cli_pid") })
@@ -60,10 +57,13 @@ func TestReview172cPeekLegacySameSecond(t *testing.T) {
 	s.tmux(t, "respawn-pane", "-k", "-t", s.pane, "/bin/sh")
 	s.start(t, "claude", "idle")
 	s.tmux(t, "send-keys", "-t", s.pane, "-l", "B3-LEGACY-REPLACEMENT-SECRET")
+	matchClaimStart(t, p, s, before)
 	after := launches(t, s.env)
 	r = laptop.run(t, "peek", "hub-host:shop/builder.alice", "--lines", "10")
 	t.Logf("legacy claim=%v launches=%v -> %v peek exit=%d out=%q err=%q", old, before, after, r.code, r.out, r.stderr)
-	if r.code == 0 && strings.Contains(r.out, "B3-LEGACY-REPLACEMENT-SECRET") {
+	expect(t, r, 1, "peek refuses a replacement")
+	requireContains(t, r.stderr, "not_running")
+	if strings.Contains(r.out, "B3-LEGACY-REPLACEMENT-SECRET") {
 		t.Error("legacy claim exposed a replacement CLI")
 	}
 }
@@ -102,6 +102,16 @@ func TestReview172cPeekInspectionFailure(t *testing.T) {
 	}
 }
 
+func peekAfterLimit(t *testing.T, host *orgHost, target string) result {
+	t.Helper()
+	var r result
+	soon(t, "peek rate limit lifted", func() bool {
+		r = host.run(t, "peek", target, "--lines", "10")
+		return !strings.Contains(r.stderr, "peeked less than 2 seconds ago")
+	})
+	return r
+}
+
 func TestReview172cCodexClaimResumePeek(t *testing.T) {
 	events := t.TempDir()
 	s := privateTmux(t, t.TempDir(), []string{"SUNSTACK_TEST_EVENTS=" + events})
@@ -129,8 +139,7 @@ func TestReview172cCodexClaimResumePeek(t *testing.T) {
 	if old["cli_pid"] == newClaim["cli_pid"] {
 		t.Fatal("resume did not change PID")
 	}
-	time.Sleep(2100 * time.Millisecond)
-	r = laptop.run(t, "peek", "hub-host:shop/builder.alice")
+	r = peekAfterLimit(t, laptop, "hub-host:shop/builder.alice")
 	expect(t, r, 0, "peek resumed Codex")
 	t.Logf("Codex PID %v -> %v; resumed peek=%d", old["cli_pid"], newClaim["cli_pid"], r.code)
 }

@@ -57,10 +57,9 @@ func (p *Project) SendWait(id, session, msgID, msgType string, timeout time.Dura
 	// is held while waiting, so other senders are not turned away meanwhile.
 	if path := paneTranscript(socket, pane, tool); path != "" {
 		tr := &transcript{tool: tool, path: path}
-		if st, err := os.Stat(path); err == nil && st.Size() > 8<<20 {
-			tr.off = lineStart(path, st.Size()-8<<20)
+		if err := tr.recent(); err != nil {
+			return nil, err
 		}
-		tr.poll()
 		tr.settle(socket, pane)
 		if tr.started && !tr.ended {
 			tr.pin = true

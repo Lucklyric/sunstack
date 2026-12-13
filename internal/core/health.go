@@ -43,6 +43,29 @@ func (p *Project) Health() []Check {
 		cs = append(cs, warn("migrate", "sunstack/README.md differs from this sunstack version's", "sunstack init --refresh, then review the git diff"))
 	}
 	agents, _, _ := readMaybe(filepath.Join(p.Root, "AGENTS.md"))
+	// Codex reads one instruction file per directory, from the repository
+	// root down to the working directory. Its default budget is shared.
+	top := gitTop(p.Root)
+	dir := p.Root
+	if cwd, err := os.Getwd(); err == nil && (cwd == p.Root || strings.HasPrefix(cwd, p.Root+string(filepath.Separator))) {
+		dir = cwd
+	}
+	total := 0
+	for ; ; dir = filepath.Dir(dir) {
+		b, _, _ := readMaybe(filepath.Join(dir, "AGENTS.override.md"))
+		if len(bytes.TrimSpace(b)) == 0 {
+			b, _, _ = readMaybe(filepath.Join(dir, "AGENTS.md"))
+		} else if dir == p.Root {
+			cs = append(cs, warn("project", "AGENTS.override.md shadows AGENTS.md in Codex", "include the Sunstack guidance in the active instructions"))
+		}
+		total += len(b)
+		if dir == top || top == "" && dir == p.Root || dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	if total > 32<<10 {
+		cs = append(cs, warn("project", "project instructions exceed Codex's default 32 KiB budget, so the Sunstack block may not load", "shorten the instructions or check project_doc_max_bytes"))
+	}
 	nb := strings.Count(string(agents), assets.RouteBegin)
 	updated, changed, err := routeBlock(agents)
 	switch {

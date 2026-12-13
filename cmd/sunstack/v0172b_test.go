@@ -66,7 +66,8 @@ func TestPeekReplacedSession(t *testing.T) {
 	claim := append(append(append([]string{}, hubHost.env...), s.env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=00000000-0000-4000-8000-000000000031")
 	expect(t, sh(t, p, claim, "as", "builder.alice"), 0, "claim")
 	before := len(launches(t, s.env))
-	time.Sleep(1100 * time.Millisecond) // a later session, in a later second than the claim
+	claimed := time.Now().Unix()
+	eventually(t, "past the claim second", func() bool { return time.Now().Unix() > claimed })
 	s.tmux(t, "respawn-pane", "-k", "-t", s.pane, "/bin/sh")
 	s.start(t, "claude", "idle")
 	s.tmux(t, "send-keys", "-t", s.pane, "-l", "UNRELATED-NEW-SESSION-SECRET")

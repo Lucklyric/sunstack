@@ -1,5 +1,5 @@
 {
-  "description": "Sunstack: at each prompt, tell a session holding a Sunstack identity about messages waiting for it, and note the session's name, tmux pane and launcher for the list of closed sessions; after compaction, /clear or a resume, give the session back its Sunstack session state and point it at its wrap note.",
+  "description": "Sunstack: at each prompt, tell a session holding a Sunstack identity about messages waiting for it, and note the session's name, tmux pane and launcher for the list of closed sessions; after compaction, /clear or a resume, give the session back its Sunstack session state and point it at its wrap note. A fork starts without the parent's claim.",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -14,7 +14,7 @@
     ],
     "SessionStart": [
       {
-        "matcher": "compact|clear|resume",
+        "matcher": "compact|clear|resume|fork",
         "hooks": [
           {
             "type": "command",

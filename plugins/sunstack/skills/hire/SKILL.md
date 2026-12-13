@@ -165,7 +165,7 @@ approval of the command itself; that prompt is expected.
   may use (`claude` and `codex` are the plain CLIs); without it, every launcher is allowed.
 
 - Suggest one to three first key results for the new agent, each tagged with a team objective
-  from `sunstack board`. They are written by the agent's first session (`/sunstack:as <id>`,
+  from `sunstack board`. They are written by the agent's first session (`/sunstack:as <id>` in Claude Code, `$sunstack:as <id>` in Codex,
   then save), not by you.
 - If the user also wants rules only for this agent, propose them as pillars and follow the save
   skill's approval step (`sunstack amend "<id>" pillars.md ...`).

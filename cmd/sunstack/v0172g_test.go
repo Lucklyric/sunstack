@@ -4,7 +4,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestReview172dSpawnedPeekReplacement(t *testing.T) {
@@ -37,10 +36,11 @@ func TestReview172dSpawnedPeekReplacement(t *testing.T) {
 	q.tmux(t, "send-keys", "-t", pane, "-l", "B4-SPAWNED-REPLACEMENT-SECRET")
 	after := launches(t, []string{"SUNSTACK_TEST_EVENTS=" + events})
 	mark := s.tmux(t, "show-options", "-p", "-v", "-t", pane, "@sunstack")
-	time.Sleep(2100 * time.Millisecond)
-	r = laptop.run(t, "peek", "hub-host:shop/builder.alice_remote", "--lines", "10")
+	r = peekAfterLimit(t, laptop, "hub-host:shop/builder.alice_remote")
 	t.Logf("launches %v -> %v mark=%q replacement peek=%d out=%q stderr=%q", before, after, mark, r.code, r.out, r.stderr)
-	if r.code == 0 && strings.Contains(r.out, "B4-SPAWNED-REPLACEMENT-SECRET") {
+	expect(t, r, 1, "peek refuses a replacement")
+	requireContains(t, r.stderr, "not_running")
+	if strings.Contains(r.out, "B4-SPAWNED-REPLACEMENT-SECRET") {
 		t.Error("spawn pane mark authorized an unrelated replacement")
 	}
 }
@@ -57,8 +57,10 @@ func TestReview172dDuplicateNudgeFailedScan(t *testing.T) {
 		t.Fatal("control already nudged")
 	}
 	must(t, os.WriteFile(envValue(s.env, "SUNSTACK_CLAUDE_AGENTS"), []byte("invalid json"), 0600))
+	checkKeys := s.noKeys(t)
 	r = sh(t, p, s.env, "send", "reviewer", "--type", "question", "after scan failure")
-	time.Sleep(150 * time.Millisecond)
+	checkKeys()
+
 	t.Logf("failed scan send=%d out=%q submitted=%q", r.code, r.out, submitted(t, s.env))
 	if len(submitted(t, s.env)) != 0 {
 		t.Error("failed scan allowed a nudge into an ambiguous conversation")

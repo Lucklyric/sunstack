@@ -33,8 +33,12 @@ type ReopenResult struct {
 }
 
 // sessionOrigin finds a session's tool and folder from its transcript.
-func sessionOrigin(sid string) (tool, cwd string, ok bool) {
-	if t := claudeTranscriptIn("", sid); t != "" {
+func sessionOrigin(sid, home string, codexOnly bool) (tool, cwd string, ok bool) {
+	var t string
+	if !codexOnly {
+		t = claudeTranscriptIn("", sid)
+	}
+	if t != "" {
 		f, err := os.Open(t)
 		if err == nil {
 			defer f.Close()
@@ -51,8 +55,7 @@ func sessionOrigin(sid string) (tool, cwd string, ok bool) {
 		}
 		return "claude", "", true
 	}
-	home, _ := os.UserHomeDir()
-	if m, _ := filepath.Glob(filepath.Join(home, ".codex", "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl")); len(m) > 0 {
+	if m, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl")); len(m) > 0 {
 		return "codex", rolloutCwd(m[0]), true
 	}
 	return "", "", false
@@ -64,7 +67,30 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if !IsSessionID(o.SessionID) {
 		return nil, fail(ExitUsage, "usage", "reopen takes a session ID (sunstack org --by host shows them)")
 	}
-	tool, cwd, ok := sessionOrigin(o.SessionID)
+	// Pick one Codex home before looking up the transcript. A recorded
+	// launcher identifies the account even outside the original project.
+	home := codexHome()
+	cfg, err := LoadLaunch()
+	if err != nil {
+		return nil, err
+	}
+	recorded := readRan(o.SessionID).Launcher
+	name := o.Launcher
+	if name == "" {
+		name = recorded
+	}
+	if name == "" {
+		if here, err := os.Getwd(); err == nil {
+			name = ProjectLauncher(here)
+		}
+	}
+	if name == "" {
+		name = cfg.Default["codex"]
+	}
+	if l := cfg.Launchers[name]; l.Tool == "codex" && l.Env["CODEX_HOME"] != "" {
+		home = expandHome(l.Env["CODEX_HOME"])
+	}
+	tool, cwd, ok := sessionOrigin(o.SessionID, home, o.Launcher == "codex" || cfg.Launchers[o.Launcher].Tool == "codex")
 	if !ok {
 		return nil, fail(ExitFail, "not_found", "no Claude Code or Codex transcript for session %s on this host", o.SessionID)
 	}
@@ -90,6 +116,9 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 			}
 		}
 	}
+	if tool == "codex" && asks.Ask == "" && recorded != "" && cfg.Launchers[recorded].Tool == "codex" {
+		asks.Ask = name
+	}
 	launch, err := ResolveLauncher(tool, asks)
 	if err != nil {
 		return nil, err
@@ -98,7 +127,18 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if tool == "codex" {
 		cmd = launch.Launcher.Prefix() + " resume " + o.SessionID
 	}
-	sessions, notes := ScanSessions()
+	if tool == "codex" {
+		selected := expandHome(launch.Launcher.Env["CODEX_HOME"])
+		if selected == "" {
+			selected = codexHome()
+		}
+		if !SamePath(selected, home) {
+			return nil, fail(ExitFail, "not_found", "the launcher selects a different Codex home; specify --launcher to identify the account")
+		}
+	} else {
+		home = codexHome()
+	}
+	sessions, notes := scanSessionsIn(home)
 	if len(notes) > 0 {
 		return nil, fail(ExitFail, "scan_failed", "could not check whether session %s is still open (%s); try again", o.SessionID, strings.Join(notes, "; "))
 	}

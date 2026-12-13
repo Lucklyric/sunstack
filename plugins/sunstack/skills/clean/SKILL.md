@@ -52,8 +52,8 @@ anything no longer on it.
 2. Show the list and ask once: close all / cancel. To keep one open, dismiss or leave it and
    close the others one by one with `sunstack kill "<id_task>"` (or `sunstack kill <label>` for
    a free session) instead.
-3. On yes: run that command exactly as printed in step 1. The CLI asks the
-   user to approve that command; this is expected. Each one prints `closed <name>`, or `left
+3. On yes: run that command exactly as printed in step 1. Codex may ask for approval or
+   route the command to automatic review. Always get the user's yes first. Each one prints `closed <name>`, or `left
    alone <name>` when it is no longer idle. Errors name what went wrong for each (the reasons
    are as for `sunstack kill`; a pane can be closed and its claim or messages still need a fix).
    - **4 `changed`:** the list changed after the user saw it, and nothing was closed. Show the

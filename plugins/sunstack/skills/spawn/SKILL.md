@@ -122,7 +122,7 @@ hire another agent of the same role just to use another launcher or model.
      Exit 5 `still_blocked` after 300 seconds: remind the user once, then run it again; after
      two reminders, stop and say the session waits for them.
      When it suggests `sunstack prompts`, tell the user once, plainly: for Codex, "Trust all"
-     trusts every current hook of every plugin, not only Sunstack's, and with on it is picked
+     trusts every pending hook in Codex's list, not only Sunstack's, and with on it is picked
      in every Codex pane in tmux that shows the review, also ones Sunstack did not start
      (the hub connector looks every few seconds; `sunstack prompts sweep` looks now and lists
      the panes that wait); for Claude, it answers
@@ -158,8 +158,13 @@ To give it work, send a message (send skill) to the new session name.
 A plain Claude or Codex session that holds no agent, for work outside the team's roles:
 
 ```sh
-sunstack spawn --free --tool <claude|codex> [--name <label>] [--title "<title>"] [--note "<first prompt>"] [--dir <folder> | --beside <session>]
+sunstack spawn --free --tool <claude|codex> [--name <label>] [--title "<title>"] [--note "<first prompt>"] [--dir <folder> | --beside <session>] [--read-only | --full-auto]
 ```
+
+For a free Codex session, `--read-only` passes `-s read-only` without enabling network access.
+`--full-auto` passes `-s workspace-write -c sandbox_workspace_write.network_access=true`,
+requesting workspace writes and network access. Both inherit the approval policy.
+Support for each effort level depends on the model. Agent sessions inherit the user's permissions.
 
 It opens where an agent session would (beside this pane by default; `--place window` or
 `--place team` as above), working in the team root, in `--dir` (relative to the team root),
@@ -184,7 +189,7 @@ Claude Code, Codex) says the project: `<project>/<id>:<task>` for an agent sessi
 `<project>/<label>` for any other session. Only when the user asks for a title of their own,
 pass it with `--title "<title>"` (on `spawn --free` or `sunstack name`); it is kept as given. The
 title Claude Code or Codex shows is the user's: when the command prints a `do:` line
-(`/rename <title>`), pass it on. A session Sunstack starts is titled from the start.
+(`/rename <title>`), pass it on. Codex `/rename` is best effort. Sunstack tries it for a free Codex session started without a first prompt.
 
 ## Ask a session to finish
 
@@ -208,7 +213,7 @@ one session's tmux pane at once; unsaved work in it is lost.
    sunstack kill "<id_task>" --yes
    ```
 
-   Claude Code and Codex also ask before running it. The claim is dropped and messages the
+   Codex may ask for approval or route the command to automatic review. The claim is dropped and messages the
    session had taken go back to the inbox.
    - **1 `no_pane`**: the session is not in a tmux pane sunstack knows; the user closes it.
    - **1 `not_running`**: the pane no longer runs that CLI, so it is left alone; tell the user.

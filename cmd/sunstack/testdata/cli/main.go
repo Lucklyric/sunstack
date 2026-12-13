@@ -56,6 +56,16 @@ func main() {
 		if !privateSocket(args[1]) {
 			os.Exit(1)
 		}
+		// Record key sends before forwarding them. A completed command can
+		// then be checked without waiting for the pane to consume its input.
+		if ev := os.Getenv("SUNSTACK_TEST_EVENTS"); ev != "" && len(args) > 2 && args[2] == "send-keys" {
+			f, err := os.OpenFile(filepath.Join(ev, "keys.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+			if err != nil {
+				panic(err)
+			}
+			fmt.Fprintln(f, "send-keys")
+			f.Close()
+		}
 		// Each read of a pane is written down, so a test can tell the watch
 		// that reads it has looked.
 		if ev := os.Getenv("SUNSTACK_TEST_EVENTS"); ev != "" && len(args) > 2 && args[2] == "capture-pane" {

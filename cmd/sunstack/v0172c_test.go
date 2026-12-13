@@ -61,9 +61,11 @@ func TestReview172DuplicateFreeNudgeByPane(t *testing.T) {
 	if got := submitted(t, s.env); len(got) != 0 {
 		t.Fatalf("session-ID send nudged: %v", got)
 	}
+	checkKeys := s.noKeys(t)
 	r = sh(t, p, s.env, "send", panes[0], "--type", "question", "review the pending item")
+	checkKeys()
 	expect(t, r, 0, "pane-addressed send")
-	time.Sleep(150 * time.Millisecond)
+
 	t.Logf("pane send=%q submitted=%q", r.out, submitted(t, s.env))
 	if len(submitted(t, s.env)) > 0 {
 		t.Error("pane-addressed host send bypassed duplicate-session nudge suppression")
@@ -80,8 +82,10 @@ func TestReview172DuplicateAgentNudgeAndRecovery(t *testing.T) {
 	expect(t, sh(t, p, review172Identity(s, panes[0], sid), "whoami"), 1, "duplicate recovery blocked")
 	r = sh(t, p, env, "whoami")
 	t.Logf("claimed-pane recovery exit=%d returnsToken=%v", r.code, strings.Contains(r.out, token))
+	checkKeys := s.noKeys(t)
 	r = sh(t, p, s.env, "send", "reviewer", "--type", "question", "review the pending item")
-	time.Sleep(150 * time.Millisecond)
+	checkKeys()
+
 	t.Logf("agent send=%q submitted=%q", r.out, submitted(t, s.env))
 	if len(submitted(t, s.env)) > 0 {
 		t.Error("agent-addressed send still nudges an ambiguous session")

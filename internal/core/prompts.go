@@ -191,6 +191,9 @@ func AnswerTrust(socket, pane, tool string, inTeam, running bool) string {
 				continue
 			}
 			if _, ok := parseMenu(screen, ts); !ok {
+				if narrowReview(screen, ts) {
+					return "Codex hook review needs the user, the screen is too narrow to check"
+				}
 				// It may still be drawing: read again until the watch ends.
 				looks = "waiting at what looks like " + ts.mark + " in pane " + pane + ", but the screen is not the known one; answer it there"
 				continue
@@ -214,7 +217,7 @@ func AnswerTrust(socket, pane, tool string, inTeam, running bool) string {
 				return "waiting at " + ts.mark + " in pane " + pane + ": " + why
 			}
 			if selectAnswer(socket, pane, ts) {
-				return "answered " + ts.mark + ": " + ts.options[ts.answer] + " (sunstack prompts)"
+				return selectionStatus(socket, pane, ts) + " (sunstack prompts)"
 			}
 			return "waiting at " + ts.mark + " in pane " + pane + ": the screen changed while answering; answer it there"
 		}
@@ -243,6 +246,21 @@ func StartPrompt(socket, pane, tool string, inTeam, running bool) string {
 
 // trustAppear is how long the watch waits for a trust screen to show at all.
 var trustAppear = 6 * time.Second
+
+// A wrapped option is only a diagnostic. Never unwrap it for selection.
+func narrowReview(screen string, ts trustScreen) bool {
+	return ts.tool == "codex" && strings.Contains(screen, "3. Continue without trusting (hooks\n") && strings.Contains(screen, "won't run)")
+}
+
+func selectionStatus(socket, pane string, ts trustScreen) string {
+	if ts.tool == "codex" {
+		screen := paneScreen(socket, pane)
+		if screen == "" || strings.Contains(screen, ts.title) {
+			return "selection sent for " + ts.mark + "; check the pane"
+		}
+	}
+	return "answered " + ts.mark + ": " + ts.options[ts.answer]
+}
 
 // selectAnswer moves down one line at a time, reading the whole menu again
 // after each key, and presses Enter only when a fresh read shows the exact
@@ -308,12 +326,14 @@ func SweepHookReviews() []string {
 		}
 		where := fmt.Sprintf("pane %s (%s)", p.id, p.where)
 		switch _, known := parseMenu(screen, ts); {
+		case !known && narrowReview(screen, ts):
+			lines = append(lines, where+" needs the user, the screen is too narrow to check")
 		case !known:
 			lines = append(lines, where+" waits at what looks like "+ts.mark+", but the screen is not the known one; answer it there")
 		case !on:
 			lines = append(lines, where+" waits at "+ts.mark+": answer it there, or let sunstack answer it: sunstack prompts "+ts.flag+" on")
 		case selectAnswer(p.socket, p.id, ts):
-			lines = append(lines, where+": answered "+ts.mark+": "+ts.options[ts.answer])
+			lines = append(lines, where+": "+selectionStatus(p.socket, p.id, ts))
 		default:
 			lines = append(lines, where+" waits at "+ts.mark+": the screen changed while answering; answer it there")
 		}

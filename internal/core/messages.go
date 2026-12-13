@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 )
 
 // Messages (design §5, §8): one file per message in _local/inbox/<id>/.
@@ -526,7 +525,7 @@ var dialogMarkers = []string{
 
 // menuLine is the highlighted option of a numbered menu, such as
 // "› 2. Trust all"; a numbered list in ordinary output has no cursor.
-var menuLine = regexp.MustCompile(`^\s*[›❯]\s*[0-9]+\.\s`)
+var menuLine = regexp.MustCompile(`^\s*[›»❯]\s*[0-9]+\.\s`)
 
 // screenTail returns the last non-blank lines of a pane capture.
 func screenTail(screen string, n int) []string {
@@ -540,6 +539,16 @@ func screenTail(screen string, n int) []string {
 	return tail
 }
 
+// Codex draws a different composer mark at Ultra effort.
+func codexMark(line string) string {
+	for _, mark := range []string{"›", "»"} {
+		if strings.HasPrefix(strings.TrimSpace(line), mark) {
+			return mark
+		}
+	}
+	return ""
+}
+
 // inputLine finds the CLI's input line and returns what is typed in it.
 func inputLine(tool string, tail []string) (string, bool) {
 	if tool == "claude" {
@@ -549,8 +558,8 @@ func inputLine(tool string, tail []string) (string, bool) {
 		return "", false
 	}
 	for i := len(tail) - 1; i >= 0; i-- {
-		if t := strings.TrimSpace(tail[i]); tool == "codex" && strings.HasPrefix(t, "›") {
-			return strings.TrimSpace(strings.TrimPrefix(t, "›")), true
+		if mark := codexMark(tail[i]); tool == "codex" && mark != "" {
+			return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(tail[i]), mark)), true
 		}
 	}
 	return "", false
@@ -589,7 +598,7 @@ func promptArea(tool string, tail []string) []string {
 		return tail
 	}
 	for i := len(tail) - 1; i >= 0; i-- {
-		if strings.HasPrefix(strings.TrimSpace(tail[i]), "›") {
+		if codexMark(tail[i]) != "" {
 			if menuLine.MatchString(tail[i]) {
 				return tail // a numbered choice: a menu, not the input box
 			}
@@ -623,35 +632,77 @@ func ReadyForInput(tool, screen string) bool {
 // ..."), drawn dim; typed text is not. known is false when the screen could
 // not be read with its colors, or has no input box.
 func boxEmpty(socket, pane, tool string) (empty, known bool) {
-	cmd, done := quick("tmux", TmuxArgs(socket, "capture-pane", "-e", "-p", "-t", pane)...)
+	b := readBox(socket, pane, tool)
+	return b != nil && b.empty, b != nil
+}
+
+// A repaint can briefly expose part of a row without its styling.
+func readBox(socket, pane, tool string) *draftBox {
+	b := captureBox(socket, pane, tool)
+	if b != nil && !b.empty {
+		time.Sleep(100 * time.Millisecond)
+		b = captureBox(socket, pane, tool)
+	}
+	return b
+}
+
+func captureBox(socket, pane, tool string) *draftBox {
+	cmd, done := quick("tmux", TmuxArgs(socket, "capture-pane", "-e", "-p", "-t", pane, ";", "display-message", "-p", "-t", pane, "sunstack-cursor #{cursor_x} #{cursor_y}")...)
 	defer done()
 	out, err := cmd.Output()
 	if err != nil {
-		return false, false
+		return nil
 	}
-	mark := "›"
-	if tool == "claude" {
-		mark = "❯"
-	}
-	// Colors carry over from row to row, so the whole screen is read in
-	// order, and the box's rows are cut from it after.
 	raw := strings.Split(strings.ReplaceAll(string(out), "\r", ""), "\n")
+	b := &draftBox{Tool: tool, Pane: pane, X: -1, Y: -1}
+	if n := len(raw); n >= 2 && strings.HasPrefix(raw[n-2], "sunstack-cursor ") {
+		fmt.Sscanf(raw[n-2], "sunstack-cursor %d %d", &b.X, &b.Y)
+		raw = raw[:n-2]
+	}
 	plain := make([]string, len(raw))
-	visible := make([]string, len(raw))
-	dim := false
 	for i, l := range raw {
 		plain[i] = sgrRe.ReplaceAllString(l, "")
-		visible[i], dim = undimmedFrom(l, dim)
 	}
 	start, end, ok := composerRows(tool, plain)
 	if !ok {
-		return false, false
+		return nil
 	}
-	typed := strings.TrimPrefix(strings.TrimSpace(visible[start]), mark)
-	for _, v := range visible[start+1 : end] {
-		typed += v
+	b.Start, b.Rows = start, strings.Join(raw[start:end], "\n")
+	mark := "❯"
+	if tool == "codex" {
+		mark = codexMark(plain[start])
 	}
-	return strings.TrimFunc(typed, func(r rune) bool { return unicode.IsSpace(r) || r == '\u00a0' }) == "", true
+	// SGR attributes carry over between rows. Gray alone is insufficient:
+	// a colored draft also has to be protected when the cursor has moved.
+	state := boxStyle{}
+	var visible, normal strings.Builder
+	for i, l := range raw[:end] {
+		if i == start {
+			state.dimText = false
+		}
+		v, n := state.text(l)
+		if i < start {
+			continue
+		}
+		if i == start {
+			v = strings.TrimPrefix(strings.TrimSpace(v), mark)
+			n = strings.TrimPrefix(strings.TrimSpace(n), mark)
+		}
+		visible.WriteString(v)
+		normal.WriteString(n)
+	}
+	text := strings.TrimSpace(visible.String())
+	cursorAtMark := b.X == 2 && b.Y == start
+	blankDraft := b.Y >= start && b.Y < end && !cursorAtMark && strings.TrimSpace(plain[start]) == mark
+	b.empty = text == "" && !blankDraft
+	if cursorAtMark && strings.TrimSpace(normal.String()) == "" {
+		b.empty = true
+	}
+	// The startup animation can surround any dim Codex hint with single dots.
+	if tool == "codex" && state.dimText && strings.Trim(text, " \t⠁⠂⠄⠈⠐⠠⡀⢀") == "" && text != "" {
+		b.empty = true
+	}
+	return b
 }
 
 var sgrRe = regexp.MustCompile("\x1b\\[[0-9;:]*m")
@@ -665,27 +716,58 @@ func undimmed(line string) string {
 // undimmedFrom is undimmed for a row that starts dim or not, with the state
 // it ends in.
 func undimmedFrom(line string, dim bool) (string, bool) {
-	var b strings.Builder
+	state := boxStyle{dim: dim}
+	text, _ := state.text(line)
+	return text, state.dim
+}
+
+type boxStyle struct{ dim, gray, dimText bool }
+
+// text returns non-dim text, and the subset outside known gray foregrounds.
+func (s *boxStyle) text(line string) (string, string) {
+	var visible, normal strings.Builder
 	for line != "" {
 		loc := sgrRe.FindStringIndex(line)
-		if loc == nil {
-			if !dim {
-				b.WriteString(line)
-			}
-			return b.String(), dim
+		part := line
+		if loc != nil {
+			part = line[:loc[0]]
 		}
-		if !dim {
-			b.WriteString(line[:loc[0]])
+		if s.dim {
+			if strings.TrimSpace(part) != "" && strings.TrimSpace(part) != "›" && strings.TrimSpace(part) != "»" {
+				s.dimText = true
+			}
+		} else {
+			visible.WriteString(part)
+			if !s.gray {
+				normal.WriteString(part)
+			}
+		}
+		if loc == nil {
+			break
 		}
 		params := strings.TrimSuffix(strings.TrimPrefix(line[loc[0]:loc[1]], "\x1b["), "m")
 		ps := strings.Split(strings.ReplaceAll(params, ":", ";"), ";")
 		for i := 0; i < len(ps); i++ {
 			switch ps[i] {
-			case "", "0", "22":
-				dim = false
+			case "", "0":
+				s.dim, s.gray = false, false
+			case "22":
+				s.dim = false
 			case "2":
-				dim = true
+				s.dim = true
+			case "30", "31", "32", "33", "34", "35", "36", "37", "39", "90", "91", "92", "93", "94", "95", "96", "97":
+				s.gray = ps[i] == "90"
 			case "38", "48", "58":
+				if ps[i] == "38" {
+					s.gray = false
+					if i+2 < len(ps) && ps[i+1] == "5" {
+						c, _ := strconv.Atoi(ps[i+2])
+						s.gray = c == 8 || (c >= 232 && c <= 255)
+					} else if i+4 < len(ps) && ps[i+1] == "2" {
+						r, _ := strconv.Atoi(ps[i+2])
+						s.gray = r > 0 && r < 255 && ps[i+2] == ps[i+3] && ps[i+3] == ps[i+4]
+					}
+				}
 				// A color's arguments: 5;n or 2;r;g;b, not attributes.
 				if i+1 < len(ps) && ps[i+1] == "5" {
 					i += 2
@@ -696,7 +778,7 @@ func undimmedFrom(line string, dim bool) (string, bool) {
 		}
 		line = line[loc[1]:]
 	}
-	return b.String(), dim
+	return visible.String(), normal.String()
 }
 
 // paneTokenRe finds a claim token on a pane: a spawned session's first prompt
@@ -738,13 +820,18 @@ func typeInto(socket, pane, tool, text string) error {
 // says the box was left empty after a failed try, so typing once more is
 // safe.
 func typeOnce(socket, pane, tool, text string) (again bool, err error) {
+	if tool == "codex" && checkNudge(text) {
+		if state, _ := codexBoundary(paneTranscript(socket, pane, tool)); state != "idle" {
+			return false, fmt.Errorf("Codex turn state is %s", state)
+		}
+	}
 	if !ReadyForInput(tool, paneScreen(socket, pane)) {
 		return false, fmt.Errorf("the session is showing a prompt or menu")
 	}
 	// Typing into a draft is never done: what is there is the user's. A
 	// broken Sunstack line left by an earlier try is not a draft: it goes.
-	if empty, known := boxEmpty(socket, pane, tool); !known || (!empty && !clearRemnant(socket, pane, tool)) {
-		return false, fmt.Errorf("the input box holds a draft, or could not be read; it was left as it was")
+	if err := checkBox(socket, pane, tool); err != nil {
+		return false, err
 	}
 	if err := exec.Command("tmux", TmuxArgs(socket, "send-keys", "-t", pane, "-l", text)...).Run(); err != nil {
 		return false, err
@@ -752,10 +839,13 @@ func typeOnce(socket, pane, tool, text string) (again bool, err error) {
 	time.Sleep(400 * time.Millisecond)
 	screen := paneScreen(socket, pane)
 	got, ok := inputLine(tool, screenTail(screen, 15))
-	if !ReadyForInput(tool, screen) || !ok {
+	if !ReadyForInput(tool, screen) || !ok || leadingSpace(tool, screen) {
 		return false, fmt.Errorf("a prompt or menu appeared while typing; Enter was not pressed")
 	}
-	if got != text {
+	if whole, read := inputText(tool, screen); !read || whole != squash(text) || squash(got) == whole && got != text {
+		if got == text || squash(got) != whole {
+			return false, fmt.Errorf("the input box holds other text; it was left as it is")
+		}
 		// The box was empty: what is there now is a part of this text (keys
 		// lost at either end), and only that is taken back.
 		if got != "" && strings.Contains(text, got) {

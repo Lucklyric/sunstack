@@ -156,16 +156,16 @@ func resumeDrive(p *Project, o DriveOptions, res *DriveResult, socket, pane, too
 	// typed: the line waits in the input box; only Enter is left.
 	screen := paneScreen(socket, pane)
 	got, ok := inputText(tool, screen)
-	if !ok || got != squash(h.Line) || !boxReady(tool, screen) {
+	if !ok || got != squash(h.Line) || leadingSpace(tool, screen) || !boxReady(tool, screen) {
 		clearHeld(socket, pane)
-		return nil, fail(ExitClaim, "draft", "the input box of pane %s no longer holds the prompt as typed; it was left as it is and nothing was sent: sunstack peek %s shows the pane", pane, pane)
+		return nil, fail(ExitClaim, "draft", "the input box of pane %s changed; nothing was sent%s", pane, captureBox(socket, pane, tool).save())
 	}
 	tr := &transcript{tool: tool, path: paneTranscript(socket, pane, tool)}
-	if tr.path != "" {
-		if st, err := os.Stat(tr.path); err == nil && st.Size() > 8<<20 {
-			tr.off = lineStart(tr.path, st.Size()-8<<20)
-		}
-		tr.poll()
+	if err := tr.recent(); err != nil {
+		return nil, err
+	}
+	if tr.started && !tr.ended {
+		return nil, fail(ExitClaim, "busy", "the session is in a turn; nothing was sent")
 	}
 	tr, note, err := pressEnter(socket, pane, tool, h.Line, o.Target, paneInTeam(socket, pane), "", tr)
 	res.Note = note

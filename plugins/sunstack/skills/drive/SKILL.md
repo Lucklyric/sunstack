@@ -1,6 +1,6 @@
 ---
 name: drive
-description: "Hand a prompt to another Claude Code or Codex session in a tmux pane, wait for its turn to end and read its reply: a co-worker session beside this one that the user can watch. Works in any session, with or without a Sunstack team. Use whenever the user names Codex as the one to do something, whatever the verb (\"use codex\", \"using codex\", \"ask codex\", \"run codex\", \"call codex\", \"have codex review this\", \"let codex fix it\", \"tell codex\", \"get codex to\", \"delegate this to codex\", \"with codex\", \"via codex\", \"codex cli\", a prompt that starts with \"codex,\" or a bare \"codex review my changes\", \"have codex review this PR, branch or diff\", \"continue with codex\", \"resume the codex session\"), asks to hand work to the OpenAI or GPT reasoning model (\"have GPT review this\", \"ask the high-reasoning model\"), or asks for a second Claude Code as a co-worker (\"spawn a claude pane\", \"a second claude\", \"another claude for this\", \"a claude worker beside you\", \"drive claude in a pane\", \"have claude review it in its pane\", a claude implementer with a codex reviewer). Also for \"sunstack drive\", \"/sunstack:drive\", \"drive a session\", \"send a prompt to that pane and wait\", sending prompts to several co-worker panes in parallel, and telling whether a driven session is idle, busy or blocked. Not for a session that works as a Sunstack agent (that is the send skill), not when Codex or Claude is only the topic, and not when \"claude\" means this session itself."
+description: Hand a prompt to a free Claude Code or Codex co-worker in tmux, wait for the turn and read the reply. Use when the user names Codex to do work with any verb, including "use codex", "using codex", "ask codex", "run codex", "call codex", "have codex review this", "let codex fix it", "tell codex", "get codex to", "delegate this to codex", "with codex", "via codex", "codex cli", "codex review my changes", "continue with codex", or "resume the codex session". Also for "have GPT review this", "ask the high-reasoning model", "spawn a claude pane", "a second claude", "another claude", "drive claude in a pane", "sunstack drive", "/sunstack:drive", parallel co-workers or checking if a driven session is idle, busy or blocked. With or without a team. Exclude mentions only about a tool or this session. Use send for Sunstack agents.
 ---
 
 # Sunstack: drive
@@ -27,7 +27,7 @@ Reuse the co-worker you started earlier in this conversation: you know its name.
 sunstack name <old name> <new name>
 ```
 
-The pane and the CLI's own title follow (`<project>/<new name>`). If it prints that the CLI title is unchanged, the session was busy or held a draft: go on, it is only the title. Keep the name when the new work is a follow-up of the same task.
+The pane title follows (`<project>/<new name>`). If it prints that the CLI title is unchanged, the session was busy or held a draft: go on, it is only the title. Keep the name when the new work is a follow-up of the same task.
 
 If there is none, tell the user in one line where it will open, then:
 
@@ -35,10 +35,10 @@ If there is none, tell the user in one line where it will open, then:
 sunstack spawn --free --tool <codex|claude> --name <name> --dir "$PWD" [--read-only | --full-auto] [--model <model>] [--effort <low|medium|high|xhigh|max, Codex also ultra>] [--launcher <name>]
 ```
 
-What the co-worker may do without asking:
+Choose the co-worker's sandbox. Codex inherits the approval policy in both modes.
 
-- `--read-only`: Codex cannot write files. Use it for a review, an analysis or a second opinion.
-- `--full-auto`: Codex writes inside its folder and Claude Code accepts edits. Use it only when the user asked the co-worker to change files.
+- `--read-only` passes `-s read-only` to Codex without enabling network access. Use it for a review, an analysis or a second opinion.
+- `--full-auto` passes `-s workspace-write -c sandbox_workspace_write.network_access=true` to Codex, requesting workspace writes and network access. Claude Code accepts edits. Use it only when the user asked the co-worker to change files.
 - Neither: the user's own CLI settings. Use this when unsure.
 
 Which model, and how hard it thinks:
@@ -48,13 +48,13 @@ Which model, and how hard it thinks:
   - Mechanical or narrow work (run the tests, rename, collect facts, a first-pass scan): leave the model, `--effort low`. For Claude Code a smaller model fits too (`--model sonnet` or `haiku`).
   - Ordinary coding and a routine review: pass neither. The user's own setting is their choice for daily work.
   - Hard work where a miss is costly (a design, a subtle bug, a security or concurrency review, a second opinion on a decision): `--effort high`, and for Claude Code the strongest model the user has (`--model opus`).
-- Pass a Codex model name only when the user gave it or it is one you saw in this session: do not guess names. Effort alone is always safe.
+- Pass a Codex model name only when the user gave it or it is one you saw in this session: do not guess names. Support for each effort level depends on the model.
 
 Which account or launcher: when the user names one ("on account 2", "with my work launcher"), add `--launcher <name>` as the spawn skill's "Launchers" section says; otherwise leave it out, and the project's or this host's default applies. Spawn prints the launcher it used: say it in the line that announces the co-worker.
 
 Access, model, effort and launcher are fixed for the life of that session: for other ones, start another co-worker.
 
-It opens a pane beside this one, working in this folder. Pick a short name for the work (`review`, `fix-auth`; lowercase letters, digits and `-`, up to 20 characters), not the tool's name: other sessions have co-workers too. The name is how every later command finds it, and the session is titled `<project>/<name>` in tmux, Claude Code and Codex. Pass `--title "<title>"` only when the user asked for a title of their own.
+It opens a pane beside this one, working in this folder. Pick a short name for the work (`review`, `fix-auth`; lowercase letters, digits and `-`, up to 20 characters), not the tool's name: other sessions have co-workers too. The name is how every later command finds it, and the tmux pane title is `<project>/<name>`. Codex `/rename` is best effort. Pass `--title "<title>"` only when the user asked for a title of their own.
 
 - **4, "a session called ... is already open here"**: the name is taken. If you started that session, reuse it. If not, pick another name.
 - A `sunstack: answered ...` line: a trust screen was answered as the user chose. Say so in one line.

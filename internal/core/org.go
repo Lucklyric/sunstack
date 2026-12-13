@@ -19,6 +19,9 @@ const OrgSchema = 1
 
 // Org is this host's snapshot.
 type Org struct {
+	// Only the local dashboard receives non-default Claude config folders.
+	BackgroundConfigs map[string]string `json:"-"`
+
 	Schema    int            `json:"schema"`
 	Host      HostInfo       `json:"host"`
 	At        string         `json:"at"`
@@ -58,6 +61,8 @@ type OrgObjective struct {
 
 // OrgAgent is one agent with its current work and sessions.
 type OrgAgent struct {
+	DoneDates []string `json:"-"` // board dates for snapshot trimming, parallel to Done
+
 	ID       string         `json:"id"`
 	Duty     string         `json:"duty"`
 	Now      []string       `json:"now"`
@@ -79,6 +84,14 @@ func BuildOrg() *Org {
 	o := &Org{Schema: OrgSchema, Host: ThisHost(), At: now()}
 	sessions, notes := ScanSessions()
 	o.Notes = notes
+	for _, s := range sessions {
+		if s.Kind == "background" && s.ConfigDir != "" && s.SessionID != "" {
+			if o.BackgroundConfigs == nil {
+				o.BackgroundConfigs = map[string]string{}
+			}
+			o.BackgroundConfigs[s.SessionID] = s.ConfigDir
+		}
+	}
 	if c := IssueCounts(time.Now().Add(-7 * 24 * time.Hour)); len(c) > 0 {
 		o.Issues = c
 	}
@@ -332,6 +345,7 @@ func (p *Project) orgTeam(sessions []*HostSession, byAgent map[string][]*HostSes
 				if v == "" {
 					v = "missing"
 				}
+				a.DoneDates = append(a.DoneDates, it.Date)
 				a.Done = append(a.Done, fmt.Sprintf("%s %s (verified: %s)", it.Key, it.Text, v))
 			}
 		}

@@ -21,13 +21,15 @@ func TestFyiFromAgentNotNudged(t *testing.T) {
 	ta := field(tokenRe, sh(t, p, s.env, "as", "builder.alice").out)
 	asAlice := []string{"--from", "builder.alice", "--token", ta}
 
+	checkKeys := s.noKeys(t)
 	r := sh(t, p, s.env, append([]string{"send", "reviewer", "progress note"}, asAlice...)...)
 	expect(t, r, 0, "agent fyi")
 	requireContains(t, r.out, "not nudged (an fyi waits for the next check)")
 	r = sh(t, p, s.env, append([]string{"send", "reviewer", "typed note", "--type", "fyi"}, asAlice...)...)
+	checkKeys()
 	expect(t, r, 0, "typed agent fyi")
 	requireContains(t, r.out, "not nudged (an fyi waits for the next check)")
-	time.Sleep(300 * time.Millisecond)
+
 	if got := len(submitted(t, s.env)); got != 0 {
 		t.Fatalf("an agent fyi was typed: %d prompts", got)
 	}
@@ -56,10 +58,12 @@ func TestHostFyiFromAgentNotNudged(t *testing.T) {
 	claudeList(t, s.env, privateSession(t, s, sid, p))
 	ta := field(tokenRe, sh(t, p, nil, "as", "builder.alice").out)
 
+	checkKeys := s.noKeys(t)
 	r := sh(t, p, s.env, "send", sid, "progress note", "--from", "builder.alice", "--token", ta)
+	checkKeys()
 	expect(t, r, 0, "agent fyi")
 	requireContains(t, r.out, "not nudged (an fyi waits for the next check)")
-	time.Sleep(300 * time.Millisecond)
+
 	if got := len(submitted(t, s.env)); got != 0 {
 		t.Fatalf("an agent fyi was typed: %d prompts", got)
 	}

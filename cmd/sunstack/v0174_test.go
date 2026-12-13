@@ -34,7 +34,7 @@ func TestPromptsCommand(t *testing.T) {
 	expect(t, r, 2, "an agent sets prompts")
 	requireContains(t, r.stderr, "user_only")
 	expect(t, sh(t, p, env, "prompts", "--codex-hooks", "on", "--claude-folders", "off"), 0, "the user sets prompts")
-	requireContains(t, sh(t, p, env, "prompts").out, "codex hooks: on", "claude folders: off")
+	requireContains(t, sh(t, p, env, "prompts").out, "codex hooks: on", "claude folders: off", "every pending hook in Codex", "not only Sunstack")
 	expect(t, sh(t, p, env, "prompts", "--codex-hooks", "maybe"), 2, "a bad value")
 }
 
@@ -82,7 +82,7 @@ func TestSpawnSkillPrompts(t *testing.T) {
 	b, err := os.ReadFile("../../plugins/sunstack/skills/spawn/SKILL.md")
 	must(t, err)
 	s := strings.Join(strings.Fields(string(b)), " ")
-	requireContains(t, s, "trusts every current hook of every plugin, not only Sunstack's", "`sunstack prompts --codex-hooks <on|off>`", "in their own terminal")
+	requireContains(t, s, "trusts every pending hook in Codex's list, not only Sunstack's", "`sunstack prompts --codex-hooks <on|off>`", "in their own terminal")
 	if strings.Contains(s, "it asks for approval") {
 		t.Error("spawn skill has the agent run user-only sunstack prompts")
 	}

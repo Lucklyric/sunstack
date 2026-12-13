@@ -202,6 +202,17 @@ func TestDriveRefuses(t *testing.T) {
 	r := sh(t, p, s.env, "drive", w, "hello")
 	expect(t, r, 4, "a draft in the input box")
 	requireContains(t, r.stderr, "draft")
+	dir := filepath.Join(envValue(s.env, "SUNSTACK_HOME"), "log")
+	captures, _ := filepath.Glob(filepath.Join(dir, "draft-*.json"))
+	if len(captures) != 1 {
+		t.Fatalf("one refusal saved %d captures", len(captures))
+	}
+	issues := readText(t, filepath.Join(dir, "issues.jsonl"))
+	requireContains(t, issues, filepath.Base(captures[0]))
+	if strings.Contains(issues, "my unsent draft") || strings.Count(issues, `"code":"draft"`) != 1 {
+		t.Fatal("draft leaked or logged repeatedly")
+	}
+	requireContains(t, readText(t, captures[0]), "my unsent draft")
 	if screen := s.tmux(t, "capture-pane", "-p", "-t", w); !strings.Contains(screen, "› my unsent draft\n") {
 		t.Errorf("the draft changed: %q", screen)
 	}

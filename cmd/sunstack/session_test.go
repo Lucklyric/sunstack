@@ -221,6 +221,22 @@ func launches(t *testing.T, env []string) []launchEvent {
 	return out
 }
 
+// noKeys returns a check to run when the synchronous send finishes.
+func (s *tmuxFixture) noKeys(t *testing.T) func() {
+	t.Helper()
+	path := filepath.Join(envValue(s.env, "SUNSTACK_TEST_EVENTS"), "keys.log")
+	before, err := os.Stat(path)
+	must(t, err)
+	return func() {
+		t.Helper()
+		after, err := os.Stat(path)
+		must(t, err)
+		if before.Size() != after.Size() {
+			t.Error("unexpected tmux send-keys")
+		}
+	}
+}
+
 func submitted(t *testing.T, env []string) []string {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(envValue(env, "SUNSTACK_TEST_EVENTS"), "input-*.jsonl"))
@@ -280,7 +296,11 @@ func TestAgentPaneNudge(t *testing.T) {
 		for _, mode := range []string{"idle", "menu", "draft"} {
 			t.Run(tool+"/"+mode, func(t *testing.T) {
 				p := fixture(t)
-				s := privateTmux(t, p, isolatedEnv(t))
+				env := isolatedEnv(t)
+				if tool == "codex" && mode == "idle" {
+					env = append(env, "SUNSTACK_TEST_DRIVE=1")
+				}
+				s := privateTmux(t, p, env)
 				s.start(t, tool, mode)
 				claim := sh(t, p, s.env, "as", "reviewer", "--tool", tool)
 				expect(t, claim, 0, "claim private pane")

@@ -295,6 +295,7 @@ if [ -e "$dir/ps-$pid" ]; then cat "$dir/ps-$pid"; else exit 1; fi
 const CLAUDE = `#!/bin/sh
 dir="${scratch}"
 echo "(in ~\${PWD#$dir}) claude $*" >> "$dir/claude.log"
+printf '%s|%s\\n' "$CLAUDE_CONFIG_DIR" "$*" >> "$dir/claude-env.log"
 if [ "$1" = rm ] && [ -e "$dir/rm-refuse" ]; then
   echo "claude rm: $2 has unpushed commits in its worktree; pass --discard-unpushed or --force-remove-worktree to remove it anyway" >&2
   exit 1
@@ -347,8 +348,13 @@ for (const name of ["tmux", "sunstack", "ps", "claude"]) {
 // The sample's data is from one moment. The clock starts 20 seconds after it, so the age of the
 // data reads the same on every run.
 const realNow = Date.now
-const skew = Date.parse("2026-12-08T19:30:20Z") - realNow()
+let skew = Date.parse("2026-12-08T19:30:20Z") - realNow()
 Date.now = () => realNow() + skew
+// Cross a clock boundary (a new animation frame, a poll, a separate click)
+// without sleeping. Async work still has to finish through until().
+function advance(ms: number) {
+  skew += ms
+}
 
 // The app reads its options from the command line when it is loaded.
 process.argv.push("--order", nodir ? join(scratch, "none.json") : badgeRun ? join(scratch, "none-yet.json") : lookRun ? join(scratch, "look-order.json") : orderFile)
@@ -456,8 +462,12 @@ async function until(done: () => boolean, what: string) {
 async function read() {
   await until(() => app.find("reading the pane…") === null, "the pane is read")
 }
-/** Lets the stand-in commands that are running finish, then draws. */
-async function rest(ms = 250) {
+const readsDone = () => until(() => !probe().reading, "the pane, tiles and data finish reading")
+const saved = () => until(() => !probe().saving, "the order file finishes saving")
+const waitForConfirm = () => until(() => probe().confirmReady, "the confirm button accepts a click")
+const dialogClosed = () => until(() => app.find("  Cancel  ") === null && app.find("  Done  ") === null && !probe().loading, "the dialog closes and any reload finishes")
+/** Watch for unwanted input or commands over a fixed interval. */
+async function observe(ms = 250) {
   await wait(ms)
   app.settle()
 }
@@ -694,7 +704,7 @@ async function screenAt(columns: number, rows: number, name: string, title: stri
   app.resize(columns, rows)
   pick(name)
   await read()
-  await rest(150)
+  await readsDone()
   show(title)
 }
 // ---- Round 9, in runs of their own: the launcher badges (`--badges`) and the default look (`--look`)
@@ -710,7 +720,7 @@ if (badgeRun) {
       for (const name of ["picker-rewrite", "csv-export", "scratch-notes"]) {
         pick(name)
         await read()
-        await rest(150)
+        await readsDone()
         states.add(state())
         told.push(`${name} (pane's box ${probe().card.columns}) ${state()}`)
       }
@@ -741,7 +751,7 @@ if (badgeRun) {
         throw new Error(`check failed: a click on Details that ${turn} them left them ${state()}`)
       }
     }
-    await rest(200)
+    await saved()
     rmSync(join(scratch, "wide-%9003"), { force: true })
     rmSync(join(scratch, "none-yet.json"), { force: true })
     process.exit(0)
@@ -842,7 +852,7 @@ if (lookRun) {
   const tileNames = () => P().tiles.map((tile) => tile.name).join(", ") || "none"
   const tilesRead = async () => {
     await until(() => app.find("reading the pane…") === null, "the tiles are read")
-    await rest(150)
+    await readsDone()
   }
   /** How far apart two colors are to the eye (CIE76, in Lab). */
   const lab = (color: string) => {
@@ -949,12 +959,12 @@ if (lookRun) {
   for (let turns = 0; turns < 3; turns++) {
     load()
     await until(() => app.find("Reading the board…") === null, "the data and the board")
-    await rest(100)
+    await readsDone()
   }
   const calls1 = taskCalls()
   app.press("ctrl+r")
   await until(() => taskCalls() > calls1, "the tasks after ctrl+r")
-  await rest(100)
+  await readsDone()
   const calls2 = taskCalls()
   must(calls1 === calls0 && calls2 === calls1 + 1, `three refreshes of the data ran \`sunstack tasks\` ${calls1 - calls0} times; ctrl+r, a refresh the user asked for, ran it ${calls2 - calls1} time`)
   app.resize(340, 20)
@@ -969,11 +979,11 @@ if (lookRun) {
   app.click(lantern.x + 2, lantern.y)
   await read()
   await until(() => app.find("Reading the board…") === null, "the board")
-  await rest(300)
+  await readsDone()
   must(P().board.columns > 0 && P().tasks.columns === 0 && P().board.y + P().board.rows === 93, `a session whose team has no open tasks (schema-migration, Lantern): no Tasks box, and the board is the last box and takes the rest: ${boxes()}`)
   choose("scratch-notes")
   await read()
-  await rest(150)
+  await readsDone()
   must(P().side.rows === P().details + 2 && P().board.columns === 0 && P().tasks.columns === 0, `a free session (scratch-notes): the column holds only the details, ${rowsOf(P().side)}, and under them it is empty: "${(app.screen()[P().side.y + P().side.rows + 2] ?? "").slice(P().side.x, P().side.x + P().side.columns).trim()}"`)
   for (const name of ["builder.core", "Orchard"]) {
     choose(name)
@@ -1020,7 +1030,7 @@ if (lookRun) {
   // Keys with the pointer on a tile go nowhere.
   hoverAt(tile0.x + 20, tile0.y + 5)
   app.type("y1")
-  await rest(300)
+  await observe(300)
   must(count(tmuxLog) === sent11, `"y" and "1" typed with the pointer on a tile: tmux got ${count(tmuxLog) - sent11} calls`)
   app.press("escape")
   app.focus("tree")
@@ -1242,7 +1252,7 @@ if (lookRun) {
   must(pressP.every((one) => one.includes("whole")), `the hint is whole at each size: ${pressP.join("; ")}`)
   must(app.find("Pinned (0)") !== null && hint15 !== null && String(app.cell(hint15.x, hint15.y).fg) === "#6e7681", `nothing pinned: the "Pinned" area is there, with one dim line: "${(app.screen()[hint15?.y ?? 0] ?? "").slice(0, P().divider).trim()}"`)
   app.press("p")
-  await rest(150)
+  await saved()
   const csvRow = treeSpot("csv-export")
   const markAt = (app.screen()[csvRow.y] ?? "").indexOf("⚑")
   must(pinnedNames().join(", ") === "csv-export" && markAt > csvRow.x && pinOrder().some((pin) => pin.name === "csv-export" && pin.role === "builder.core" && pin.folder.endsWith("/work/orchard") && pin.id !== "" && pin.pane === "%9003"), `p on csv-export pins it: "Pinned" over "Active" holds ${pinnedNames().join(", ")}, its tree row has the mark (${app.cell(markAt, csvRow.y).fg}), and the order file keeps its folder, role, name, ID and pane: ${JSON.stringify(pinOrder()[0])}`)
@@ -1256,7 +1266,7 @@ if (lookRun) {
   // The menu's item, under the title row: the toolbar has a "⚑ Pin" button too since round 15.
   const pinItem = spot(" Pin ", false, P().toolRow + 1)
   app.click(pinItem.x + 2, pinItem.y)
-  await rest(150)
+  await saved()
   must(pinnedNames().join(", ") === "csv-export, tui-proto" && beforeActive.includes("tui-proto") && !activeNames().includes("tui-proto"), `"Pin" in the ⋯ menu of tui-proto, a busy session: "Pinned" holds ${pinnedNames().join(", ")}, and "Active" no longer lists it (before: ${beforeActive.join(", ")}; now: ${activeNames().join(", ")})`)
   // A drag reorders the pins.
   const firstPin = spot("csv-export", true)
@@ -1267,7 +1277,7 @@ if (lookRun) {
   const pinLineOn = app.cell(firstPin.x + 25, firstPin.y - 1).underline === true
   const said12 = message()
   up(secondPin.x + 2, firstPin.y)
-  await rest(150)
+  await saved()
   must(pinLineOn && pinnedNames().join(", ") === "tui-proto, csv-export" && pinOrder().map((pin) => pin.name).join(", ") === "tui-proto, csv-export", `tui-proto dragged onto csv-export: the line is under the title (${pinLineOn}), "${said12}"; after the release "Pinned" holds ${pinnedNames().join(", ")}, and so does the file`)
   // The neighbors: the pins come first.
   app.resize(340, 95)
@@ -1311,13 +1321,13 @@ if (lookRun) {
   redraw()
   app.settle()
   await until(() => app.find("closed") !== null, "the closed row")
-  await rest(150)
+  await readsDone()
   const closedPin = spot("csv-export", true)
   const pinLine12 = (app.screen()[closedPin.y] ?? "").slice(0, P().divider)
   must(pinnedNames().includes("csv-export") && pinLine12.trimEnd().endsWith("closed") && String(app.cell(closedPin.x, closedPin.y).fg) === "#6e7681", `csv-export left the data and its pane is gone: it stays in "Pinned", dim, "${pinLine12.trim()}" (${app.cell(closedPin.x, closedPin.y).fg})`)
   app.click(closedPin.x + 2, closedPin.y)
   app.settle()
-  await rest(150)
+  await readsDone()
   const closedBody = (app.screen()[P().card.y + 1] ?? "").slice(P().card.x + 2, P().card.x + P().card.columns - 1).trim()
   // Since round 17 a closed session shows its conversation under one dim line.
   must(P().selected === "csv-export" && closedBody === "closed: read-only view of its conversation" && P().tools.startsWith("resume"), `selected: the main box says "${closedBody}", and its buttons are ${P().tools}: ${titleRow()}`)
@@ -1329,7 +1339,7 @@ if (lookRun) {
   writeFileSync(join(scratch, "org-reopened.json"), sample)
   rmSync(join(scratch, "gone-%9003"))
   // A yes right after the dialog opened is taken for the second press of a double click.
-  await rest(700)
+  await waitForConfirm()
   /** The dialog's confirm button: on the row of its Cancel. */
   const confirmButton = () => {
     const y = app.screen().findIndex((line) => line.includes(" Cancel ") && line.includes(" Resume "))
@@ -1340,7 +1350,7 @@ if (lookRun) {
   app.click(yes.x + 2, yes.y)
   await until(() => lines(sunLog, sun0).some((line) => line.includes("reopen")), "the reopen")
   await until(() => P().selected === "csv-export" && app.find("This session is closed") === null && !pinnedNames().some(() => app.find("closed") !== null), "the reopened session")
-  await rest(200)
+  await readsDone()
   printed("   on yes, the stand-in sunstack got", lines(sunLog, sun0).filter((line) => !line.includes(" org")))
   must(lines(sunLog, sun0).some((line) => line.includes("sunstack reopen s-orchard-b2 --place here")) && P().selected === "csv-export" && !P().tools.includes("resume"), `it ran in the session's folder, the data was read again, and csv-export, running again, is selected: ${P().tools}`)
   app.press("escape")
@@ -1359,7 +1369,7 @@ if (lookRun) {
   redraw()
   app.settle()
   await until(() => count(join(scratch, "shell.log")) > shellReads, "the pane's command is asked")
-  await rest(200)
+  await readsDone()
   app.settle()
   must(P().selected === "flaky-test" && P().tools.startsWith("resume") && app.find("closed") !== null, `flaky-test left the data while tmux has its pane at a shell: the selection stays on it, its row says closed, and its buttons are ${P().tools}: ${titleRow()}`)
   // Round 14: the pane's screen as it is now, with no history over it.
@@ -1369,7 +1379,7 @@ if (lookRun) {
   app.settle()
   const sun1 = count(sunLog)
   must(app.find("sunstack reopen s-builder-flaky --pane %9009") !== null && app.find("its own pane %9009") !== null, `the dialog: reopen in its own pane, --pane %9009`)
-  await rest(700)
+  await waitForConfirm()
   const yes2 = confirmButton()
   app.click(yes2.x + 2, yes2.y)
   await until(() => app.find("Resumed flaky-test") !== null, "the resume")
@@ -1381,12 +1391,12 @@ if (lookRun) {
   apply(without("%9009"))
   redraw()
   app.settle()
-  await rest(300)
+  await readsDone()
   writeFileSync(join(scratch, "pane-busy"), "")
   choose("flaky-test")
   app.click(spot(" Resume ").x + 2, P().toolRow)
   app.settle()
-  await rest(700)
+  await waitForConfirm()
   const yesBusy = confirmButton()
   app.click(yesBusy.x + 2, yesBusy.y)
   await until(() => message().includes("not at its shell"), "the refusal")
@@ -1399,7 +1409,7 @@ if (lookRun) {
   writeFileSync(join(scratch, "silent-reopen"), "")
   app.click(spot(" Resume ").x + 2, P().toolRow)
   app.settle()
-  await rest(700)
+  await waitForConfirm()
   const yes3 = confirmButton()
   app.click(yes3.x + 2, yes3.y)
   await until(() => message().includes("failed"), "the failure")
@@ -1408,7 +1418,7 @@ if (lookRun) {
   app.press("escape")
   app.settle()
   // The dialog's reload of the data, and the question to tmux it starts, end first.
-  await rest(600)
+  await readsDone()
   // With the next load of the data its pane is asked about again: it runs a program now, so the row goes.
   rmSync(join(scratch, "shell-%9009"))
   const asked = count(join(scratch, "shell.log"))
@@ -1418,7 +1428,7 @@ if (lookRun) {
   redraw()
   app.settle()
   await until(() => count(join(scratch, "shell.log")) > asked, "the pane's command is asked again")
-  await rest(200)
+  await readsDone()
   app.settle()
   choose("flaky-test")
   app.click(spot(" Resume ").x + 2, P().toolRow)
@@ -1434,7 +1444,7 @@ if (lookRun) {
   redraw()
   app.settle()
   await until(() => count(join(scratch, "shell.log")) > shellReads + 1, "the pane's command is asked")
-  await rest(200)
+  await readsDone()
   app.settle()
   must(tree().includes("release-plan") && app.find("closed") !== null, `release-plan left the data and tmux has no pane for it: the data's closed list keeps its row, closed`)
   rmSync(join(scratch, "gone-%9001"))
@@ -1449,7 +1459,7 @@ if (lookRun) {
   app.settle()
   app.focus("tree")
   app.press("p")
-  await rest(150)
+  await saved()
   must(pinnedNames().join(", ") === "tui-proto" && tree().includes("csv-export"), `p on csv-export, closed with no pane: it is unpinned, and the data's closed list keeps its row in the tree: "Pinned" holds ${pinnedNames().join(", ")}`)
   rmSync(join(scratch, "gone-%9003"))
   writeFileSync(join(scratch, "org.json"), sample)
@@ -1462,7 +1472,7 @@ if (lookRun) {
   app.settle()
   const unpinItem = spot(" Unpin ", false, P().toolRow + 1)
   app.click(unpinItem.x + 2, unpinItem.y)
-  await rest(150)
+  await saved()
   must(app.find("Pinned (0)") !== null && pinOrder().length === 0 && activeNames().includes("tui-proto"), `"Unpin" in tui-proto's menu: "Pinned" is empty again, no pin in the file, and "Active" lists tui-proto again`)
   redraw()
   app.settle()
@@ -1516,7 +1526,7 @@ if (lookRun) {
   choose("picker-rewrite")
   await read()
   app.click(spot(" Details ").x + 3, P().toolRow)
-  await rest(150)
+  await saved()
   choose("scratch-notes")
   await read()
   await tilesRead()
@@ -1525,7 +1535,7 @@ if (lookRun) {
   choose("picker-rewrite")
   await read()
   app.click(spot(" Details ").x + 3, P().toolRow)
-  await rest(150)
+  await saved()
   // A session that is gone with no other to take its slot: an empty dim box, and no tile moves.
   app.resize(420, 95)
   choose("picker-rewrite")
@@ -1571,7 +1581,7 @@ if (lookRun) {
   app.settle()
   const held14 = `${app.cell(handle - 22, 20).text} ${app.cell(handle - 22, 20).fg}`
   up(handle - 22, 20)
-  await rest(150)
+  await saved()
   const saved14 = JSON.parse(readFileSync(join(scratch, "look-order.json"), "utf8")) as { main?: Record<string, number> }
   const narrow14 = P().card.columns
   must(narrow14 === 80 && Object.values(saved14.main ?? {})[0] === 80 && columns14() === 2, `its divider (under the pointer "${lit14}", while dragged "${held14}") dragged 22 columns left: the main box is ${narrow14} columns, the order file keeps ${JSON.stringify(saved14.main)}, and the tiles take the rest: ${P().tileGrid}`)
@@ -1599,12 +1609,12 @@ if (lookRun) {
   down(P().divider2, 20)
   move(10, 20)
   up(10, 20)
-  await rest(100)
+  await saved()
   const least14 = P().card.columns
   down(P().divider2, 20)
   move(335, 20)
   up(335, 20)
-  await rest(100)
+  await saved()
   must(least14 === 62 && P().tiles.length > 0 && P().tileGrid.split("; ").every((box14) => Number(box14.split(" ")[1]?.split("x")[0]) >= 60), `dragged to the left edge it stops at ${least14} columns; to the right edge at ${P().card.columns}, which leaves the side column and one tile column: ${P().tileGrid}`)
   // That width on a narrower screen gives way, down to the default, so the tiles stay.
   const widest14 = P().card.columns
@@ -1622,7 +1632,7 @@ if (lookRun) {
   up(handle14, 20)
   down(handle14, 20)
   up(handle14, 20)
-  await rest(150)
+  await saved()
   must(P().card.columns === 102 && !readFileSync(join(scratch, "look-order.json"), "utf8").includes('"main"'), `a double click on it: the main box is ${P().card.columns} columns again, and the order file no longer names a width`)
   // Where the tiles start with the default width.
   let first14 = 0
@@ -1712,7 +1722,7 @@ if (lookRun) {
 
   console.log(`\n--- R17. read again on the 2 s timer, only when the file changed; only its last 256 KB`)
   const reads17 = P().chatReads
-  await wait(2100)
+  advance(2100)
   tick()
   app.settle()
   const same17 = P().chatReads
@@ -1720,7 +1730,7 @@ if (lookRun) {
   tick()
   app.settle()
   const early17 = P().chatReads
-  await wait(2100)
+  advance(2100)
   tick()
   app.settle()
   const rows17 = box17().filter((line) => line.trim() !== "" && !/^[─╰╯]+$/.test(line.trim()))
@@ -1729,7 +1739,7 @@ if (lookRun) {
   const pad = JSON.stringify({ type: "user", message: { role: "user", content: [{ tool_use_id: "t", type: "tool_result", content: "x".repeat(400) }] } })
   writeFileSync(auditFile, `${JSON.stringify({ type: "user", message: { role: "user", content: "OLD MARKER: a prompt from long ago" } })}\n${`${pad}\n`.repeat(700)}${readFileSync(join(here, "sample-transcript.jsonl"), "utf8")}`)
   const big17 = readFileSync(auditFile).length
-  await wait(2100)
+  advance(2100)
   tick()
   app.settle()
   must(big17 > 300_000 && app.find("OLD MARKER") === null && inBox("LAST REPLY: I am watching the run.") && inBox("› FIRST PROMPT"), `a transcript of ${big17} bytes: the old prompt at its start is not read, the last 256 KB are`)
@@ -1738,7 +1748,7 @@ if (lookRun) {
   console.log(`\n--- R17. scrolling back: the wheel, PageUp and PageDown, Home and End`)
   app.resize(120, 30)
   choose("nightly-audit")
-  await wait(2100)
+  advance(2100)
   tick()
   app.settle()
   const bottom17 = inBox("upload step now.") && !inBox("FIRST PROMPT")
@@ -1758,7 +1768,7 @@ if (lookRun) {
   // A line that comes while it is scrolled back leaves the view where it is.
   const firstRow17 = box17()[3] ?? ""
   appendFileSync(auditFile, `${JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "ANOTHER REPLY while scrolled back." }] } })}\n`)
-  await wait(2100)
+  advance(2100)
   tick()
   app.settle()
   const kept17 = (box17()[3] ?? "") === firstRow17
@@ -1768,7 +1778,7 @@ if (lookRun) {
   show("   120x30, back at the end", P().card.y, P().card.y + P().card.rows)
   must(bottom17 && paged17 > 0 && top17 && end17 === 0 && wheel17 === 3 && kept17 && P().chatBack === 0 && inBox("ANOTHER REPLY while scrolled back."), `opens at the end; PageUp goes ${paged17} lines back, Home to the first prompt, End to the end; a wheel turn 3 lines back (${wheel17}); a new line leaves a scrolled view where it is (${kept17}); the wheel down returns to the end`)
   copyFileSync(join(here, "sample-transcript.jsonl"), auditFile)
-  await wait(2100)
+  advance(2100)
   tick()
   app.settle()
   // A quiet screen: no frame for 7 seconds and the file unchanged, so it is not read again.
@@ -1835,7 +1845,7 @@ if (lookRun) {
   app.click(audit17.x + 2, audit17.y)
   app.settle()
   must(P().notice === `${why17}: there is no pane to go to`, `a double click on its row: "${P().notice}"`)
-  await wait(500)
+  advance(500)
   use17(withAudit(""))
   choose("nightly-audit")
   app.settle()
@@ -1883,7 +1893,7 @@ if (lookRun) {
   await tilesRead()
   const firstFrom = P().chatReads - firstReads0
   // The transcript was put back as it was: the tile has it after the next read.
-  await wait(2100)
+  advance(2100)
   tick()
   app.settle()
   const tile17 = P().tiles.find((tile) => tile.name === "nightly-audit")
@@ -1930,7 +1940,7 @@ if (lookRun) {
   }
   const tileReads1 = P().chatReads
   appendFileSync(auditFile, `${JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "TILE APPENDED: one more reply." }] } })}\n`)
-  await wait(2100)
+  advance(2100)
   tick()
   app.settle()
   const tileReads2 = P().chatReads
@@ -1954,7 +1964,7 @@ if (lookRun) {
     }
   }
   use17(JSON.stringify(none18))
-  await rest(150)
+  await readsDone()
   const empty18 = tileOf("nightly-audit")
   const emptyFg = empty18.one ? String(app.cell(empty18.one.x + 2, empty18.one.y + 1).fg) : ""
   must(empty18.body.length === 1 && empty18.body[0]?.trim() === "no conversation recorded" && emptyFg === "#6e7681", `with neither: one dim line, "${empty18.body[0]?.trim() ?? ""}" (${emptyFg})`)
@@ -1964,7 +1974,7 @@ if (lookRun) {
   app.resize(190, 48)
   use17(withAudit("", false, true))
   choose("nightly-audit")
-  await rest(200)
+  await readsDone()
   const bgTools = P().tools
   must(inBox("no tmux pane: background session, not attached, read-only view of its conversation") && inBox("upload step now.") && bgTools.startsWith("attach") && !bgTools.includes("type") && !bgTools.includes("go"), `nightly-audit as a background session with no attached pane: that notice over its conversation; its buttons: ${bgTools}`)
   const bgWhy = "nightly-audit is a background session with no attached pane (Attach opens one)"
@@ -1993,7 +2003,7 @@ if (lookRun) {
   show("   Attach: the dialog shows the command and where the view opens", 8, 30)
   const dialog0 = app.screen().join("\n")
   must(dialog0.includes("tmux split-window -h -t %9002 -c ~/work/orchard") && dialog0.includes("'claude attach s-bg-aud'") && dialog0.includes("beside pane %9002 (the dashboard's") && !dialog0.includes("paid") && count(tmuxLog) === tmux0, `the dialog names the command and where it opens, has no "paid session" line, and nothing ran yet (${count(tmuxLog) - tmux0} calls)`)
-  await rest(700)
+  await waitForConfirm()
   const yes0 = confirmOn("Attach")
   // The split is held running past the Escape, as a slow machine runs it: while a dialog's
   // commands run, Escape leaves it open. Left open, it would take the Enter of item 0.
@@ -2099,7 +2109,7 @@ if (lookRun) {
   // Before the pane closes, the dashboard reads the data again. A read that fails closes nothing.
   writeFileSync(join(scratch, "org-fail"), "")
   const tmux1 = count(tmuxLog)
-  await rest(700)
+  await waitForConfirm()
   const yesFail = confirmOn("Close view")
   app.click(yesFail.x + 2, yesFail.y)
   await until(() => app.find("could not be read again") !== null, "the failed read")
@@ -2115,7 +2125,7 @@ if (lookRun) {
   app.settle()
   // Here the view has gone by the next read, so nothing closes.
   writeFileSync(join(scratch, "org.json"), withAudit("", false, true))
-  await rest(700)
+  await waitForConfirm()
   const yes1 = confirmOn("Close view")
   app.click(yes1.x + 2, yes1.y)
   await until(() => app.find("no longer shows this session") !== null, "the second look")
@@ -2131,7 +2141,7 @@ if (lookRun) {
   const closeAgain = spot("Close attached view…")
   app.click(closeAgain.x + 2, closeAgain.y)
   app.settle()
-  await rest(700)
+  await waitForConfirm()
   const yes2b = confirmOn("Close view")
   app.click(yes2b.x + 2, yes2b.y)
   await until(() => lines(tmuxLog, tmux1).some((line) => line.includes("kill-pane")), "the kill-pane")
@@ -2194,7 +2204,7 @@ if (lookRun) {
   const kills18 = count(tmuxLog)
   must(dialog18.includes("views 2 attached views: %9108, %9100") && dialog18.includes("Only pane %9108 closes") && dialog18.includes("tmux kill-pane -t %9108") && !lines(tmuxLog, kills18).some((line) => line.includes("kill-pane")), `the dialog: "views 2 attached views: %9108, %9100", on confirm "tmux kill-pane -t %9108", "Only pane %9108 closes: the other view and the background session keep running."; nothing ran yet`)
   // The yes: the look again finds %9108 still one of the views, and only it closes.
-  await rest(700)
+  await waitForConfirm()
   const yes18 = confirmOn("Close view")
   app.click(yes18.x + 2, yes18.y)
   await until(() => lines(tmuxLog, kills18).some((line) => line.includes("kill-pane")), "the kill-pane of %9108")
@@ -2205,11 +2215,11 @@ if (lookRun) {
   // data names no view for either, and each keeps its own Attach, with its own job ID.
   use17(withAudit("", false, true, { twin: true }))
   choose("nightly-audit")
-  await rest(200)
+  await readsDone()
   const auditTools = P().tools
   const auditBox = inBox("no tmux pane: background session, not attached")
   choose("nightly-twin")
-  await rest(200)
+  await readsDone()
   const twinTools = P().tools
   app.click(spot(" Attach ").x + 2, P().toolRow)
   app.settle()
@@ -2224,10 +2234,10 @@ if (lookRun) {
   }
   use17(JSON.stringify(noJob))
   choose("nightly-audit")
-  await rest(150)
+  await readsDone()
   must(!P().tools.includes("attach"), `with no job ID in the data, nightly-audit has no Attach: ${P().tools}`)
   use17(withAudit("ttys035"))
-  await rest(200)
+  await readsDone()
 
   console.log(`\n--- R18 item 2. a launcher that is not known: the tool's letter and color, "not known" once in Details`)
   /** The Launcher group of the Details panel, its lines joined with " | ". */
@@ -2260,16 +2270,16 @@ if (lookRun) {
   // The same session as a CLI outside tmux with no process in the data, then with a tool not known.
   use17(withAudit("ttys035"))
   choose("nightly-audit")
-  await rest(150)
+  await readsDone()
   const cli18 = launcher18()
   const cliBadge = app.cell(treeSpot("nightly-audit").x - 2, treeSpot("nightly-audit").y).text
   use17(withAudit("ttys035", false, false, { tool: "gemini" }))
   choose("nightly-audit")
-  await rest(150)
+  await readsDone()
   const odd18 = app.cell(treeSpot("nightly-audit").x - 2, treeSpot("nightly-audit").y)
   must(cli18 === "name: not known | tool: claude" && cliBadge === "C" && odd18.text === "?" && String(odd18.fg) === "#8b949e", `a CLI outside tmux, no pid: "${cli18}", badge ${cliBadge}; a tool not known: "${odd18.text}" in ${odd18.fg}`)
   use17(withAudit("ttys035"))
-  await rest(200)
+  await readsDone()
 
   console.log(`\n--- Stage B. the data the CLI gives: closed sessions, a Codex conversation, the tasks as JSON`)
   app.resize(190, 48)
@@ -2279,7 +2289,7 @@ if (lookRun) {
   closedB.closed = [{ tool: "claude", session_id: "s-closed-export", name: "old-export", cwd: orchardRoot, status: "closed", reach: "", ended_at: "2026-12-08T17:00:00Z", activity: { last_prompt: "Export the March orders.", last_reply: "Done: 412 rows.", last_active: "2026-12-08T17:00:00Z" } }]
   use17(JSON.stringify(closedB))
   choose("old-export")
-  await rest(150)
+  await readsDone()
   const closedRowB = (app.screen()[treeSpot("old-export").y] ?? "").slice(0, P().divider)
   app.click(spot(" Resume ").x + 2, P().toolRow)
   app.settle()
@@ -2294,7 +2304,7 @@ if (lookRun) {
   }
   use17(JSON.stringify(launchedB))
   choose("old-export")
-  await rest(150)
+  await readsDone()
   app.click(spot(" Resume ").x + 2, P().toolRow)
   app.settle()
   const withLauncherB = app.find("--launcher account2") !== null && app.find("--place here") !== null && app.find("on launcher account2") !== null
@@ -2307,7 +2317,7 @@ if (lookRun) {
   agentB.closed = [{ tool: "claude", session_id: "s-builder-flaky", agent: "builder.core", label: "builder.core_flaky-test@demo-host", pane: "%9009", cwd: orchardRoot, status: "closed", reach: "", ended_at: "2026-12-08T18:30:00Z", activity: {} }]
   use17(JSON.stringify(agentB))
   choose("flaky-test")
-  await rest(150)
+  await readsDone()
   const flakyRowB = (app.screen()[treeSpot("flaky-test").y] ?? "").slice(0, P().divider)
   const flakyTools = P().tools
   must(flakyRowB.trimEnd().endsWith("closed") && flakyTools.startsWith("resume") && P().selected === "flaky-test", `flaky-test, not seen under builder.core and in the closed list: "${flakyRowB.trim()}", its buttons ${flakyTools}`)
@@ -2327,14 +2337,14 @@ if (lookRun) {
   ]
   writeFileSync(join(scratch, "shell-%9301"), orchardRoot)
   use17(JSON.stringify(sameB))
-  await rest(300)
+  await readsDone()
   use17(JSON.stringify(sameB))
   const rowsB2 = ["claude ·aaaaa1", "claude ·bbbbb2", "claude ·ccccc3", "pear"].map((name) => (app.screen()[treeSpot(name).y] ?? "").slice(0, P().divider).trimEnd())
   must(rowsB2[0]!.endsWith("closed") && rowsB2[1]!.endsWith("closed") && !rowsB2[2]!.endsWith("closed") && rowsB2[3]!.endsWith("closed"), `four rows, three closed: ${rowsB2.map((row) => `"${row.trim()}"`).join(", ")}`)
   const resumedB2: string[] = []
   for (const [name, id] of [["claude ·aaaaa1", "aaaaa1"], ["claude ·bbbbb2", "bbbbb2"], ["pear", "ddddd4"]] as const) {
     choose(name)
-    await rest(150)
+    await readsDone()
     app.click(spot(" Resume ").x + 2, P().toolRow)
     app.settle()
     // The dialog wraps its command: its words are looked for one by one.
@@ -2350,7 +2360,7 @@ if (lookRun) {
   app.press("p")
   app.settle()
   use17(JSON.stringify(sameB))
-  await rest(300)
+  await saved()
   const orderB2 = process.argv[process.argv.indexOf("--order") + 1] ?? orderFile
   const pinsB2 = (JSON.parse(readFileSync(orderB2, "utf8")) as { pins?: Record<string, { id: string; name: string }[]> }).pins ?? {}
   const pinnedB2 = Object.values(pinsB2).flat().filter((pin) => pin.name === "claude")
@@ -2379,7 +2389,7 @@ if (lookRun) {
   app.press("[")
   app.focus("tree")
   use17(withAudit("ttys035"))
-  await rest(200)
+  await readsDone()
 
   console.log(`\n--- R17. the New session dialog: a role passes no --tool until one is picked`)
   app.resize(190, 48)
@@ -2450,7 +2460,7 @@ if (lookRun) {
   app.settle()
   const folded17 = P().selected === "demo-host" && topLine().includes("▸ demo-host")
   // Apart from the first click, or it is a double click, which unfolds nothing.
-  await wait(600)
+  advance(600)
   app.click(tree17().x + 6, tree17().y)
   app.settle()
   must(folded17, `a click on the held title selects demo-host and folds it, as a click on its row does`)
@@ -2529,7 +2539,7 @@ if (lookRun) {
   writeFileSync(join(scratch, "org.json"), waitingOnly)
   apply(waitingOnly)
   // Past the flash of the rise to three.
-  await wait(2100)
+  advance(2100)
   redraw()
   app.settle()
   const waitingFg = String(app.cell(spot("◆ ", true, 2).x, spot("◆ ", true, 2).y).fg)
@@ -2550,7 +2560,7 @@ if (lookRun) {
   redraw()
   app.settle()
   const flash16 = cellLook(needAt() - 3, 0)
-  await wait(2300)
+  advance(2300)
   redraw()
   app.settle()
   const after16 = cellLook(needAt() - 3, 0)
@@ -2572,7 +2582,7 @@ if (lookRun) {
     }
   }
   newHost.others.push(copied)
-  await wait(2200)
+  advance(2200)
   writeFileSync(join(scratch, "org.json"), JSON.stringify(newHost))
   apply(JSON.stringify(newHost))
   redraw()
@@ -2622,9 +2632,9 @@ if (lookRun) {
   // A second Enter at once, or a held one, starts nothing: the first only reached the buttons.
   app.press("enter")
   app.press("enter")
-  await rest(200)
+  await observe(200)
   const held16 = spawns().length
-  await wait(500)
+  await until(() => P().enterReady, "Enter is accepted on the buttons")
   app.press("enter")
   // The new session comes with the data read after the spawn; the next data goes in after it.
   await until(() => P().selected === "ship-notes" && !P().loading, "the new session in the data read after the spawn")
@@ -2671,9 +2681,9 @@ if (lookRun) {
   app.settle()
   const refusedHint = app.find("not allowed: lowercase letters") !== null
   const start16 = spot("  Start session  ")
-  await wait(700)
+  await waitForConfirm()
   app.click(start16.x + 3, start16.y)
-  await rest(300)
+  await until(() => P().notice.startsWith("not started:"), "the invalid name refusal")
   must(refusedHint && spawns().length === 1 && P().notice.startsWith('not started: "Bad_Name" is not a name') && P().field === "name" && app.find("New session in kite") !== null, `"Bad_Name": the hint turns red, Start session runs nothing (${spawns().length} spawn call in all), the message line says "${P().notice}", the dialog stays`)
   // The CLI fails: its own words in the message line, the form as it was.
   for (let index = 0; index < 8; index++) {
@@ -2682,16 +2692,16 @@ if (lookRun) {
   app.type("try-2")
   writeFileSync(join(scratch, "spawn-fail"), "sunstack: max_sessions reached (6): sunstack clean closes idle ones\n")
   app.click(start16.x + 3, start16.y)
-  await rest(500)
+  await until(() => P().notice.includes("max_sessions"), "the session limit refusal")
   must(spawns().length === 2 && P().notice === "sunstack: max_sessions reached (6): sunstack clean closes idle ones" && app.find("New session in kite") !== null && P().spawn.includes("--name try-2 --tool claude --launcher account2"), `the stand-in fails: "${P().notice}"; the dialog stays with "${P().spawn.replace(scratch, "…")}"`)
   rmSync(join(scratch, "spawn-fail"))
   writeFileSync(join(scratch, "spawn-fail"), "")
   app.click(start16.x + 3, start16.y)
-  await rest(500)
+  await until(() => P().notice.includes("exit 4"), "the silent spawn failure")
   must(P().notice === "sunstack spawn failed (exit 4)", `a failure that prints nothing: "${P().notice}"`)
   rmSync(join(scratch, "spawn-fail"))
   app.click(start16.x + 3, start16.y)
-  await rest(600)
+  await until(() => app.find("New session in kite") === null && !P().loading, "the successful spawn and reload")
   must(spawns().at(-1) === `(in ~/sandbox/kite) sunstack spawn --free --name try-2 --tool claude --launcher account2 --dir ${kiteDir} --place here` && app.find("New session in kite") === null, `then it runs: ${(spawns().at(-1) ?? "").replace(scratch, "…")}`)
   writeFileSync(join(scratch, "org.json"), sample)
   apply(sample)
@@ -2846,14 +2856,14 @@ if (lookRun) {
   const pinButton = spot(" ⚑ Pin ")
   must(P().tools.includes("pin") && pinButton.y === P().toolRow, `a session's buttons: ${P().tools}; "${titleRow().replace(/─{6,}/, "─ … ─")}"`)
   app.click(pinButton.x + 2, pinButton.y)
-  await rest(150)
+  await saved()
   hoverAt(2, 2)
   app.settle()
   const unpinButton = spot(" ⚑ Unpin ")
   const fill15 = String(app.cell(unpinButton.x + 2, unpinButton.y).bg)
   must(pinnedNames().join(", ") === "csv-export" && fill15 === String(app.cell(spot(" Details ").x + 2, P().toolRow).bg), `a click on it pins csv-export: "Pinned" holds ${pinnedNames().join(", ")}, and the button reads "⚑ Unpin" on the "on" fill (${fill15}, as Details while open)`)
   app.click(unpinButton.x + 2, unpinButton.y)
-  await rest(150)
+  await saved()
   must(pinnedNames().length === 0 && spot(" ⚑ Pin ").y === P().toolRow, `a click on "⚑ Unpin" unpins it: "Pinned" is empty, the button reads "⚑ Pin" again`)
   // The flag at the right end of a session's row in the tree.
   const flagRow = treeRow("flaky-test")
@@ -2866,14 +2876,14 @@ if (lookRun) {
   app.settle()
   const onFlag15 = cellLook(flagX, flagRow.y)
   app.click(flagX, flagRow.y)
-  await rest(150)
+  await saved()
   hoverAt(2, 2)
   app.settle()
   const lit15 = cellLook(flagX, treeRow("flaky-test").y)
   must(before15 === " " && dim15.startsWith('"⚑" fg #6e7681') && onFlag15.startsWith('"⚑" fg #f0f6fc') && pinnedNames().includes("flaky-test") && lit15.startsWith('"⚑" fg #58a6ff'), `flaky-test's row: no flag at rest; with the pointer on the row a dim one at its end (${dim15}), on the flag itself ${onFlag15}; a click on it pins flaky-test ("Pinned": ${pinnedNames().join(", ")}), and the flag stays lit (${lit15})`)
   const flagAgain = treeRow("flaky-test")
   app.click(flagX, flagAgain.y)
-  await rest(150)
+  await saved()
   must(pinnedNames().length === 0, `a click on the lit flag unpins it: "Pinned" holds ${pinnedNames().length} rows`)
   // The selected row shows its flag under the pointer too.
   const selected15 = treeRow("csv-export")
@@ -2947,7 +2957,7 @@ if (lookRun) {
   app.type("reading")
   app.press("enter")
   app.settle()
-  await rest(150)
+  await until(() => launcherGroup().includes("cc-mux"), "the launcher details")
   must(launcherGroup().includes("kimi | tool: claude | command: cc-mux kimi-k3.1-pro -- | model: kimi-k3.1-pro (its own)"), `reading-list, whose data names kimi: the details come from \`sunstack launch list\`: ${launcherGroup()}`)
   must(pickerGroup === "name: not known | tool: claude" && meetingGroup === "name: not known | tool: claude" && !meetingTitle.includes("· kimi"), `picker-rewrite and meeting-notes, whose data names no launcher: "${pickerGroup}", "${meetingGroup}"; no launcher in the title`)
   must(count(join(scratch, "ps.log")) === psAsked13, `the stand-in ps was asked about no process: the launcher is never guessed from a process chain`)
@@ -2956,7 +2966,7 @@ if (lookRun) {
   const remote13 = spot("nightly-import", true)
   app.click(remote13.x + 2, remote13.y)
   app.settle()
-  await rest(150)
+  await readsDone()
   must(launcherGroup() === "name: not known | tool: claude", `nightly-import, on another host: ${launcherGroup()}`)
   printed("   the stand-in sunstack was asked for the launchers", lines(sunLog).filter((line) => line.includes("launch list")))
 
@@ -2965,7 +2975,7 @@ if (lookRun) {
     app.resize(columns, rows)
     choose("picker-rewrite")
     await read()
-    await rest(150)
+    await readsDone()
     tileReads = count(tileLog)
     for (let turns = 0; turns < 23; turns++) {
       tick()
@@ -2988,7 +2998,7 @@ if (lookRun) {
   app.settle()
   choose("picker-rewrite")
   await read()
-  await rest(150)
+  await readsDone()
   must(P().tiles.length === 0 && app.find("Neighbors") === null, `340x95 with no other session on this host: no tile and no empty box, the rest of row 5 is "${(app.screen()[5] ?? "").slice(P().column.x + P().column.columns).trim()}"`)
   apply(sample)
   redraw()
@@ -3024,7 +3034,7 @@ if (lookRun) {
   const calls9 = count(tmuxLog)
   move(go9.x + 3, go9.y + 4)
   up(go9.x + 3, go9.y + 4)
-  await rest()
+  await observe()
   console.log(`   dragged off it and released: nothing happens (tmux calls: ${count(tmuxLog) - calls9}, live: ${P().live})`)
   app.click(go9.x + 3, go9.y)
   await until(() => count(tmuxLog) > calls9, "tmux is called")
@@ -3039,7 +3049,7 @@ if (lookRun) {
   const det9 = spot(" Details ")
   console.log(`   Details while the panel is open shows as on: ${cellLook(det9.x + 1, det9.y)}`)
   app.click(det9.x + 3, det9.y)
-  await rest(150)
+  await saved()
   console.log(`   a click on Details closes the side panel: details ${box(P().side)}; the button is now ${cellLook(spot(" Details ").x + 1, det9.y)}; the order file holds the choice: ${readFileSync(join(scratch, "look-order.json"), "utf8").includes('"panel": false')}`)
   // Since round 13: with no room for neighbors, the side column is there only while the details
   // are open, and the main box takes the rest. No selection changes that.
@@ -3072,7 +3082,7 @@ if (lookRun) {
   choose("picker-rewrite")
   await read()
   app.click(spot(" Details ").x + 3, det9.y)
-  await rest(150)
+  await saved()
   console.log(`   a second click opens it: details ${box(P().side)} (in the file: ${readFileSync(join(scratch, "look-order.json"), "utf8").includes('"panel": true')})`)
   const more9 = spot(" ⋯ ")
   app.click(more9.x + 1, more9.y)
@@ -3112,14 +3122,14 @@ if (lookRun) {
   app.settle()
   console.log(`   a role's button "Kill idle sessions…" (${cellLook(spot(" Kill idle sessions… ").x + 1, P().card.y)} behind the dialog) opens its dialog: "${dialogTitle()}"; calls that close: ${closing().length - closedWas}`)
   app.press("escape")
-  await rest()
+  await dialogClosed()
   app.resize(120, 36)
   choose("Orchard")
   app.click(spot(" Clean up… ").x + 3, P().card.y)
   await until(() => app.find("  Cancel  ") !== null, "the list")
   console.log(`   a team folder's button "Clean up…" opens its dialog: "${dialogTitle()}"; calls with --yes: ${closing().length - closedWas}`)
   app.press("escape")
-  await rest()
+  await dialogClosed()
 
   // ---- No tab row but for two real views
   choose("picker-rewrite")
@@ -3205,7 +3215,7 @@ if (lookRun) {
   console.log(`   beside a live pane they hold no "last prompt" (${app.find("last prompt") === null}) and no "last reply" (${app.find("last reply") === null})`)
   const busyOther = spot("nightly-import", true)
   app.click(busyOther.x + 2, busyOther.y)
-  await rest(150)
+  await readsDone()
   console.log(`   nightly-import, on another host, so with no live pane: "last prompt" shown: ${app.find("last prompt") !== null}, "last reply" shown: ${app.find("last reply") !== null}`)
 
   // ---- Launcher badges
@@ -3252,14 +3262,14 @@ if (lookRun) {
   app.settle()
   show("       a click on \"Kill session…\": the dialog", 10, 26)
   const yes9 = spot("  Kill session  ")
-  await wait(700)
+  await waitForConfirm()
   app.click(yes9.x + 4, yes9.y)
   await until(() => app.find("  Done  ") !== null, "the result")
   console.log(`   a click on the confirm button: the title is now "${dialogTitle()}"`)
   printed("   the stand-in sunstack got", closing().slice(closedBefore))
   const done9 = spot("  Done  ")
   app.click(done9.x + 3, done9.y)
-  await rest()
+  await dialogClosed()
   const help9 = spot(" ? ", false, footRow())
   console.log(`   a key cap in the footer, flatter than a button: ${cellLook(help9.x + 1, help9.y)}`)
   app.click(help9.x + 1, help9.y)
@@ -3278,8 +3288,7 @@ if (lookRun) {
   const menuLabels = () => app.screen().map((line) => (line.match(/[›\s] ((Attach in a pane…|Go to pane|Copy tmux target|Pin|Unpin|Hide \(this dashboard only\)|Unhide|Kill session…|Close attached view…|Stop…|Remove…)[^│]*?)\s*│/) ?? [])[1]).filter((one) => one)
   /** The confirm button of the open dialog, once a click on it counts: the app takes none in its first 600 ms. */
   const confirmReady = async (label: string) => {
-    const opened = Date.now()
-    await until(() => app.screen().some((line) => line.includes(" Cancel ") && line.includes(` ${label} `)) && Date.now() - opened > 650, `the ${label} button`)
+    await until(() => app.screen().some((line) => line.includes(" Cancel ") && line.includes(` ${label} `)) && P().confirmReady, `the ${label} button`)
     return confirmOn(label)
   }
   use17(withAudit("", false, true))
@@ -3317,6 +3326,34 @@ if (lookRun) {
   must(lines(claudeLog, claude0 + 1).join(" | ") === "(in ~/work/orchard) claude rm s-bg-aud" && refused.includes("--discard-unpushed") && dialogTitle().includes("Did not remove nightly-audit"), `the stand-in claude got: ${lines(claudeLog, claude0 + 1).join(" | ")}, no flag added; the dialog shows its refusal; the title: "${dialogTitle().trim()}"`)
   await closeDone("the refused remove")
   rmSync(join(scratch, "rm-refuse"))
+
+  // A background job discovered in another local config folder.
+  const account = "second profile"
+  const scoped = JSON.stringify({ ...JSON.parse(withAudit("", false, true)), background_configs: { "s-bg-audit": account } })
+  const envLog = join(scratch, "claude-env.log")
+  must(lines(envLog).join("|") === "|stop s-bg-aud||rm s-bg-aud", "default jobs leave the Claude config unset")
+  const outcomes: string[] = []
+  for (const [label, item, action] of [["Attach", "Attach in a pane…", "attach"], ["Stop", "Stop…", "stop"], ["Remove", "Remove…", "rm"]] as const) {
+    use17(scoped)
+    choose("nightly-audit")
+    const row = treeSpot("nightly-audit")
+    rightClick(row.x + 2, row.y)
+    app.settle()
+    const choice = spot(item)
+    app.click(choice.x + 2, choice.y)
+    app.settle()
+    const text = app.screen().join("\n")
+    const seen = text.includes("CLAUDE_CONFIG_DIR=") && text.includes(account)
+    const before = count(tmuxLog)
+    const yes = await confirmReady(label)
+    app.click(yes.x + 2, yes.y)
+    await closeDone(label)
+    const ran = action === "attach"
+      ? lines(tmuxLog, before).includes(`split-window -h -t %9002 -c ${orchardRoot} -e CLAUDE_CONFIG_DIR=${account} claude attach s-bg-aud`)
+      : lines(envLog).at(-1) === `${account}|${action} s-bg-aud`
+    if (!seen || !ran) outcomes.push(`${action} shown=${seen} ran=${ran}`)
+  }
+  must(outcomes.length === 0, `the alternate config is shown and used by Attach, Stop and Remove: ${outcomes.join(", ") || "all three"}`)
 
   console.log(`\n--- S2. Hide: the row leaves every list, in this dashboard only; - and the menu`)
   use17(withAudit("ttys035"))
@@ -3495,6 +3532,7 @@ if (lookRun) {
   app.press("enter")
   app.settle()
   await until(() => lines(sunLog, sunS0).some((line) => line.includes("org --json --closed-days 14")), "the read with --closed-days")
+  await until(() => savedOrder().settings?.closedDays === 14, "closedDays saved")
   must(savedOrder().settings?.closedDays === 14, `Closed list keeps 14 days: the data is read with ${lines(sunLog, sunS0).filter((line) => line.includes("org")).pop()}`)
   // New session tool (the seventh entry): codex, as the dialog then preselects it for a free session.
   for (let turns = 0; turns < 4; turns++) {
@@ -3539,6 +3577,15 @@ if (lookRun) {
   app.settle()
   await until(() => savedOrder().settings === undefined, "the defaults by a click")
   must(P().settingsAt === 8 && app.find("› Restore all defaults") !== null && P().refreshMs === 10000, `a click on "Restore all defaults": nothing left in the file, every 10 s again`)
+  // At this width the default goes on a second line of the same setting.
+  app.resize(60, 36)
+  app.settle()
+  const wrapped = spot("default: every 10 s")
+  must(wrapped.y === spot("Data refresh").y + 1, "the refresh default wraps below its label")
+  app.click(wrapped.x + 2, wrapped.y)
+  app.settle()
+  must(P().settingsAt === 5 && P().refreshMs === 15000, "clicking the wrapped default changes Data refresh to 15 s")
+  await until(() => savedOrder().settings?.refresh === 15, "the wrapped row's change is saved")
   app.press("escape")
   app.settle()
   if (made) {
@@ -3553,11 +3600,11 @@ console.log(`   the selection is on ${lit()}; the header holds the product, the 
 const spin = app.find("picker-rewrite")
 if (spin) {
   const one = app.cell(spin.x - 4, spin.y).text
-  await wait(130)
+  advance(130)
   redraw()
   app.settle()
   const two = app.cell(spin.x - 4, spin.y).text
-  await wait(130)
+  advance(130)
   redraw()
   app.settle()
   console.log(`\n--- 1a. the busy mark of picker-rewrite in "Active", read from one cell 130 ms apart: ${one} ${two} ${app.cell(spin.x - 4, spin.y).text}`)
@@ -3566,7 +3613,7 @@ if (spin) {
     const looks = new Set<string>()
     for (let tries = 0; tries < 8; tries++) {
       looks.add(app.cell(waitingAt.x - 4, waitingAt.y).dim ? "dim" : "full")
-      await wait(200)
+      advance(200)
       redraw()
       app.settle()
     }
@@ -3584,7 +3631,7 @@ if (blockedAt) {
   app.settle()
   show("1b. a click on schema-migration in \"Active\": Lantern and its role open, and the row is selected in the tree")
   console.log(`   the selection is on ${lit()}, Lantern open: ${open("Lantern")}, and the right side shows it: ${app.find("builder.api") !== null}`)
-  await wait(450)
+  advance(450)
 }
 app.press("{")
 app.settle()
@@ -3620,10 +3667,10 @@ await screenAt(190, 40, "Orchard", "    wide, a team's folder: its sessions and 
 app.press("\\")
 app.settle()
 show("    \\ closes the side panel: the middle takes its room", 0, 8)
-await rest(150)
+await saved()
 console.log(`   the order file remembers the closed panel: ${readFileSync(orderFile, "utf8").includes('"panel": false')}`)
 app.press("\\")
-await rest(150)
+await saved()
 console.log(`   \\ again: the panel is back: ${app.find("╭ Details") !== null}; in the order file: ${readFileSync(orderFile, "utf8").includes('"panel": true')}`)
 const was2 = second()
 hoverAt(was2, 10)
@@ -3640,7 +3687,7 @@ for (const [columns, rows] of [[190, 40], [120, 34], [80, 24]] as const) {
   app.resize(columns, rows)
   pick("picker-rewrite")
   await read()
-  await rest(150)
+  await readsDone()
   console.log(`\n--- R8a. ${columns}x${rows}, a session: parts of the "Send to" bar on the screen: ${barParts().length === 0 ? "none" : barParts().join(", ")}; the focus stops are the tree and the pane (Tab from the tree: ${(app.press("tab"), app.settle(), app.focused())}, Tab again: ${(app.press("tab"), app.settle(), app.focused())})`)
   console.log(`   the pane's title, with the tmux target and the buttons: ${paneTitle()}`)
   console.log(`   the pane's box is ${paneBox()}; the word "live" is on the screen ${liveWords()} time(s); the buttons: ${probe().tools}`)
@@ -3680,7 +3727,7 @@ for (const where of ["tree", "view"]) {
   }
   app.settle()
 }
-await rest()
+await observe()
 pick("picker-rewrite")
 await read()
 console.log(`\n--- R8c. 1, 2, y, n, x, Esc, space and Backspace pressed with the focus on the tree, then on the pane: calls the stand-in tmux got: ${count(tmuxLog) - sent8}`)
@@ -3706,7 +3753,7 @@ app.press("ctrl+]")
 app.settle()
 showMessage("R8e. ctrl+]: live mode is left, and the message line says so for a few seconds")
 console.log(`   the header is as it was: ${(app.screen()[0] ?? "").trim().replace(/ {3,}/, "  …  ")}`)
-await wait(4200)
+advance(4200)
 redraw()
 app.settle()
 console.log(`   4.2 seconds later the message line is: "${message()}"`)
@@ -3714,7 +3761,7 @@ console.log(`   4.2 seconds later the message line is: "${message()}"`)
 rmSync(join(scratch, "pane-%9002.txt"), { force: true })
 rmSync(tmuxLog, { force: true })
 tick()
-await rest(300)
+await readsDone()
 
 // The help box.
 app.focus("tree")
@@ -3828,7 +3875,7 @@ app.settle()
   const marks: string[] = []
   for (let tries = 0; tries < 3; tries++) {
     marks.push(app.cell(column - 1, y).text)
-    await wait(130)
+    advance(130)
     redraw()
     app.settle()
   }
@@ -3851,7 +3898,7 @@ app.settle()
   app.settle()
   show("R7g. \"Kill session…\" on a session whose folder is not on this machine: it says so, and there is no confirm button", 8, 20)
   app.press("enter")
-  await rest()
+  await dialogClosed()
   pick("kite")
   app.press("left")
   menuOn("Harbor", 0)
@@ -3859,7 +3906,7 @@ app.settle()
   await until(() => app.find("  Done  ") !== null, "the answer")
   show("    \"Clean up…\" on a team whose folder is not there", 9, 16)
   app.press("enter")
-  await rest()
+  await dialogClosed()
   pick("Harbor")
   app.press("]")
   await until(() => app.find("It could not run") !== null, "the tasks")
@@ -3880,7 +3927,7 @@ app.settle()
     await until(() => app.find("  Done  ") !== null, "the answer")
     show("    with no sunstack on the path, the folder being there: the error names the command", 9, 16)
     app.press("enter")
-    await rest()
+    await dialogClosed()
   } else {
     console.log(`   (skipped: a sunstack is at ${real.replace(process.env.HOME ?? "", "~")} even on the short path)`)
   }
@@ -3983,24 +4030,24 @@ let at = row("Harbor")
 app.click(at.x + 3, at.y)
 app.settle()
 show("3. one click on Harbor's name (not its triangle): selected and opened", at.y, at.y + 3)
-await wait(450)
+advance(450)
 app.click(at.x + 3, at.y)
 app.settle()
 console.log(`   a second click a moment later closes it: open ${open("Harbor")}`)
-await wait(450)
+advance(450)
 app.click(at.x + 3, at.y)
 app.click(at.x + 3, at.y)
 app.settle()
 console.log(`   a fast double click on it toggles once, not twice: open ${open("Harbor")}`)
-await wait(450)
+advance(450)
 app.click(at.x + 3, at.y)
 app.settle()
 at = row("studio-mini")
-await wait(450)
+advance(450)
 app.click(at.x + 4, at.y)
 app.settle()
 console.log(`   a click on a host row closes it: ${!open("studio-mini")}, and it is selected: ${lit().startsWith("studio-mini")}`)
-await wait(450)
+advance(450)
 app.click(at.x + 4, at.y)
 app.settle()
 
@@ -4040,10 +4087,10 @@ console.log(`\n--- 5. a press on builder.core selects it at once: ${lit().starts
 up(role.x + 3, role.y)
 app.settle()
 console.log(`   the release on the same row is a click, not a drag: it closed (open ${open("builder.core")}), no "moving" line: ${app.find("moving") === null}`)
-await wait(450)
+advance(450)
 app.click(role.x + 3, role.y)
 app.settle()
-await wait(450)
+advance(450)
 const sibling = row("release-plan")
 down(role.x + 3, role.y)
 for (let y = role.y + 1; y <= sibling.y; y++) {
@@ -4059,7 +4106,7 @@ apply(sample)
 app.settle()
 console.log(`   after a refresh in the middle of the drag the line is still there: ${app.cell(mark.x + 20, mark.y).underline}`)
 up(role.x + 3, sibling.y)
-await rest(150)
+await saved()
 show("   after the release: builder.core is below pm.lead", 2, 12)
 role = row("reviewer.core")
 down(role.x + 3, role.y)
@@ -4068,7 +4115,7 @@ app.settle()
 const lined = app.cell(role.x + 20, row("verifier.app").y).underline
 app.press("escape")
 up(role.x + 3, role.y + 1)
-await rest(150)
+await saved()
 console.log(`   reviewer.core dragged one row down (line shown: ${lined}), then Escape: still on row ${row("reviewer.core").y}, order file unchanged: ${!readFileSync(orderFile, "utf8").includes('"verifier.app",\n      "reviewer.core"')}`)
 at = row("Orchard")
 down(at.x + 3, at.y)
@@ -4083,7 +4130,7 @@ for (let y = folder.y - 1; y >= above.y; y--) {
   move(folder.x + 2, y)
 }
 up(folder.x + 2, above.y)
-await rest(150)
+await saved()
 show("   Harbor dragged above atlas, a folder of its own tier: it moved", 14, 22)
 // Round 12b: the order the user gives wins over the tiers. A folder goes past folders that need a
 // look, onto the current folder (it lands under it), and a release off the tree cancels.
@@ -4101,7 +4148,7 @@ const gap = treeRow("Lantern").y - 1
 must(app.cell(kiteAt.x + 20, gap).underline === true && app.find("release to drop it before Lantern") !== null, `kite (busy) dragged up onto Lantern (blocked): the insertion line is under the row above Lantern (${look(kiteAt.x + 20, gap)}), and the message line says "${message()}"`)
 show("   kite held over Lantern", gap - 2, gap + 6)
 up(kiteAt.x + 2, treeRow("Lantern").y)
-await rest(150)
+await saved()
 must(treeRow("kite").y < treeRow("Lantern").y && readFileSync(orderFile, "utf8").indexOf('/sandbox/kite"') < readFileSync(orderFile, "utf8").indexOf('/work/lantern"'), `released: kite is above Lantern, and the order file holds it. Folders before: ${tops0}; now: ${tops()}`)
 // The current folder: the first row at the first indent under this host's title.
 const first15 = hostFolders(tree().split("\n"))[0]
@@ -4117,7 +4164,7 @@ app.settle()
 const lineAt = (hostFolders(tree().split("\n"))[1]?.index ?? 0) + 2 - 1
 must(app.cell(harborAt.x + 20, lineAt).underline === true, `Harbor dragged onto the current folder ("${current12.trim().slice(0, 30)}"): the line is under it, so Harbor lands second: "${message()}"`)
 up(harborAt.x + 2, firstAt)
-await rest(150)
+await saved()
 must(tops().split(", ")[1] === "Harbor", `released there: ${tops()}`)
 const atlasAt = treeRow("atlas")
 const order0 = readFileSync(orderFile, "utf8")
@@ -4128,7 +4175,7 @@ move(divider() + 20, atlasAt.y - 2)
 app.settle()
 const offLine = app.screen().slice(2, -2).some((line, index) => app.cell(5, index + 2).underline)
 up(divider() + 20, atlasAt.y - 2)
-await rest(150)
+await saved()
 must(!offLine && readFileSync(orderFile, "utf8") === order0 && tops() === tops1, `atlas dragged up two rows, then off the tree to the right and released there: no line was shown off the tree (${!offLine}), the order and the file did not change: ${tops()}`)
 const roleAt = treeRow("reviewer.core")
 const roleRows = () => ["builder.core", "pm.lead", "reviewer.core", "verifier.app"].map((name) => `${name} ${treeRow(name).y}`).join(", ")
@@ -4138,7 +4185,7 @@ for (let y = roleAt.y - 1; y >= treeRow("pm.lead").y; y--) {
   move(roleAt.x + 3, y)
 }
 up(roleAt.x + 3, treeRow("pm.lead").y)
-await rest(150)
+await saved()
 must(treeRow("reviewer.core").y < treeRow("pm.lead").y, `a role: reviewer.core dragged onto pm.lead lands above it: ${roles0} became ${roleRows()}`)
 // The order as it was, so what follows reads as before.
 writeFileSync(orderFile, orderStart || "{}\n")
@@ -4169,15 +4216,15 @@ if (prompt) {
 const cut = app.find("›")
 console.log(`   the pane is 70 columns and the peek 50: the wide row is cut with ${cut ? `a › in ${app.cell(cut.x, cut.y).fg}` : "no mark"}, and the link's escape sequence is gone: ${app.find("(a link)") !== null && app.find("example.com") === null}`)
 
-await wait(450)
+advance(450)
 const steady = tree()
 let calls = log()
 app.click(at.x + 2, at.y)
-await wait(600)
+advance(600)
 app.click(at.x + 2, at.y)
-await rest()
+await observe()
 console.log(`\n--- 8. two slow clicks on picker-rewrite do not jump: ${log() === calls}`)
-await wait(450)
+advance(450)
 app.click(at.x + 2, at.y)
 const between = tree()
 app.click(at.x + 2, at.y)
@@ -4374,7 +4421,7 @@ pick("picker-rewrite")
 await read()
 reads = count(readLog)
 tick()
-await wait(1100)
+advance(1100)
 tick()
 await until(() => count(readLog) > reads, "the pane is read again")
 console.log(`\n--- 13. the pane is read again on the timer's turn, once a second: ${count(readLog) - reads} more read`)
@@ -4385,7 +4432,7 @@ show("   the wheel up over the peek: the pane's history above its screen (captur
 printed("   the last read", lines(readLog).slice(-1))
 app.wheel(70, 14, "down")
 app.wheel(70, 14, "down")
-await rest()
+await readsDone()
 // The peek's scrollbar is on the card's right edge: its thumb goes back through the history too.
 const edge = 98
 const thumbAt = thumbRows(edge)[0] ?? -1
@@ -4399,7 +4446,7 @@ if (thumbAt > 0) {
   const last = paneBottom() - 1
   for (let turns = 0; turns < 3; turns++) {
     app.click(edge, last)
-    await rest()
+    await readsDone()
   }
   console.log(`   clicks on its track below the thumb page back down: the pane's end is shown: ${app.find("Do you want to apply") !== null}`)
 }
@@ -4413,7 +4460,7 @@ let sent = count(tmuxLog)
 for (const key of ["1", "y", "escape"]) {
   app.press(key)
 }
-await rest()
+await observe()
 printed("   1, y and Esc pressed while the tree has the focus: the stand-in got", lines(tmuxLog, sent))
 
 app.press("tab")
@@ -4425,11 +4472,11 @@ console.log(`   focus is on ${app.focused()}, the pane box's border is ${border(
 for (const key of ["1", "2", "3", "y", "escape"]) {
   app.press(key)
 }
-await rest(400)
+await observe(400)
 printed(`   1, 2, 3, y and Esc pressed with the focus on the pane: the stand-in got (focus now on ${app.focused()})`, lines(tmuxLog, sent))
 app.press("tab")
 app.press("n")
-await rest(400)
+await observe(400)
 printed(`   n with the focus on the pane selects ${row("schema-migration") && lit()}, and the stand-in got`, lines(tmuxLog, sent))
 // Back as the steps after expect it: picker-rewrite selected, the focus on the tree.
 pick("picker-rewrite")
@@ -4447,11 +4494,7 @@ showMessage("    Enter on it: live mode is refused")
 console.log(`   the stand-in tmux got no send-keys: ${count(tmuxLog) === sent}`)
 rmSync(join(scratch, "gone-%9002"))
 // The timer's turn reads the pane once a second: a few turns, since one read may be under way.
-for (let turns = 0; turns < 5 && app.find("stand-in pane") === null; turns++) {
-  tick()
-  await wait(1100)
-  app.settle()
-}
+await until(() => (tick(), app.find("stand-in pane") !== null), "the pane is back")
 console.log(`   the pane is back on a later read: ${app.find("stand-in pane") !== null}, with its Type button again: ${paneTitle()}`)
 app.focus("tree")
 reads = count(readLog)
@@ -4499,12 +4542,13 @@ app.press("]")
 app.press("?")
 app.input("\x1b[200~pasted; text\x1b[201~")
 await until(() => lines(tmuxLog, sent).length >= 14, "the keys arrive")
-await rest()
+await until(() => !probe().pumping, "the live keys finish sending")
+await readsDone()
 printed("   typed in live mode: ls -la, Enter, ctrl+c, Tab, shift+Tab, Up, Backspace, Esc, ctrl+q, ctrl+r, alt+b, F5, ], ?, a paste. The stand-in got, in order", lines(tmuxLog, sent))
 console.log(`   the dashboard's own keys did nothing: still live (${isLive()}), no help box (${app.find("Keys and mouse") === null}), the selection is on ${lit()}, the pane is still shown: ${isLive()}`)
 show("   the pane after them (read again after each key)", 10, 24)
 reads = count(readLog)
-await wait(350)
+advance(350)
 tick()
 await until(() => count(readLog) > reads, "the live read")
 console.log(`   in live mode the timer reads every 300 ms: ${count(readLog) - reads} more read after 350 ms`)
@@ -4624,7 +4668,7 @@ app.settle()
 show("    Enter on \"Kill session…\" opens the dialog: the keys are on Cancel", 7, 22)
 console.log(`   the buttons: Cancel ${lookOf("  Cancel  ")}, the confirm button ${lookOf("  Kill session  ")}`)
 app.press("enter")
-await rest()
+await dialogClosed()
 console.log(`   Enter (on Cancel): the dialog is ${app.find("  Cancel  ") ? "open" : "closed"}, calls that close: ${closing().length - closed}, focus is back on ${app.focused()}`)
 menuOn("picker-rewrite", 4)
 app.press("enter")
@@ -4633,11 +4677,11 @@ show("    the same for a busy session: a line in the warning color says what is 
 const lost = app.find("busy: work in progress will be lost")
 console.log(`   that line is ${lost ? look(lost.x, lost.y) : "(not there)"}`)
 app.press("escape")
-await rest()
+await dialogClosed()
 menuOn("csv-export", 4)
 app.press("enter")
 app.press("escape")
-await rest()
+await dialogClosed()
 console.log(`   opened again, then Escape: the dialog is ${app.find("  Cancel  ") ? "open" : "closed"}, calls that close: ${closing().length - closed}`)
 menuOn("csv-export", 4)
 app.press("enter")
@@ -4648,20 +4692,20 @@ app.click(at.x + 3, at.y)
 app.click(60, 3)
 app.press("x")
 app.press("down")
-await rest()
+await observe()
 console.log(`   opened again, clicks on a row and on a tab outside it and two keys do nothing: the dialog is ${app.find("  Cancel  ") ? "open" : "closed"}, the selection is still ${lit() === was ? was : lit()}, pm.lead is still open: ${open("pm.lead")}`)
 let yes = app.find("  Kill session  ")
 if (yes) {
   hoverAt(yes.x + 4, yes.y)
   app.settle()
   console.log(`   the pointer over the confirm button: ${look(yes.x + 4, yes.y)}`)
-  await wait(700)
+  await waitForConfirm()
   down(yes.x + 4, yes.y)
   app.settle()
   console.log(`   while the button is down on it: ${look(yes.x + 4, yes.y)}, calls that close: ${closing().length - closed}`)
   move(yes.x + 4, yes.y - 3)
   up(yes.x + 4, yes.y - 3)
-  await rest()
+  await observe()
   console.log(`   dragged off it and released: nothing closes: ${closing().length - closed}`)
 }
 app.press("right")
@@ -4674,7 +4718,7 @@ console.log(`   the dialog's title is now: "${dialogTitle()}"`)
 printed("   the exact call the stand-in sunstack got", closing().slice(closed))
 closed = closing().length
 app.press("enter")
-await rest()
+await dialogClosed()
 console.log(`   Enter on Done: the dialog is ${app.find("  Done  ") ? "open" : "closed"}, and the data was read again: ${lines(sunLog).some((line) => line.includes("org --json"))}`)
 
 // With the mouse: the dialog opens under the pointer, so a double click on the menu's item
@@ -4692,9 +4736,9 @@ const entry = app.find("Kill session…")
 if (yes && entry) {
   app.click(entry.x + 2, entry.y)
   app.click(yes.x + 4, yes.y)
-  await rest()
+  await observe()
   console.log(`   a click on the menu's "Kill session…" and at once a click where the confirm button appears: dialog ${app.find("  Cancel  ") ? "open" : "closed"}, calls that close: ${closing().length - closed}`)
-  await wait(700)
+  await waitForConfirm()
   app.click(yes.x + 4, yes.y)
   await until(() => app.find("  Done  ") !== null, "the result")
   printed("   a click on the confirm button after a moment confirms", closing().slice(closed))
@@ -4702,7 +4746,7 @@ if (yes && entry) {
   if (done) {
     app.click(done.x + 3, done.y)
   }
-  await rest()
+  await dialogClosed()
   console.log(`   a click on Done puts it away: ${app.find("  Done  ") === null}`)
 }
 closed = closing().length
@@ -4717,7 +4761,7 @@ await until(() => app.find("  Done  ") !== null, "the result")
 printed("   Tab then Enter: the exact call the stand-in sunstack got", closing().slice(closed))
 closed = closing().length
 app.press("enter")
-await rest()
+await dialogClosed()
 
 app.resize(100, 14)
 menuOn("builder.core", 0)
@@ -4737,7 +4781,7 @@ app.press("enter")
 app.settle()
 show("    its dialog: what it kills (idle, not seen) and what is kept", 5, 26)
 app.press("enter")
-await rest()
+await dialogClosed()
 console.log(`   Enter (on Cancel): the dialog is ${app.find("  Cancel  ") ? "open" : "closed"}, calls that close: ${closing().length - closed}`)
 menuOn("builder.core", 0)
 app.press("enter")
@@ -4749,7 +4793,7 @@ console.log(`   the dialog's title is now: "${dialogTitle()}"`)
 printed("   the exact calls the stand-in sunstack got", closing().slice(closed))
 closed = closing().length
 app.press("enter")
-await rest()
+await dialogClosed()
 
 // A session of the role turns busy after the dialog opened: it must be left alone.
 menuOn("builder.core", 0)
@@ -4776,10 +4820,10 @@ app.settle()
   closed = closing().length
   writeFileSync(join(scratch, "org.json"), sample)
   app.press("enter")
-  await rest(400)
+  await dialogClosed()
   apply(sample)
   redraw()
-  await wait(2200)
+  advance(2200)
   redraw()
   app.settle()
 }
@@ -4792,7 +4836,7 @@ await until(() => app.find("  Cancel  ") !== null, "the list")
 show("    its dialog: what `sunstack clean` printed without --yes, then the question", 7, 22)
 printed("   the stand-in sunstack got", lines(sunLog, sun))
 app.press("enter")
-await rest()
+await dialogClosed()
 console.log(`   Enter (on Cancel): the dialog is ${app.find("  Cancel  ") ? "open" : "closed"}, calls with --yes: ${closing().length - closed}`)
 sun = count(sunLog)
 menuOn("Orchard", 0)
@@ -4805,7 +4849,7 @@ show("    opened again and confirmed", 5, 24)
 console.log(`   the dialog's title is now: "${dialogTitle()}"`)
 printed("   the stand-in sunstack got", lines(sunLog, sun).filter((line) => !line.includes("org --json")))
 app.press("enter")
-await rest()
+await dialogClosed()
 // The list changes between the question and the confirm: the CLI refuses with exit 4.
 writeFileSync(join(scratch, "changed"), "")
 sun = count(sunLog)
@@ -4822,7 +4866,7 @@ app.press("enter")
 await until(() => app.find("  Done  ") !== null, "the result")
 printed("   after the second confirm the stand-in sunstack got", lines(sunLog, sun).filter((line) => !line.includes("org --json")))
 app.press("enter")
-await rest()
+await dialogClosed()
 sun = count(sunLog)
 menuOn("Lantern", 0)
 app.press("enter")
@@ -4831,7 +4875,7 @@ show("    a team with nothing to close (Lantern): no confirm button", 9, 18)
 console.log(`   the dialog's title: "${dialogTitle()}"`)
 printed("   the stand-in sunstack got", lines(sunLog, sun))
 app.press("enter")
-await rest()
+await dialogClosed()
 menuOn("builder.data", 0)
 const off = app.find("Kill this role's idle sessions…")
 console.log(`\n--- 22. a role on another host: its action is drawn in ${off ? app.cell(off.x, off.y).fg : "?"} and Enter on it does nothing (${(app.press("enter"), app.settle(), app.find("  Cancel  ") === null)}):`)
@@ -4850,14 +4894,14 @@ console.log(`   a click on a button while a menu is open only closes the menu: m
 pick("reviewer.core")
 show("23. before shift+up on reviewer.core", 4, 11)
 app.press("shift+up")
-await rest()
+await saved()
 show("    after shift+up: it moved above builder.core", 4, 11)
 app.press("shift+down")
 app.press("shift+down")
-await rest()
+await saved()
 show("    after shift+down twice: below verifier.app, the last of the roles", 4, 12)
 app.press("shift+down")
-await rest()
+await saved()
 console.log(`   one more shift+down does nothing: reviewer.core is on row ${row("reviewer.core").y}`)
 pick("Orchard")
 app.press("shift+down")
@@ -4865,7 +4909,7 @@ app.settle()
 showMessage("    shift+down on the current folder")
 pick("Harbor")
 app.press("shift+down")
-await rest()
+await saved()
 show("    shift+down on Harbor: back below atlas", 14, 22)
 console.log(`\n--- the order file's roles\n${readFileSync(orderFile, "utf8").split('"roles"')[1]?.replace(/"host-demo\|[^"]*"/, '"host-demo|…/work/orchard"').trim()}`)
 
@@ -4916,9 +4960,8 @@ if (!existsSync(join(here, "sunstack-dashboard")) || !realTmux) {
   // The folders of this host, top to bottom, each with its row on the terminal (from 1).
   const folders12 = () => hostFolders(lines12()).map((one) => ({ name: one.name, row: one.index + 1 }))
   const at12 = (name: string) => folders12().find((folder) => folder.name === name)?.row ?? -1
-  const sgr12 = async (code: number, row: number, end: string) => {
+  const sgr12 = (code: number, row: number, end: string) => {
     tm("send-keys", "-t", "d", "-l", `\x1b[<${code};8;${row}${end}`)
-    await wait(300)
   }
   tm("kill-server")
   try {
@@ -4931,34 +4974,40 @@ if (!existsSync(join(here, "sunstack-dashboard")) || !realTmux) {
     const kiteRow = at12("kite")
     const topRow = start[0]?.row ?? -1
     // The brief's steps: a press on kite, moves with button 32 a row at a time, the release on the first folder.
-    await sgr12(0, kiteRow, "M")
+    sgr12(0, kiteRow, "M")
     for (let row = kiteRow - 1; row >= topRow; row--) {
-      await sgr12(32, row, "M")
+      sgr12(32, row, "M")
     }
+    await until(() => lines12().some((line) => line.includes("moving kite") && line.includes("before Lantern")), "the native drag reaches the top")
     const held = lines12()
     const lineAt = held.findIndex((line) => line.includes("moving kite"))
     console.log(`   held on row ${topRow}: the message line says "${(held[lineAt] ?? "").trim()}"`)
-    await sgr12(0, topRow, "m")
+    sgr12(0, topRow, "m")
+    await until(() => folders12()[1]?.name === "kite", "kite moves under the current folder")
     const after = folders12().map((folder) => folder.name)
     must(after[1] === "kite" && after.indexOf("kite") < after.indexOf("Lantern"), `kite pressed on row ${kiteRow}, moved with button 32 to row ${topRow} (${start[0]?.name ?? ""}, the current folder) and released there: it lands right under it. The folders now: ${after.join(", ")}`)
     const lanternRow = at12("Lantern")
     const lanternAt = after.indexOf("Lantern")
-    await sgr12(0, lanternRow, "M")
+    sgr12(0, lanternRow, "M")
     for (let row = lanternRow + 1; row <= lanternRow + 4; row++) {
-      await sgr12(32, row, "M")
+      sgr12(32, row, "M")
     }
-    await sgr12(0, lanternRow + 4, "m")
+    sgr12(0, lanternRow + 4, "m")
+    await until(() => folders12()[lanternAt + 4]?.name === "Lantern", "Lantern moves down four rows")
     const later = folders12().map((folder) => folder.name)
     must(later.indexOf("Lantern") === lanternAt + 4, `Lantern dragged down four rows, from row ${lanternRow} to ${lanternRow + 4}: ${later.join(", ")}`)
+    await until(() => existsSync(nativeOrder) && readFileSync(nativeOrder, "utf8").includes('/work/lantern"'), "the native order is saved")
     const saved = existsSync(nativeOrder) ? readFileSync(nativeOrder, "utf8") : ""
     must(saved.indexOf('/sandbox/kite"') >= 0 && saved.indexOf('/sandbox/kite"') < saved.indexOf('/work/lantern"'), `the native build saved the order in its file: kite before Lantern`)
     // Escape in the middle of a drag: nothing moves.
     const kiteNow = at12("kite")
-    await sgr12(0, kiteNow, "M")
-    await sgr12(32, kiteNow + 2, "M")
+    sgr12(0, kiteNow, "M")
+    sgr12(32, kiteNow + 2, "M")
+    await until(() => lines12().some((line) => line.includes("moving kite")), "the second native drag begins")
     tm("send-keys", "-t", "d", "Escape")
-    await wait(300)
-    await sgr12(0, kiteNow + 2, "m")
+    await until(() => !lines12().some((line) => line.includes("moving kite")), "Escape cancels the drag")
+    sgr12(0, kiteNow + 2, "m")
+    await observe(300) // Releasing a cancelled drag must not move a row.
     must(folders12().map((folder) => folder.name).join(", ") === later.join(", "), `kite dragged two rows down, then Escape, then the release: the order is as it was`)
   } finally {
     tm("kill-server")
@@ -4978,9 +5027,8 @@ if (!existsSync(join(here, "sunstack-dashboard")) || !realTmux) {
   const state = join(scratch, "state-popup", "not-made-yet")
   const tm = (...args: string[]) => spawnSync(realTmux, ["-L", server, ...args], { encoding: "utf8", env: { ...process.env, TMUX: "" } })
   const screen = () => (tm("capture-pane", "-p", "-t", "p").stdout ?? "").split("\n")
-  const sgr = async (code: number, row: number, end: string) => {
+  const sgr = (code: number, row: number, end: string) => {
     tm("send-keys", "-t", "p", "-l", `\x1b[<${code};8;${row}${end}`)
-    await wait(300)
   }
   tm("kill-server")
   const switches = count(tmuxLog)
@@ -4993,17 +5041,17 @@ if (!existsSync(join(here, "sunstack-dashboard")) || !realTmux) {
     // A drag saves the order: with no --order, into dashboard.json in $SUNSTACK_HOME, made on the way.
     const kiteRow = folderRow("kite")
     const topRow = (hostFolders(screen())[0]?.index ?? -2) + 1
-    await sgr(0, kiteRow, "M")
+    sgr(0, kiteRow, "M")
     for (let row = kiteRow - 1; row >= topRow; row--) {
-      await sgr(32, row, "M")
+      sgr(32, row, "M")
     }
-    await sgr(0, topRow, "m")
+    sgr(0, topRow, "m")
     const saved = join(state, "dashboard.json")
+    await until(() => existsSync(saved) && readFileSync(saved, "utf8").includes('/sandbox/kite"'), "the default order file is saved")
     must(existsSync(saved) && readFileSync(saved, "utf8").includes('/sandbox/kite"'), `with no --order the order went to $SUNSTACK_HOME/dashboard.json, its folder made first: ${existsSync(saved)}`)
     // A double click on a session of this host with a pane: Go to pane. The popup then ends, exit 0.
     // The same in a second window without --popup: the app stays open.
     tm("new-window", "-d", "-t", "p", "-n", "q", `cd '${here}' && PATH='${bin}':/usr/bin:/bin ./sunstack-dashboard --file sample.json --no-motion --dir '${here}' --order '${join(scratch, "order-q.json")}'; echo "ENDED $?"; sleep 30`)
-    await wait(2500)
     const rowIn = (target: string, text: string) => (tm("capture-pane", "-p", "-t", target).stdout ?? "").split("\n").findIndex((line) => line.includes(text)) + 1
     const twice = (target: string, row: number) => tm("send-keys", "-t", target, "-l", `\x1b[<0;8;${row}M\x1b[<0;8;${row}m\x1b[<0;8;${row}M\x1b[<0;8;${row}m`)
     const rowP = rowIn("p", "picker-rewrite")
@@ -5014,9 +5062,10 @@ if (!existsSync(join(here, "sunstack-dashboard")) || !realTmux) {
     const went = lines(tmuxLog, switches).filter((line) => line.startsWith("switch-client"))
     const ended = (screen().find((line) => line.includes("ENDED")) ?? "").trim()
     must(went.length === 1 && went[0] === "switch-client -t %9002" && ended === "ENDED 0", `--popup: a double click on picker-rewrite (row ${rowP}) ran "${went.join("; ")}" and the app ended: "${ended}"`)
+    await until(() => rowIn("p:q", "picker-rewrite") > 0, "the second window shows picker-rewrite")
     const rowQ = rowIn("p:q", "picker-rewrite")
     twice("p:q", rowQ)
-    await wait(1500)
+    await until(() => rowIn("p:q", "went to picker-rewrite") > 0, "the jump outside a popup")
     const wentQ = lines(tmuxLog, switches).filter((line) => line.startsWith("switch-client"))
     must(wentQ.length === 2 && rowIn("p:q", "ENDED") === 0 && rowIn("p:q", "went to picker-rewrite") > 0, `without --popup: the same double click ran switch-client again and the app stays open, saying "went to picker-rewrite"`)
     // In a popup every key reaches the app: the tmux prefix, then F, closes it; Esc with nothing
@@ -5026,25 +5075,23 @@ if (!existsSync(join(here, "sunstack-dashboard")) || !realTmux) {
     for (const name of ["f", "e", "g"]) {
       popupIn(name)
     }
-    await wait(2500)
+    await until(() => ["f", "e", "g"].every((name) => rowIn(`p:${name}`, " esc  close ") > 0), "all three popups open")
     tm("send-keys", "-t", "p:f", "C-b")
-    await wait(300)
     tm("send-keys", "-t", "p:f", "j")
-    await wait(300)
+    await observe(300) // A different key after the prefix must leave the popup open.
     const afterOther = endedIn("f")
     tm("send-keys", "-t", "p:f", "C-b")
-    await wait(300)
     tm("send-keys", "-t", "p:f", "F")
     tm("send-keys", "-t", "p:e", "Escape")
     tm("send-keys", "-t", "p:g", "/")
-    await wait(300)
+    await until(() => rowIn("p:g", "to filter") > 0, "the filter opens")
     tm("send-keys", "-t", "p:g", "-l", "kite")
-    await wait(300)
+    await until(() => rowIn("p:g", "/ kite") > 0, "the filter shows kite")
     tm("send-keys", "-t", "p:g", "Escape")
     for (let tries = 0; tries < 30 && (endedIn("f") === "" || endedIn("e") === ""); tries++) {
       await wait(150)
     }
-    await wait(500)
+    await until(() => rowIn("p:g", " esc  close ") > 0, "Escape clears the filter")
     const footerE = (tm("capture-pane", "-p", "-t", "p:g").stdout ?? "").includes(" esc  close ")
     const filterEsc = endedIn("g")
     tm("send-keys", "-t", "p:g", "Escape")

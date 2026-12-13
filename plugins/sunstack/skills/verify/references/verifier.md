@@ -15,7 +15,9 @@ For the agent that received a verification task. Do not run the numbered steps o
 2. **The run map.** For a task that changes something a user runs, use the project's run map:
    `sunstack/verify/<app>/run.md` at the top of the project (several apps: ask the requester
    which). An older project may still have it as a `verify-*` skill under `.claude/skills/` or
-   `.agents/skills/`: that is only input for the map. Move it to `sunstack/verify/<app>/`
+   `.agents/skills/`. If the brief forbids changes, use the legacy map as read-only input,
+   propose the move in your report and leave the files and symlink alone. Skip creation and
+   commits in that case. When migration is in scope, move it to `sunstack/verify/<app>/`
    (`git mv`, `SKILL.md` to `run.md`, frontmatter dropped, `features/` along), remove its
    `.agents/skills/` symlink, say so in the reply, and work from the moved map. None: create `sunstack/verify/<app>/run.md` (the project data folder Q&A first, when the folder does not exist yet) and commit
    it with the project. It is data this skill reads, not a skill: no frontmatter, five sections

@@ -72,3 +72,21 @@ func TestFreeNameTopFolder(t *testing.T) {
 		}
 	}
 }
+
+func TestReopenWindowName(t *testing.T) {
+	repo, sub := freeRepo(t)
+	s := privateTmux(t, repo, isolatedEnv(t))
+	for i, tc := range []struct{ dir, want string }{{sub, "lab"}, {repo, "bigrepo"}} {
+		sid := standInSID(i + 1)
+		transcript(t, s.env, "claude", sid, tc.dir)
+		r := sh(t, repo, s.env, "reopen", sid, "--place", "window")
+		expect(t, r, 0, "reopen in a window")
+		pane := field(paneRe, r.out)
+		if pane == "" {
+			t.Fatalf("no reopened pane: %s", r.out)
+		}
+		if got := s.tmux(t, "display-message", "-p", "-t", pane, "#{window_name}"); got != tc.want {
+			t.Errorf("window %q, want %q", got, tc.want)
+		}
+	}
+}

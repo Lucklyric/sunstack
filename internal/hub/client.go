@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -143,6 +144,14 @@ func cutLine(s string) string {
 // the agents' done entries, then the objectives' key results, and says so in
 // Trimmed; sessions always stay.
 func snapshotOf(o *core.Org) ([]byte, error) {
+	b, err := encodeSnapshot(o)
+	if err == nil {
+		snapshotTrimIssue(o.Trimmed)
+	}
+	return b, err
+}
+
+func encodeSnapshot(o *core.Org) ([]byte, error) {
 	b, err := json.Marshal(o)
 	if err != nil || len(b) <= MaxFrame {
 		return b, err
@@ -164,17 +173,49 @@ func snapshotOf(o *core.Org) ([]byte, error) {
 	if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {
 		return b, err
 	}
-	done, krs := 0, 0
+	// Retain a newest-first prefix across agents, in board order for ties.
+	// Size each JSON string including escapes and any separating comma.
+	type entry struct {
+		agent      *core.OrgAgent
+		date, text string
+	}
+	var entries []entry
 	for _, t := range o.Teams {
 		for _, a := range t.Agents {
-			done += len(a.Done)
+			for i, text := range a.Done {
+				date := ""
+				if i < len(a.DoneDates) {
+					date = a.DoneDates[i]
+				}
+				entries = append(entries, entry{a, date, text})
+			}
 			a.Done = []string{}
 		}
 	}
-	o.Trimmed = fmt.Sprintf("snapshot cut to fit 256 KB: %d done entries not shown", done)
-	if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {
-		connIssue("snapshot_trimmed", o.Trimmed)
-		return b, err
+	sort.SliceStable(entries, func(i, j int) bool { return entries[i].date > entries[j].date })
+	done, krs := len(entries), 0
+	const note = "snapshot cut to fit 256 KB: %d done entries not shown"
+	o.Trimmed = fmt.Sprintf(note, done)
+	if b, err = json.Marshal(o); err != nil {
+		return nil, err
+	}
+	if len(b) <= MaxFrame {
+		size := len(b) - len(o.Trimmed)
+		for _, e := range entries {
+			line, _ := json.Marshal(e.text)
+			size += len(line)
+			if len(e.agent.Done) > 0 {
+				size++
+			}
+			next := fmt.Sprintf(note, done-1)
+			if size+len(next) > MaxFrame {
+				break
+			}
+			e.agent.Done = append(e.agent.Done, e.text)
+			done--
+			o.Trimmed = next
+		}
+		return json.Marshal(o)
 	}
 	for _, t := range o.Teams {
 		for i := range t.Objectives {
@@ -184,7 +225,6 @@ func snapshotOf(o *core.Org) ([]byte, error) {
 	}
 	o.Trimmed = fmt.Sprintf("snapshot cut to fit 256 KB: %d done entries and %d key results not shown", done, krs)
 	if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {
-		connIssue("snapshot_trimmed", o.Trimmed)
 		return b, err
 	}
 	return nil, errors.New("this host's snapshot is larger than 256 KB, even without done entries and key results")

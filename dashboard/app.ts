@@ -109,6 +109,8 @@ interface Snapshot {
 }
 /** This host's data. A saved file may carry other hosts' snapshots in `others`. */
 interface Org {
+  /** Only the local org response carries Claude account folders, by session ID. */
+  background_configs?: Record<string, string>
   host: { id?: string; name: string }
   at: string
   teams?: Team[] | null
@@ -550,6 +552,7 @@ let order: Order = { folders: {}, roles: {}, pins: {}, main: {}, panel: true, hi
 let hiddenCount = { hand: 0, age: 0 }
 let hiddenWhy = new Map<Session, string>()
 const seen = new Map<string, Seen>()
+let shellReads = 0
 // The commands a pane runs at its prompt: a session that exited left its pane at one of them.
 const SHELLS = ["zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "nu"]
 // Whether the user opened or closed the details. Until then they are open wherever the screen
@@ -1335,10 +1338,12 @@ function checkShell(one: Seen) {
 
 /** Asks tmux, after this turn (it is often called while the data is being applied), what a closed session's pane runs. */
 function askShell(one: Seen) {
+  shellReads++
   const id = one.session.pane ?? ""
   setTimeout(() => {
     try {
       execFile("tmux", ["display-message", "-p", "-t", id, "#{pane_current_command} #{pane_current_path}"], (error, stdout) => {
+        shellReads--
         // A shell in the session's folder: a pane ID from an older tmux server could be any pane.
         const said = firstLine(stdout)
         const command = said.split(" ")[0] ?? ""
@@ -1351,6 +1356,7 @@ function askShell(one: Seen) {
         }
       })
     } catch {
+      shellReads--
       // tmux could not be started: the pane counts as gone.
       one.shell = "gone"
       rebuild()
@@ -3369,11 +3375,11 @@ function settingsRows(columns: number): Seg[][] {
     ]
     const said = `default: ${one.show(one.def)}`
     if (valueAt + widthOf(shown) + 2 <= defaultAt && defaultAt + widthOf(said) <= columns) {
-      row.push({ at: defaultAt, text: said, style: { fg: faint } })
+      row.push({ at: defaultAt, text: said, style: { fg: faint }, key: `set:${index}` })
       rows.push(row)
     } else {
       rows.push(row)
-      rows.push([{ at: valueAt, text: truncate(said, Math.max(4, columns - valueAt)), style: { fg: faint } }])
+      rows.push([{ at: valueAt, text: truncate(said, Math.max(4, columns - valueAt)), style: { fg: faint }, key: `set:${index}` }])
     }
   })
   rows.push([])
@@ -3963,7 +3969,12 @@ function openAsk(kind: string, node: Node) {
     // A view of a running background session by its job ID, in a new pane beside the dashboard's own.
     const session = node.session
     const cwd = session.cwd || node.path
-    const args = ["split-window", "-h", "-t", currentPane, "-c", cwd, `claude attach ${session.job ?? ""}`]
+    const config = local?.background_configs?.[session.session_id ?? ""]
+    const args = ["split-window", "-h", "-t", currentPane, "-c", cwd]
+    if (config) {
+      args.push("-e", `CLAUDE_CONFIG_DIR=${config}`)
+    }
+    args.push(`claude attach ${quoted(session.job ?? "")}`)
     field(lines, width, "session", node.label)
     field(lines, width, "project", projectOf(node))
     field(lines, width, "folder", shortPath(cwd))
@@ -3996,7 +4007,10 @@ function openAsk(kind: string, node: Node) {
     // Claude Code's own commands for its background sessions, by the job ID, as Attach runs claude.
     const session = node.session
     const cwd = session.cwd || node.path
-    const args = [kind === "stop" ? "stop" : "rm", session.job ?? ""]
+    const config = local?.background_configs?.[session.session_id ?? ""]
+    const program = config ? "env" : "claude"
+    const args = config ? [`CLAUDE_CONFIG_DIR=${config}`, "claude"] : []
+    args.push(kind === "stop" ? "stop" : "rm", session.job ?? "")
     field(lines, width, "session", node.label)
     field(lines, width, "project", projectOf(node))
     field(lines, width, "job", session.job ?? "")
@@ -4005,7 +4019,7 @@ function openAsk(kind: string, node: Node) {
     if (gone) {
       warn(lines, `It cannot be ${kind === "stop" ? "stopped" : "removed"} from here: ${gone}.`)
     } else {
-      field(lines, width, "on confirm", `claude ${args.join(" ")}`, waiting)
+      field(lines, width, "on confirm", `${program} ${args.map(quoted).join(" ")}`, waiting)
       note(lines, "")
       const said =
         kind === "stop"
@@ -4014,7 +4028,7 @@ function openAsk(kind: string, node: Node) {
       for (const part of wrap(said, Math.max(8, width))) {
         note(lines, part, quiet)
       }
-      steps.push({ program: "claude", args, cwd })
+      steps.push({ program, args, cwd })
     }
     const verb = kind === "stop" ? "Stop" : "Remove"
     ask = {
@@ -8048,6 +8062,11 @@ function probe() {
     live: live !== null,
     // A read of the data is running: what it brings is not on the screen yet.
     loading,
+    saving,
+    reading: loading || capturing || shellReads > 0 || [...docs.values(), ...tiles.values(), ...peeks.values()].some((entry) => entry.busy),
+    pumping,
+    confirmReady: Date.now() - askedAt > DOUBLE + 200,
+    enterReady: Date.now() - buttonsAt >= DOUBLE + 200,
     hidden: { ...hiddenCount },
     refreshMs: order.settings.refresh * 1000,
     settingsAt,

@@ -36,7 +36,9 @@ func TestNudgeOncePerSession(t *testing.T) {
 	}
 	sendHeld := func(text string) string {
 		t.Helper()
+		checkKeys := s.noKeys(t)
 		r := sh(t, p, s.env, "send", "reviewer", text)
+		checkKeys()
 		expect(t, r, 0, "send "+text)
 		requireContains(t, r.out, "not nudged (a nudge is already waiting)")
 		return field(msgRe, r.out)
@@ -47,7 +49,7 @@ func TestNudgeOncePerSession(t *testing.T) {
 	if !strings.Contains(eventsLog(t, p), "nudge-held") || !strings.Contains(eventsLog(t, p), held) {
 		t.Errorf("no nudge-held event:\n%s", eventsLog(t, p))
 	}
-	time.Sleep(300 * time.Millisecond)
+
 	if got := len(submitted(t, s.env)); got != 1 {
 		t.Fatalf("held message was typed: %d prompts", got)
 	}

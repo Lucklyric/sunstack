@@ -110,7 +110,7 @@ func TestOrgAllow(t *testing.T) {
 		t.Errorf("regrant did not replace or changed peek copy: %+v", gs)
 	}
 	expect(t, hubHost.run(t, "org", "allow", "laptop", "spawn"), 0, "separate user grant")
-	requireContains(t, hubHost.run(t, "org", "allow").out, "laptop: spawn, key", "laptop: spawn:agents, teams", "laptop: peek:agents, teams", "max 2", "age ")
+	requireContains(t, hubHost.run(t, "org", "allow").out, "laptop: spawn, key", "laptop: spawn:agents, teams", "laptop: peek:agents, teams", "max 2", "age ", "Agent requests are not built yet, so agent grants have no effect.")
 	expect(t, hubHost.run(t, "org", "deny", "laptop", "spawn", "--agents"), 0, "deny agent spawn only")
 	gs = grants()
 	if gs[id+":spawn:agents"] != nil || gs[id+":peek:agents"] == nil || gs[id] == nil {

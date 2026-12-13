@@ -348,6 +348,30 @@ func connIssue(code, msg string) {
 	connIssues.Record(core.IssueEntry{Source: "connector", Cmd: "hub connect", Code: code, Msg: msg}, time.Now())
 }
 
+// The same trim can last through thousands of scans and connector
+// restarts. Remember it across processes, clearing it when a snapshot fits.
+// A changed count is a new issue even inside the usual ten-minute window.
+func snapshotTrimIssue(msg string) {
+	path := filepath.Join(core.Home(), "log", "snapshot-trimmed")
+	if old, _ := os.ReadFile(path); string(old) == msg {
+		return
+	}
+	unlock, err := core.LockDir(path+".lock", "snapshot trim")
+	if err != nil {
+		return
+	}
+	defer unlock()
+	if old, _ := os.ReadFile(path); string(old) == msg {
+		return
+	}
+	if msg == "" {
+		_ = os.Remove(path)
+		return
+	}
+	core.RecordIssue(core.IssueEntry{Source: "connector", Cmd: "hub connect", Code: "snapshot_trimmed", Msg: msg})
+	_ = writeFile(path, []byte(msg), 0o600)
+}
+
 // connectLogMax bounds hub-connect.log: at start, a larger one moves to
 // hub-connect.1.log. It is copied and emptied, not renamed, because the
 // service manager keeps it open for appending.

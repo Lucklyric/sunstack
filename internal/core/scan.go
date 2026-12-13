@@ -84,7 +84,9 @@ type Activity struct {
 
 // ScanSessions lists this host's sessions. Notes say which part of the scan
 // could not run; a failed check never empties the list silently.
-func ScanSessions() ([]*HostSession, []string) {
+func ScanSessions() ([]*HostSession, []string) { return scanSessionsIn(codexHome()) }
+
+func scanSessionsIn(home string) ([]*HostSession, []string) {
 	var out []*HostSession
 	var notes []string
 	panes := tmuxPanes()
@@ -93,7 +95,7 @@ func ScanSessions() ([]*HostSession, []string) {
 		notes = append(notes, "Claude Code sessions not listed: "+err.Error())
 	}
 	out = append(out, cl...)
-	cx, err := codexSessions()
+	cx, err := codexSessionsIn(home)
 	if err != nil {
 		notes = append(notes, "Codex sessions not listed: "+err.Error())
 	}
@@ -258,7 +260,9 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 // codexSessions finds codex processes with a terminal and the thread each
 // holds open, or, for Codex 0.172 and later, the thread the shared
 // background process writes for it.
-func codexSessions() ([]*HostSession, error) {
+func codexSessions() ([]*HostSession, error) { return codexSessionsIn(codexHome()) }
+
+func codexSessionsIn(home string) ([]*HostSession, error) {
 	if runtime.GOOS == "windows" || os.Getenv("SUNSTACK_CODEX_SCAN") == "off" {
 		return nil, nil
 	}
@@ -266,13 +270,18 @@ func codexSessions() ([]*HostSession, error) {
 	if err != nil {
 		return nil, err
 	}
+	pool.home = home
 	var list []*HostSession
 	for _, w := range pool.windows {
 		rollout := w.rollout
 		if rollout == "" {
-			rollout = pool.threadFor(w)
+			var ambiguous bool
+			rollout, ambiguous = pool.pair(w)
+			if ambiguous {
+				pool.failed = append(pool.failed, strconv.Itoa(w.pid)+" (ambiguous thread)")
+			}
 		}
-		if rollout == "" || !inCodexHome(rollout) {
+		if rollout == "" || !inHome(rollout, home) {
 			continue // a helper, another Codex home's process, or no thread to tell
 		}
 		s := &HostSession{Tool: "codex", Kind: "interactive", PID: w.pid, TTY: w.tty, Cwd: w.cwd, Transcript: rollout}
@@ -299,6 +308,7 @@ type codexWindow struct {
 // codexPool is one look at this user's codex processes: the windows, and the
 // files the shared background processes (no terminal) hold open.
 type codexPool struct {
+	home    string
 	windows []codexWindow
 	shared  []string
 	failed  []string
@@ -322,6 +332,10 @@ func readCodexPool() (*codexPool, error) {
 		pid, _ := strconv.Atoi(f[0])
 		files, cwd, ferr := openFiles(pid)
 		if f[1] == "??" || f[1] == "?" {
+			if ferr != nil {
+				pool.failed = append(pool.failed, f[0]+" (shared process)")
+				continue
+			}
 			pool.shared = append(pool.shared, files...)
 			continue
 		}
@@ -344,15 +358,28 @@ func readCodexPool() (*codexPool, error) {
 // it cannot be told: another window without its own thread works in the same
 // folder, or several threads there could be its.
 func (pool *codexPool) threadFor(w codexWindow) string {
+	path, _ := pool.pair(w)
+	return path
+}
+
+// pair distinguishes a window without a thread from an ambiguous match.
+func (pool *codexPool) pair(w codexWindow) (path string, ambiguous bool) {
 	if w.cwd == "" {
-		return ""
+		return "", false
 	}
 	for _, o := range pool.windows {
 		if o.pid != w.pid && o.rollout == "" && realPath(o.cwd) == realPath(w.cwd) {
-			return "" // two windows in one folder: their threads look alike
+			return "", true
 		}
 	}
-	return pickSharedRollout(pool.shared, w.cwd, w.started)
+	all, after := sharedThreads(pool.shared, w.cwd, w.started, pool.home)
+	switch {
+	case len(after) == 1:
+		return after[0], false
+	case len(after) == 0 && len(all) == 1:
+		return all[0], false
+	}
+	return "", len(all) > 0
 }
 
 // openFiles lists the files a process holds open and its working directory.
@@ -418,24 +445,22 @@ func processAlive(pid int) bool {
 	return cmd.Run() == nil || ctx.Err() != nil
 }
 
-// mainRollout picks the session's own rollout among the open files, skipping
-// subagent threads (for example the approvals reviewer).
 // inCodexHome reports whether a transcript lies under this user's Codex home
 // ($CODEX_HOME, else ~/.codex). A codex process that writes elsewhere runs
 // with another home and is not one of this host's sessions.
 func inCodexHome(rollout string) bool {
-	home := os.Getenv("CODEX_HOME")
+	return inHome(rollout, codexHome())
+}
+
+func inHome(rollout, home string) bool {
 	if home == "" {
-		h, err := os.UserHomeDir()
-		if err != nil {
-			return true
-		}
-		home = filepath.Join(h, ".codex")
+		home = codexHome()
 	}
 	rel, err := filepath.Rel(realPath(home), realPath(rollout))
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// mainRollout prefers a top-level session to a subagent thread.
 func mainRollout(files []string) string {
 	var cands []string
 	for _, f := range files {
@@ -473,14 +498,8 @@ func sharedCodexRollout(pid int, cwd string, started time.Time) string {
 // only one there (a resumed thread). Several possible threads: "", since
 // another client (an app, a second window) may own the newest.
 func pickSharedRollout(files []string, cwd string, started time.Time) string {
-	all, after := sharedThreads(files, cwd, started)
-	switch {
-	case len(after) == 1:
-		return after[0]
-	case len(after) == 0 && len(all) == 1:
-		return all[0]
-	}
-	return ""
+	pool := codexPool{shared: files}
+	return pool.threadFor(codexWindow{cwd: cwd, started: started})
 }
 
 // sharedCodexThreads lists the top-level threads a shared Codex process
@@ -494,7 +513,7 @@ func sharedCodexThreads(cwd string, started time.Time) []string {
 	if err != nil {
 		return nil
 	}
-	all, after := sharedThreads(pool.shared, cwd, started)
+	all, after := sharedThreads(pool.shared, cwd, started, codexHome())
 	if len(after) > 0 {
 		return after
 	}
@@ -503,10 +522,10 @@ func sharedCodexThreads(cwd string, started time.Time) []string {
 
 // sharedThreads reads the threads among files: every top-level one of the
 // folder, and those begun at or after started.
-func sharedThreads(files []string, cwd string, started time.Time) (all, after []string) {
+func sharedThreads(files []string, cwd string, started time.Time, home string) (all, after []string) {
 	seen := map[string]bool{}
 	for _, f := range files {
-		if seen[f] || !strings.HasSuffix(f, ".jsonl") || !strings.HasPrefix(filepath.Base(f), "rollout-") || !inCodexHome(f) {
+		if seen[f] || !strings.HasSuffix(f, ".jsonl") || !strings.HasPrefix(filepath.Base(f), "rollout-") || !inHome(f, home) {
 			continue
 		}
 		seen[f] = true
@@ -606,6 +625,46 @@ func modTime(path string) string {
 	return ""
 }
 
+// A large tool result can push the last turn boundary outside an ordinary
+// tail. Look farther back, but never infer idle from a truncated history.
+func codexBoundary(path string) (state, id string) {
+	for _, limit := range []int64{2 << 20, 32 << 20} {
+		b := tail(path, limit)
+		for len(b) > 0 {
+			b = bytes.TrimSuffix(b, []byte("\n"))
+			i := bytes.LastIndexByte(b, '\n') + 1
+			line := b[i:]
+			b = b[:i]
+			if !bytes.Contains(line, []byte("event_msg")) && !bytes.Contains(line, []byte("session_meta")) {
+				continue
+			}
+			var e struct {
+				Type    string
+				Payload struct {
+					Type   string
+					TurnID string `json:"turn_id"`
+				}
+			}
+			if json.Unmarshal(line, &e) != nil {
+				continue
+			}
+			if e.Type == "session_meta" {
+				return "idle", ""
+			}
+			if e.Type != "event_msg" {
+				continue
+			}
+			switch e.Payload.Type {
+			case "task_started":
+				return "busy", e.Payload.TurnID
+			case "task_complete", "turn_aborted":
+				return "idle", ""
+			}
+		}
+	}
+	return "unknown", ""
+}
+
 // codexRollout reads a rollout's tail: the thread ID, busy or idle (a turn
 // started and not yet complete), and the last prompt and reply.
 func codexRollout(path string) (id, status string, a Activity) {
@@ -616,7 +675,7 @@ func codexRollout(path string) (id, status string, a Activity) {
 	}
 	_ = json.Unmarshal(firstLine(path), &meta)
 	id = meta.Payload.ID
-	status = "idle"
+	status = ""
 	for _, l := range bytes.Split(tail(path, 2<<20), []byte("\n")) {
 		var e struct {
 			Type    string `json:"type"`
@@ -664,6 +723,9 @@ func codexRollout(path string) (id, status string, a Activity) {
 				a.LastReply = t
 			}
 		}
+	}
+	if status == "" {
+		status, _ = codexBoundary(path)
 	}
 	a.LastActive = modTime(path)
 	return id, status, a

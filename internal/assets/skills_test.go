@@ -49,9 +49,6 @@ func TestVerifierTemplate(t *testing.T) {
 			t.Errorf("verifier template lacks %q", want)
 		}
 	}
-	if _, err := os.Stat("../../plugins/sunstack/skills/verify/SKILL.md"); err != nil {
-		t.Error("no verify skill")
-	}
 }
 
 // skillRef finds a skill named in text; names may hold hyphens (formal-verify).
@@ -134,6 +131,27 @@ func TestSkillRefNames(t *testing.T) {
 		}
 		if strings.Join(got, " ") != want {
 			t.Errorf("%q: got %q, want %q", text, got, want)
+		}
+	}
+}
+
+func TestSkillListingBudget(t *testing.T) {
+	for name, triggers := range map[string][]string{
+		"drive":  {"use codex", "ask codex", "run codex", "call codex", "have codex", "let codex", "tell codex", "get codex to", "delegate this to codex", "with codex", "via codex", "codex cli", "resume the codex session"},
+		"verify": {"verify this", "acceptance check", "write the verification document", "run map"},
+	} {
+		b, err := os.ReadFile(filepath.Join("../../plugins/sunstack/skills", name, "SKILL.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := strings.TrimPrefix(strings.Split(string(b), "\n")[2], "description: ")
+		if len([]rune(line)) >= 1024 {
+			t.Errorf("%s description too long: %d", name, len([]rune(line)))
+		}
+		for _, key := range triggers {
+			if !strings.Contains(line, key) {
+				t.Errorf("%s lost %q", name, key)
+			}
 		}
 	}
 }

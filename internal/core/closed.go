@@ -161,5 +161,12 @@ func codexRolloutFor(sid string, at time.Time) string {
 			return m[0]
 		}
 	}
+	// A resumed thread can be much older than its latest prompt.
+	if IsSessionID(sid) {
+		m, _ := filepath.Glob(filepath.Join(codexHome(), "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl"))
+		if len(m) == 1 {
+			return m[0]
+		}
+	}
 	return ""
 }

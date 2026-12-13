@@ -11,6 +11,31 @@ import (
 	"time"
 )
 
+// Set the claim's timestamps to the replacement's actual start second.
+// Scheduling cannot move the two sides of the comparison apart.
+func matchClaimStart(t *testing.T, p string, s *tmuxFixture, before []launchEvent) {
+	t.Helper()
+	if len(before) != 1 {
+		t.Fatalf("want one original CLI, got %d", len(before))
+	}
+	for _, ev := range launches(t, s.env) {
+		if ev.PID == before[0].PID {
+			continue
+		}
+		pc := exec.Command("/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(ev.PID))
+		pc.Env = append(os.Environ(), "TZ=UTC", "LC_ALL=C")
+		out, err := pc.Output()
+		must(t, err)
+		at, err := time.Parse(time.ANSIC, strings.TrimSpace(string(out)))
+		must(t, err)
+		review172cEditClaim(t, p, func(v map[string]any) {
+			v["claimed"], v["last_contact"] = at.Format(time.RFC3339), at.Format(time.RFC3339)
+		})
+		return
+	}
+	t.Fatal("replacement did not start")
+}
+
 func TestReview172bPeekSameSecondReplacement(t *testing.T) {
 	events := t.TempDir()
 	s := privateTmux(t, t.TempDir(), []string{"SUNSTACK_TEST_EVENTS=" + events})
@@ -23,40 +48,18 @@ func TestReview172bPeekSameSecondReplacement(t *testing.T) {
 	soon(t, "laptop pinned", func() bool { return strings.Contains(hubHost.run(t, "org", "keys").out, "laptop") })
 	expect(t, hubHost.run(t, "org", "allow", "laptop", "peek"), 0, "grant peek")
 	claim := append(append(append([]string{}, hubHost.env...), s.env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=00000000-0000-4000-8000-000000000031")
-	// Make the real claim and replacement early in the same wall-clock second.
-	target := time.Now().Truncate(time.Second).Add(time.Second + 10*time.Millisecond)
-	time.Sleep(time.Until(target))
 	r := sh(t, p, claim, "as", "builder.alice")
 	expect(t, r, 0, "claim original process")
 	before := launches(t, s.env)
 	s.tmux(t, "respawn-pane", "-k", "-t", s.pane, "/bin/sh")
 	s.start(t, "claude", "idle")
 	s.tmux(t, "send-keys", "-t", s.pane, "-l", "SAME-SECOND-REPLACEMENT-SECRET")
-	after := launches(t, s.env)
-	if len(after) <= len(before) {
-		t.Fatal("replacement did not start")
-	}
-	// Record the real claim timestamp and native ps timestamp.
-	var files []string
-	filepath.WalkDir(filepath.Join(p, "sunstack", "_local"), func(path string, d os.DirEntry, err error) error {
-		if err == nil && !d.IsDir() {
-			b, _ := os.ReadFile(path)
-			if strings.Contains(string(b), `"claimed"`) {
-				files = append(files, path)
-				t.Logf("claim state=%s", b)
-			}
-		}
-		return nil
-	})
-	_ = files
-	pid := after[len(after)-1].PID
-	pc := exec.Command("/bin/ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
-	pc.Env = append(os.Environ(), "TZ=UTC", "LC_ALL=C")
-	started, _ := pc.Output()
-	t.Logf("originalPID=%d replacementPID=%d replacementStart=%q", before[len(before)-1].PID, pid, strings.TrimSpace(string(started)))
+	matchClaimStart(t, p, s, before)
 	r = laptop.run(t, "peek", "hub-host:shop/builder.alice", "--lines", "10")
 	t.Logf("peek exit=%d out=%q err=%q", r.code, r.out, r.stderr)
-	if r.code == 0 && strings.Contains(r.out, "SAME-SECOND-REPLACEMENT-SECRET") {
+	expect(t, r, 1, "peek refuses a replacement")
+	requireContains(t, r.stderr, "not_running")
+	if strings.Contains(r.out, "SAME-SECOND-REPLACEMENT-SECRET") {
 		t.Error("same-second replacement exposed under the original claim")
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestReview172eFailedScanSecondClaimNudge(t *testing.T) {
@@ -18,8 +17,10 @@ func TestReview172eFailedScanSecondClaimNudge(t *testing.T) {
 		t.Fatal("control nudged")
 	}
 	must(t, os.WriteFile(envValue(s.env, "SUNSTACK_CLAUDE_AGENTS"), []byte("invalid json"), 0600))
+	checkKeys := s.noKeys(t)
 	r = sh(t, p, s.env, "send", "reviewer", "--type", "question", "failed scan")
-	time.Sleep(150 * time.Millisecond)
+	checkKeys()
+
 	t.Logf("send=%d %q submitted=%q", r.code, r.out, submitted(t, s.env))
 	if len(submitted(t, s.env)) > 0 {
 		t.Error("second claim bypassed failed-scan guard")
@@ -39,8 +40,10 @@ func TestReview172eStaleClaimNudgeAndKill(t *testing.T) {
 	entries[0]["pid"] = events[len(events)-1].PID
 	entries[0]["sessionId"] = "00000000-0000-4000-8000-000000000099"
 	claudeList(t, s.env, entries[0])
+	checkKeys := s.noKeys(t)
 	r := sh(t, p, s.env, "send", "reviewer", "--type", "question", "to old session")
-	time.Sleep(150 * time.Millisecond)
+	checkKeys()
+
 	t.Logf("nudge=%d %q submitted=%q", r.code, r.out, submitted(t, s.env))
 	if len(submitted(t, s.env)) > 0 {
 		t.Error("nudge reached replacement CLI")

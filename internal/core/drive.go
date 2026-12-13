@@ -129,13 +129,23 @@ func inputText(tool, screen string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	mark := "›"
-	if tool == "claude" {
-		mark = "❯"
+	mark := "❯"
+	if tool == "codex" {
+		mark = codexMark(lines[start])
 	}
 	parts := []string{strings.TrimPrefix(strings.TrimSpace(lines[start]), mark)}
 	parts = append(parts, lines[start+1:end]...)
 	return strings.Join(strings.Fields(strings.Join(parts, " ")), ""), true
+}
+
+// Compare the two captures without losing changes to whitespace or wrapped rows.
+func composerText(tool, screen string) string {
+	lines := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
+	start, end, ok := composerRows(tool, lines)
+	if !ok {
+		return ""
+	}
+	return strings.Join(lines[start:end], "\n")
 }
 
 // composerRows finds the CLI's input box on a screen of plain text: from its
@@ -162,7 +172,7 @@ func composerRows(tool string, lines []string) (start, end int, ok bool) {
 			}
 			return 0, 0, false
 		case "codex":
-			if !strings.HasPrefix(t, "›") {
+			if codexMark(t) == "" {
 				continue
 			}
 			// The first footer-like row below the box: the hint row under
@@ -215,6 +225,28 @@ type transcript struct {
 	expect     string    // the typed line: the prompt to find, as typed
 	pin        bool      // follow one turn: stop at its end, ignore later ones
 	turn
+}
+
+// recent reads the usual tail and recovers an earlier active turn when
+// needed. A new CLI may have no transcript until its first prompt.
+func (t *transcript) recent() error {
+	if t.path == "" {
+		return nil
+	}
+	if st, err := os.Stat(t.path); err == nil && st.Size() > 8<<20 {
+		t.off = lineStart(t.path, st.Size()-8<<20)
+	}
+	t.poll()
+	if t.tool == "codex" && !t.started {
+		state, id := codexBoundary(t.path)
+		switch state {
+		case "unknown":
+			return fail(ExitClaim, "busy", "Codex turn state is unknown; nothing was sent")
+		case "busy":
+			t.started, t.matched, t.turnID = true, true, id
+		}
+	}
+	return nil
 }
 
 // poll reads the lines added since the last poll.
@@ -431,12 +463,14 @@ func paneTranscript(socket, pane, tool string) string {
 	}
 	if tool == "codex" {
 		files, cwd, _ := openFiles(pid)
-		if r := mainRollout(files); r != "" {
-			return r
+		r := mainRollout(files)
+		if r == "" {
+			r = sharedCodexRollout(pid, cwd, started)
 		}
-		// Codex 0.172 and later write every thread from one shared
-		// background process, not from the pane's own.
-		if r := sharedCodexRollout(pid, cwd, started); r != "" {
+		if r != "" {
+			if old := boundThread(socket, pane, pid); old != "" && old != r {
+				os.Remove(threadBindPath(socket, pane))
+			}
 			return r
 		}
 		// Two windows in one folder: the thread a drive found by its prompt.
@@ -558,10 +592,9 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 			return nil, fail(ExitFail, "no_transcript", "the session in pane %s has no transcript yet (no prompt so far), or sunstack could not find it; sunstack peek %s shows the pane", pane, pane)
 		}
 		tr := &transcript{tool: tool, path: path}
-		if st, err := os.Stat(path); err == nil && st.Size() > 8<<20 {
-			tr.off = lineStart(path, st.Size()-8<<20)
+		if err := tr.recent(); err != nil {
+			return nil, err
 		}
-		tr.poll()
 		tr.settle(socket, pane)
 		switch {
 		case o.Reply:
@@ -759,10 +792,9 @@ func typePrompt(socket, pane, tool, line, target string) (*transcript, string, e
 	path := paneTranscript(socket, pane, tool)
 	tr := &transcript{tool: tool, path: path}
 	if path != "" {
-		if st, err := os.Stat(path); err == nil && st.Size() > 8<<20 {
-			tr.off = lineStart(path, st.Size()-8<<20)
+		if err := tr.recent(); err != nil {
+			return nil, note, err
 		}
-		tr.poll()
 		tr.settle(socket, pane)
 		if tr.started && !tr.ended {
 			return nil, note, fail(ExitClaim, "busy", "the session in pane %s is in a turn; wait for it (sunstack drive %s --wait) or stop it (--cancel)", pane, target)
@@ -771,10 +803,8 @@ func typePrompt(socket, pane, tool, line, target string) (*transcript, string, e
 	// Only into an empty box: a draft is the user's (§47).
 	// A broken Sunstack line (a nudge whose first keys a menu ate) is not a
 	// draft: it is taken out, so the session does not wait on it for ever.
-	if empty, known := boxEmpty(socket, pane, tool); !known {
-		return nil, note, fail(ExitFail, "not_accepted", "could not read the input box of pane %s; nothing was sent", pane)
-	} else if !empty && !clearRemnant(socket, pane, tool) {
-		return nil, note, fail(ExitClaim, "draft", "the input box of pane %s holds a draft; it was left as it was and nothing was sent", pane)
+	if err := checkBox(socket, pane, tool); err != nil {
+		return nil, note, err
 	}
 	// The line is typed, read back, and only then sent (as a nudge is).
 	want := squash(line)
@@ -793,8 +823,9 @@ func typePrompt(socket, pane, tool, line, target string) (*transcript, string, e
 		got, ok := inputText(tool, screen)
 		if ok && got == want && boxReady(tool, screen) {
 			// Blank space was there before the line: the line is taken back.
+			evidence := captureBox(socket, pane, tool).save()
 			quickTmux(socket, "send-keys", "-t", pane, "-N", fmt.Sprint(len([]rune(line))), "BSpace")
-			return nil, note, fail(ExitClaim, "draft", "the input box of pane %s held blank space, which may be a draft; it was left as it was and nothing was sent", pane)
+			return nil, note, fail(ExitClaim, "draft", "the input box of pane %s held blank space, which may be a draft; it was left as it was and nothing was sent%s", pane, evidence)
 		}
 		// The box was empty, so a part of the line in it is ours to take back.
 		if ok && got != "" && strings.HasPrefix(want, got) && boxReady(tool, screen) {
@@ -804,11 +835,15 @@ func typePrompt(socket, pane, tool, line, target string) (*transcript, string, e
 		return nil, note, fail(ExitFail, "not_accepted", "the input box of pane %s does not hold the prompt as typed (a menu or popup opened, or the user typed too); nothing was sent and the box was left as it is: sunstack peek %s shows the pane", pane, pane)
 	}
 	// A menu that opened while typing would take the Enter.
-	if screen = paneScreen(socket, pane); !boxReady(tool, screen) {
+	last := paneScreen(socket, pane)
+	if !boxReady(tool, last) {
 		e := fail(ExitWait, "blocked", "a menu or prompt opened in pane %s while typing; nothing was sent, and the prompt waits in the input box behind it", pane)
-		e.Stdout = maskTokens(strings.Join(screenTail(screen, 15), "\n")) + "\n"
+		e.Stdout = maskTokens(strings.Join(screenTail(last, 15), "\n")) + "\n"
 		e.stage = "typed"
 		return nil, note, e
+	}
+	if leadingSpace(tool, last) || composerText(tool, last) != composerText(tool, screen) {
+		return nil, note, fail(ExitClaim, "draft", "the input box of pane %s changed before Enter; nothing was sent%s", pane, captureBox(socket, pane, tool).save())
 	}
 	return pressEnter(socket, pane, tool, line, target, inTeam, note, tr)
 }
@@ -885,13 +920,14 @@ func boxReady(tool, screen string) bool {
 // leadingSpace reports blank space typed before the text in the input box:
 // a draft of spaces, which dropping spaces to compare would hide.
 func leadingSpace(tool, screen string) bool {
-	mark := "›"
-	if tool == "claude" {
-		mark = "❯"
-	}
-	for _, l := range screenTail(screen, 15) {
-		t := strings.TrimLeft(l, " ")
-		if !strings.HasPrefix(t, mark) {
+	lines := screenTail(screen, 15)
+	for i := len(lines) - 1; i >= 0; i-- {
+		t := strings.TrimLeft(lines[i], " ")
+		mark := "❯"
+		if tool == "codex" {
+			mark = codexMark(t)
+		}
+		if mark == "" || !strings.HasPrefix(t, mark) {
 			continue
 		}
 		r := []rune(strings.TrimPrefix(t, mark))
@@ -913,19 +949,19 @@ func CLIReady(tool, screen string) bool {
 	tail := screenTail(screen, 15)
 	box := -1
 	for i, l := range tail {
-		if strings.HasPrefix(strings.TrimSpace(l), "›") {
+		if codexMark(l) != "" {
 			box = i
 		}
 	}
 	for _, l := range tail[box+1:] {
-		if codexFooter.MatchString(l) {
+		if codexFooter.MatchString(l) && !strings.Contains(l, "? for shortcuts") {
 			return true
 		}
 	}
 	return false
 }
 
-var codexFooter = regexp.MustCompile(`^\s*[^\s·›].* · \S`)
+var codexFooter = regexp.MustCompile(`^\s*[^\s·›»].* · \S`)
 
 // trustTitle reports whether a known trust screen's title shows.
 func trustTitle(tool, screen string) bool {

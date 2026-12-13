@@ -56,3 +56,35 @@ func TestRotateConnectLog(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSnapshotTrimChanges(t *testing.T) {
+	t.Setenv("SUNSTACK_HOME", t.TempDir())
+	connIssues = core.IssueLimiter{}
+	snap := func(done, krs int) string {
+		t.Helper()
+		b, err := snapshotOf(bigOrg(done, krs))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decodeSnap(t, b).Trimmed
+	}
+	first := snap(300, 10)
+	snap(300, 10)
+	connIssues.Flush(time.Now().Add(time.Hour))
+	connIssues = core.IssueLimiter{} // a new connector on this host
+	snap(300, 10)
+	changed := snap(100, 300)
+	snap(100, 300)
+	snap(1, 1) // fits again
+	snap(100, 300)
+	connIssues.Flush(time.Now().Add(time.Hour))
+	got := core.ReadIssues(time.Time{})
+	if len(got) != 3 {
+		t.Fatalf("want first trim, changed trim and recurrence: %+v", got)
+	}
+	for i, msg := range []string{first, changed, changed} {
+		if got[i].Code != "snapshot_trimmed" || got[i].Msg != msg || got[i].N > 1 {
+			t.Errorf("entry %d: %+v, want one %q", i, got[i], msg)
+		}
+	}
+}
