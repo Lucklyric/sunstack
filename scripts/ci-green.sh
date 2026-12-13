@@ -1,31 +1,40 @@
 #!/usr/bin/env bash
-# ci-green.sh <commit> [--wait]
+# ci-green.sh <commit> [--branch name] [--wait]
 #
-# Exits 0 only when the "ci" workflow run for <commit> on main has finished
+# Exits 0 only when the "ci" workflow run for <commit> on the branch (default main) has finished
 # and every OS job (ubuntu, macos) passed. Anything else exits 1 and
 # says why: no run yet, still running, a failed or missing job.
 # --wait waits for the run to appear (up to 10 minutes) and finish (up to 30
 # minutes) first, polling its status rather than trusting gh run watch.
 set -euo pipefail
 
-usage() { echo "usage: scripts/ci-green.sh <commit> [--wait]" >&2; exit 2; }
+usage() { echo "usage: scripts/ci-green.sh <commit> [--branch name] [--wait]" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 sha=$(git rev-parse --verify "$1^{commit}" 2>/dev/null) || { echo "ci-green: unknown commit $1" >&2; exit 2; }
 wait=0
-[ "${2:-}" = "--wait" ] && wait=1
+branch=main
+shift
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --wait) wait=1 ;;
+    --branch) [ -n "${2:-}" ] || usage; branch=$2; shift ;;
+    *) usage ;;
+  esac
+  shift
+done
 repo=${SUNSTACK_REPO:-Lucklyric/sunstack}
 want=(ubuntu-latest macos-latest)
 
 run=""
 for _ in $(seq 1 60); do
-  run=$(gh run list -R "$repo" --workflow ci --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
+  run=$(gh run list -R "$repo" --workflow ci --event push --branch "$branch" --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || true)
   if [ -n "$run" ] || [ $wait -eq 0 ]; then
     break
   fi
   sleep 10
 done
 if [ -z "$run" ]; then
-  echo "ci-green: no ci run for ${sha:0:7} yet (push main first)" >&2
+  echo "ci-green: no ci run for ${sha:0:7} yet (push $branch first)" >&2
   exit 1
 fi
 status=$(gh run view "$run" -R "$repo" --json status -q .status 2>/dev/null || echo unknown)
