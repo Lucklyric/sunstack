@@ -523,7 +523,10 @@ func (sv *Server) watch(w http.ResponseWriter, r *http.Request, me *Host) {
 	defer tick.Stop()
 	for {
 		ro, err := s.liveRoster()
-		if err != nil || ro.byID(me.ID) == nil {
+		if err != nil {
+			return // An interrupted watch reconnects. Only a valid roster can revoke.
+		}
+		if ro.byID(me.ID) == nil {
 			send(frame{Op: "bye", Reason: "this host is no longer in the org"})
 			return
 		}

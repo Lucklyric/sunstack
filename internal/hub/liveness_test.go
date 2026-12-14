@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +18,39 @@ import (
 
 	"github.com/Lucklyric/sunstack/internal/core"
 )
+
+func TestWatchBadRosterReconnects(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SUNSTACK_HOME", filepath.Join(home, ".sunstack"))
+	t.Setenv("SUNSTACK_CODEX_SCAN", "off")
+	t.Setenv("SUNSTACK_CLAUDE_AGENTS", filepath.Join(home, "agents.json"))
+	t.Setenv("SUNSTACK_TMUX_SOCKET", filepath.Join(home, "no-tmux"))
+	if err := os.WriteFile(os.Getenv("SUNSTACK_CLAUDE_AGENTS"), []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := store{dir: t.TempDir()}
+	if err := os.WriteFile(s.hostsFile(), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v1/watch", func(w http.ResponseWriter, r *http.Request) {
+		(&Server{s: s}).watch(w, r, &Host{ID: "bbbbbbbbbbbbbbbb"})
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		writeFrame(w, frame{Op: "ok", HubTime: stamp(time.Now())})
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+	cl := &client{c: &Config{OrgID: "0123456789abcdef", OrgName: "o", Hub: "h", HubURL: ts.URL, Token: "t"}}
+	if err := saveConfig(cl.c); err != nil {
+		t.Fatal(err)
+	}
+	// A bye would give ErrRevoked and retire the service. EOF retries.
+	if err := session(cl, io.Discard, nil); !errors.Is(err, io.EOF) {
+		t.Fatalf("invalid roster ended watch with %v, want EOF", err)
+	}
+}
 
 // §18.5: mail stays on the hub until the receiving host acks it. A watch
 // stream that sent a mail frame once, and never again while the file is
