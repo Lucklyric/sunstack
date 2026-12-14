@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -289,10 +290,36 @@ func reopenInPane(o ReopenOptions, res *ReopenResult, tool, cmd string) (*Reopen
 	if realPath(f[4]) != realPath(res.Cwd) {
 		cmd = "cd " + ShellQuote(res.Cwd) + " && " + cmd
 	}
+	if !emptyShellPrompt(o.Socket, o.Pane) {
+		return nil, fail(ExitFail, "pane_busy", "cannot confirm an empty shell prompt in pane %s; leave it untouched and reopen in a new pane", o.Pane)
+	}
 	// A released mark names an earlier session here; clean must not take
 	// this one for it.
 	quickTmux(o.Socket, "set-option", "-p", "-u", "-t", o.Pane, "@sunstack_released")
 	return finishReopen(o, res, tool, cmd, o.Pane)
+}
+
+// Only a recognized, empty primary prompt is safe. Never clear a shell
+// line to probe it. Unknown themes and continuation prompts stay untouched.
+var shellPrompt = regexp.MustCompile(`^((ba)?sh-[0-9.]+|[[:alnum:]_.-]+@[[:alnum:]_.-]+ [^[:space:]]+)?[$#%]$`)
+
+func emptyShellPrompt(socket, pane string) bool {
+	out, err := quickTmux(socket, "display-message", "-p", "-t", pane, "#{cursor_x} #{cursor_y} #{pane_in_mode}", ";", "capture-pane", "-p", "-t", pane)
+	if err != nil {
+		return false
+	}
+	meta, body, ok := strings.Cut(string(out), "\n")
+	f := strings.Fields(meta)
+	if !ok || len(f) != 3 || f[2] != "0" {
+		return false
+	}
+	x, y := atoiOr(f[0], -1), atoiOr(f[1], -1)
+	rows := strings.Split(body, "\n")
+	if y < 0 || y >= len(rows) {
+		return false
+	}
+	line := strings.TrimRight(rows[y], " ")
+	return shellPrompt.MatchString(line) && x == len(line)+1
 }
 
 // finishReopen resumes the session in its new pane and moves a claim that

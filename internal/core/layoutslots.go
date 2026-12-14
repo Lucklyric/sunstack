@@ -56,7 +56,7 @@ func layoutSlots(socket string, out io.Writer) map[string]savedPane {
 	slots := map[string]savedPane{}
 	for _, s := range saved {
 		p := after[s.Position]
-		if s.Agent == "" || s.Launcher == "" || p.id == "" || existed[p.id] || !SamePath(s.Cwd, p.cwd) || !isShell(p.command) {
+		if s.Agent == "" || s.Launcher == "" || p.id == "" || existed[p.id] || !SamePath(s.Cwd, p.cwd) || !isShell(p.command) || !emptyShellPrompt(socket, p.id) {
 			continue
 		}
 		s.pane = p.id

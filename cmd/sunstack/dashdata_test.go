@@ -192,6 +192,19 @@ func TestReopenInPane(t *testing.T) {
 		t.Fatalf("a refused reopen changed something: panes %q, launches %v", got, launches(t, env))
 	}
 
+	s.tmux(t, "send-keys", "-t", shell, "-l", "echo unfinished")
+	text := func() string { return s.tmux(t, "capture-pane", "-p", "-t", shell) }
+	eventually(t, "draft at the shell", func() bool { return strings.Contains(text(), "echo unfinished") })
+	before, noKeys := text(), s.noKeys(t)
+	refused := sh(t, p, s.env, "reopen", sid, "--pane", shell)
+	expect(t, refused, 1, "protect shell draft")
+	requireContains(t, refused.stderr, "pane_busy")
+	noKeys()
+	if before != text() {
+		t.Fatal("the shell draft changed")
+	}
+	s.tmux(t, "send-keys", "-t", shell, "C-u")
+	eventually(t, "empty shell", func() bool { return !strings.Contains(text(), "echo unfinished") })
 	r := sh(t, p, s.env, "reopen", sid, "--pane", shell)
 	expect(t, r, 0, "reopen --pane")
 	requireContains(t, r.out, "reopened claude session "+sid+" in tmux pane "+shell)

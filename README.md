@@ -72,6 +72,8 @@ Use `sunstack reopen <session-id>` to return to a conversation in its previous t
 
 To enable automatic recovery, preview `sunstack tmux install --recover`, then apply with `--yes`. On first attach after the server restarts, Sunstack tries to resume claimed agent sessions once. Unknown launchers, missing transcripts and incomplete scans require attention. Release a claim before intentionally closing its pane. No layout plugin is required.
 
+Reusing an existing pane requires a recognized empty shell prompt. A custom prompt can prevent reuse. Leave that pane alone and use `reopen <session-id> --place here` for a fresh pane.
+
 ## Resume sessions with tmux-resurrect
 
 To resume Claude Code and Codex sessions when you restore a layout, put these two lines in your tmux config. Make sure `sunstack` is on the tmux server's PATH. Leave the CLIs out of `@resurrect-processes` so the plugin won't replay their first prompts.
