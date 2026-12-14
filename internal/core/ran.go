@@ -18,9 +18,10 @@ import (
 
 // Ran is one session's record.
 type Ran struct {
-	Name     string `json:"name,omitempty"`
-	Pane     string `json:"pane,omitempty"`
-	Launcher string `json:"launcher,omitempty"`
+	Name     string     `json:"name,omitempty"`
+	Pane     string     `json:"pane,omitempty"`
+	Launcher string     `json:"launcher,omitempty"`
+	Place    *lastPlace `json:"place,omitempty"`
 }
 
 func ranPath(sid string) string { return filepath.Join(Home(), "ran", sid+".json") }
@@ -31,13 +32,37 @@ func RecordRan(sid string, r Ran) {
 	if !IsSessionID(sid) || r == (Ran{}) {
 		return
 	}
+	unlock, err := LockDir(filepath.Join(Home(), "locks", "ran-"+sid), "session location")
+	if err != nil {
+		return
+	}
+	defer unlock()
+	old := readRan(sid)
+	if r.Name == "" {
+		r.Name = old.Name
+	}
+	if r.Launcher == "" {
+		r.Launcher = old.Launcher
+	}
+	if r.Place == nil {
+		r.Place = old.Place
+		if r.Place != nil {
+			r.Pane = old.Pane
+		}
+	} else if old.Place != nil {
+		before := *old.Place
+		before.Seen = r.Place.Seen
+		if before == *r.Place {
+			r.Place.Seen = old.Place.Seen
+		}
+	}
 	b, _ := json.Marshal(r)
 	path := ranPath(sid)
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, b) {
 		return
 	}
-	if os.MkdirAll(filepath.Dir(path), 0o755) == nil {
-		_ = writeAtomic(path, b)
+	if os.MkdirAll(filepath.Dir(path), 0o700) == nil {
+		_ = writeAtomicMode(path, b, 0o600)
 	}
 }
 
@@ -59,9 +84,26 @@ func pruneRan() {
 	dir := filepath.Join(Home(), "ran")
 	list, _ := os.ReadDir(dir)
 	since := time.Now().Add(-max(closedFor, closedForDefault))
+	var held map[string]bool
 	for _, e := range list {
 		if info, err := e.Info(); err == nil && strings.HasSuffix(e.Name(), ".json") && info.ModTime().Before(since) {
-			_ = os.Remove(filepath.Join(dir, e.Name()))
+			if held == nil {
+				held = map[string]bool{}
+				for _, p := range IndexedProjects() {
+					for _, id := range p.Agents() {
+						cs, err := p.Claims(id)
+						if err != nil {
+							return
+						}
+						for _, c := range cs {
+							held[c.Session] = true
+						}
+					}
+				}
+			}
+			if !held[strings.TrimSuffix(e.Name(), ".json")] {
+				_ = os.Remove(filepath.Join(dir, e.Name()))
+			}
 		}
 	}
 }

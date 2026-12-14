@@ -30,6 +30,7 @@ type ReopenOptions struct {
 type ReopenResult struct {
 	Tool, Cwd, Pane, Command, Prompt string
 	Launch                           *LaunchChoice
+	claim                            *resumeClaim
 }
 
 // sessionOrigin finds a session's tool and folder from its transcript.
@@ -74,7 +75,16 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	recorded := readRan(o.SessionID).Launcher
+	last := readRan(o.SessionID)
+	recorded := last.Launcher
+	unlock, err := LockDirOnce(filepath.Join(Home(), "locks", "reopen-"+o.SessionID))
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if o.Launcher == "" && recorded != "" && last.Place != nil {
+		o.Launcher = recorded
+	}
 	name := o.Launcher
 	if name == "" {
 		name = recorded
@@ -105,11 +115,19 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	// session started on an account or in a mode comes back on it: the ask,
 	// the agent whose claim recorded this session, the project, the host.
 	asks := LaunchAsks{Ask: o.Launcher, Project: ProjectLauncher(cwd)}
+	var original *resumeClaim
 	if terr == nil {
 		for _, id := range team.Agents() {
-			claims, _ := team.Claims(id)
+			claims, err := team.Claims(id)
+			if err != nil {
+				return nil, err
+			}
 			for _, c := range claims {
 				if c.Session == o.SessionID {
+					if original != nil {
+						return nil, fail(ExitClaim, "ambiguous", "several claims for session %s", o.SessionID)
+					}
+					original = &resumeClaim{team, id, c}
 					asks.Agent, _ = frontmatterValue(team.RolePath(id), "launcher")
 					asks.Allowed, asks.Who = AgentLaunchers(team, id), id
 				}
@@ -151,12 +169,22 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 			return nil, fail(ExitFail, "running", "session %s is still open (%s); exit it there first (/exit), then rerun", o.SessionID, where)
 		}
 	}
-	res := &ReopenResult{Tool: tool, Cwd: cwd, Command: cmd, Launch: launch}
+	res := &ReopenResult{Tool: tool, Cwd: cwd, Command: cmd, Launch: launch, claim: original}
 	if o.Pane != "" {
 		if o.Place != "" || o.Window {
 			return nil, fail(ExitUsage, "usage", "use --pane or --place, not both")
 		}
 		return reopenInPane(o, res, tool, cmd)
+	}
+	if o.Place == "" && !o.Window && last.Place != nil && o.Socket != "" {
+		if _, err := exec.LookPath(launch.Launcher.Program()); err != nil {
+			return nil, fail(ExitFail, "no_cli", "%s is not on PATH", launch.Launcher.Program())
+		}
+		if pane, err := previousPane(o.Socket, o.Server, last.Place, cwd); err != nil {
+			return nil, err
+		} else if pane != "" {
+			return finishReopen(o, res, tool, cmd, pane)
+		}
 	}
 	place := o.Place
 	switch {
@@ -269,54 +297,5 @@ func finishReopen(o ReopenOptions, res *ReopenResult, tool, cmd, pane string) (*
 		return nil, fail(ExitFail, "tmux", "could not start %s in the new pane: %v", tool, err)
 	}
 	res.Pane = pane
-	// An agent session keeps its claim: point it at the new pane.
-	for _, p := range IndexedProjects() {
-		for _, id := range p.Agents() {
-			unlock, err := p.lock(id)
-			if err != nil {
-				continue
-			}
-			// Read the claims under the lock, so a concurrent change is kept.
-			claims, _ := p.Claims(id)
-			for _, c := range claims {
-				if c.Session != o.SessionID {
-					continue
-				}
-				c.TmuxPane, c.TmuxSocket, c.TmuxServer, c.CLIPID = pane, o.Socket, o.Server, 0
-				_ = p.writeLive(id, c)
-				exec.Command("tmux", TmuxArgs(o.Socket, "select-pane", "-t", pane, "-T", c.Title(p, id))...).Run()
-				p.LogEvent("reopen", c.Label(id), "pane="+pane)
-			}
-			unlock()
-		}
-	}
-	// The moved claim names its new CLI process once it runs (§34.10).
-	pid, ok := 0, false
-	for i := 0; i < 20 && !ok; i++ {
-		if pid, _, ok = paneToolProc(o.Socket, pane, tool); !ok {
-			time.Sleep(250 * time.Millisecond)
-		}
-	}
-	_, notTeam := FindProject(res.Cwd)
-	res.Prompt = StartPrompt(o.Socket, pane, tool, notTeam == nil, ok)
-	if ok {
-		markLauncher(o.Socket, pane, res.Launch.Name, pid)
-		for _, p := range IndexedProjects() {
-			for _, id := range p.Agents() {
-				unlock, err := p.lock(id)
-				if err != nil {
-					continue
-				}
-				claims, _ := p.Claims(id)
-				for _, c := range claims {
-					if c.Session == o.SessionID && c.TmuxPane == pane && c.CLIPID == 0 {
-						c.CLIPID = pid
-						_ = p.writeLive(id, c)
-					}
-				}
-				unlock()
-			}
-		}
-	}
-	return res, nil
+	return finishVerified(o, res, time.Now().Add(8*time.Second))
 }

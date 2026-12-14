@@ -2176,6 +2176,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			sessionStartContext(stdout, "[sunstack] This fork has no inherited claim. Ignore any copied session state and tokens. Take a new identity with sunstack as only if requested.")
 			return nil
 		}
+		if in.Event == "SessionStart" && in.Source == "resume" {
+			core.ResumeHook(tmuxSocket(), os.Getenv("TMUX_PANE"), in.SessionID)
+		}
 		if in.Event != "SessionStart" {
 			recordRan(in.SessionID)
 		}
@@ -3274,25 +3277,27 @@ func paneTitle(pane, socket string) string {
 // paneLabel is the label sunstack gave this pane's free session, read under
 // a hard one-second bound so a stalled tmux never holds anything up. It runs
 // on every prompt (the hook), so it never scans the host for the pane.
-func paneLabel() string { label, _ := paneMarks(); return label }
+func paneLabel() string { return paneMarks().Name }
 
 // paneMarks are this pane's @sunstack_label and @sunstack_launcher, read
 // once in one tmux call under the same bound.
-var paneMarks = sync.OnceValues(func() (label, launcher string) {
+var paneMarks = sync.OnceValue(func() core.Ran {
 	pane := tmuxPane()
 	if pane == "" {
-		return "", ""
+		return core.Ran{}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "tmux", core.TmuxArgs(tmuxSocket(), "display-message", "-p", "-t", pane, "#{@sunstack_label}\t#{@sunstack_launcher}")...)
+	cmd := exec.CommandContext(ctx, "tmux", core.TmuxArgs(tmuxSocket(), "display-message", "-p", "-t", pane, "#{@sunstack_label}\t#{@sunstack_launcher}\t"+core.PlaceFormat)...)
 	cmd.WaitDelay = 200 * time.Millisecond
 	out, err := cmd.Output()
 	if err != nil {
-		return "", ""
+		return core.Ran{}
 	}
-	label, launcher, _ = strings.Cut(strings.TrimRight(string(out), "\n"), "\t")
-	return strings.TrimSpace(label), strings.TrimSpace(launcher)
+	label, rest, _ := strings.Cut(string(out), "\t")
+	launcher, raw, _ := strings.Cut(rest, "\t")
+	tool, _ := detectTool()
+	return core.Ran{Name: strings.TrimSpace(label), Pane: pane, Launcher: core.LauncherMark(strings.TrimSpace(launcher)), Place: core.ParsePlace(tmuxSocket(), pane, tool, raw)}
 })
 
 // recordRan keeps what this session is while it runs (its name, its pane
@@ -3303,8 +3308,7 @@ func recordRan(sid string) {
 	if sid == "" || pane == "" {
 		return
 	}
-	label, launcher := paneMarks()
-	core.RecordRan(sid, core.Ran{Name: label, Pane: pane, Launcher: core.LauncherMark(launcher)})
+	core.RecordRan(sid, paneMarks())
 }
 
 // callerPlace is this session's pane and tmux socket. A Codex command runs

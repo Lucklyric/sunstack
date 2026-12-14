@@ -390,6 +390,9 @@ func (p *Project) As(o AsOptions) (*AsResult, error) {
 	if err := p.writeLive(id, l); err != nil {
 		return nil, fail(ExitFail, "fs", "%v", err)
 	}
+	if IsSessionID(l.Session) && l.TmuxPane != "" {
+		RecordRan(l.Session, Ran{Pane: l.TmuxPane, Place: panePlace(l.TmuxSocket, l.TmuxPane, l.Tool)})
+	}
 	if res.Mode == "taken_over" {
 		os.RemoveAll(p.sessionTmp(id, replace.Token)) // only once the new claim exists
 	}

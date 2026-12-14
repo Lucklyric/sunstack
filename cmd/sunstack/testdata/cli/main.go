@@ -458,6 +458,19 @@ func (d *driver) submit(prompt string, redraw func()) {
 }
 
 func interactive(tool string, args []string) {
+	// Emulate the identity the CLI reports at SessionStart, including a
+	// mismatched ID for the negative reopen test.
+	if len(args) >= 2 && (args[len(args)-2] == "--resume" || args[len(args)-2] == "resume") {
+		id := args[len(args)-1]
+		if other := os.Getenv("SUNSTACK_TEST_RESUMED_ID"); other != "" {
+			id = other
+		}
+		if socket, _, _ := strings.Cut(os.Getenv("TMUX"), ","); privateSocket(socket) {
+			if err := exec.Command("tmux", "-S", socket, "set-option", "-p", "-t", os.Getenv("TMUX_PANE"), "@sunstack_resume", id+" "+strconv.Itoa(os.Getpid())).Run(); err != nil {
+				panic(err)
+			}
+		}
+	}
 	dir := os.Getenv("SUNSTACK_TEST_EVENTS")
 	if dir == "" {
 		panic("missing test event directory")
