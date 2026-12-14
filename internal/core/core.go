@@ -231,6 +231,10 @@ func writeAtomicMode(path string, data []byte, mode os.FileMode) error {
 
 // replaceAtomic sets the requested mode even when replacing an older file.
 func replaceAtomic(path string, data []byte, mode os.FileMode) error {
+	return publishFile(path, data, mode, false)
+}
+
+func publishFile(path string, data []byte, mode os.FileMode, durable bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -242,6 +246,11 @@ func replaceAtomic(path string, data []byte, mode os.FileMode) error {
 	if err = tmp.Chmod(mode); err == nil {
 		_, err = tmp.Write(data)
 	}
+	// Recovery records must reach disk before the rename, as inbox
+	// messages do. Their directory entry is flushed after publication.
+	if err == nil && durable {
+		err = tmp.Sync()
+	}
 	if err == nil {
 		err = tmp.Close()
 	} else {
@@ -252,6 +261,8 @@ func replaceAtomic(path string, data []byte, mode os.FileMode) error {
 	}
 	if err != nil {
 		os.Remove(name)
+	} else if durable {
+		SyncDir(filepath.Dir(path))
 	}
 	return err
 }

@@ -62,7 +62,7 @@ func RecordRan(sid string, r Ran) {
 		return
 	}
 	if os.MkdirAll(filepath.Dir(path), 0o700) == nil {
-		_ = writeAtomicMode(path, b, 0o600)
+		_ = publishFile(path, b, 0o600, true)
 	}
 }
 

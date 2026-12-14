@@ -217,7 +217,7 @@ func SaveTmux(path, socket string, out io.Writer) error {
 		return err
 	}
 	data = append(data, '\n')
-	if err := replaceAtomic(path+sidecarSuffix, data, 0o600); err != nil {
+	if err := publishFile(path+sidecarSuffix, data, 0o600, true); err != nil {
 		return err
 	}
 	return writeAtomic(path, append(layout, stamp(layout, data)...))

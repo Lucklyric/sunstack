@@ -87,7 +87,7 @@ func SaveWrapNote(folder, sid string, data []byte) (string, error) {
 		return "", err
 	}
 	p := filepath.Join(dir, sid+".md")
-	return p, writeAtomicMode(p, data, 0o600)
+	return p, publishFile(p, data, 0o600, true)
 }
 
 // WrapNoteCommits reads the "commit <repo>: <rev>" header lines of a note.
