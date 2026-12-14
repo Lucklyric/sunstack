@@ -3130,6 +3130,11 @@ func remoteSpawn(a *args) (string, hub.SpawnArgs, bool, error) {
 	if a.has("place") || a.has("window") || a.has("over-cap") || a.has("root") {
 		return "", sa, true, &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "a spawn on another host always goes to the team's home, within its cap"}
 	}
+	for _, flag := range []string{"read-only", "full-auto", "model", "effort", "title"} {
+		if a.has(flag) {
+			return "", sa, true, &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--" + flag + " is not supported for a spawn on another host"}
+		}
+	}
 	return host, sa, true, nil
 }
 

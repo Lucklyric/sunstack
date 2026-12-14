@@ -202,6 +202,26 @@ func TestRemoteSpawn(t *testing.T) {
 		return strings.Contains(laptop.run(t, "org", "keys").out, "hub-host") && strings.Contains(hubHost.run(t, "org", "keys").out, "laptop")
 	})
 
+	for _, target := range [][]string{
+		{"hub-host:shop/builder.alice"},
+		{"--free", "--team", "hub-host:shop"},
+		{"--free", "--beside", "hub-host:00000000-0000-4000-8000-000000000010"},
+	} {
+		for _, opt := range [][]string{{"--read-only"}, {"--full-auto"}, {"--model", "opus"}, {"--effort", "high"}, {"--title", "review"}} {
+			args := append([]string{"spawn", "--yes"}, target...)
+			r := laptop.run(t, append(args, opt...)...)
+			expect(t, r, 2, "unsupported remote spawn option")
+			requireContains(t, r.stderr, "usage", opt[0])
+		}
+	}
+	for _, dir := range []string{"outbox", "outbox/sent"} {
+		files, err := filepath.Glob(filepath.Join(laptop.file(dir), "*.json"))
+		must(t, err)
+		if len(files) != 0 {
+			t.Fatalf("unsupported remote spawn sent requests: %v", files)
+		}
+	}
+
 	r := laptop.run(t, "spawn", "hub-host:shop/builder.alice", "--task", "remote", "--tool", "claude", "--yes")
 	expect(t, r, 1, "spawn without a grant")
 	requireContains(t, r.stderr, "not allowed")
