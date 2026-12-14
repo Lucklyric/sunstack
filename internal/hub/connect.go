@@ -198,8 +198,8 @@ func session(cl *client, logw io.Writer, up *atomic.Bool) error {
 				ended <- errLeft
 				return
 			}
-			if handle(&f, send, logw) {
-				ended <- ErrRevoked
+			if err := handle(&f, send, logw); err != nil {
+				ended <- err
 				return
 			}
 		}
@@ -291,9 +291,9 @@ func session(cl *client, logw io.Writer, up *atomic.Bool) error {
 	}
 }
 
-// handle applies one frame from the hub. It returns true when the hub says
-// this host is gone.
-func handle(f *frame, send func(frame) error, logw io.Writer) bool {
+// A failed receipt write needs a fresh watch to replay that receipt.
+// Only a bye permanently ends the connector.
+func handle(f *frame, send func(frame) error, logw io.Writer) error {
 	switch f.Op {
 	case "roster":
 		if f.Roster != nil {
@@ -305,7 +305,7 @@ func handle(f *frame, send func(frame) error, logw io.Writer) bool {
 		}
 	case "mail":
 		if f.Mail == nil {
-			return false
+			return nil
 		}
 		status, reason, final := Deliver(f.Mail)
 		if final {
@@ -318,14 +318,15 @@ func handle(f *frame, send func(frame) error, logw io.Writer) bool {
 	case "receipt":
 		if f.Receipt != nil {
 			if err := record(f.Receipt); err != nil {
-				fmt.Fprintf(os.Stderr, "sunstack: receipt for %s not recorded: %v\n", f.Receipt.ID, err)
+				fmt.Fprintf(logw, "sunstack: receipt for %s not recorded: %v\n", f.Receipt.ID, err)
 				connIssue("receipt", "receipt not recorded: "+err.Error())
+				return fmt.Errorf("record receipt %s: %w", f.Receipt.ID, err)
 			}
 		}
 	case "bye":
-		return true
+		return ErrRevoked
 	}
-	return false
+	return nil
 }
 
 // withoutAt drops the snapshot's own time, so an unchanged host is not sent

@@ -2,6 +2,8 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -377,14 +379,15 @@ func TestReceiptKeepsOutboxOnWriteFailure(t *testing.T) {
 	must(os.Chmod(sentDir(), 0o500))
 	t.Cleanup(func() { os.Chmod(sentDir(), 0o700) })
 
-	if err := record(&Receipt{ID: m.ID, Status: "delivered", At: stamp(time.Now())}); err == nil {
-		t.Error("record reported success without a sent copy")
+	f := frame{Op: "receipt", Receipt: &Receipt{ID: m.ID, Status: "delivered", At: stamp(time.Now())}}
+	if err := handle(&f, nil, io.Discard); err == nil || errors.Is(err, ErrRevoked) {
+		t.Fatalf("failed receipt must restart the watch without retiring the connector: %v", err)
 	}
 	if _, err := os.Stat(src); err != nil {
 		t.Fatal("the queued mail is gone and no sent copy was written")
 	}
 	must(os.Chmod(sentDir(), 0o700))
-	must(record(&Receipt{ID: m.ID, Status: "delivered", At: stamp(time.Now())}))
+	must(handle(&f, nil, io.Discard)) // replayed by the new watch
 	var s Sent
 	if readJSON(filepath.Join(sentDir(), m.ID+".json"), &s) != nil || s.Status != "delivered" {
 		t.Errorf("sent copy: %+v", s)

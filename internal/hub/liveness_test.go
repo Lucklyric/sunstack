@@ -134,8 +134,8 @@ func TestHandleLogsNonFinalDelivery(t *testing.T) {
 		t.Errorf("a non-final delivery sent %+v", f)
 		return nil
 	}, &log)
-	if gone {
-		t.Fatal("handle said the host is gone")
+	if gone != nil {
+		t.Fatalf("non-final mail interrupted the watch: %v", gone)
 	}
 	if !strings.Contains(log.String(), m.ID) || !strings.Contains(log.String(), "no key for the sending host yet") {
 		t.Fatalf("the connector did not log why the delivery was not final:\n%s", log.String())
