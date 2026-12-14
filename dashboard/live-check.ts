@@ -132,7 +132,14 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 /** Draws until `text` is on the screen, and says how long that took. */
 async function seen(text: string) {
   const from = performance.now()
+  // The headless app has no pane poller. A capture can finish before the
+  // program in the pane prints its first line or answers the last key.
+  let nextRead = from + 300
   for (let tries = 0; tries < 2000; tries++) {
+    if (performance.now() >= nextRead) {
+      tick()
+      nextRead = performance.now() + 300
+    }
     app.settle()
     if (app.find(text)) {
       return performance.now() - from
@@ -183,9 +190,8 @@ function look(value: string) {
 const pane = () => tmux("capture-pane", "-p", "-t", paneId).trimEnd().split("\n")
 
 // Select the session with the keys, then click inside the peek.
-for (let tries = 0; tries < 6 && !app.find("key-printer · t:0.0"); tries++) {
+for (let tries = 0; tries < 6 && probe().selected !== "key-printer"; tries++) {
   app.press("down")
-  await wait(150)
   app.settle()
 }
 await seen("echo ready")
@@ -193,9 +199,10 @@ console.log(`\n--- the Overview of the session: the real pane's text, with its c
 console.log(app.screen().join("\n"))
 console.log(`   "echo ready" (the pane printed it bold magenta, SGR 1;35): ${look("echo ready")}`)
 const where = app.find("echo ready")
-if (where) {
-  app.click(where.x + 20, where.y + 1)
+if (!where) {
+  throw new Error("key-printer did not appear in the peek before the live-mode click")
 }
+app.click(where.x + 20, where.y + 1)
 app.settle()
 const liveOnClick = app.find("LIVE · ") !== null
 console.log(`   after a click inside the peek: ${liveOnClick ? "live mode" : "not live"}, focus on ${app.focused()}`)
@@ -243,17 +250,12 @@ console.log(`   the count column (cyan, 36): ${look("12 got").replace("12", "")}
 console.log(`\n--- the real pane, read directly with tmux`)
 console.log(pane().slice(-8).join("\n"))
 
-// More lines than the pane is tall, then the wheel: the peek shows the pane's history.
+// Wait for each numbered line so the history used to clamp the wheel
+// offset includes the last one. An earlier "got z" can still be visible.
 for (let index = 0; index < 12; index++) {
   app.press("z")
-  await wait(40)
-}
-await seen("got z")
-// The pane is read again on the timer's turn: until the first line has left the picture.
-for (let tries = 0; tries < 100 && app.find("echo ready") !== null; tries++) {
-  tick()
-  await wait(50)
-  app.settle()
+  const expected = `${at + index + 1} got z`
+  if (await seen(expected) < 0) throw new Error(`missing ${expected} before scrolling`)
 }
 const top = app.find("echo ready")
 for (let turns = 0; turns < 14; turns++) {
