@@ -139,7 +139,8 @@ Sessions and messages:
                                                   --brief puts a task in its inbox; refused at max_sessions (sunstack/TEAM, default 6)
                                                   and while the team is halted; the tool defaults to tool: in role.md
   sunstack dismiss <id|id_task>                   ask a session to finish (a shutdown message)
-  sunstack kill <id_task|id> [--yes]              close that one session's tmux pane now (asks first; unsaved work is lost)
+  sunstack kill <id_task|id> [--yes] [--expect SID] close one pane, optionally checking the session ID first
+  sunstack clean --json                          preview only: the list and the code needed to confirm it
   sunstack clean [--yes --plan <code>]            close agent and free sessions at their prompt over 24h with nothing taken
                                                   or staged, panes sunstack opened whose CLI exited, spawned sessions that
                                                   released their agent, and claims whose pane is closed (one confirmation
@@ -1594,7 +1595,10 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "kill":
-		a, err := parse(rest, "root plan", "yes idle")
+		a, err := parse(rest, "root plan expect", "yes idle")
+		if err == nil && a.has("expect") && (a.has("idle") || !core.IsSessionID(a.flags["expect"])) {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--expect takes the session ID of one named session"}
+		}
 		if err == nil {
 			err = a.atMost(1, "kill")
 		}
@@ -1630,6 +1634,12 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 					return nil
 				}
 			}
+			if sid := a.flags["expect"]; sid != "" {
+				current, server, _, err := core.FindFree(sid, scope)
+				if err != nil || current != pane || server != sock {
+					return &core.Error{Code: core.ExitClaim, Reason: "changed", Msg: "the free session changed; nothing closed"}
+				}
+			}
 			msg, err := core.KillFree(pane, sock, label)
 			if err != nil {
 				return err
@@ -1653,7 +1663,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 				return nil
 			}
 		}
-		msg, err := p.Kill(a.pos[0])
+		msg, err := p.KillExpected(a.pos[0], a.flags["expect"])
 		if err != nil {
 			return err
 		}
@@ -1661,7 +1671,10 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "clean":
-		a, err := parse(rest, "root plan", "yes")
+		a, err := parse(rest, "root plan", "yes json")
+		if err == nil && a.has("json") && (a.has("yes") || a.has("plan")) {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "clean --json only previews a cleanup"}
+		}
 		if err == nil {
 			err = a.atMost(0, "clean")
 		}
@@ -2833,6 +2846,9 @@ func killIdle(a *args, stdin io.Reader, stdout io.Writer) error {
 	}
 	idle := list()
 	if len(idle) == 0 {
+		if a.has("json") {
+			return json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "items": []string{}, "plan": ""})
+		}
 		fmt.Fprintln(stdout, nothing)
 		return nil
 	}
@@ -2849,6 +2865,9 @@ func killIdle(a *args, stdin io.Reader, stdout io.Writer) error {
 	}
 	plan := "close " + strconv.Itoa(len(idle)) + " idle session(s), exited pane(s) or stale claim(s): " + strings.Join(names, ", ")
 	code := idlePlanCode(where, idle)
+	if a.has("json") {
+		return json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "items": names, "plan": code})
+	}
 	rerun := "sunstack clean" + rootFlag + " --yes --plan " + code
 	if want := a.flags["plan"]; want != "" && want != code {
 		return &core.Error{Code: core.ExitClaim, Reason: "changed", Msg: "the list changed since it was shown, so nothing was closed; it now would " + plan + "; show the user this list, and on their yes run " + rerun}

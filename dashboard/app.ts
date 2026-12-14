@@ -2396,7 +2396,7 @@ function menuItems(node: Node): MenuItem[] {
       : {
           action: "kill",
           label: `Kill session…${none}`,
-          enabled: here && !!killName(session) && !!session.pane,
+          enabled: here && !!killName(session) && !!session.pane && !!session.session_id,
           danger: true,
           why: noPaneWhy(node, "sunstack kill closes a pane, so end it where it runs"),
         }
@@ -2427,19 +2427,8 @@ function menuItems(node: Node): MenuItem[] {
     enabled: here,
     danger: false,
   }
-  if (node.kind === "free") {
+  if (node.kind === "free" || node.kind === "role") {
     return [start]
-  }
-  if (node.kind === "role") {
-    return [
-      start,
-      {
-        action: "idle",
-        label: "Kill this role's idle sessions…",
-        enabled: here && node.sessions.length > 0,
-        danger: true,
-      },
-    ]
   }
   return node.team ? [start, { action: "clean", label: "Clean up…", enabled: here, danger: true }] : [start]
 }
@@ -2484,7 +2473,7 @@ function runMenu(action: string, frame: Frame) {
     const where = target(node.session)
     frame.copy(where)
     say(`copied ${where}`)
-  } else if (action === "kill" || action === "idle" || action === "clean" || action === "attach" || action === "detach" || action === "stop" || action === "remove") {
+  } else if (action === "kill" || action === "clean" || action === "attach" || action === "detach" || action === "stop" || action === "remove") {
     openAsk(action, node)
   } else if (action === "spawn") {
     openSpawn(node)
@@ -3163,13 +3152,6 @@ function output(lines: Line[], raw: string, fg: Color = plain) {
   }
 }
 
-/** The `--plan` code in the command a `sunstack clean` list ends with, or "". */
-function planOf(printed: string) {
-  // The last one: a refusal names the old code before it prints the new list.
-  const at = printed.lastIndexOf("--plan")
-  const found = at < 0 ? null : /^--plan[ =]+([A-Za-z0-9_.:-]+)/.exec(printed.slice(at))
-  return found ? (found[1] ?? "") : ""
-}
 
 /**
  * Why nothing can run in a folder: it is not on this machine. Empty when it is there. Without
@@ -3216,7 +3198,7 @@ const HELP_LIVE: [string, string][] = [
 const HELP_MOUSE: [string, string][] = [
   ["click", "A row: select it. A folder, role or host also folds or unfolds. In the pane: live mode. A row of \"Active\" or of a sessions table, or a neighbor's tile: show that session. A button in a box's title row, a tab, an area's title, the filter field and its ×, a hint in the footer: what it says."],
   ["double click", "A session: go to its pane. The tmux client switches to it."],
-  ["right click", "A row's actions, as the ⋯ button shows them for a session. A session: go to pane, copy tmux target, pin, hide, kill; a background session also stop and remove. A folder, a role or \"Free Sessions\": a new session. A role: kill its idle sessions. A team's folder: clean up."],
+  ["right click", "A row's actions, as the ⋯ button shows them for a session. A session: go to pane, copy tmux target, pin, hide, kill; a background session also stop and remove. A folder, a role or \"Free Sessions\": a new session. A team's folder: clean up."],
   ["drag", "A folder or a role: reorder it. A divider: resize. A scrollbar's thumb: scroll."],
   ["wheel", "Scrolls what is under the pointer. With shift over the pane: sideways."],
 ]
@@ -3460,44 +3442,6 @@ function orgArgs() {
   return args
 }
 
-/** Reads this host's data again, apart from the refresh. It hands on "" when it could not. */
-function reread(then: (raw: string) => void) {
-  if (file) {
-    readFile(file, "utf8", (error, data) => then(error ? "" : data))
-    return
-  }
-  const run = execFile("sunstack", orgArgs(), { maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
-    then(error ? "" : stdout)
-  })
-  run.stdin?.end()
-}
-
-/** A session's status in freshly read data, by its ID or else its name: "" when it is not there. */
-function statusIn(raw: string, id: string, name: string) {
-  let found = ""
-  const look = (sessions: Session[] | null | undefined) => {
-    for (const session of sessions ?? []) {
-      if (id ? session.session_id === id : killName(session) === name) {
-        found = session.status
-      }
-    }
-  }
-  try {
-    const org = JSON.parse(raw) as Org
-    for (const team of org.teams ?? []) {
-      for (const agent of team.agents ?? []) {
-        look(agent.sessions)
-      }
-      look(team.free)
-    }
-    for (const group of org.free ?? []) {
-      look(group.sessions)
-    }
-  } catch {
-    return "unread"
-  }
-  return found
-}
 
 /** The title of a dialog once its commands have run: what happened, not the question again. */
 function resultTitle(mine: Ask) {
@@ -3519,26 +3463,40 @@ function resultTitle(mine: Ask) {
   if (mine.kind === "remove") {
     return mine.ok > 0 ? `Removed ${mine.subject}` : `Did not remove ${mine.subject}`
   }
-  if (mine.kind === "idle") {
-    const killed = mine.ok === 0 ? "no session" : mine.ok === 1 ? "1 session" : `${mine.ok} sessions`
-    const skipped = mine.skipped.length > 0 ? `, skipped ${mine.skipped.length}` : ""
-    const failed = mine.bad > 0 ? `, ${mine.bad} failed` : ""
-    return `Killed ${killed} of ${mine.subject}${skipped}${failed}`
-  }
   return mine.bad > 0 ? `Could not clean up ${mine.subject}` : `Cleaned up ${mine.subject}`
 }
 
-/** Sets what the confirm button of a clean dialog runs, from the list `sunstack clean` printed. */
-function planClean(mine: Ask, cwd: string, printed: string) {
-  const plan = planOf(printed)
-  // With the code, the CLI closes only what this list showed and refuses if it changed.
-  mine.steps = [{ args: plan ? ["clean", "--yes", "--plan", plan] : ["clean", "--yes"], cwd }]
-  mine.confirm = "Clean up"
-  mine.phase = "ask"
-  askedAt = Date.now()
-  askOn = "cancel"
-  note(mine.lines, "")
-  field(mine.lines, 60, "on confirm", `sunstack ${(mine.steps[0]?.args ?? []).join(" ")}`, waiting)
+/** The CLI supplies both the exact reviewed list and its confirmation code. */
+function planClean(mine: Ask, cwd: string) {
+  mine.steps = []
+  mine.confirm = ""
+  mine.phase = "loading"
+  const dry = execFile("sunstack", ["clean", "--json"], { cwd, maxBuffer: BUFFER }, (error, stdout, stderr) => {
+    if (ask !== mine) return
+    mine.phase = "done"
+    try {
+      if (error) throw error
+      const preview = JSON.parse(stdout) as { schema: number; items: string[]; plan: string }
+      if (preview.schema !== 1 || !Array.isArray(preview.items) || !preview.items.every((v) => typeof v === "string" && v.length > 0)) throw new Error("invalid items")
+      if (preview.items.length === 0) {
+        mine.title = `Nothing to clean up in ${mine.subject}`
+      } else {
+        if (typeof preview.plan !== "string" || !/^[0-9a-f]{8}$/.test(preview.plan)) throw new Error("missing plan")
+        for (const item of preview.items) note(mine.lines, item)
+        mine.steps = [{ args: ["clean", "--yes", "--plan", preview.plan], cwd }]
+        mine.confirm = "Clean up"
+        mine.phase = "ask"
+        askedAt = Date.now()
+        askOn = "cancel"
+        field(mine.lines, 60, "on confirm", `sunstack clean --yes --plan ${preview.plan}`, waiting)
+      }
+    } catch {
+      mine.title = "Cannot verify cleanup list"
+      warn(mine.lines, firstLine(stderr) || "The CLI did not return a usable cleanup plan. Nothing was closed.")
+    }
+    current?.redraw()
+  })
+  dry.stdin?.end()
 }
 
 /**
@@ -4095,10 +4053,10 @@ function openAsk(kind: string, node: Node) {
         // Not at rest: say what a kill costs, in the warning color.
         note(lines, `${session.status}: work in progress will be lost`, waiting)
       }
-      field(lines, width, "on confirm", `sunstack kill ${name} --yes`, waiting)
+      field(lines, width, "on confirm", `sunstack kill ${name} --yes --expect ${session.session_id}`, waiting)
       note(lines, "")
       note(lines, "Its tmux pane closes at once.", quiet)
-      steps.push({ args: ["kill", name, "--yes"], cwd })
+      steps.push({ args: ["kill", name, "--yes", "--expect", session.session_id ?? ""], cwd })
     }
     ask = {
       kind,
@@ -4113,79 +4071,9 @@ function openAsk(kind: string, node: Node) {
       bad: 0,
       skipped: [],
     }
-  } else if (kind === "idle") {
-    const cwd = node.team?.root || node.path
-    const kept: Line[] = []
-    const gone = noFolder(cwd)
-    for (const value of gone ? [] : (children.get(node.value) ?? [])) {
-      const session = nodes.get(value)?.session
-      if (!session) {
-        continue
-      }
-      const name = killName(session)
-      const idle = session.status === "idle" || session.status === "not seen"
-      const said = pill(session.status)
-      const line: Line = {
-        name: said.text,
-        value: name || nodes.get(value)?.label || session.tool,
-        nameStyle: said.style,
-        style: { fg: plain },
-        flat: false,
-      }
-      if (idle && name && !session.viewed) {
-        if (steps.length === 0) {
-          note(lines, "Kills: idle and not seen", bright)
-        }
-        lines.push(line)
-        steps.push({ args: ["kill", name, "--yes"], cwd, id: session.session_id ?? "", name, checked: false })
-      } else {
-        kept.push(line)
-      }
-    }
-    if (gone) {
-      warn(lines, `Nothing can be killed from here: ${gone}.`)
-    } else if (steps.length === 0) {
-      note(lines, "Nothing to kill: no session of this role is idle or not seen.", bright)
-    }
-    if (kept.length > 0) {
-      note(lines, "")
-      note(lines, "Kept: busy, waiting or blocked", bright)
-      for (const line of kept) {
-        lines.push(line)
-      }
-    }
-    if (steps.length > 0) {
-      note(lines, "")
-      field(
-        lines,
-        width,
-        "on confirm",
-        "sunstack kill <name> --yes for each one above, one after another. Before each, the data is read again: a session that is no longer idle or not seen is skipped.",
-        waiting,
-      )
-      field(lines, width, "folder", shortPath(cwd))
-    }
-    const many = steps.length === 1 ? "1 session" : `${steps.length} sessions`
-    ask = {
-      kind,
-      title: gone
-        ? `Cannot kill sessions of ${node.label}`
-        : steps.length > 0
-          ? `Kill the idle sessions of ${node.label}?`
-          : `No idle session of ${node.label} to kill`,
-      lines,
-      steps,
-      confirm: steps.length > 0 ? `Kill ${many}` : "",
-      phase: "ask",
-      offset: 0,
-      subject: node.label,
-      ok: 0,
-      bad: 0,
-      skipped: [],
-    }
   } else if (kind === "clean") {
     const cwd = node.team?.root || node.path
-    note(lines, `$ sunstack clean   (in ${shortPath(cwd)}: it only lists)`, accent)
+    note(lines, `$ sunstack clean --json   (in ${shortPath(cwd)}: it only lists)`, accent)
     const mine: Ask = {
       kind,
       title: `Clean up ${node.label}?`,
@@ -4207,26 +4095,7 @@ function openAsk(kind: string, node: Node) {
       warn(lines, `It cannot run: ${gone}.`)
       return
     }
-    // Without --yes it changes nothing: it prints what would close and exits 2, or says there
-    // is nothing. It gets no input, so it cannot wait for an answer either.
-    const dry = execFile("sunstack", ["clean"], { cwd, maxBuffer: BUFFER }, (error, stdout, stderr) => {
-      if (ask !== mine) {
-        return
-      }
-      const printed = `${stdout}${stderr}`
-      output(mine.lines, printed)
-      if (dry.exitCode === 2) {
-        planClean(mine, cwd, printed)
-      } else {
-        mine.phase = "done"
-        mine.title = error ? `Could not list what to clean up in ${node.label}` : `Nothing to clean up in ${node.label}`
-        if (error) {
-          note(mine.lines, `it failed: ${firstLine(error.message)}`, danger)
-        }
-      }
-      current?.redraw()
-    })
-    dry.stdin?.end()
+    planClean(mine, cwd)
   }
 }
 
@@ -4240,34 +4109,6 @@ function runAsk(mine: Ask, index: number) {
     note(mine.lines, "Done. The data is being read again.", quiet)
     mine.offset = 1_000_000
     load()
-    current?.redraw()
-    return
-  }
-  if (mine.kind === "idle" && !step.checked) {
-    // The list is as old as the dialog. Before each kill the data is read again, and a session
-    // that works now, or that cannot be found, is left alone.
-    const name = step.name ?? ""
-    reread((raw) => {
-      const status = raw ? statusIn(raw, step.id ?? "", name) : "unread"
-      const why =
-        status === "unread"
-          ? "the data could not be read again"
-          : status === ""
-            ? "it is gone"
-            : status !== "idle" && status !== "not seen"
-              ? `it is ${status} now`
-              : ""
-      if (why) {
-        note(mine.lines, `skipped ${name}: ${why}`, waiting)
-        mine.skipped.push(name)
-        mine.offset = 1_000_000
-        runAsk(mine, index + 1)
-      } else {
-        step.checked = true
-        runAsk(mine, index)
-      }
-      current?.redraw()
-    })
     current?.redraw()
     return
   }
@@ -4320,7 +4161,7 @@ function runAsk(mine: Ask, index: number) {
       if (mine.kind === "clean" && run.exitCode === 4) {
         // The list changed since it was shown: nothing was closed. Ask again with the new list.
         note(mine.lines, "The list changed and nothing was closed. This is the new list.", waiting)
-        planClean(mine, step.cwd, printed)
+        planClean(mine, step.cwd)
         mine.offset = 1_000_000
         current?.redraw()
         return
@@ -5036,7 +4877,7 @@ function clicked(zone: string, frame: Frame) {
         x = spot.key === "more" ? spot.from : x
       }
       openMenu(node, x, toolAt + 1)
-    } else if (node && (name === "idle" || name === "clean")) {
+    } else if (node && name === "clean") {
       openAsk(name, node)
     } else if (node && name === "spawn") {
       openSpawn(node)
@@ -7212,10 +7053,6 @@ function toolsFor(node: Node | undefined): Tool[] {
   // A folder or a role: a new session there. The first button to go when the row is narrow.
   const spawn: Tool[] = here && (node.kind === "folder" || node.kind === "role") ? [{ action: "spawn", label: "＋ New session", on: false, danger: false, rank: 2 }] : []
   const more: Tool[] = hasMenu(node) ? [{ action: "more", label: "⋯", on: false, danger: false, rank: 2 }] : []
-  if (node.kind === "role" && here && node.sessions.length > 0) {
-    // The closing actions go first when the row is narrow: they are in ⋯ too.
-    return [...spawn, { action: "idle", label: "Kill idle sessions…", on: false, danger: true, rank: 3 }, details, ...more]
-  }
   if (node.kind === "folder" && node.team && here) {
     return [...spawn, { action: "clean", label: "Clean up…", on: false, danger: true, rank: 3 }, details, ...more]
   }

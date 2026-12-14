@@ -245,29 +245,27 @@ kill)
   echo "closed $2"
   ;;
 clean)
-  case "$PWD" in
-  */lantern)
-    echo "nothing to close"
+  if [ "$2" = "--json" ]; then
+    case "$PWD" in
+      */lantern) echo '{"schema":1,"items":[],"plan":""}'; exit 0 ;;
+    esac
+    if [ -e "$dir/malformed" ]; then
+      echo '{"schema":1,"items":["unverified"]}'
+    elif [ -e "$dir/new-plan" ]; then
+      echo '{"schema":1,"items":["scratch-notes"],"plan":"d4e5f607"}'
+    else
+      echo '{"schema":1,"items":["builder.core_csv-export","scratch-notes"],"plan":"a1b2c304"}'
+    fi
     exit 0
-    ;;
-  esac
-  if [ "$2" != "--yes" ]; then
-    echo "2 would close:"
-    echo "  builder.core_csv-export  idle 3d, at its prompt"
-    echo "  scratch-notes  free session, claude exited"
-    echo "to close them: sunstack clean --root ~\${PWD#$dir} --yes --plan a1b2c3"
-    exit 2
   fi
+  if [ "$2" != "--yes" ] || [ "$3" != "--plan" ] || [ -z "$4" ]; then exit 2; fi
   if [ -e "$dir/changed" ]; then
-    rm "$dir/changed"
-    echo "changed: the list is not the one --plan a1b2c3 names"
-    echo "1 would close:"
-    echo "  scratch-notes  free session, claude exited"
-    echo "to close it: sunstack clean --root ~\${PWD#$dir} --yes --plan d4e5f6"
+    mv "$dir/changed" "$dir/new-plan"
+    echo "changed: the list changed"
     exit 4
   fi
   echo "closed scratch-notes"
-  if [ "$4" = "a1b2c3" ]; then echo "closed builder.core_csv-export"; fi
+  if [ "$4" = "a1b2c304" ]; then echo "closed builder.core_csv-export"; fi
   ;;
 *)
   exit 1
@@ -3124,16 +3122,10 @@ if (lookRun) {
   app.click(spot(" Details ").x + 3, P().toolRow)
   await read()
   console.log(`   a second click: the pane is back: ${P().peek.columns > 0}`)
-  // Since round 16 a role's row has "＋ New session" too, and at 120 columns the closing button
-  // goes first (it is in ⋯): this step runs at 190.
   app.resize(190, 48)
   choose("builder.core")
   const closedWas = closing().length
-  app.click(spot(" Kill idle sessions… ").x + 3, P().toolRow)
-  app.settle()
-  console.log(`   a role's button "Kill idle sessions…" (${cellLook(spot(" Kill idle sessions… ").x + 1, P().card.y)} behind the dialog) opens its dialog: "${dialogTitle()}"; calls that close: ${closing().length - closedWas}`)
-  app.press("escape")
-  await dialogClosed()
+  must(!app.find(" Kill idle sessions… "), "only Go plans bulk cleanup")
   app.resize(120, 36)
   choose("Orchard")
   app.click(spot(" Clean up… ").x + 3, P().card.y)
@@ -4774,70 +4766,18 @@ closed = closing().length
 app.press("enter")
 await dialogClosed()
 
-app.resize(100, 14)
 menuOn("builder.core", 0)
-app.press("enter")
-app.settle()
-show("    the role's dialog on a 14 row screen: its text scrolls (a mark at the right edge)", 1, 13)
-app.wheel(40, 5, "down")
-app.settle()
-show("    after the wheel down over it", 1, 13)
+must(!app.find("Kill this role's idle sessions…"), "no role kill for idle or unseen claims")
 app.press("escape")
-app.resize(100, 30)
 app.settle()
-
-menuOn("builder.core", 0)
-show("20. the menu on a role (a right click)", 3, 12)
+writeFileSync(join(scratch, "malformed"), "")
+menuOn("Orchard", 0)
 app.press("enter")
-app.settle()
-show("    its dialog: what it kills (idle, not seen) and what is kept", 5, 26)
+await until(() => app.find("  Done  ") !== null, "unverified cleanup list")
+must(!app.find("  Clean up  ") && closing().length === closed, "missing plan disables cleanup")
+rmSync(join(scratch, "malformed"))
 app.press("enter")
 await dialogClosed()
-console.log(`   Enter (on Cancel): the dialog is ${app.find("  Cancel  ") ? "open" : "closed"}, calls that close: ${closing().length - closed}`)
-menuOn("builder.core", 0)
-app.press("enter")
-app.press("tab")
-app.press("enter")
-await until(() => app.find("  Done  ") !== null, "the result")
-show("    after Tab and Enter: each command and its output, one after another", 4, 26)
-console.log(`   the dialog's title is now: "${dialogTitle()}"`)
-printed("   the exact calls the stand-in sunstack got", closing().slice(closed))
-closed = closing().length
-app.press("enter")
-await dialogClosed()
-
-// A session of the role turns busy after the dialog opened: it must be left alone.
-menuOn("builder.core", 0)
-app.press("enter")
-app.settle()
-{
-  const turned = JSON.parse(sample)
-  for (const agent of turned.teams[0].agents) {
-    for (const session of agent.sessions ?? []) {
-      if (String(session.label).startsWith("builder.core_csv-export")) {
-        session.status = "busy"
-      }
-    }
-  }
-  writeFileSync(join(scratch, "org.json"), JSON.stringify(turned))
-  const reads20 = lines(sunLog).filter((line) => line.includes("org --json")).length
-  app.press("tab")
-  app.press("enter")
-  await until(() => app.find("  Done  ") !== null, "the result")
-  show("    csv-export turned busy after the dialog opened, then the confirm: the data is read again before each kill, and it is skipped", 4, 26)
-  console.log(`   the dialog's title is now: "${dialogTitle()}"`)
-  printed("   the exact calls the stand-in sunstack got that kill", closing().slice(closed))
-  console.log(`   the data was read ${lines(sunLog).filter((line) => line.includes("org --json")).length - reads20} times for it: once before each of the two kills, once after`)
-  closed = closing().length
-  writeFileSync(join(scratch, "org.json"), sample)
-  app.press("enter")
-  await dialogClosed()
-  apply(sample)
-  redraw()
-  advance(2200)
-  redraw()
-  app.settle()
-}
 
 let sun = count(sunLog)
 menuOn("Orchard", 0)
@@ -4876,6 +4816,7 @@ app.press("right")
 app.press("enter")
 await until(() => app.find("  Done  ") !== null, "the result")
 printed("   after the second confirm the stand-in sunstack got", lines(sunLog, sun).filter((line) => !line.includes("org --json")))
+must(closing().some((line) => line.includes("clean --yes --plan d4e5f607")), "a changed list requires a new plan")
 app.press("enter")
 await dialogClosed()
 sun = count(sunLog)
@@ -4888,9 +4829,7 @@ printed("   the stand-in sunstack got", lines(sunLog, sun))
 app.press("enter")
 await dialogClosed()
 menuOn("builder.data", 0)
-const off = app.find("Kill this role's idle sessions…")
-console.log(`\n--- 22. a role on another host: its action is drawn in ${off ? app.cell(off.x, off.y).fg : "?"} and Enter on it does nothing (${(app.press("enter"), app.settle(), app.find("  Cancel  ") === null)}):`)
-console.log(`   ${app.screen().find((line) => line.includes("│ ›")) ?? ""}`)
+must(!app.find("Kill this role's idle sessions…"), "no remote role kill")
 app.press("escape")
 menuOn("release-plan", 0)
 await read()

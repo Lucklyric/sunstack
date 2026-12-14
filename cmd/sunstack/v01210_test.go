@@ -89,10 +89,23 @@ func TestKillIdleFreeAndExited(t *testing.T) {
 	}
 
 	expect(t, sh(t, p, s.env, "clean", "reviewer"), 2, "clean takes no session name")
+	r = sh(t, p, s.env, "clean", "--json")
+	expect(t, r, 0, "structured preview")
+	var preview struct {
+		Schema int
+		Plan   string
+		Items  []string
+	}
+	must(t, json.Unmarshal([]byte(r.out), &preview))
+	if preview.Schema != 1 || len(preview.Plan) != 8 || len(preview.Items) != 3 || strings.Contains(r.out, "recent") {
+		t.Fatalf("incorrect cleanup preview: %s", r.out)
+	}
+	expect(t, sh(t, p, s.env, "clean", "--yes", "--json"), 2, "preview must not close anything")
+	expect(t, sh(t, p, s.env, "kill", "recent", "--yes", "--expect", sids[scratch]), 4, "another session now has this name")
 	r = sh(t, p, s.env, "clean")
 	expect(t, r, 2, "clean needs a confirmation")
-	requireContains(t, r.stderr, "scratch", "reviewer_gone", "left", "--yes")
-	r = sh(t, p, s.env, "clean", "--yes")
+	requireContains(t, r.stderr, "scratch", "reviewer_gone", "left", "--yes", preview.Plan)
+	r = sh(t, p, s.env, "clean", "--yes", "--plan", preview.Plan)
 	expect(t, r, 0, "clean --yes")
 	requireContains(t, r.out, "closed scratch", "closed reviewer_gone", "closed left")
 	panes := strings.Fields(s.tmux(t, "list-panes", "-a", "-F", "#{pane_id}"))

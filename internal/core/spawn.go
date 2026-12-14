@@ -411,9 +411,16 @@ func (p *Project) KillPlan(t string) (string, error) {
 // session is lost. It refuses a pane that no longer runs the recorded CLI,
 // unless sunstack spawned it and the pane still carries its mark.
 func (p *Project) Kill(t string) (msg string, err error) {
+	return p.KillExpected(t, "")
+}
+
+func (p *Project) KillExpected(t, sid string) (msg string, err error) {
 	id, c, err := p.target(t)
 	if err != nil {
 		return "", err
+	}
+	if sid != "" && c.Session != sid {
+		return "", fail(ExitClaim, "changed", "the session changed; nothing closed")
 	}
 	name := c.Label(id)
 	if c.TmuxPane == "" || c.TmuxSocket == "" {
@@ -448,7 +455,7 @@ func (p *Project) Kill(t string) (msg string, err error) {
 	defer unlock()
 	// A resume may have moved the claim while kill waited (§34.4).
 	claims, _ := p.Claims(id)
-	if now := findToken(claims, c.Token); now == nil || now.TmuxPane != c.TmuxPane || now.TmuxSocket != c.TmuxSocket || now.TmuxServer != c.TmuxServer {
+	if now := findToken(claims, c.Token); now == nil || now.TmuxPane != c.TmuxPane || now.TmuxSocket != c.TmuxSocket || now.TmuxServer != c.TmuxServer || now.Session != c.Session {
 		return "", fail(ExitFail, "changed", "%s changed while kill waited (resumed, moved or released); run kill again to close it where it is now", name)
 	}
 	// A CLI running there must be the claimed session; a pane whose CLI has

@@ -159,7 +159,7 @@ func (p *Project) idleAgents(sessions []*HostSession, now time.Time) []IdleSessi
 				continue
 			}
 			if d, ok := idleFor(now, c.Claimed, c.LastContact, c.DoingAt, s.Activity.LastActive); ok {
-				out = append(out, IdleSession{Kind: IdleAgent, Label: name, Name: name, Pane: c.TmuxPane, For: d})
+				out = append(out, IdleSession{Kind: IdleAgent, Label: name, Name: name, Pane: c.TmuxPane, For: d, session: c.Session})
 			}
 		}
 	}
@@ -201,7 +201,7 @@ func idleFreeIn(scope string, claimed map[string]bool, sessions []*HostSession, 
 				continue
 			}
 			if d, ok := idleFor(now, s.Activity.LastActive); ok {
-				out = append(out, IdleSession{Kind: IdleFree, Label: fp.label, Name: fp.label + " (free)", Pane: fp.pane, For: d, free: true})
+				out = append(out, IdleSession{Kind: IdleFree, Label: fp.label, Name: fp.label + " (free)", Pane: fp.pane, For: d, free: true, session: s.SessionID})
 			}
 		}
 	}
@@ -420,7 +420,7 @@ func (p *Project) CloseIdle(s IdleSession) (string, error) {
 	case s.free:
 		return closeFree(s)
 	case s.Label != "":
-		return p.Kill(s.Label)
+		return p.KillExpected(s.Label, s.session)
 	}
 	// An agent pane with no claim, exited or released: re-check, then close it.
 	mark, _ := exec.Command("tmux", TmuxArgs(sock, "show-options", "-p", "-v", "-t", s.Pane, "@sunstack")...).Output()
