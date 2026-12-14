@@ -87,7 +87,7 @@ Each session resumes by ID with `claude --resume` or `codex resume`. Sunstack us
 
 ## How agents reach each other
 
-A message is always a file in the recipient's inbox (`sunstack/_local/inbox/<id>/`), so it works everywhere and is never lost. Getting the recipient to look at it depends on where it runs:
+Sunstack stores agent messages in `sunstack/_local/inbox/<id>/` and messages for free sessions in the host inbox. Cross-host mail stays queued until the hub takes it. A delivery receipt confirms arrival in an inbox. Getting the recipient to look at it depends on where it runs:
 
 - **A live Claude Code or Codex session in tmux:** `send` types a one-line nudge (`/sunstack:check …` or `$sunstack:check …`) into its pane. It only types into a pane whose foreground program is that CLI, never into a shell.
 - **A Claude Code or Codex session outside tmux:** the message is delivered, and the plugin's prompt hook tells it at its next prompt. `sunstack org` marks such sessions; `sunstack reopen <session-id>` moves a closed one into a tmux pane so it can be woken, a new one or, with `--pane`, one back at its shell.
@@ -119,7 +119,7 @@ Hosts of one org connect through one always-on host, the hub, over Tailscale. Th
 - **Asks.** Questions only you can answer go on the agent's board with a default and a date. Work goes on around them, `sunstack next` lists them all in one place, `sunstack answer` replies, and an unanswered ask takes its default.
 - **Rules after compaction.** The `SessionStart` hook gives a compacted session its pillars and unaligned directives back, not just its identity.
 - **Resumes.** `as` starts with what changed since the agent last saved (commits, other agents' needs, new messages), so a resumed session continues instead of redoing work.
-- **A ledger of tasks.** A task stays open until a `done` reply. `sunstack tasks` lists them (`--json` too), `next` flags one open for 3 days, and a task that failed twice becomes a question for you instead of a third try.
+- **A ledger of tasks.** A task from a team member stays open until the recipient replies `done`. For tasks from outside the team, acknowledgment also closes the recipient’s local entry. Check the linked reply for evidence of completion. `sunstack tasks` lists them (`--json` too), `next` flags one open for 3 days, and a task that failed twice becomes a question for you instead of a third try.
 - **A halt.** `sunstack halt "<reason>"` pauses the team: work in progress saves and stops, nothing new starts, until `sunstack halt --off`.
 - **Acceptance checks.** The `verify` skill hands your manual check of a delivery to an agent: it quotes what you asked for, in the conversation and in the boards, pillars and earlier corrections, and a verifier answers met, partly, not met, changed, pending or unverifiable for each, with evidence from driving the real app through the project's run map in `sunstack/verify/<app>/`, which it creates the first time. Adapted from pstack's verification skills.
 - **Formal checks.** The `formal-verify` skill checks one promise against every case in a stated scope, not a sample: every order of steps or every input up to a bound in code, every state and event in a design, every requirement, claim and term in a document. The check counts only after it has failed on a deliberate break, and the report names the bound and what it leaves out. Requirements shaped like properties ("always", "never", "every") go through it during acceptance checks. Adapted from pstack's formal verification skills.
