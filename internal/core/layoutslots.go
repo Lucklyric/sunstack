@@ -54,13 +54,31 @@ func layoutSlots(socket string, out io.Writer) map[string]savedPane {
 		return nil
 	}
 	slots := map[string]savedPane{}
+	// The fork can return before the new shells draw their prompts.
+	// Share one short wait across the layout and never follow a replacement.
+	deadline := time.Now().Add(2 * time.Second)
 	for _, s := range saved {
 		p := after[s.Position]
-		if s.Agent == "" || s.Launcher == "" || p.id == "" || existed[p.id] || !SamePath(s.Cwd, p.cwd) || !isShell(p.command) || !emptyShellPrompt(socket, p.id) {
+		if s.Agent == "" || s.Launcher == "" || p.id == "" || existed[p.id] || !SamePath(s.Cwd, p.cwd) {
 			continue
 		}
-		s.pane = p.id
-		slots[s.SessionID] = s
+		first := p.id
+		for p.id == first && SamePath(s.Cwd, p.cwd) {
+			if isShell(p.command) && emptyShellPrompt(socket, p.id) {
+				s.pane = p.id
+				slots[s.SessionID] = s
+				break
+			}
+			if time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+			current, err := layoutPanes(socket)
+			if err != nil {
+				return nil
+			}
+			p = current[s.Position]
+		}
 	}
 	return slots
 }

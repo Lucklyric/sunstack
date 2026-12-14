@@ -16,7 +16,7 @@ func TestLayoutSlotsOnlyNewPanes(t *testing.T) {
 	script := filepath.Join(dir, "restore.sh")
 	must172(t, os.WriteFile(script, []byte(`set -eu
 test "$SUNSTACK_LAYOUT_ONLY" = 1
-tmux -S "$TEST_SOCKET" new-session -d -s recovered -c "$TEST_CWD" /bin/sh
+tmux -S "$TEST_SOCKET" new-session -d -s recovered -c "$TEST_CWD" -e 'PS1=$ ' 'sleep 0.2; exec /bin/sh -i'
 `), 0700))
 	t.Setenv("TEST_SOCKET", socket)
 	t.Setenv("TEST_CWD", dir)
@@ -37,6 +37,8 @@ tmux -S "$TEST_SOCKET" new-session -d -s recovered -c "$TEST_CWD" /bin/sh
 	}
 	must172(t, os.WriteFile(last+sidecarSuffix, b, 0600))
 	if slots := layoutSlots(socket, io.Discard); len(slots) != 1 || slots["new"].pane == "" {
-		t.Fatalf("bad restore targets: %+v", slots)
+		panes, err := layoutPanes(socket)
+		state, _ := quickTmux(socket, "display-message", "-p", "-t", "recovered:0.0", "#{pane_current_command} #{cursor_x} #{cursor_y} #{pane_in_mode}")
+		t.Fatalf("bad restore targets: %+v; panes %+v (%v), state %q, ready after read %t", slots, panes, err, state, emptyShellPrompt(socket, panes["recovered:0.0"].id))
 	}
 }
