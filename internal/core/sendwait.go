@@ -73,6 +73,19 @@ func (p *Project) SendWait(id, session, msgID, msgType string, timeout time.Dura
 			// That turn may have checked the inbox itself and handled the
 			// message: then its reply is the answer, and no check is typed.
 			if m := p.findMessage(msgID); m != nil && m.State != "pending" {
+				if m.State == "acked" {
+					for _, reply := range p.allMessages() {
+						if reply.ReplyTo == msgID && reply.From == id && reply.To == m.From &&
+							(reply.Type == "done" || m.Type == "question" && reply.Type == "fyi") {
+							res.Status, res.Reply = "done", reply.Body
+							res.Note = "reply linked to message " + msgID
+							return res, nil
+						}
+					}
+				}
+				if m.State != "taken" || m.takenBy != c.Token {
+					return nil, fail(ExitWait, "unconfirmed", "message %s is %s but the reply cannot be attributed to this turn; check the inbox, do not resend", msgID, m.State)
+				}
 				res.Status, res.Reply = tr.how, strings.Join(tr.reply, "\n\n")
 				res.Note = "the turn that was running took the message; its reply follows"
 				return res, nil

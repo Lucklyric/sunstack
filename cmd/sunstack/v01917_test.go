@@ -93,8 +93,8 @@ var msgIDRe = regexp.MustCompile(`\d{8}T\d{6}Z-[A-Za-z0-9._-]+`)
 // turn. If that turn took the message, its reply is printed; if not, the
 // check command is typed after it and that turn's reply printed.
 func TestSendWaitBusyRecipient(t *testing.T) {
-	for _, took := range []bool{false, true} {
-		t.Run(map[bool]string{false: "not taken", true: "taken"}[took], func(t *testing.T) {
+	for _, state := range []string{"pending", "taken", "another session", "acked"} {
+		t.Run(state, func(t *testing.T) {
 			p := fixture(t)
 			s := privateTmux(t, p, isolatedEnv(t))
 			s.tmux(t, "send-keys", "-t", s.pane, "-l", "SUNSTACK_TEST_MODE=idle SUNSTACK_TEST_TURN_MS=4000 SUNSTACK_TEST_DRIVE=1 codex")
@@ -120,19 +120,34 @@ func TestSendWaitBusyRecipient(t *testing.T) {
 			go func() {
 				done <- sh(t, p, env, "send", "reviewer", "is the review done?", "--type", "question", "--wait", "--timeout", "60")
 			}()
-			if took {
-				// The running turn handles the message itself.
+			if state != "pending" {
+				if state == "another session" {
+					second := sh(t, p, env, "as", "reviewer", "--join", "--task", "second", "--tool", "claude")
+					expect(t, second, 0, "join")
+					tok = field(tokenRe, second.out)
+				}
 				var id string
 				eventually(t, "the message is in the inbox", func() bool {
 					id = msgIDRe.FindString(sh(t, p, s.env, "check", "reviewer", "--token", tok).out)
 					return id != ""
 				})
 				expect(t, sh(t, p, s.env, "take", "reviewer", id, "--token", tok), 0, "take")
+				if state == "acked" {
+					expect(t, sh(t, p, s.env, "ack", "reviewer", id, "--token", tok), 0, "ack")
+				}
 			}
 			r = <-done
+			if state == "another session" || state == "acked" {
+				expect(t, r, 5, "unattributed reply")
+				requireContains(t, r.stderr, "unconfirmed")
+				if strings.Contains(r.out, "reply: working") || len(submitted(t, s.env)) != 1 {
+					t.Fatalf("unrelated reply or duplicate check: %s", r.out)
+				}
+				return
+			}
 			expect(t, r, 0, "send --wait")
 			got := submitted(t, s.env)
-			if took {
+			if state == "taken" {
 				requireContains(t, r.stderr, "the turn that was running took the message")
 				requireContains(t, r.out, "reply: working")
 				if len(got) != 1 {
