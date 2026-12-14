@@ -3740,7 +3740,7 @@ function formRows(form: Form, width: number): Seg[][] {
     row.push({ at: LABEL + 4, text: truncate(`${def.name.padEnd(names)}  ${def.command}${tag}`, room - 4), style: look })
     rows.push(row)
   }
-  rows.push([label("opens", ""), { at: LABEL, text: truncate(currentPane ? `in a new pane beside pane ${currentPane}` : "where Sunstack puts it: the dashboard's tmux pane is not known", room), style: { fg: plain } }])
+  rows.push([label("opens", ""), { at: LABEL, text: truncate(currentPane ? `near ${currentPane} or in a matching project window before a new one` : "where Sunstack puts it: the dashboard's tmux pane is not known", room), style: { fg: plain } }])
   const step = spawnStep(form)
   const parts = wrap(`sunstack ${step.args.map(quoted).join(" ")}`, room)
   for (let index = 0; index < parts.length; index++) {
@@ -3889,7 +3889,7 @@ function startSpawn(mine: Ask, form: Form) {
     }
   }
   mine.phase = "running"
-  // `--place here` goes beside the pane in TMUX_PANE: the one the dialog names.
+  // Anchor placement at the pane the dialog names.
   const env = currentPane ? { ...process.env, TMUX_PANE: currentPane } : process.env
   const run = execFile("sunstack", step.args, { cwd: step.cwd, env, maxBuffer: BUFFER }, (error, stdout, stderr) => {
     if (error) {

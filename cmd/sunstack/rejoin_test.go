@@ -75,13 +75,20 @@ func TestSpawnBesideCaller(t *testing.T) {
 		t.Errorf("no home on the default server: %s\n%s", out, r.out)
 	}
 
-	// Too small to split: a new window after the caller's.
+	// A full caller still has a sibling with room.
 	for i := 0; i < 40; i++ {
 		if exec.Command("tmux", "-S", s.socket, "split-window", "-d", "-v", "-t", s.pane).Run() != nil {
 			break
 		}
 	}
 	r = sh(t, p, s.env, "spawn", "reviewer", "--task", "two", "--tool", "claude")
+	expect(t, r, 0, "split the larger sibling")
+	requireContains(t, r.out, "another pane in this window")
+	if got := s.tmux(t, "display-message", "-p", "-t", field(paneRe, r.out), "#{window_id}"); got != win {
+		t.Fatal("left the caller's window")
+	}
+	s.tmux(t, "resize-window", "-t", s.pane, "-x", "160", "-y", "40")
+	r = sh(t, p, s.env, "spawn", "reviewer", "--task", "three", "--tool", "claude")
 	expect(t, r, 0, "spawn into a full window")
 	requireContains(t, r.out, "a new tmux window")
 	if got := s.tmux(t, "display-message", "-p", "-t", field(paneRe, r.out), "#{session_name}"); got != s.tmux(t, "display-message", "-p", "-t", s.pane, "#{session_name}") {

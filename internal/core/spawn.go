@@ -46,7 +46,7 @@ type SpawnOptions struct {
 // seen running in the pane a few seconds after launch.
 type SpawnResult struct {
 	ID, Name, Pane, Token, Tool string
-	Place                       string // team, here or window
+	Place                       string // team, here, sibling, existing or window
 	Home                        string // the team's home and window, for place team: ss-alpha-a1b2:pm.lead
 	Running, Window             bool
 	Prompt                      string // a trust screen answered, or waiting (§37)
@@ -158,15 +158,11 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 		pane, homeAt = h.pane, h.at
 		o.Socket, o.Server = h.socket, h.server
 	default:
-		// Beside the caller, or a new window when that pane is too small.
-		var win bool
 		var err error
-		if pane, win, err = openNear(o.Socket, o.Caller, place, p.Root, p.Slug()); err != nil {
+		if pane, place, err = openNear(o.Socket, o.Caller, place, p.Root, p.Slug()); err != nil {
 			return nil, err
 		}
-		if win {
-			place = "window"
-		} else if n := windowNote(o.Socket, pane, p.Slug()); n != "" {
+		if n := windowNote(o.Socket, pane, p.Slug()); place != "window" && n != "" {
 			launch.Notes = append(launch.Notes, n)
 		}
 	}

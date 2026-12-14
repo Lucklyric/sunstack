@@ -2604,7 +2604,7 @@ if (lookRun) {
   app.settle()
   show("   N on pm.lead", 13, 34)
   // Round 17: a role starts with its own tool, and the command has no --tool.
-  must(P().spawn === "sunstack spawn pm.lead --place here" && P().field === "name" && app.find("This starts a paid session.") !== null && app.find("in a new pane beside pane %9002") !== null, `the dialog's command: "${P().spawn}", the keys on the task label`)
+  must(P().spawn === "sunstack spawn pm.lead --place here" && P().field === "name" && app.find("This starts a paid session.") !== null && app.find("near %9002 or in a matching project window") !== null, `the dialog's command: "${P().spawn}", the keys on the task label`)
   app.type("ship-notes")
   app.settle()
   must(P().spawn === "sunstack spawn pm.lead --task ship-notes --place here" && app.find("sunstack spawn pm.lead --task ship-notes") !== null, `with "ship-notes" typed: "${P().spawn}", on the screen as well`)

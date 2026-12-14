@@ -81,8 +81,11 @@ func TestKillIdleFreeAndExited(t *testing.T) {
 	r := sh(t, p, s.env, "next", "--all")
 	requireContains(t, r.out, "1 free session(s) idle over 24h: scratch (free) (2d)", "2 pane(s) whose CLI exited",
 		"reviewer_gone (claude exited)", "left (free, claude exited)", "sunstack clean")
-	if strings.Contains(r.out, "recent") {
-		t.Errorf("recent is not idle:\n%s", r.out)
+	// A window naming suggestion may also list the sessions sharing it.
+	for _, line := range strings.Split(r.out, "\n") {
+		if strings.Contains(line, "idle over 24h") && strings.Contains(line, "recent") {
+			t.Errorf("recent is not idle:\n%s", r.out)
+		}
 	}
 
 	expect(t, sh(t, p, s.env, "clean", "reviewer"), 2, "clean takes no session name")

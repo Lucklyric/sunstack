@@ -87,8 +87,9 @@ hire another agent of the same role just to use another launcher or model.
    agent's `tool:` in its `role.md`, else the one this session runs), the launcher and model
    when the user named one (above), a task label (up to 20 characters), and a one-line first
    instruction (no single quotes), for example "handle message <id>" or "work on KR2".
-2. Choose where: by default a pane beside this one, or a new window in this tmux session when
-   this pane is too small to split. Offer another place only with a reason, and say it in the
+2. Prefer the caller, then the largest fitting sibling, then a matching project window in this
+   tmux session before creating a window. A different project prefers its own matching window.
+   Offer another place only with a reason, and say it in the
    plan:
    - `--place window`, a new window in this tmux session, when the user asked for one;
    - `--place team`, the team's home (a tmux session `ss-<team>-<id>` with one window per

@@ -29,7 +29,7 @@ func TestSpawnPlaceConfirm(t *testing.T) {
 	if r := sh(t, p, env, "spawn", "builder.bob", "--place", "team"); strings.Contains(r.stderr, "the user asked for") {
 		t.Errorf("the user's own spawn was refused: %s", r.stderr)
 	}
-	requireContains(t, strings.Join(strings.Fields(sh(t, p, env, "help", "all").out), " "), "beside this pane (the default)")
+	requireContains(t, strings.Join(strings.Fields(sh(t, p, env, "help", "all").out), " "), "try this pane, its window, then a matching project window")
 	b, err := os.ReadFile("../../plugins/sunstack/skills/spawn/SKILL.md")
 	must(t, err)
 	requireContains(t, strings.Join(strings.Fields(string(b)), " "), "add `--yes`, which says the user asked for that place")

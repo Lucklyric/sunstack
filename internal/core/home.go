@@ -85,53 +85,183 @@ func (p *Project) home(id string) (*homePane, error) {
 // The smallest pane a session is split into beside its caller.
 const minPaneCols, minPaneRows = 80, 20
 
-// openNear opens a pane in folder cwd near the caller's pane: beside it
-// (side by side when both halves keep minPaneCols, else stacked when both
-// keep minPaneRows), or a new window after the caller's when place is
-// window, there is no caller pane, or the pane is too small to split. It
-// reports whether it opened a window; name, if set, names that window: the
-// project, not one task, since a window holds several sessions.
-func openNear(socket, caller, place, cwd, name string) (string, bool, error) {
-	tm := func(args ...string) string {
-		out, err := exec.Command("tmux", TmuxArgs(socket, args...)...).Output()
-		if err != nil {
-			return ""
-		}
-		return strings.TrimSpace(string(out))
+// A project's local checkout identifies it even when two windows share a name.
+func placementRoot(dir string) string {
+	if dir == "" || folderGone(dir) {
+		return ""
 	}
+	if p, err := FindProject(dir); err == nil {
+		return p.Root
+	}
+	dir = realPath(dir)
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			return d
+		}
+		if d == filepath.Dir(d) {
+			return dir
+		}
+	}
+}
+
+type splitCandidate struct {
+	id, window, name, root string
+	index, number, w, h    int
+	zoomed                 bool
+}
+
+func (p splitCandidate) direction() string {
+	switch {
+	case p.zoomed:
+	case p.w >= 2*minPaneCols+1 && p.h >= minPaneRows:
+		return "-h"
+	case p.w >= minPaneCols && p.h >= 2*minPaneRows+1:
+		return "-v"
+	}
+	return ""
+}
+
+func chooseSplit(panes []splitCandidate, caller, window, root, slug string) *splitCandidate {
+	match := map[string]bool{}
+	different := root != ""
+	for _, p := range panes {
+		if root != "" && root == p.root {
+			match[p.window] = true
+		}
+		if p.window == window && (p.root == "" || p.root == root) {
+			different = false
+		}
+	}
+	// Prefer the caller, then a sibling. Only a clearly different project
+	// promotes a matching window ahead of both.
+	rank := func(p splitCandidate) int {
+		if p.id == caller {
+			return 2
+		}
+		if p.window == window {
+			return 3
+		}
+		if !match[p.window] {
+			return 6
+		}
+		n := 4
+		if different {
+			n = 0
+		}
+		if p.root != root {
+			n++
+		}
+		return n
+	}
+	better := func(p, q splitCandidate) bool {
+		if rank(p) != rank(q) {
+			return rank(p) < rank(q)
+		}
+		if p.w*p.h != q.w*q.h {
+			return p.w*p.h > q.w*q.h
+		}
+		if (p.name == slug) != (q.name == slug) {
+			return p.name == slug
+		}
+		if p.index != q.index {
+			return p.index < q.index
+		}
+		return p.number < q.number
+	}
+	var best *splitCandidate
+	for i, p := range panes {
+		if p.direction() != "" && rank(p) < 6 && (best == nil || better(p, *best)) {
+			best = &panes[i]
+		}
+	}
+	return best
+}
+
+func sessionPanes(socket, session string) ([]splitCandidate, error) {
+	out, err := quickTmux(socket, "list-panes", "-s", "-t", session, "-F", "#{pane_id}\t#{window_id}\t#{window_index}\t#{pane_index}\t#{pane_width}\t#{pane_height}\t#{window_zoomed_flag}\t#{pane_dead}\t#{window_name}\t#{pane_current_path}")
+	if err != nil {
+		return nil, fail(ExitFail, "tmux", "cannot list panes in %s: %v", session, err)
+	}
+	var panes []splitCandidate
+	roots := map[string]string{}
+	for _, row := range paneRows(out) {
+		f := strings.Split(row, "\t")
+		if len(f) != 10 {
+			return nil, fail(ExitFail, "tmux", "cannot read pane layout in %s", session)
+		}
+		if f[7] != "0" {
+			continue
+		}
+		if _, ok := roots[f[9]]; !ok {
+			roots[f[9]] = placementRoot(f[9])
+		}
+		panes = append(panes, splitCandidate{id: f[0], window: f[1], index: atoiOr(f[2], 0), number: atoiOr(f[3], 0), w: atoiOr(f[4], 0), h: atoiOr(f[5], 0), zoomed: f[6] != "0", name: f[8], root: roots[f[9]]})
+	}
+	return panes, nil
+}
+
+// openNear never switches clients or rearranges the rest of the window.
+func openNear(socket, caller, place, cwd, name string) (string, string, error) {
+	if caller == "" {
+		if pane, sock := PaneOfSession(os.Getenv("CODEX_THREAD_ID")); pane != "" && sameSocket(socket, sock) {
+			caller = pane
+		}
+	}
+	if caller == "" {
+		return "", "", fail(ExitFail, "no_pane", "cannot identify the caller's tmux pane")
+	}
+	info, err := quickTmux(socket, "display-message", "-p", "-t", caller, "#{session_id} #{window_id} #{pane_id}")
+	f := strings.Fields(string(info))
+	if err != nil || len(f) != 3 || f[2] != caller {
+		return "", "", fail(ExitFail, "no_pane", "cannot identify the caller's tmux window")
+	}
+	session, window := f[0], f[1]
 	common := []string{"-d", "-P", "-F", "#{pane_id}", "-c", cwd, "-e", "PATH=" + os.Getenv("PATH")}
-	if place == "here" && caller != "" {
-		// A split halves the caller's pane; both halves must stay large
-		// enough for a CLI to draw (minPaneCols x minPaneRows), or the
-		// session gets a window of its own.
-		var w, h int
-		if size := strings.Fields(tm("display-message", "-p", "-t", caller, "#{pane_width} #{pane_height}")); len(size) == 2 {
-			w, h = atoiOr(size[0], 0), atoiOr(size[1], 0)
-		}
-		split := ""
-		switch {
-		case w >= 2*minPaneCols+1 && h >= minPaneRows: // the divider takes a column
-			split = "-h"
-		case w >= minPaneCols && h >= 2*minPaneRows+1:
-			split = "-v"
-		}
-		if split != "" {
-			if pane := tm(append([]string{"split-window", split, "-t", caller}, common...)...); pane != "" {
-				return pane, false, nil
+	if place == "here" {
+		for attempt := 0; attempt < 2; attempt++ {
+			panes, err := sessionPanes(socket, session)
+			if err != nil {
+				return "", "", err
 			}
+			p := chooseSplit(panes, caller, window, placementRoot(cwd), name)
+			if p == nil {
+				break
+			}
+			out, err := quickTmux(socket, "display-message", "-p", "-t", p.id, "#{session_id} #{window_id} #{pane_width} #{pane_height} #{window_zoomed_flag}")
+			if err != nil || strings.TrimSpace(string(out)) != fmt.Sprintf("%s %s %d %d 0", session, p.window, p.w, p.h) {
+				if attempt == 1 {
+					return "", "", fail(ExitFail, "tmux", "layout changed while placing session")
+				}
+				continue
+			}
+			out, err = quickTmux(socket, append([]string{"split-window", p.direction(), "-t", p.id}, common...)...)
+			if err != nil {
+				if e, ok := err.(*exec.ExitError); ok && e.ExitCode() > 0 && len(out) == 0 && attempt == 0 {
+					continue
+				}
+				return "", "", fail(ExitFail, "tmux", "split outcome uncertain: %v", err)
+			}
+			if pane := strings.TrimSpace(string(out)); strings.HasPrefix(pane, "%") {
+				where := "here"
+				if p.window != window {
+					where = "existing"
+				} else if p.id != caller {
+					where = "sibling"
+				}
+				return pane, where, nil
+			}
+			return "", "", fail(ExitFail, "tmux", "split returned no pane")
 		}
 	}
-	args := append([]string{"new-window"}, common...)
-	if w := tm("display-message", "-p", "-t", caller, "#{window_id}"); caller != "" && w != "" {
-		args = append(args, "-a", "-t", w) // after the caller's window, in its session
-	}
+	args := append([]string{"new-window", "-a", "-t", session + ":" + window}, common...)
 	if name != "" {
 		args = append(args, "-n", name)
 	}
-	if pane := tm(args...); pane != "" {
-		return pane, true, nil
+	out, err := quickTmux(socket, args...)
+	if pane := strings.TrimSpace(string(out)); err == nil && strings.HasPrefix(pane, "%") {
+		return pane, "window", nil
 	}
-	return "", false, fail(ExitFail, "tmux", "could not open a tmux pane or window")
+	return "", "", fail(ExitFail, "tmux", "could not create window after %s", window)
 }
 
 // openHome opens a pane in folder cwd in the home called name, in window

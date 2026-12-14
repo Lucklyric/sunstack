@@ -48,7 +48,8 @@ type FreeOptions struct {
 // FreeResult is a started free session.
 type FreeResult struct {
 	Label, Title, Tool, Pane, Home, Cwd string // Home: the home it opened in, if any
-	Running, Window                     bool   // Window: a new window, not beside the caller
+	Running, Window                     bool
+	Place                               string
 	Prompt                              string // a trust screen answered, or waiting (§37)
 	Launch                              *LaunchChoice
 }
@@ -228,13 +229,13 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 			return nil, err
 		}
 	} else {
-		pane, win, err := openNear(o.Socket, o.Caller, place, cwd, slug)
+		pane, dest, err := openNear(o.Socket, o.Caller, place, cwd, slug)
 		if err != nil {
 			return nil, err
 		}
 		h = &homePane{pane: pane, socket: o.Socket}
-		window = win
-		if n := windowNote(o.Socket, pane, slug); !win && n != "" {
+		place, window = dest, dest == "window"
+		if n := windowNote(o.Socket, pane, slug); !window && n != "" {
 			launch.Notes = append(launch.Notes, n)
 		}
 	}
@@ -280,7 +281,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	if running && o.Tool == "codex" && o.Note == "" {
 		renameCodex(h.socket, h.pane, title)
 	}
-	return &FreeResult{Label: label, Title: title, Tool: o.Tool, Pane: h.pane, Home: h.at, Cwd: cwd, Running: running, Window: window, Prompt: prompt, Launch: launch}, nil
+	return &FreeResult{Label: label, Title: title, Tool: o.Tool, Pane: h.pane, Home: h.at, Cwd: cwd, Place: place, Running: running, Window: window, Prompt: prompt, Launch: launch}, nil
 }
 
 // freeFolder resolves where a free session opens: beside a session, a

@@ -30,7 +30,7 @@ func TestWindowNames(t *testing.T) {
 
 	// openNear names the window it opens.
 	pane, win, err := openNear(socket, first, "window", dir, "alpha")
-	if err != nil || !win {
+	if err != nil || win != "window" {
 		t.Fatalf("openNear: %v %v", win, err)
 	}
 	if got := tm("display-message", "-p", "-t", pane, "#{window_name} #{automatic-rename}"); got != "alpha 0" {

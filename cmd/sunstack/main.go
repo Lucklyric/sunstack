@@ -130,8 +130,8 @@ Sessions and messages:
   sunstack spawn <id|title> [--tool claude|codex] [--task LABEL] [--note "..."] [--brief FILE] [--place team|here|window [--yes]] [--over-cap] [--root DIR]
         [--launcher NAME] [--model M] [--effort LEVEL]  the launcher (limited to the agent's launchers: in role.md, if any); --model and
                                                   --effort go to the CLI through it (no --model when the launcher runs its own model)
-                                                  start a session as that agent beside this pane (the default), or in a new
-                                                  window when it is too small; window and team only when the user asks for that
+                                                  try this pane, its window, then a matching project window before a new one.
+                                                  A different project prefers its own window. Use window and team only for a requested
                                                   place (window: always a new window; team: the team's tmux session
                                                   ss-<team>-<id>, out of sight, also used outside tmux; from an agent session
                                                   they need --yes, which says the user asked for it);
@@ -1509,12 +1509,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if err != nil {
 				return err
 			}
-			where := "a pane beside this one"
-			switch {
-			case r.Home != "":
+			where := spawnLocation(r.Place, r.Pane)
+			if r.Home != "" {
 				where = "tmux session " + r.Home
-			case r.Window:
-				where = "a new tmux window"
 			}
 			fmt.Fprintf(stdout, "sunstack: started free session %s (%s), titled %s, in %s, in %s, pane %s (sunstack attach %s)\n", r.Label, r.Tool, r.Title, r.Cwd, where, r.Pane, r.Label)
 			printLaunch(stdout, r.Launch)
@@ -1555,11 +1552,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return err
 		}
 		_ = p.Register()
-		where := "a pane beside this one"
-		switch r.Place {
-		case "window":
-			where = "a new tmux window"
-		case "team":
+		where := spawnLocation(r.Place, r.Pane)
+		if r.Place == "team" {
 			where = "the team's tmux session " + r.Home + " (sunstack attach " + r.Name + ")"
 		}
 		fmt.Fprintf(stdout, "sunstack: started %s (%s) in %s, pane %s\n", r.Name, r.Tool, where, r.Pane)
