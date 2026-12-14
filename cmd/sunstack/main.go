@@ -2060,6 +2060,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if apply != "" && len(r.Steps) > 0 {
 				d, err := p.Migrate(apply == "all")
 				if err != nil {
+					for _, step := range d {
+						fmt.Fprintf(stderr, "already done: %s\n", step)
+					}
 					return err
 				}
 				r.Done = d
@@ -3000,13 +3003,16 @@ func rulesText(p *core.Project, held []core.Held) string {
 // migrateNote runs a team's safe migration steps at as, and tells the session
 // what it changed and which steps wait for the user.
 func migrateNote(p *core.Project) string {
-	done, _ := p.Migrate(false)
+	done, err := p.Migrate(false)
 	asks := p.PendingAsks()
-	if len(done) == 0 && len(asks) == 0 {
+	if err == nil && len(done) == 0 && len(asks) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("\n===== migration (this team was made by an older sunstack) =====\n")
+	if err != nil {
+		fmt.Fprintf(&b, "warning: %v\n", err)
+	}
 	for _, d := range done {
 		fmt.Fprintf(&b, "done: %s\n", d)
 	}

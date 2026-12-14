@@ -1084,6 +1084,14 @@ func gitRepo(t *testing.T, dir, remote string) {
 	}
 }
 
+func TestMigrateIndexFailure(t *testing.T) {
+	p, env := fixture(t), isolatedEnv(t)
+	must(t, os.MkdirAll(filepath.Join(envValue(env, "SUNSTACK_HOME"), "teams.json"), 0o700))
+	r := sh(t, p, env, "migrate", "--apply", "safe")
+	expect(t, r, 1, "team index unavailable")
+	requireContains(t, r.stderr, "already done:", "team index")
+}
+
 func TestMigrate(t *testing.T) {
 	home := []string{"SUNSTACK_HOME=" + filepath.Join(t.TempDir(), "home")}
 	// The same team cloned at two paths gets the same ID without syncing.

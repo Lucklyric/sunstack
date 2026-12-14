@@ -109,12 +109,12 @@ func (p *Project) Migrate(all bool) ([]string, error) {
 			done = append(done, "added sunstack/_local/ to .gitignore")
 		}
 	}
-	if !p.indexed() {
-		if err := p.Register(); err == nil {
-			done = append(done, "added to this host's team index")
-		}
-	} else {
-		_ = p.Register()
+	indexed := p.indexed()
+	if err := p.Register(); err != nil {
+		return done, fail(ExitFail, "fs", "migration of %s incomplete: could not update this host's team index: %v", p.Root, err)
+	}
+	if !indexed {
+		done = append(done, "added to this host's team index")
 	}
 	return done, nil
 }
