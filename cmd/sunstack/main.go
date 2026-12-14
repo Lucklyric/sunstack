@@ -289,7 +289,8 @@ Setup:
   sunstack uninstall [--claude] [--codex] [--yes] remove the plugin and the permission rule
   sunstack version                                print CLI and protocol versions
 
-Exit codes: 0 ok, 1 error, 2 usage or missing_arguments, 3 snapshot mismatch, 4 claim problem.
+Exit codes: 0 ok, 1 error, 2 usage or missing_arguments, 3 snapshot mismatch, 4 claim problem,
+5 waiting, blocked, interrupted or unconfirmed. Check the reason before retrying. Never resend an unconfirmed prompt.
 `
 
 func main() {

@@ -372,7 +372,7 @@ scripts/build-dashboard.sh dist/sunstack-dashboard   # Node 24 and yarn; see das
     
   </section>
   
-  <p class="prose">Exit codes: 0 ok, 1 error, 2 usage or missing_arguments, 3 snapshot mismatch, 4 claim problem.</p>
+  <p class="prose">Exit codes: 0 ok, 1 error, 2 usage or missing_arguments, 3 snapshot mismatch, 4 claim problem, 5 waiting, blocked, interrupted or unconfirmed. Check the reason before retrying. Never resend an unconfirmed prompt.</p>
 
   <h2 id="skills">Skills</h2>
   <p class="prose">Each skill runs as <code>/sunstack:&lt;name&gt;</code> in Claude Code and <code>$sunstack:&lt;name&gt;</code> in Codex. Open one to read the instructions the agent follows.</p>
