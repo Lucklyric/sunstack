@@ -14,8 +14,9 @@ remote or folder. It only reads, except for starting work on another host (secti
 
 When this host is in an org (several hosts connected through one hub), `sunstack org` also
 lists the other hosts after this one, each with its state (live, stale, offline) and the age of
-its last contact, from their last snapshots. Those show no prompts, replies or pane text, and
-their sessions can only be messaged from here. `sunstack org --refresh` fetches them first when
+its last contact, from their last snapshots. Those omit prompts, replies and pane text.
+The user can request pane text separately under a peek grant (section 4).
+`sunstack org --refresh` fetches snapshots first when
 no connector runs (`sunstack hub connect` keeps one open).
 
 ## Rules

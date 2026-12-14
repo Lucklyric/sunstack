@@ -182,7 +182,7 @@ set -g @resurrect-hook-post-restore-all 'sunstack tmux restore &quot;$(last_resu
 <ul>
 <li>On the hub: <code>sunstack hub init &lt;org&gt;</code>, then <code>sunstack hub connect --install</code>, which keeps it listening on its Tailscale address only. For each other host, <code>sunstack hub invite</code> prints a one-time code (10 minutes). On that host: <code>sunstack org join &lt;hub's Tailscale name&gt; --code &lt;code&gt;</code>, then <code>sunstack hub connect --install</code>. No accounts and no SSH keys: each host gets its own token, tied to its Tailscale address.</li>
 <li>Message bodies are sealed to the receiving host and signed by the sender, so the hub carries mail it cannot read or change. Each host remembers the keys it first sees; a key that changes stops that host's mail until you compare fingerprints (<code>sunstack org keys</code> on both machines) and run <code>sunstack org trust &lt;host&gt;</code>.</li>
-<li><code>sunstack org</code> and the dashboard show every host, with its state and the age of its last contact. Other hosts' prompts, replies and pane text never leave them.</li>
+<li><code>sunstack org</code> and the dashboard show host status and the age of each snapshot. Routine snapshots omit prompts, replies and pane text. With a separate peek grant, the user on another host can request up to 50 lines or 16 KiB of a pane. That text can include prompts and replies.</li>
 <li><code>sunstack send &lt;host&gt;:&lt;team&gt;/&lt;agent&gt; &quot;...&quot;</code> reaches an agent on another host within seconds. A message from another host is a request: the receiving session asks you before anything consequential, and user-only commands never run from another host.</li>
 <li><code>sunstack hub revoke &lt;host&gt;</code> cuts a host off at once.</li>
 <li>A machine that must never reach your home network (a cloud server, say) can be a managed host instead. It runs no connector and no Tailscale: the hub pulls it over SSH every 30 seconds with its own key, which the machine limits to one sunstack command. On the hub: <code>sunstack hub manage &lt;name&gt; --ssh &lt;alias&gt;</code> prints a line to run on that machine, then run it once more. Other hosts see it, message it, peek and spawn there under its own grants. What it sends goes out only as replies to what it got; anything else waits on the hub (<code>sunstack hub held</code>).</li>
@@ -1639,8 +1639,9 @@ themselves. Sessions that hold no agent are &quot;free&quot;: inside a team's pr
 remote or folder. It only reads, except for starting work on another host (section 4).</p>
 <p>When this host is in an org (several hosts connected through one hub), <code>sunstack org</code> also
 lists the other hosts after this one, each with its state (live, stale, offline) and the age of
-its last contact, from their last snapshots. Those show no prompts, replies or pane text, and
-their sessions can only be messaged from here. <code>sunstack org --refresh</code> fetches them first when
+its last contact, from their last snapshots. Those omit prompts, replies and pane text.
+The user can request pane text separately under a peek grant (section 4).
+<code>sunstack org --refresh</code> fetches snapshots first when
 no connector runs (<code>sunstack hub connect</code> keeps one open).</p>
 <h2>Rules</h2>
 <ul>
