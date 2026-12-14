@@ -2,7 +2,7 @@
 // Run: node app.ts [--file saved.json] [--dir folder] [--pane %id] [--order dashboard.json] [--popup]
 // Build: scripts/build-dashboard.sh (scriptc, for this platform)
 import { type ChildProcess, execFile } from "node:child_process"
-import { closeSync, existsSync, mkdir, openSync, readdir, readFile, readFileSync, readSync, statSync, writeFile } from "node:fs"
+import { closeSync, existsSync, mkdir, openSync, readdir, readFile, readFileSync, readSync, rename, statSync, unlink, writeFile } from "node:fs"
 import { dirname, join } from "node:path"
 import {
   type Color,
@@ -2277,8 +2277,20 @@ function saveOrder() {
       saveOrder()
     }
   }
-  mkdir(dirname(orderPath), { recursive: true }, () => {
-    writeFile(orderPath, `${JSON.stringify(saved, null, 2)}\n`, done)
+  const data = `${JSON.stringify(saved, null, 2)}\n`
+  mkdir(dirname(orderPath), { recursive: true }, (error) => {
+    if (error) return done(error)
+    const tmp = `${orderPath}.${process.pid}.${Date.now()}.tmp`
+    writeFile(tmp, data, { flag: "wx", mode: 0o600 }, (writeError) => {
+      if (writeError) {
+        if (writeError.code === "EEXIST") return done(writeError)
+        return unlink(tmp, () => done(writeError))
+      }
+      rename(tmp, orderPath, (renameError) => {
+        if (renameError) return unlink(tmp, () => done(renameError))
+        done(null)
+      })
+    })
   })
 }
 

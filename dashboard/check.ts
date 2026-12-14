@@ -3,7 +3,7 @@
 // It uses stand-in `tmux` and `sunstack` commands, a copy of the sample's folders and its own
 // order file, all in `.check/`. It never reaches a real tmux pane or a real session.
 import { execFileSync, spawnSync } from "node:child_process"
-import { appendFileSync, chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createTestApp, widthOf } from "tui"
 
@@ -1260,8 +1260,13 @@ if (lookRun) {
   app.settle()
   // The menu's item, under the title row: the toolbar has a "⚑ Pin" button too since round 15.
   const pinItem = spot(" Pin ", false, P().toolRow + 1)
+  const previousOrder = join(scratch, "previous-order.json")
+  const orderBefore = readFileSync(join(scratch, "look-order.json"), "utf8")
+  linkSync(join(scratch, "look-order.json"), previousOrder)
   app.click(pinItem.x + 2, pinItem.y)
   await saved()
+  must(readFileSync(previousOrder, "utf8") === orderBefore, "a reader of the previous order keeps the whole file")
+  rmSync(previousOrder)
   must(pinnedNames().join(", ") === "csv-export, tui-proto" && beforeActive.includes("tui-proto") && !activeNames().includes("tui-proto"), `"Pin" in the ⋯ menu of tui-proto, a busy session: "Pinned" holds ${pinnedNames().join(", ")}, and "Active" no longer lists it (before: ${beforeActive.join(", ")}; now: ${activeNames().join(", ")})`)
   // A drag reorders the pins.
   const firstPin = spot("csv-export", true)

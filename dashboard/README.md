@@ -17,9 +17,9 @@ node app.ts --file sample.json   # the invented sample data
 
 Options:
 
-- `--pane %id`: the tmux pane it was opened from (default `$TMUX_PANE`); that session is selected and new panes open beside it
+- `--pane %id` selects the originating tmux pane (default `$TMUX_PANE`). Sunstack uses that pane and matching project windows to place new sessions.
 - `--dir folder`: the current folder, when there is no pane
-- `--order file`: where the folder order, pins, widths, hidden rows and settings are kept (default `dashboard.json` in `$SUNSTACK_HOME`, else `~/.sunstack`)
+- `--order file` stores folder order, pins, widths, hidden rows and settings (default `dashboard.json` in `$SUNSTACK_HOME`, else `~/.sunstack`). Saves replace the complete file atomically. If two dashboards are open, the last successful save wins.
 - `--popup`: going to a pane, the tmux prefix then F, or Esc with nothing open ends the app, so the tmux popup closes
 - `--file saved.json`: read this data in place of `sunstack org --json`
 - `--no-motion`: no spinners; `--icons`: Nerd Font icons in the badges
