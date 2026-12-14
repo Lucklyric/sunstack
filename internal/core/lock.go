@@ -80,11 +80,18 @@ func lockDir(dir, id string) (func(), error) {
 		}
 		time.Sleep(lockWait)
 	}
+	return publishOwner(dir)
+}
+
+func publishOwner(dir string) (func(), error) {
 	owner := fmt.Sprintf("%s pid %d", now(), os.Getpid())
 	if st := ProcStart(os.Getpid()); st != "" {
 		owner += " start " + st
 	}
-	_ = os.WriteFile(filepath.Join(dir, "owner"), []byte(owner+"\n"), 0o644)
+	if err := replaceAtomic(filepath.Join(dir, "owner"), []byte(owner+"\n"), 0o644); err != nil {
+		os.Remove(dir) // only the empty directory just acquired
+		return nil, fail(ExitFail, "fs", "could not record lock owner: %v", err)
+	}
 	return func() { os.RemoveAll(dir) }, nil
 }
 
@@ -94,9 +101,8 @@ func lockDir(dir, id string) (func(), error) {
 // removing a lock a live process has just taken.
 func reclaimDead(dir string, dead []byte) {
 	guard := dir + ".reclaim"
-	if st, err := os.Stat(guard); err == nil && time.Since(st.ModTime()) > time.Minute {
-		os.Remove(guard) // left by a process that died while reclaiming
-	}
+	// Never expire a guard by age. A paused reclaimer might already
+	// have checked the owner and still be about to remove the lock.
 	if os.Mkdir(guard, 0o755) != nil {
 		return
 	}
@@ -132,10 +138,5 @@ func LockDirOnce(dir string) (func(), error) {
 	if err != nil {
 		return nil, fail(ExitClaim, "busy", "%v", err)
 	}
-	owner := fmt.Sprintf("%s pid %d", now(), os.Getpid())
-	if st := ProcStart(os.Getpid()); st != "" {
-		owner += " start " + st
-	}
-	_ = os.WriteFile(filepath.Join(dir, "owner"), []byte(owner+"\n"), 0o644)
-	return func() { os.RemoveAll(dir) }, nil
+	return publishOwner(dir)
 }

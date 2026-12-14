@@ -148,6 +148,40 @@ func TestReclaimDeadKeepsNewOwner(t *testing.T) {
 }
 
 // A message is at most MaxMessage bytes, in a team and in a host inbox.
+func TestPausedReclaimerRetainsGuard(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "claim")
+	guard := dir + ".reclaim"
+	dead := []byte("old pid 999999\n")
+	for _, name := range []string{dir, guard} {
+		if err := os.Mkdir(name, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(guard, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "owner"), dead, 0600); err != nil {
+		t.Fatal(err)
+	}
+	reclaimDead(dir, dead)
+	for _, name := range []string{dir, guard} {
+		if _, err := os.Stat(name); err != nil {
+			t.Fatal("second reclaimer displaced the first", err)
+		}
+	}
+}
+
+func TestLockOwnerWriteFailure(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "owner"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if unlock, err := publishOwner(dir); err == nil || unlock != nil {
+		t.Fatal("granted lock with no owner record")
+	}
+}
+
 func TestMessageSizeCap(t *testing.T) {
 	p := secTeam(t)
 	big := strings.Repeat("x", MaxMessage+1)
