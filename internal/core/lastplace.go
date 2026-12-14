@@ -61,7 +61,7 @@ func ResumeHook(socket, pane, sid string) {
 	}
 }
 
-func confirmedReopen(o ReopenOptions, tool, pane string, launch *LaunchChoice, deadline time.Time) (int, error) {
+func confirmedReopen(o ReopenOptions, tool, pane string, deadline time.Time) (int, error) {
 	for ; time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
 		pid, _, ok := paneToolProc(o.Socket, pane, tool)
 		if !ok {
@@ -74,11 +74,7 @@ func confirmedReopen(o ReopenOptions, tool, pane string, launch *LaunchChoice, d
 			}
 			return pid, nil
 		}
-		home := expandHome(launch.Launcher.Env["CODEX_HOME"])
-		if home == "" {
-			home = codexHome()
-		}
-		ss, notes := scanSessionsIn(home)
+		ss, notes := ScanSessions()
 		if len(notes) == 0 && DuplicateSessions(ss)[o.SessionID] == nil {
 			for _, s := range ss {
 				if s.Tool == tool && s.PID == pid && s.SessionID == o.SessionID && s.Pane == pane && sameSocket(o.Socket, s.socket) {
@@ -128,7 +124,7 @@ func transferClaim(o ReopenOptions, res *ReopenResult, pid int) error {
 }
 
 func finishVerified(o ReopenOptions, res *ReopenResult, deadline time.Time) (*ReopenResult, error) {
-	pid, err := confirmedReopen(o, res.Tool, res.Pane, res.Launch, deadline)
+	pid, err := confirmedReopen(o, res.Tool, res.Pane, deadline)
 	if err != nil {
 		return nil, err
 	}

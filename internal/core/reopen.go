@@ -168,11 +168,7 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	} else {
 		home = codexHome()
 	}
-	homes := []string{home}
-	if o.restore != nil {
-		homes = cfg.codexHomes()
-	}
-	sessions, notes := scanSessionsIn(homes...)
+	sessions, notes := scanSessionsIn(cfg.codexHomes()...)
 	if len(notes) > 0 {
 		return nil, fail(ExitFail, "scan_failed", "could not check whether session %s is still open (%s); try again", o.SessionID, strings.Join(notes, "; "))
 	}

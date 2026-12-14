@@ -69,7 +69,7 @@ func historyEntries(path, tool, dir string) []closedEntry {
 		case tool == "claude" && e.SessionID != "":
 			out = append(out, closedEntry{tool, e.SessionID, e.Project, dir, time.UnixMilli(e.Timestamp)})
 		case tool == "codex" && e.CodexID != "":
-			out = append(out, closedEntry{tool, e.CodexID, "", "", time.Unix(e.CodexStamp, 0)})
+			out = append(out, closedEntry{tool, e.CodexID, "", dir, time.Unix(e.CodexStamp, 0)})
 		}
 	}
 	if len(out) > closedPerFile {
@@ -110,7 +110,11 @@ func RecentClosed(open []*HostSession, notes []string) []*HostSession {
 		}
 	}
 	if codexScanned() && !scanMissed(notes, "codex") {
-		entries = append(entries, historyEntries(filepath.Join(codexHome(), "history.jsonl"), "codex", "")...)
+		if cfg, err := LoadLaunch(); err == nil {
+			for _, home := range cfg.codexHomes() {
+				entries = append(entries, historyEntries(filepath.Join(home, "history.jsonl"), "codex", home)...)
+			}
+		}
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].at.After(entries[j].at) })
 	pruneRan()
@@ -133,7 +137,7 @@ func RecentClosed(open []*HostSession, notes []string) []*HostSession {
 			}
 			s.Cwd, s.Transcript, s.Activity = e.project, path, claudeActivity(path)
 		} else {
-			path := codexRolloutFor(e.sid, e.at)
+			path := codexRolloutIn(e.dir, e.sid, e.at)
 			if path == "" {
 				continue
 			}
@@ -154,16 +158,20 @@ func RecentClosed(open []*HostSession, notes []string) []*HostSession {
 // codexRolloutFor finds a Codex thread's rollout, filed by the day it began:
 // the day of its prompt and the 7 before.
 func codexRolloutFor(sid string, at time.Time) string {
+	return codexRolloutIn(codexHome(), sid, at)
+}
+
+func codexRolloutIn(home, sid string, at time.Time) string {
 	for d := 0; d <= 7; d++ {
 		day := at.AddDate(0, 0, -d)
-		pattern := filepath.Join(codexHome(), "sessions", day.Format("2006"), day.Format("01"), day.Format("02"), "rollout-*-"+sid+".jsonl")
+		pattern := filepath.Join(home, "sessions", day.Format("2006"), day.Format("01"), day.Format("02"), "rollout-*-"+sid+".jsonl")
 		if m, _ := filepath.Glob(pattern); len(m) > 0 {
 			return m[0]
 		}
 	}
 	// A resumed thread can be much older than its latest prompt.
 	if IsSessionID(sid) {
-		m, _ := filepath.Glob(filepath.Join(codexHome(), "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl"))
+		m, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl"))
 		if len(m) == 1 {
 			return m[0]
 		}

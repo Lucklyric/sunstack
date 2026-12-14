@@ -71,6 +71,18 @@ func TestCodexPoolTwoWindowsOneFolder(t *testing.T) {
 	if got := alone.threadFor(one); got != thread {
 		t.Fatalf("one window in the folder: got %q, want %q", got, thread)
 	}
+	other := t.TempDir()
+	second := filepath.Join(other, "rollout-second.jsonl")
+	writeLines(t, second, `{"type":"session_meta","payload":{"id":"second","timestamp":"2026-11-30T06:00:00Z","cwd":`+strconv.Quote(cwd)+`,"source":"cli"}}`)
+	alone.homes = []string{home, other}
+	alone.shared = []string{second}
+	if got := alone.threadFor(one); got != second {
+		t.Fatalf("other configured home: got %q", got)
+	}
+	alone.shared = append(alone.shared, thread)
+	if got, ambiguous := alone.pair(one); !ambiguous || got != "" {
+		t.Fatalf("ambiguous across homes: %q, %t", got, ambiguous)
+	}
 	pool := &codexPool{windows: []codexWindow{one, {pid: 2, cwd: cwd, started: started}}, shared: []string{thread}}
 	if got := pool.threadFor(one); got != "" {
 		t.Fatalf("two windows in the folder: got %q, want none", got)

@@ -84,7 +84,14 @@ type Activity struct {
 
 // ScanSessions lists this host's sessions. Notes say which part of the scan
 // could not run; a failed check never empties the list silently.
-func ScanSessions() ([]*HostSession, []string) { return scanSessionsIn(codexHome()) }
+func ScanSessions() ([]*HostSession, []string) {
+	cfg, err := LoadLaunch()
+	if err != nil {
+		ss, notes := scanSessionsIn(codexHome())
+		return ss, append(notes, "Codex sessions not listed: "+err.Error())
+	}
+	return scanSessionsIn(cfg.codexHomes()...)
+}
 
 func scanSessionsIn(homes ...string) ([]*HostSession, []string) {
 	var out []*HostSession
@@ -95,13 +102,11 @@ func scanSessionsIn(homes ...string) ([]*HostSession, []string) {
 		notes = append(notes, "Claude Code sessions not listed: "+err.Error())
 	}
 	out = append(out, cl...)
-	for _, dir := range homes {
-		cx, err := codexSessionsIn(dir)
-		if err != nil {
-			notes = append(notes, "Codex sessions not listed: "+err.Error())
-		}
-		out = append(out, cx...)
+	cx, err := codexSessionsIn(homes...)
+	if err != nil {
+		notes = append(notes, "Codex sessions not listed: "+err.Error())
 	}
+	out = append(out, cx...)
 	for _, s := range out {
 		if s.TTY == "" && s.PID > 0 {
 			s.TTY = processTTY(s.PID)
@@ -264,7 +269,7 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 // background process writes for it.
 func codexSessions() ([]*HostSession, error) { return codexSessionsIn(codexHome()) }
 
-func codexSessionsIn(home string) ([]*HostSession, error) {
+func codexSessionsIn(homes ...string) ([]*HostSession, error) {
 	if runtime.GOOS == "windows" || os.Getenv("SUNSTACK_CODEX_SCAN") == "off" {
 		return nil, nil
 	}
@@ -272,7 +277,7 @@ func codexSessionsIn(home string) ([]*HostSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	pool.home = home
+	pool.homes = homes
 	var list []*HostSession
 	for _, w := range pool.windows {
 		rollout := w.rollout
@@ -283,7 +288,7 @@ func codexSessionsIn(home string) ([]*HostSession, error) {
 				pool.failed = append(pool.failed, strconv.Itoa(w.pid)+" (ambiguous thread)")
 			}
 		}
-		if rollout == "" || !inHome(rollout, home) {
+		if rollout == "" || !inCodexHomes(rollout, homes) {
 			continue // a helper, another Codex home's process, or no thread to tell
 		}
 		s := &HostSession{Tool: "codex", Kind: "interactive", PID: w.pid, TTY: w.tty, Cwd: w.cwd, Transcript: rollout}
@@ -310,7 +315,7 @@ type codexWindow struct {
 // codexPool is one look at this user's codex processes: the windows, and the
 // files the shared background processes (no terminal) hold open.
 type codexPool struct {
-	home    string
+	homes   []string
 	windows []codexWindow
 	shared  []string
 	failed  []string
@@ -374,7 +379,7 @@ func (pool *codexPool) pair(w codexWindow) (path string, ambiguous bool) {
 			return "", true
 		}
 	}
-	all, after := sharedThreads(pool.shared, w.cwd, w.started, pool.home)
+	all, after := sharedThreads(pool.shared, w.cwd, w.started, pool.homes...)
 	switch {
 	case len(after) == 1:
 		return after[0], false
@@ -454,6 +459,18 @@ func inCodexHome(rollout string) bool {
 	return inHome(rollout, codexHome())
 }
 
+func inCodexHomes(path string, homes []string) bool {
+	if len(homes) == 0 {
+		return inCodexHome(path)
+	}
+	for _, home := range homes {
+		if inHome(path, home) {
+			return true
+		}
+	}
+	return false
+}
+
 func inHome(rollout, home string) bool {
 	if home == "" {
 		home = codexHome()
@@ -524,10 +541,10 @@ func sharedCodexThreads(cwd string, started time.Time) []string {
 
 // sharedThreads reads the threads among files: every top-level one of the
 // folder, and those begun at or after started.
-func sharedThreads(files []string, cwd string, started time.Time, home string) (all, after []string) {
+func sharedThreads(files []string, cwd string, started time.Time, homes ...string) (all, after []string) {
 	seen := map[string]bool{}
 	for _, f := range files {
-		if seen[f] || !strings.HasSuffix(f, ".jsonl") || !strings.HasPrefix(filepath.Base(f), "rollout-") || !inHome(f, home) {
+		if seen[f] || !strings.HasSuffix(f, ".jsonl") || !strings.HasPrefix(filepath.Base(f), "rollout-") || !inCodexHomes(f, homes) {
 			continue
 		}
 		seen[f] = true
