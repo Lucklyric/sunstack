@@ -21,6 +21,26 @@ jobs:
         run: brew install tmux
       - run: go vet ./...
       - run: go test -race -timeout 20m ./...
+      # The fork integration uses macOS ps/lsof fixtures. Keep a separate
+      # pass record, since the normal suite skips it without the plugin.
+      - uses: actions/checkout@v7
+        if: matrix.os == 'macos-latest'
+        with:
+          repository: Lucklyric/tmux-resurrect
+          ref: e3c8f9706778b0b784ce977bc7e77fca5522b59c
+          path: .ci-resurrect
+          persist-credentials: false
+      - name: Verify the tmux-resurrect hooks on a private server
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GOCACHE="$(go env GOCACHE)" GOMODCACHE="$(go env GOMODCACHE)"
+          export HOME="$(mktemp -d "$RUNNER_TEMP/resurrect.XXXXXX")"
+          mkdir -p "$HOME/.tmux/plugins"
+          ln -s "$GITHUB_WORKSPACE/.ci-resurrect" "$HOME/.tmux/plugins/tmux-resurrect"
+          go test -count=1 -v -run '^TestTmuxResurrectHooks$' ./cmd/sunstack | tee "$HOME/check.log"
+          grep -q '^--- PASS: TestTmuxResurrectHooks ' "$HOME/check.log"
       - name: docs page matches the sources
         if: matrix.os == 'ubuntu-latest'
         run: |
