@@ -20,6 +20,7 @@ type held struct {
 	Stage  string    `json:"stage"`
 	Text   string    `json:"text,omitempty"` // the prompt as given
 	Line   string    `json:"line,omitempty"` // as typed into the box
+	Box    string    `json:"box,omitempty"`  // rows, preserving whitespace and wrapping
 	Since  time.Time `json:"since"`
 	// PID is the CLI process the prompt was held for. Pane IDs come back
 	// after a tmux restart, so a held prompt counts only while that same
@@ -76,16 +77,28 @@ func holdOnBlock(err error, socket, pane, tool, target string, h held) {
 	}
 	h.Target, h.Tool = target, tool
 	pid, _, ok := paneToolProc(socket, pane, tool)
-	if !ok {
-		return // no CLI to bind it to: nothing is held, the caller sends again
-	}
-	h.PID = pid
-	if err := os.MkdirAll(driveDir(), 0o700); err == nil {
-		if b, err := json.Marshal(h); err == nil {
-			os.WriteFile(heldPath(socket, pane), b, 0o600)
-		}
+	h.PID, h.Box = pid, e.typedBox
+	if !ok || saveHeld(socket, pane, h) != nil {
+		e.Msg += fmt.Sprintf(" (resume state not saved, Enter pressed: %t; inspect pane %s before proceeding)", h.Stage == "sent", pane)
+		return
 	}
 	e.Msg += fmt.Sprintf(" (sunstack attach %s goes there); once it is answered: sunstack drive %s --resume", target, target)
+}
+
+func saveHeld(socket, pane string, h held) error {
+	if err := os.MkdirAll(driveDir(), 0o700); err != nil {
+		return err
+	}
+	b, err := json.Marshal(h)
+	if err != nil {
+		return err
+	}
+	return publishFile(heldPath(socket, pane), b, 0600, true)
+}
+
+func unchangedBox(tool, screen string, h *held) bool {
+	got, ok := inputText(tool, screen)
+	return ok && got == squash(h.Line) && h.Box != "" && h.Box == composerText(tool, screen) && !leadingSpace(tool, screen) && boxReady(tool, screen)
 }
 
 // blockedScreen reports whether the screen waits for the user: a trust
@@ -154,20 +167,43 @@ func resumeDrive(p *Project, o DriveOptions, res *DriveResult, socket, pane, too
 		return Drive(p, next)
 	}
 	// typed: the line waits in the input box; only Enter is left.
+	unlock, err := LockDirOnce(filepath.Join(Home(), "locks", "drive-"+paneKey(socket, pane)))
+	if err != nil {
+		return nil, err
+	}
+	if current := loadHeld(socket, pane); current == nil || *current != *h {
+		unlock()
+		return nil, fail(ExitClaim, "changed", "the held prompt changed while waiting; nothing sent")
+	}
 	screen := paneScreen(socket, pane)
-	got, ok := inputText(tool, screen)
-	if !ok || got != squash(h.Line) || leadingSpace(tool, screen) || !boxReady(tool, screen) {
+	if !unchangedBox(tool, screen, h) {
 		clearHeld(socket, pane)
+		unlock()
 		return nil, fail(ExitClaim, "draft", "the input box of pane %s changed; nothing was sent%s", pane, captureBox(socket, pane, tool).save())
 	}
 	tr := &transcript{tool: tool, path: paneTranscript(socket, pane, tool)}
 	if err := tr.recent(); err != nil {
+		unlock()
 		return nil, err
 	}
 	if tr.started && !tr.ended {
+		unlock()
 		return nil, fail(ExitClaim, "busy", "the session is in a turn; nothing was sent")
 	}
+	if !unchangedBox(tool, paneScreen(socket, pane), h) {
+		clearHeld(socket, pane)
+		unlock()
+		return nil, fail(ExitClaim, "draft", "the input box changed before Enter; nothing was sent")
+	}
+	// Record the attempt before Enter. A crash or uncertain delivery must
+	// never cause a second resume to press Enter on the same prompt.
+	h.Stage = "sent"
+	if err := saveHeld(socket, pane, *h); err != nil {
+		unlock()
+		return nil, fail(ExitFail, "fs", "could not save the resume transition; Enter was not pressed: %v", err)
+	}
 	tr, note, err := pressEnter(socket, pane, tool, h.Line, o.Target, paneInTeam(socket, pane), "", tr)
+	unlock()
 	res.Note = note
 	if err != nil {
 		holdOnBlock(err, socket, pane, tool, o.Target, held{Stage: "sent", Text: h.Text, Line: h.Line})

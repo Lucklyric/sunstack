@@ -838,6 +838,7 @@ func typePrompt(socket, pane, tool, line, target string) (*transcript, string, e
 		e := fail(ExitWait, "blocked", "a menu or prompt opened in pane %s while typing; nothing was sent, and the prompt waits in the input box behind it", pane)
 		e.Stdout = maskTokens(strings.Join(screenTail(last, 15), "\n")) + "\n"
 		e.stage = "typed"
+		e.typedBox = composerText(tool, screen)
 		return nil, note, e
 	}
 	if leadingSpace(tool, last) || composerText(tool, last) != composerText(tool, screen) {

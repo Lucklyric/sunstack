@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,6 +18,36 @@ func heldFiles(t *testing.T, env []string) []string {
 	t.Helper()
 	got, _ := filepath.Glob(filepath.Join(envValue(env, "SUNSTACK_HOME"), "drive", "held-*.json"))
 	return got
+}
+
+func TestConcurrentTypedResume(t *testing.T) {
+	p := fixture(t)
+	s := privateTmux(t, p, isolatedEnv(t))
+	w := s.worker(t, "codex", "SUNSTACK_TEST_DRIVE=1")
+	screen := func() string { return s.tmux(t, "capture-pane", "-p", "-t", w) }
+	eventually(t, "the composer", func() bool { return strings.Contains(screen(), "Test Codex") })
+	s.tmux(t, "send-keys", "-t", w, "-l", "one two")
+	eventually(t, "typed prompt", func() bool { return strings.Contains(screen(), "one two") })
+	var box string
+	for _, line := range strings.Split(screen(), "\n") {
+		if strings.Contains(line, "one two") {
+			box = line
+		}
+	}
+	key := strings.NewReplacer("/", "_", "%", "").Replace(filepath.Base(s.socket) + "-" + w)
+	dir := filepath.Join(envValue(s.env, "SUNSTACK_HOME"), "drive")
+	must(t, os.MkdirAll(dir, 0700))
+	data, err := json.Marshal(map[string]any{"tool": "codex", "stage": "typed", "line": "one two", "box": box, "pid": launches(t, s.env)[0].PID})
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(dir, "held-"+key+".json"), data, 0600))
+	results := make(chan result, 2)
+	for range 2 {
+		go func() { results <- sh(t, p, s.env, "drive", w, "--resume") }()
+	}
+	a, b := <-results, <-results
+	if got := submitted(t, s.env); len(got) != 1 || got[0] != "one two" || a.code != 0 && b.code != 0 {
+		t.Fatalf("submissions %v, results %+v %+v", got, a, b)
+	}
 }
 
 // A prompt stopped before it was typed is sent once the user has answered.

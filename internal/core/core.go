@@ -33,11 +33,12 @@ const (
 // Stdout is optional extra output (choices, a claim line, a fresh snapshot)
 // that must be printed before the error.
 type Error struct {
-	Code   int
-	Reason string
-	Msg    string
-	Stdout string
-	stage  string // drive: how far a prompt got before a block (held, typed, sent)
+	Code     int
+	Reason   string
+	Msg      string
+	Stdout   string
+	stage    string // drive: how far a prompt got before a block (held, typed, sent)
+	typedBox string // exact composer rows before a menu covered them
 }
 
 func (e *Error) Error() string { return e.Reason + ": " + e.Msg }
