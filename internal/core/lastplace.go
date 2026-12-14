@@ -124,6 +124,42 @@ func transferClaim(o ReopenOptions, res *ReopenResult, pid int) error {
 	return nil
 }
 
+// An earlier attempt may have launched the CLI but failed to move its
+// claim. A pane mark identifies the attempt, never the resumed process.
+func reconcileReopen(o ReopenOptions, res *ReopenResult, sessions []*HostSession) (bool, error) {
+	if o.Place == "team" || o.Socket == "" {
+		o.Socket, _ = DefaultSocket()
+		o.Server = ""
+	}
+	if _, err := os.Stat(o.Socket); os.IsNotExist(err) {
+		return false, nil
+	}
+	out, err := quickTmux(o.Socket, "list-panes", "-a", "-F", "#{pane_id} #{@sunstack_reopening}")
+	if err != nil {
+		return false, fail(ExitFail, "tmux", "cannot check a pending resume: %v", err)
+	}
+	for _, row := range paneRows(out) {
+		f := strings.Fields(row)
+		if len(f) != 3 || f[1] != o.SessionID {
+			continue
+		}
+		if res.Pane != "" || f[2] != res.Launch.Name || o.Pane != "" && f[0] != o.Pane {
+			return true, fail(ExitClaim, "changed", "a different resume is pending for %s; inspect pane %s", o.SessionID, f[0])
+		}
+		res.Pane = f[0]
+	}
+	if res.Pane == "" {
+		return false, nil
+	}
+	for _, s := range sessions {
+		if s.SessionID == o.SessionID && (s.Pane != res.Pane || !sameSocket(s.socket, o.Socket)) {
+			return true, fail(ExitClaim, "ambiguous", "the session is also open elsewhere; check pane %s", res.Pane)
+		}
+	}
+	_, err = finishVerified(o, res, time.Now().Add(8*time.Second))
+	return true, err
+}
+
 func finishVerified(o ReopenOptions, res *ReopenResult, deadline time.Time) (*ReopenResult, error) {
 	pid, err := confirmedReopen(o, res.Tool, res.Pane, deadline)
 	if err != nil {
@@ -137,6 +173,9 @@ func finishVerified(o ReopenOptions, res *ReopenResult, deadline time.Time) (*Re
 	}
 	if err := transferClaim(o, res, pid); err != nil {
 		return nil, fail(ExitFail, "claim_transfer", "session %s is running in %s, but could not move its claim: %v", o.SessionID, res.Pane, err)
+	}
+	if res.claim != nil {
+		quickTmux(o.Socket, "set-option", "-p", "-u", "-t", res.Pane, "@sunstack_reopening")
 	}
 	RecordRan(o.SessionID, Ran{Pane: res.Pane, Launcher: res.Launch.Name, Place: panePlace(o.Socket, res.Pane, res.Tool)})
 	_, notTeam := FindProject(res.Cwd)

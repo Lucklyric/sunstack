@@ -28,6 +28,31 @@ func TestReopenPreviousWindow(t *testing.T) {
 	}
 }
 
+func TestReopenRetriesOnlyClaimTransfer(t *testing.T) {
+	p, env := fixture(t), isolatedEnv(t)
+	s := privateTmux(t, p, env)
+	sid := standInSID(483)
+	transcript(t, env, "claude", sid, p)
+	r := sh(t, p, append(append([]string{}, env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+sid), "as", "reviewer")
+	expect(t, r, 0, "claim")
+	lock := filepath.Join(p, "sunstack", "_local", "locks", "reviewer")
+	must(t, os.MkdirAll(lock, 0700))
+	r = sh(t, p, s.env, "reopen", sid)
+	expect(t, r, 1, "claim write blocked")
+	requireContains(t, r.stderr, "claim_transfer")
+	must(t, os.Remove(lock))
+	noKeys := s.noKeys(t)
+	r = sh(t, p, s.env, "reopen", sid)
+	expect(t, r, 0, "retry transfer")
+	noKeys()
+	if len(launches(t, env)) != 1 {
+		t.Fatal("retry launched a duplicate")
+	}
+	pane := field(paneRe, r.out)
+	at := s.tmux(t, "display-message", "-p", "-t", pane, "#{session_name}:#{window_index}.#{pane_index}")
+	requireContains(t, sh(t, p, s.env, "sessions").out, at, sid)
+}
+
 func TestReopenWrongSessionKeepsClaim(t *testing.T) {
 	p := fixture(t)
 	env := append(isolatedEnv(t), "SUNSTACK_TEST_RESUMED_ID="+standInSID(482))

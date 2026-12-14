@@ -173,6 +173,12 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if len(notes) > 0 {
 		return nil, fail(ExitFail, "scan_failed", "could not check whether session %s is still open (%s); try again", o.SessionID, strings.Join(notes, "; "))
 	}
+	res := &ReopenResult{Tool: tool, Cwd: cwd, Command: cmd, Launch: launch, claim: original}
+	if original != nil {
+		if pending, err := reconcileReopen(o, res, sessions); pending || err != nil {
+			return res, err
+		}
+	}
 	for _, s := range sessions {
 		if s.SessionID == o.SessionID {
 			where := placeOf(s)
@@ -182,7 +188,6 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 			return nil, fail(ExitFail, "running", "session %s is still open (%s); exit it there first (/exit), then rerun", o.SessionID, where)
 		}
 	}
-	res := &ReopenResult{Tool: tool, Cwd: cwd, Command: cmd, Launch: launch, claim: original}
 	if o.Pane != "" {
 		if o.Place != "" || o.Window {
 			return nil, fail(ExitUsage, "usage", "use --pane or --place, not both")
@@ -325,6 +330,11 @@ func emptyShellPrompt(socket, pane string) bool {
 // finishReopen resumes the session in its new pane and moves a claim that
 // recorded it there.
 func finishReopen(o ReopenOptions, res *ReopenResult, tool, cmd, pane string) (*ReopenResult, error) {
+	if res.claim != nil {
+		if _, err := quickTmux(o.Socket, "set-option", "-p", "-t", pane, "@sunstack_reopening", o.SessionID+" "+res.Launch.Name); err != nil {
+			return nil, fail(ExitFail, "tmux", "could not track resume in pane %s: %v", pane, err)
+		}
+	}
 	err := exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "-l", cmd)...).Run()
 	if err == nil {
 		err = exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "Enter")...).Run()
