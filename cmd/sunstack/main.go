@@ -232,7 +232,7 @@ Org (every team and Claude Code or Codex session on this host):
                                                   then send the held prompt, press Enter on it, or follow its turn, and print
                                                   the reply; exit 5 still_blocked when it still waits, so remind the user
   sunstack wait <session> [--timeout S]           wait until a session (an agent session too) no longer waits at a menu,
-                                                  approval prompt or trust screen and shows its input box; types nothing
+                                                  approval prompt or trust screen. Sends no work prompt. Honors prior trust settings.
   sunstack reopen --lost [--yes]                 preview lost agent sessions on this server, or resume them with --yes
   sunstack reopen <session-id> [--place P | --pane %N] [--launcher NAME]
                                                   resume at its recorded tmux location when possible (else near this pane;

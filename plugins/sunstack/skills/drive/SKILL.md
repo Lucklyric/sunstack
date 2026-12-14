@@ -100,7 +100,7 @@ A command cannot show you anything while it runs, so a block takes two steps:
    - **5 `still_blocked`**: nobody has answered yet. Remind the user once, in one line, then run `--resume` again. After two reminders (about 10 minutes), stop and tell the user the prompt waits until they answer.
    - Any other result reads as in Results.
 
-`sunstack wait <name>` is the same wait for a session you have no prompt for (one that stopped at a trust screen while starting); it types nothing.
+`sunstack wait <name>` waits for the input box without sending a work prompt. It can answer a recognized trust screen under the user's existing `sunstack prompts` settings.
 
 ## 4. When the work is done
 

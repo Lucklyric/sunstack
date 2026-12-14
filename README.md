@@ -97,7 +97,9 @@ Several sessions of one agent share its inbox; a session takes a message before 
 
 A nudge is typed only while the CLI shows its normal input box, never while it shows a menu, a question or an approval prompt, and it carries no digits or names that could pick an option. Before Enter the input line must hold exactly the nudge: if you were typing a draft there, the nudge is erased and your draft stays unsent. Otherwise the message waits for the hook or the next check.
 
-Codex also loads the plugin's prompt hook and asks you to review it once, the first time a Codex session starts after install.
+On a draft refusal, Sunstack can keep the five latest composer captures in `$SUNSTACK_HOME/log/draft-*.json` (up to 2,048 bytes of styled text each, private to your account). Longer prompts and prompts with special characters are stored in private files in `$SUNSTACK_HOME/drive/`. A later file-backed drive removes prompt files older than seven days.
+
+Codex can ask for hook review after installation or a change. With `sunstack prompts --codex-hooks on`, the connector can trust all pending hooks in any Codex pane it watches, including sessions started outside Sunstack. Claude folder trust has a separate setting and requires a team folder. `sunstack wait` sends no work prompt. It can answer a recognized trust screen under these settings.
 
 ## Several hosts
 
