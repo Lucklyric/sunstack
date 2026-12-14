@@ -16,6 +16,7 @@ import (
 
 // ReopenOptions are the inputs of `sunstack reopen`.
 type ReopenOptions struct {
+	expected  string // existing claim required by batch recovery
 	SessionID string
 	Socket    string // the caller's tmux server
 	Server    string // its PID
@@ -136,6 +137,12 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	}
 	if tool == "codex" && asks.Ask == "" && recorded != "" && cfg.Launchers[recorded].Tool == "codex" {
 		asks.Ask = name
+	}
+	if o.expected != "" && (original == nil || original.live.Token != o.expected || original.live.Tool != tool || !paneGone(original.live)) {
+		return nil, fail(ExitClaim, "changed", "lost claim changed before reopen")
+	}
+	if o.expected != "" && last.Place != nil && !SamePath(last.Place.Dir, cwd) {
+		return nil, fail(ExitClaim, "mismatch", "transcript folder differs from the last recorded folder")
 	}
 	launch, err := ResolveLauncher(tool, asks)
 	if err != nil {

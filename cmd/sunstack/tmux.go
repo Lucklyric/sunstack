@@ -27,7 +27,7 @@ func runTmux(rest []string, stdout io.Writer) error {
 	if len(rest) > 0 {
 		sub, rest = rest[0], rest[1:]
 	}
-	a, err := parse(rest, "pane client window", "yes if-attached")
+	a, err := parse(rest, "pane client window", "yes if-attached recover")
 	if err != nil {
 		return err
 	}
@@ -38,11 +38,22 @@ func runTmux(rest []string, stdout io.Writer) error {
 	if err := a.atMost(n, "tmux "+sub); err != nil {
 		return err
 	}
+	if a.has("recover") && sub != "install" {
+		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--recover needs tmux install"}
+	}
 	switch sub {
+	case "recover", "remember":
+		if err := needTmux(); err != nil {
+			return err
+		}
+		if sub == "remember" {
+			return core.RememberPanes(tmuxSocket(), false)
+		}
+		return core.RecoverLost(tmuxSocket(), true, true, stdout)
 	case "popup":
 		return popup(a.flags["pane"], a.flags["client"])
 	case "install":
-		return tmuxInstall(a.has("yes"), stdout)
+		return tmuxInstall(a.has("yes"), a.has("recover"), stdout)
 	case "restore", "resurrect", "follow":
 		// The side panel's hooks: tmux configs and tmux-resurrect written by
 		// an older install still run them.
@@ -138,7 +149,7 @@ func tmuxBody() string {
 
 // tmuxInstall writes the key binding file and sources it from the user's
 // tmux config, after --yes.
-func tmuxInstall(yes bool, stdout io.Writer) error {
+func tmuxInstall(yes, recoverAgents bool, stdout io.Writer) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return &core.Error{Code: core.ExitFail, Reason: "fs", Msg: err.Error()}
@@ -176,13 +187,26 @@ func tmuxInstall(yes bool, stdout io.Writer) error {
 		if l, err := os.Readlink(conf); err == nil {
 			fmt.Fprintf(stdout, "  (%s links to %s)\n", conf, l)
 		}
-		fmt.Fprintln(stdout, "Run sunstack tmux install --yes to do it.")
+		if recoverAgents {
+			fmt.Fprintln(stdout, "  remember session locations and resume lost agents on first attach after a restart")
+			fmt.Fprintln(stdout, "Run sunstack tmux install --recover --yes to do it.")
+		} else {
+			fmt.Fprintln(stdout, "Run sunstack tmux install --yes to do it.")
+		}
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return &core.Error{Code: core.ExitFail, Reason: "fs", Msg: err.Error()}
 	}
-	if err := os.WriteFile(file, []byte(tmuxBody()), 0o644); err != nil {
+	body := tmuxBody()
+	if recoverAgents {
+		remember := tmuxDQ("run-shell -b " + core.ShellQuote(selfCmd("tmux", "remember")))
+		body += "set-hook -g client-attached[1042] " + tmuxDQ("run-shell -b "+core.ShellQuote(selfCmd("tmux", "recover"))) + "\n"
+		body += "set-hook -g after-rename-session[1042] " + remember + "\n"
+		body += "set-hook -gw window-layout-changed[1042] " + remember + "\n"
+		body += "set-hook -gw window-renamed[1042] " + remember + "\n"
+	}
+	if err := os.WriteFile(file, []byte(body), 0o644); err != nil {
 		return &core.Error{Code: core.ExitFail, Reason: "fs", Msg: err.Error()}
 	}
 	fmt.Fprintf(stdout, "wrote %s\n", file)
@@ -211,8 +235,15 @@ func tmuxInstall(yes bool, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "added to %s: %s\n", conf, source)
 	}
 	if os.Getenv("TMUX") != "" {
-		if _, err := tmuxOut("source-file", file); err == nil {
+		if _, err := tmuxOut(core.TmuxArgs(tmuxSocket(), "source-file", file)...); err == nil {
 			fmt.Fprintln(stdout, "loaded into this tmux: prefix F opens the popup")
+			if recoverAgents {
+				if err := core.RememberPanes(tmuxSocket(), true); err != nil {
+					return err
+				}
+			}
+		} else if recoverAgents {
+			return &core.Error{Code: core.ExitFail, Reason: "tmux", Msg: "could not load the recovery hooks: " + err.Error()}
 		}
 	}
 	return nil

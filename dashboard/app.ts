@@ -3930,8 +3930,9 @@ function openAsk(kind: string, node: Node) {
     // shell (`--pane`: the CLI checks it again), else in a new pane beside this one.
     const session = node.session
     const id = session.session_id ?? ""
-    const inPane = livePane(node) !== ""
-    const args = inPane ? ["reopen", id, "--pane", session.pane ?? ""] : ["reopen", id, "--place", "here"]
+    const previous = session.reach === "lost" || session.reach === "previous"
+    const inPane = !previous && livePane(node) !== ""
+    const args = previous ? ["reopen", id] : inPane ? ["reopen", id, "--pane", session.pane ?? ""] : ["reopen", id, "--place", "here"]
     // The launcher it ran on, when known: it comes back on the same account or mode.
     if (session.launcher) {
       args.push("--launcher", session.launcher)
@@ -3940,7 +3941,7 @@ function openAsk(kind: string, node: Node) {
     field(lines, width, "session", node.label)
     field(lines, width, "project", projectOf(node))
     field(lines, width, "folder", shortPath(cwd))
-    field(lines, width, "opens in", inPane ? `its own pane ${session.pane ?? ""}${target(session) ? ` (${target(session)})` : ""}, at the shell there` : "a new pane beside the dashboard's pane, in the session's own folder")
+    field(lines, width, "opens in", previous ? `previous location if available: ${session.where || "team home"}` : inPane ? `its own pane ${session.pane ?? ""}${target(session) ? ` (${target(session)})` : ""}, at the shell there` : "a new pane beside the dashboard's pane, in the session's own folder")
     note(lines, "")
     const gone = noFolder(cwd)
     if (gone) {
@@ -5753,7 +5754,7 @@ function drawList(frame: Frame, rect: Rect, list: readonly (Node | null)[], name
     const known = active !== "" && !Number.isNaN(Date.parse(active))
     const since = known ? ago(active, node.host.at).replace(" ago", "").replace("just now", "now") : ""
     // Anything that does not fit the column, such as a time the host's own clock cannot place.
-    const age = closed ? CLOSED : since && widthOf(since) <= TIME_COLUMN ? since : "–"
+    const age = closed ? (session.reach === "lost" ? "Lost" : CLOSED) : since && widthOf(since) <= TIME_COLUMN ? since : "–"
     const end = rect.x + rect.columns - Math.max(TIME_COLUMN, widthOf(age))
     text(frame, rect.x + rect.columns - widthOf(age), y, age, { ...base, fg: lit ? bright : age === "–" || closed ? faint : quiet }, rect)
     // Where it is: its project in its color, then its role, and its host when that is another one.
@@ -6066,7 +6067,7 @@ function drawTree(frame: Frame, rect: Rect) {
       note = node.hidden === "hand" ? "◌ hidden" : "◌ hidden by age"
       fg = faint
     } else if (node.session?.status === CLOSED) {
-      note = CLOSED
+      note = node.session.reach === "lost" ? "Lost" : CLOSED
       fg = faint
     } else if (node.kind === "host" && !node.host.local) {
       note = dataAge(node.host.at)

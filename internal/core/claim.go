@@ -296,7 +296,7 @@ func (p *Project) As(o AsOptions) (*AsResult, error) {
 		return nil, err
 	}
 	// Sessions whose pane is confirmed closed are gone; do not ask to join them.
-	claims, _ = p.pruneStale(id, claims, "")
+	claims, _ = p.pruneStale(id, claims, "", false)
 	res := &AsResult{ID: id}
 	claimed := now()
 	var replace *Live // a claim this one replaces
@@ -683,12 +683,12 @@ func paneGone(c *Live) bool {
 
 // pruneStale drops claims whose pane is confirmed closed, puts their taken
 // messages back and returns the claims left. Caller holds id's lock.
-func (p *Project) pruneStale(id string, claims []*Live, only string) ([]*Live, []string) {
+func (p *Project) pruneStale(id string, claims []*Live, only string, explicit bool) ([]*Live, []string) {
 	var keep []*Live
 	var dropped []string
 	gone := map[string]string{}
 	for _, c := range claims {
-		if (only == "" || c.Label(id) == only) && paneGone(c) {
+		if (only == "" || c.Label(id) == only) && paneGone(c) && (explicit || !recoverable(c)) {
 			if p.removeLive(c) == nil {
 				os.RemoveAll(p.sessionTmp(id, c.Token))
 				dropped = append(dropped, c.Label(id))
@@ -724,7 +724,7 @@ func (p *Project) ReleaseStale(target string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, dropped := p.pruneStale(id, claims, session)
+	_, dropped := p.pruneStale(id, claims, session, true)
 	return dropped, nil
 }
 

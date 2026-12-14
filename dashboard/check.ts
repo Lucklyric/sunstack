@@ -2297,6 +2297,17 @@ if (lookRun) {
   app.press("escape")
   app.settle()
   must(closedRowB.trimEnd().endsWith("closed") && P().tools.startsWith("resume") && resumeB && inBox("Done: 412 rows."), `old-export, in the data's closed list: "${closedRowB.trim()}", its buttons ${P().tools}, Resume runs reopen --place here, and the box shows its last prompt and reply`)
+  // A lost claim has a saved destination. Never force the dashboard pane.
+  const lostB = JSON.parse(JSON.stringify(closedB))
+  Object.assign(lostB.closed[0], { reach: "lost", where: "desk:3.1 (work)" })
+  use17(JSON.stringify(lostB))
+  choose("old-export")
+  await readsDone()
+  app.click(spot(" Resume ").x + 2, P().toolRow)
+  app.settle()
+  must(app.find("previous location") !== null && app.find("sunstack reopen s-closed-export") !== null && app.find("--place here") === null, "a lost session uses its previous location")
+  app.press("escape")
+  app.settle()
   // A closed session that names the launcher it ran on: Resume asks for the same one.
   const launchedB = JSON.parse(JSON.stringify(closedB)) as { closed: { launcher?: string }[] }
   for (const one of launchedB.closed) {

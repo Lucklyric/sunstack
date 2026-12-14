@@ -126,7 +126,7 @@ func (p *Project) staleClaims() []IdleSession {
 	for _, id := range p.Agents() {
 		claims, _ := p.Claims(id)
 		for _, c := range claims {
-			if c.TmuxPane != "" && paneGone(c) {
+			if c.TmuxPane != "" && paneGone(c) && !recoverable(c) {
 				out = append(out, IdleSession{Kind: IdleStale, Label: c.Label(id), Name: c.Label(id) + " (pane " + c.TmuxPane + " closed)", Pane: c.TmuxPane})
 			}
 		}

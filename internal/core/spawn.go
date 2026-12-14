@@ -186,7 +186,7 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	l := &Live{Tool: o.Tool, Host: host, Token: NewToken(), Claimed: now(), LastContact: now(),
 		TmuxPane: pane, TmuxSocket: o.Socket, TmuxServer: o.Server, Task: o.Task, Spawned: true}
 	claims, _ := p.Claims(id)
-	claims, _ = p.pruneStale(id, claims, "")
+	claims, _ = p.pruneStale(id, claims, "", false)
 	if labelTaken(claims, id, name, nil) {
 		unlock()
 		closePane()

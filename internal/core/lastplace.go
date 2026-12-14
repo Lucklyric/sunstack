@@ -181,7 +181,14 @@ func previousPane(socket, server string, prev *lastPlace, cwd string) (string, e
 		return pane, nil
 	}
 	if session == "" {
-		pane, err := create("new-session", "-s", prev.Session, "-n", prev.Window)
+		// A detached session otherwise defaults to 80x24, too small to
+		// restore even two agents side by side.
+		size, _ := quickTmux(socket, "display-message", "-p", "#{window_width} #{window_height}")
+		args := []string{"new-session", "-s", prev.Session, "-n", prev.Window}
+		if wh := strings.Fields(string(size)); len(wh) == 2 && atoiOr(wh[0], 0) > 0 && atoiOr(wh[1], 0) > 0 {
+			args = append(args, "-x", wh[0], "-y", wh[1])
+		}
+		pane, err := create(args...)
 		if err != nil {
 			return "", err
 		}

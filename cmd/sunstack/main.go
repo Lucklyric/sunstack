@@ -231,8 +231,9 @@ Org (every team and Claude Code or Codex session on this host):
                                                   the reply; exit 5 still_blocked when it still waits, so remind the user
   sunstack wait <session> [--timeout S]           wait until a session (an agent session too) no longer waits at a menu,
                                                   approval prompt or trust screen and shows its input box; types nothing
+  sunstack reopen --lost [--yes]                 preview lost agent sessions on this server, or resume them with --yes
   sunstack reopen <session-id> [--place P | --pane %N] [--launcher NAME]
-                                                  resume a closed session in a tmux pane (beside this one, else a new window;
+                                                  resume at its recorded tmux location when possible (else near this pane;
                                                   outside tmux its team's tmux session), so messages wake it at once (exit it where it ran first);
                                                   --pane: in that pane of this host's tmux, when it is at its shell with nothing else running;
                                                   with the launcher spawn would pick (its agent's, the project's, the host default), or NAME
@@ -1752,6 +1753,11 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		o := core.BuildOrg()
 		if a.has("json") {
+			socket := tmuxSocket()
+			if socket == "" {
+				socket, _ = core.DefaultSocket()
+			}
+			o.AddLost(socket)
 			// Add account folders here only. The hub marshals core.Org directly.
 			b, _ := json.MarshalIndent(struct {
 				*core.Org
@@ -2071,7 +2077,16 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "reopen":
-		a, err := parse(rest, "place launcher pane", "window")
+		a, err := parse(rest, "place launcher pane", "window lost yes")
+		if err == nil && a.has("lost") {
+			if len(a.pos) != 0 || a.has("place") || a.has("pane") || a.has("launcher") || a.has("window") {
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "use reopen --lost [--yes] alone"}
+			}
+			return core.RecoverLost(tmuxSocket(), a.has("yes"), false, stdout)
+		}
+		if err == nil && a.has("yes") {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--yes needs --lost"}
+		}
 		if err == nil {
 			err = a.atMost(1, "reopen")
 		}
