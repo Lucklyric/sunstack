@@ -45,7 +45,8 @@ agents carry only a launcher's name.
 
 - Spawn picks one by name: `--launcher <name>` (the user named it now), else the agent's
   `launcher:` in its `role.md`, else the project's `sunstack.json` (`"launcher"`), else this
-  host's default, else the plain CLI. A name this host does not define is skipped with a note.
+  host's default, else the plain CLI. An undefined explicit choice is refused. An undefined
+  inherited default is skipped with a note.
   Spawn prints the launcher it used and why: tell the user in one line.
 - The user names an account or a way to start ("use account 2", "start it with cswap run 2"):
   `sunstack launch` lists this host's launchers. If none fits, show the definition and, on yes,

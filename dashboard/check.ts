@@ -183,11 +183,8 @@ org)
   cat "$dir/org.json"
   ;;
 launch)
-  echo "account2 (claude): cswap run 2 --; models opus, sonnet, haiku, fable (passed as --model)"
-  echo "deepseek (claude): cc-mux ocgo-deepseek --; models deepseek-v4.1-flash, deepseek-v4-pro (passed as --model)"
-  echo "kimi (claude): cc-mux kimi-k3.1-pro --; runs kimi-k3.1-pro itself"
-  echo "here, claude starts with launcher claude (built-in)"
-  echo "here, codex starts with launcher codex (built-in)"
+  [ "$3" = "--json" ] || exit 2
+  echo '{"schema":1,"defaults":{"claude":"claude","codex":"codex"},"launchers":[{"name":"account2","tool":"claude","command":"cswap run 2 --","models":["opus","sonnet","haiku","fable"]},{"name":"deepseek","tool":"claude","command":"cc-mux ocgo-deepseek --","models":["deepseek-v4.1-flash","deepseek-v4-pro"]},{"name":"kimi","tool":"claude","command":"cc-mux kimi-k3.1-pro --","model":"kimi-k3.1-pro"}]}'
   ;;
 reopen)
   # It "reopens" by putting the session back in the data. With a \`silent-reopen\` file it fails
@@ -2411,7 +2408,7 @@ if (lookRun) {
   app.press("right")
   app.settle()
   const claude17 = P().spawn
-  const listed17 = app.find("default here") !== null
+  const listed17 = app.find("use project defaults") !== null
   app.press("left")
   app.settle()
   const back17 = P().spawn
@@ -2665,9 +2662,12 @@ if (lookRun) {
   const kiteDir = join(scratch, "sandbox", "kite")
   show("   N on kite", 13, 34)
   must(P().spawn === `sunstack spawn --free --tool claude --dir ${kiteDir} --place here` && app.find("free session, with no agent") !== null, `kite, a folder with no roles: "${P().spawn.replace(scratch, "…")}"`)
-  // The launchers of claude, the default first: claude, account2, deepseek, kimi.
+  // The project choice and the explicit built-in CLI have different effects.
   app.press("down")
   app.press("down")
+  app.press("down")
+  app.settle()
+  must(P().spawn.includes("--launcher claude"), "explicit host default passes the named launcher")
   app.press("down")
   app.press("down")
   app.press("down")

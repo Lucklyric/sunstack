@@ -895,7 +895,7 @@ function readLaunchers() {
   launchAsked = true
   setTimeout(() => {
     try {
-      execFile("sunstack", ["launch", "list"], { maxBuffer: BUFFER }, (error, stdout) => {
+      execFile("sunstack", ["launch", "list", "--json"], { maxBuffer: BUFFER }, (error, stdout) => {
         if (!error) {
           parseLaunchers(stdout)
         }
@@ -908,35 +908,20 @@ function readLaunchers() {
   }, 0)
 }
 
-/**
- * Lines such as `kimi (claude): cc-mux kimi-k3.1-pro --; runs kimi-k3.1-pro itself` and
- * `here, claude starts with launcher claude (built-in)`. Only these parts are kept.
- */
 function parseLaunchers(text: string) {
-  const defs: LaunchDef[] = []
-  const defaults: Record<string, string> = {}
-  for (const raw of text.split("\n")) {
-    const line = raw.trim()
-    const one = /^(\S+) \((claude|codex)\): (.*)$/.exec(line)
-    if (one) {
-      const rest = one[3] ?? ""
-      const cut = rest.indexOf("; ")
-      const after = cut < 0 ? "" : rest.slice(cut + 2).trim()
-      const model = after.startsWith("models ")
-        ? `one of ${after.slice(7).replace(/\s*\(passed as --model\)$/, "")}`
-        : after.startsWith("runs ")
-          ? `${after.slice(5).replace(/ itself$/, "")} (its own)`
-          : after
-      defs.push({ name: one[1] ?? "", tool: one[2] ?? "", command: (cut < 0 ? rest : rest.slice(0, cut)).trim(), model })
-      continue
-    }
-    const here = /^here, (\S+) starts with launcher (\S+)/.exec(line)
-    if (here) {
-      defaults[here[1] ?? ""] = here[2] ?? ""
-    }
+  try {
+    const data = JSON.parse(text) as { schema: number; defaults?: Record<string, string>; launchers: { name: string; tool: string; command: string; model?: string; models?: string[] }[] }
+    if (data.schema !== 1 || !Array.isArray(data.launchers)) return
+    launchDefs = data.launchers.map((l) => ({
+      name: l.name,
+      tool: l.tool,
+      command: l.command,
+      model: l.model ? `${l.model} (its own)` : l.models?.length ? `one of ${l.models.join(", ")}` : "any model (--model)",
+    }))
+    launchDefaults = data.defaults ?? {}
+  } catch {
+    say("could not read launcher definitions")
   }
-  launchDefs = defs
-  launchDefaults = defaults
 }
 
 // The colors of the projects: a lime, a mint, a peach, a pale lime and a rose. Each is at least 29
@@ -3329,7 +3314,7 @@ const SETTINGS: Setting[] = [
 /** The launcher a new session of a tool starts with in the New session dialog: the one the settings name, else the host's default. */
 function preferredLauncher(tool: string) {
   const wanted = order.settings.launcher
-  return wanted && launchDefs.some((one) => one.name === wanted && one.tool === tool) ? wanted : launchDefault(tool)
+  return wanted && launchDefs.some((one) => one.name === wanted && one.tool === tool) ? wanted : ""
 }
 
 function openSettings() {
@@ -3544,7 +3529,7 @@ function launchChoices(tool: string) {
     }
   }
   const first = launchDefault(tool)
-  return [...list.filter((def) => def.name === first), ...list.filter((def) => def.name !== first)]
+  return [{ name: "", tool, command: "use project defaults", model: "" }, ...list.filter((def) => def.name === first), ...list.filter((def) => def.name !== first)]
 }
 
 /** The tool a role's sessions start with, when the data gives it; else "". */
@@ -3616,7 +3601,7 @@ function spawnStep(form: Form): Step {
     args.push("--tool", form.tool)
   }
   // The default is left to Sunstack, which may pick the agent's or the project's own launcher.
-  if (form.tool && form.launcher !== launchDefault(form.tool)) {
+  if (form.tool && form.launcher) {
     args.push("--launcher", form.launcher)
   }
   if (!form.kind) {
@@ -3689,8 +3674,8 @@ function formRows(form: Form, width: number): Seg[][] {
     const on = def.name === form.launcher
     const key = `launcher:${def.name}`
     const look: StyleInput = on && form.field === "launcher" ? { bg: bar, fg: bright } : hover === `form:${key}` ? { bg: faceOver, fg: bright } : { fg: on ? bright : plain }
-    const badge = badgesFor([def.name]).get(def.name) ?? { text: "?", color: quiet }
-    const tag = def.name === launchDefault(form.tool) ? "  default here" : ""
+    const badge = def.name ? badgesFor([def.name]).get(def.name) ?? { text: "?", color: quiet } : { text: "–", color: quiet }
+    const tag = def.name === launchDefault(form.tool) ? "  host default" : ""
     const row: Seg[] = index === 0 ? [label("launcher", "launcher")] : []
     row.push({ at: LABEL, text: " ".repeat(room), style: look, key })
     row.push({ at: LABEL, text: on ? "●" : "○", style: { ...look, fg: on ? accent : quiet } })

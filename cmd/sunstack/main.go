@@ -192,7 +192,7 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack spawn --free --team <host>:<team> [--dir SUBDIR] | --beside <host>:<session-id> [--tool T] [--name L] [--yes]
                                                   start a session on another host that allows it (org allow), in its team's
                                                   tmux session; it asks first (or --yes), since it starts a paid session
-  sunstack launch [list]                          this host's launchers (how it starts Claude Code or Codex: a command,
+  sunstack launch [list] [--json]                 this host's launchers (how it starts Claude Code or Codex: a command,
                                                   env and options), its defaults, and which one a session started here
                                                   would use and why; names this project uses that this host lacks
   sunstack launch set NAME --tool claude|codex [--cmd "WORDS"] [--args "WORDS"] [--env "K=V ..."] [--model M | --models "M1,M2"]
@@ -3507,7 +3507,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 	}
 	switch sub {
 	case "list":
-		a, err := parse(rest, "root", "")
+		a, err := parse(rest, "root", "json")
 		if err != nil {
 			return err
 		}
@@ -3519,6 +3519,15 @@ func launchCommand(rest []string, stdout io.Writer) error {
 			names = append(names, n)
 		}
 		sort.Strings(names)
+		if a.has("json") {
+			rows := make([]map[string]any, 0, len(names))
+			for _, name := range names {
+				l := c.Launchers[name]
+				l.Env = nil // the dashboard needs command names, never environment values
+				rows = append(rows, map[string]any{"name": name, "tool": l.Tool, "command": l.Prefix(), "model": l.Model, "models": l.Models})
+			}
+			return json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "launchers": rows, "defaults": c.Default})
+		}
 		if len(names) == 0 {
 			fmt.Fprintln(stdout, "No launchers on this host: sessions start with the plain claude or codex.")
 		}

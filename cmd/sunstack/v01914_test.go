@@ -23,6 +23,13 @@ func TestLaunchCommand(t *testing.T) {
 	expect(t, r, 0, "list")
 	requireContains(t, r.out, "acct2 (claude): cswap run 2 -- --model opus", "default for claude: acct2", "here, claude starts with launcher acct2 (host default)", "here, codex starts with launcher codex (built-in)")
 
+	expect(t, sh(t, p, env, "launch", "set", "other", "--tool", "codex", "--env", "NAME=fixture-private"), 0, "env")
+	r = sh(t, p, env, "launch", "list", "--json")
+	expect(t, r, 0, "launcher data")
+	requireContains(t, r.out, `"schema":1`, `"claude":"acct2"`, `"name":"other"`)
+	if strings.Contains(r.out, "fixture-private") {
+		t.Fatal("launcher list exposed the environment")
+	}
 	r = sh(t, p, env, "launch", "use", "work", "--project")
 	expect(t, r, 0, "use")
 	requireContains(t, r.out, "names launcher work")
