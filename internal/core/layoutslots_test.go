@@ -16,7 +16,9 @@ func TestLayoutSlotsOnlyNewPanes(t *testing.T) {
 	script := filepath.Join(dir, "restore.sh")
 	must172(t, os.WriteFile(script, []byte(`set -eu
 test "$SUNSTACK_LAYOUT_ONLY" = 1
-tmux -S "$TEST_SOCKET" new-session -d -s recovered -c "$TEST_CWD" -e 'PS1=$ ' 'sleep 0.2; exec /bin/sh -i'
+# During startup tmux can still report the parent's folder. Delay both
+# the change of directory and the prompt so the first read sees neither.
+tmux -S "$TEST_SOCKET" new-session -d -s recovered -c "$PWD" -e "TEST_CWD=$TEST_CWD" 'sleep 0.2; cd "$TEST_CWD" && PS1="$ " exec /bin/sh -i'
 `), 0700))
 	t.Setenv("TEST_SOCKET", socket)
 	t.Setenv("TEST_CWD", dir)
