@@ -86,7 +86,7 @@ type Activity struct {
 // could not run; a failed check never empties the list silently.
 func ScanSessions() ([]*HostSession, []string) { return scanSessionsIn(codexHome()) }
 
-func scanSessionsIn(home string) ([]*HostSession, []string) {
+func scanSessionsIn(homes ...string) ([]*HostSession, []string) {
 	var out []*HostSession
 	var notes []string
 	panes := tmuxPanes()
@@ -95,11 +95,13 @@ func scanSessionsIn(home string) ([]*HostSession, []string) {
 		notes = append(notes, "Claude Code sessions not listed: "+err.Error())
 	}
 	out = append(out, cl...)
-	cx, err := codexSessionsIn(home)
-	if err != nil {
-		notes = append(notes, "Codex sessions not listed: "+err.Error())
+	for _, dir := range homes {
+		cx, err := codexSessionsIn(dir)
+		if err != nil {
+			notes = append(notes, "Codex sessions not listed: "+err.Error())
+		}
+		out = append(out, cx...)
 	}
-	out = append(out, cx...)
 	for _, s := range out {
 		if s.TTY == "" && s.PID > 0 {
 			s.TTY = processTTY(s.PID)

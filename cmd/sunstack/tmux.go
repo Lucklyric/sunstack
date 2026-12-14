@@ -32,7 +32,7 @@ func runTmux(rest []string, stdout io.Writer) error {
 		return err
 	}
 	n := 0
-	if sub == "side" || sub == "scope" || sub == "resurrect" {
+	if sub == "side" || sub == "scope" || sub == "resurrect" || sub == "save" || sub == "restore" {
 		n = 1
 	}
 	if err := a.atMost(n, "tmux "+sub); err != nil {
@@ -54,14 +54,28 @@ func runTmux(rest []string, stdout io.Writer) error {
 		return popup(a.flags["pane"], a.flags["client"])
 	case "install":
 		return tmuxInstall(a.has("yes"), a.has("recover"), stdout)
-	case "restore", "resurrect", "follow":
+	case "save", "restore":
+		if len(a.pos) == 0 {
+			if sub == "restore" {
+				return nil // legacy panel hook
+			}
+			return missing("tmux-resurrect file")
+		}
+		if err := needTmux(); err != nil {
+			return err
+		}
+		if sub == "save" {
+			return core.SaveTmux(a.pos[0], tmuxSocket(), stdout)
+		}
+		return core.RestoreTmux(a.pos[0], tmuxSocket(), stdout)
+	case "resurrect", "follow":
 		// The side panel's hooks: tmux configs and tmux-resurrect written by
 		// an older install still run them.
 		return nil
 	case "panel", "side", "scope":
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: panelRemoved}
 	}
-	return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack tmux popup|install [--yes]"}
+	return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack tmux popup|install [--yes] or tmux save|restore <file>"}
 }
 
 func needTmux() error {

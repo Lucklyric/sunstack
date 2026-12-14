@@ -62,6 +62,29 @@ Skills run as `/sunstack:<name>` in Claude Code and `$sunstack:<name>` in Codex.
 - **What went wrong:** `issues` (this host's issue log, grouped by code: every failed command, connector failures and notes; `health` flags a code that repeats, and `org` shows each host's counts), `issue "<text>"` (a note from an agent or skill) → skills `as`, `check`, `send`, `spawn` and `save` say when; skill `issues` triages the log: it sorts each code as agent misuse, a Sunstack bug, environment or expected, proposes a fix for each, and `issues --triaged` marks it read (`next` reminds you after 7 days)
 - **Who am I:** `whoami` → skill `as`; `doing` (one line on what a session works on) → skills `as` and `save`
 
+## Recover sessions
+
+Use `sunstack reopen <session-id>` to return to a conversation in its previous tmux session and window when possible. Sunstack remembers the folder, window, pane and launcher in a private record on this host. It can recreate a missing window. Pane order and split sizes are best effort. Use `--place here` to override the previous destination.
+
+`sunstack reopen --lost` previews lost agent claims on this server. Use `sunstack reopen --lost --yes` to retry them. The dashboard also shows Lost rows. Sunstack checks the conversation ID before moving the claim. If it cannot confirm the ID, inspect the pane before retrying.
+
+To enable automatic recovery, preview `sunstack tmux install --recover`, then apply with `--yes`. On first attach after the server restarts, Sunstack tries to resume claimed agent sessions once. Unknown launchers, missing transcripts and incomplete scans require attention. Release a claim before intentionally closing its pane. No layout plugin is required.
+
+## Resume sessions with tmux-resurrect
+
+To resume Claude Code and Codex sessions when you restore a layout, put these two lines in your tmux config. Make sure `sunstack` is on the tmux server's PATH. Leave the CLIs out of `@resurrect-processes` so the plugin won't replay their first prompts.
+
+```tmux
+set -g @resurrect-hook-post-save-layout 'sunstack tmux save'
+set -g @resurrect-hook-post-restore-all 'sunstack tmux restore "$(last_resurrect_file)"'
+```
+
+Save once with the hooks enabled. Sunstack masks claim tokens in the saved commands and writes a private `.sunstack.json` file beside the layout. Keep the pair together. The restore hook uses the plugin's `last` link and skips unidentified sessions, missing transcripts, sessions already open and panes without an idle shell in the saved folder.
+
+For optional layout-first startup with `--recover`, set `@sunstack-layout-first` and `@resurrect-never-overwrite` to `on`, give `@resurrect-dir` an absolute path and leave `@resurrect-processes` unset or `false`. Load the plugin before the first attach. Use one startup restorer only. Automatic recovery uses newly restored slots for claimed agents and native placement for sessions newer than the save. A manual layout restore also resumes identified free sessions. Saves remain manual.
+
+Each session resumes by ID with `claude --resume` or `codex resume`. Sunstack uses the recorded launcher and its current options, including any Codex sandbox and model settings. It doesn't replay one-time command flags. If the launcher is unknown, the output marks the host default. An existing agent claim follows the session to its new pane.
+
 ## How agents reach each other
 
 A message is always a file in the recipient's inbox (`sunstack/_local/inbox/<id>/`), so it works everywhere and is never lost. Getting the recipient to look at it depends on where it runs:

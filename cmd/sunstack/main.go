@@ -46,6 +46,7 @@ const shortUsage = `sunstack — agent-team layer for Claude Code and Codex
   sunstack clean [--yes --plan <code>]  close idle, released and exited sessions, stale claims (lists first)
   sunstack attach <session>             go to a session's tmux pane
   sunstack tmux popup|install           the dashboard in a tmux popup (prefix F)
+  sunstack tmux save|restore <file>     resume sessions with tmux-resurrect
   sunstack peek <session> [--lines N]   the end of a session's pane, read only
   sunstack drive <session> "<prompt>"    give a session with no agent a prompt, wait, print its reply
   sunstack direct "<text>"              add a directive for the team
@@ -240,8 +241,13 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack attach <session>                       go to a session's tmux pane: an agent session's name, any session's ID or label,
                                                   or a pane (%12)
   sunstack tmux popup                             the dashboard in a floating window; going to a pane closes it
-  sunstack tmux install [--yes]                   bind prefix F to the popup: writes
+  sunstack tmux install [--recover] [--yes]       bind prefix F to the popup, optionally recover claimed sessions on first attach. Writes
                                                   ~/.config/sunstack/sunstack.tmux and sources it from your tmux config
+  sunstack tmux save <file>                       redact claim tokens and save session IDs beside a tmux-resurrect layout
+  sunstack tmux restore <file>                    resume those IDs at their saved positions in idle shells in the same folders
+                                                  Add both lines to your tmux config to enable these hooks:
+                                                  set -g @resurrect-hook-post-save-layout 'sunstack tmux save'
+                                                  set -g @resurrect-hook-post-restore-all 'sunstack tmux restore "$(last_resurrect_file)"'
   sunstack log [--id ID] [--follow]               the event log
   sunstack inbox <id>                             pending messages, read only
   sunstack pillar <id> | --team                   effective pillars with their source

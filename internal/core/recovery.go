@@ -193,6 +193,10 @@ func RecoverLost(socket string, apply, auto bool, out io.Writer) error {
 		return err
 	}
 	resumed, pending, open := 0, 0, 0
+	var slots map[string]savedPane
+	if auto && len(lost) > 0 {
+		slots = layoutSlots(socket, out)
+	}
 	defer func() {
 		summary := fmt.Sprintf("%d resumed, %d already open, %d pending", resumed, open, pending)
 		if apply {
@@ -204,6 +208,12 @@ func RecoverLost(socket string, apply, auto bool, out io.Writer) error {
 	}()
 	for _, l := range lost {
 		c := l.c
+		slot, found := slots[c.Session]
+		if found && slot.Agent == c.Label(l.id) && slot.Tool == c.Tool && (l.r.Launcher == "" || l.r.Launcher == slot.Launcher) {
+			l.r.Launcher = slot.Launcher
+		} else {
+			found = false
+		}
 		dest := "team home"
 		if l.r.Place != nil {
 			dest = l.r.Place.target()
@@ -239,7 +249,9 @@ func RecoverLost(socket string, apply, auto bool, out io.Writer) error {
 			continue
 		}
 		opts := ReopenOptions{SessionID: c.Session, Socket: socket, Server: server, Launcher: l.r.Launcher, expected: c.Token}
-		if l.r.Place == nil {
+		if found {
+			opts.Pane, opts.restore = slot.pane, &slot
+		} else if l.r.Place == nil {
 			opts.Place = "team"
 		}
 		res, err := Reopen(opts)

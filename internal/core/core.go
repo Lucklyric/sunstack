@@ -223,6 +223,14 @@ func writeAtomic(path string, data []byte) error { return writeAtomicMode(path, 
 // writeAtomicMode is writeAtomic with the mode for a new file; an existing
 // file keeps its mode.
 func writeAtomicMode(path string, data []byte, mode os.FileMode) error {
+	if fi, err := os.Stat(path); err == nil {
+		mode = fi.Mode().Perm()
+	}
+	return replaceAtomic(path, data, mode)
+}
+
+// replaceAtomic sets the requested mode even when replacing an older file.
+func replaceAtomic(path string, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -231,10 +239,6 @@ func writeAtomicMode(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	name := tmp.Name()
-	// CreateTemp makes the file 0600; keep the old file's mode, or the given one.
-	if fi, serr := os.Stat(path); serr == nil {
-		mode = fi.Mode().Perm()
-	}
 	if err = tmp.Chmod(mode); err == nil {
 		_, err = tmp.Write(data)
 	}

@@ -25,6 +25,8 @@ type ReopenOptions struct {
 	Place     string // team, here or window; default team for a session in a team (§20.1)
 	Launcher  string // the launcher to resume with; default as spawn picks it
 	Pane      string // an existing pane at its shell to resume in, instead of a new one
+
+	restore *savedPane // additional constraints from a tmux-resurrect save
 }
 
 // ReopenResult says where the session was reopened.
@@ -108,6 +110,9 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if cwd == "" {
 		return nil, fail(ExitFail, "not_found", "could not tell which folder session %s ran in", o.SessionID)
 	}
+	if p := o.restore; p != nil && (tool != p.Tool || !SamePath(cwd, p.Cwd)) {
+		return nil, fail(ExitFail, "mismatch", "transcript tool or folder differs from the saved pane")
+	}
 	if o.Launcher != "" && !ValidLauncherName(o.Launcher) {
 		return nil, fail(ExitUsage, "usage", "invalid --launcher %q", o.Launcher)
 	}
@@ -163,7 +168,11 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	} else {
 		home = codexHome()
 	}
-	sessions, notes := scanSessionsIn(home)
+	homes := []string{home}
+	if o.restore != nil {
+		homes = cfg.codexHomes()
+	}
+	sessions, notes := scanSessionsIn(homes...)
 	if len(notes) > 0 {
 		return nil, fail(ExitFail, "scan_failed", "could not check whether session %s is still open (%s); try again", o.SessionID, strings.Join(notes, "; "))
 	}
@@ -260,13 +269,15 @@ func reopenInPane(o ReopenOptions, res *ReopenResult, tool, cmd string) (*Reopen
 	if o.Socket == "" {
 		o.Socket, _ = DefaultSocket()
 	}
-	q := exec.Command("tmux", TmuxArgs(o.Socket, "display-message", "-p", "-t", o.Pane, "#{pane_id}\t#{pane_dead}\t#{pane_current_command}\t#{pane_pid}\t#{pane_current_path}\t#{pid}")...)
+	q := exec.Command("tmux", TmuxArgs(o.Socket, "display-message", "-p", "-t", o.Pane, "#{pane_id}\t#{pane_dead}\t#{pane_current_command}\t#{pane_pid}\t#{pane_current_path}\t#{pid}\t"+tmuxPosition)...)
 	q.Env = withoutTMUX(os.Environ())
 	out, err := q.Output()
 	f := strings.Split(strings.TrimRight(string(out), "\r\n"), "\t")
 	switch {
-	case err != nil || len(f) != 6 || f[0] != o.Pane:
+	case err != nil || len(f) != 7 || f[0] != o.Pane:
 		return nil, fail(ExitFail, "no_pane", "there is no pane %s on this host's tmux", o.Pane)
+	case o.restore != nil && (f[6] != o.restore.Position || !SamePath(f[4], o.restore.Cwd)):
+		return nil, fail(ExitFail, "mismatch", "pane position or folder changed")
 	case f[1] == "1":
 		return nil, fail(ExitFail, "pane_busy", "pane %s is dead (its program ended); close it, or reopen without --pane", o.Pane)
 	case !isShell(f[2]) || !onlyShells(f[3]):
