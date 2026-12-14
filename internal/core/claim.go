@@ -21,6 +21,7 @@ type Live struct {
 	Claimed     string `json:"claimed"`
 	LastContact string `json:"last_contact"`
 	Session     string `json:"session,omitempty"`
+	Launcher    string `json:"launcher,omitempty"` // host-local name, never command or environment
 	TmuxPane    string `json:"tmux_pane,omitempty"`
 	TmuxSocket  string `json:"tmux_socket,omitempty"`
 	Task        string `json:"task,omitempty"`        // what this session works on, up to 20 characters
@@ -369,6 +370,9 @@ func (p *Project) As(o AsOptions) (*AsResult, error) {
 	if replace != nil {
 		l.Spawned = replace.Spawned && replace.TmuxPane == l.TmuxPane
 		if res.Mode == "resumed" {
+			if l.Tool == replace.Tool && l.TmuxPane == replace.TmuxPane && l.TmuxSocket == replace.TmuxSocket {
+				l.Launcher = replace.Launcher
+			}
 			l.Doing, l.DoingAt = replace.Doing, replace.DoingAt
 		}
 		// Resumed: rewritten in place. Taken over: the new claim is written
@@ -391,7 +395,7 @@ func (p *Project) As(o AsOptions) (*AsResult, error) {
 		return nil, fail(ExitFail, "fs", "%v", err)
 	}
 	if IsSessionID(l.Session) && l.TmuxPane != "" {
-		RecordRan(l.Session, Ran{Pane: l.TmuxPane, Place: panePlace(l.TmuxSocket, l.TmuxPane, l.Tool)})
+		RecordRan(l.Session, Ran{Pane: l.TmuxPane, Launcher: l.Launcher, Place: panePlace(l.TmuxSocket, l.TmuxPane, l.Tool)})
 	}
 	if res.Mode == "taken_over" {
 		os.RemoveAll(p.sessionTmp(id, replace.Token)) // only once the new claim exists

@@ -183,7 +183,7 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	if i := strings.IndexByte(host, '.'); i > 0 {
 		host = host[:i]
 	}
-	l := &Live{Tool: o.Tool, Host: host, Token: NewToken(), Claimed: now(), LastContact: now(),
+	l := &Live{Tool: o.Tool, Launcher: launch.Name, Host: host, Token: NewToken(), Claimed: now(), LastContact: now(),
 		TmuxPane: pane, TmuxSocket: o.Socket, TmuxServer: o.Server, Task: o.Task, Spawned: true}
 	claims, _ := p.Claims(id)
 	claims, _ = p.pruneStale(id, claims, "", false)

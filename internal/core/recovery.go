@@ -100,6 +100,9 @@ func lostSessions(socket, server string, auto bool) ([]lostSession, error) {
 				if !paneGone(c) {
 					continue
 				}
+				if r.Launcher == "" {
+					r.Launcher = c.Launcher
+				}
 				lost = append(lost, lostSession{p, id, c, r})
 			}
 		}

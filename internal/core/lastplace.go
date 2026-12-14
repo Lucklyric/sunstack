@@ -115,6 +115,7 @@ func transferClaim(o ReopenOptions, res *ReopenResult, pid int) error {
 		return fail(ExitClaim, "changed", "resumed process changed")
 	}
 	cur.TmuxPane, cur.TmuxSocket, cur.TmuxServer, cur.CLIPID = res.Pane, o.Socket, o.Server, pid
+	cur.Launcher = res.Launch.Name
 	if err := p.writeLive(id, cur); err != nil {
 		return err
 	}

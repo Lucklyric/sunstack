@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -70,4 +71,14 @@ func TestRecoveryHooks(t *testing.T) {
 	expect(t, r, 0, "install fixture")
 	requireContains(t, s.tmux(t, "show-hooks", "-g"), "client-attached[1042]", "tmux recover")
 	requireContains(t, s.tmux(t, "show-hooks", "-gw"), "window-layout-changed[1042]", "window-renamed[1042]", "tmux remember")
+	// A real control-mode client exercises run-shell's server environment.
+	client := exec.Command(os.Getenv("SUNSTACK_TEST_REAL_TMUX"), "-S", s.socket, "-C", "attach-session", "-t", "tests")
+	client.Env = append(cleanEnv(), env...)
+	input, err := client.StdinPipe()
+	must(t, err)
+	must(t, client.Start())
+	defer func() { input.Close(); client.Wait() }()
+	eventually(t, "first-attach recovery marker", func() bool {
+		return s.tmux(t, "show-options", "-gqv", "@sunstack_recovered") == s.pid
+	})
 }

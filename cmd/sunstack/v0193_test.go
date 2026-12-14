@@ -34,6 +34,11 @@ func TestResumeKeepsSpawnedPane(t *testing.T) {
 	if len(claims) != 1 || claims[0].TmuxPane != pane || claims[0].TmuxSocket == "" {
 		t.Fatalf("claim after resume: pane %q socket %q, want pane %s", claims[0].TmuxPane, claims[0].TmuxSocket, pane)
 	}
+	if claims[0].Launcher != "codex" {
+		t.Fatalf("first as lost the chosen launcher: %q", claims[0].Launcher)
+	}
+	record := readFileOr(filepath.Join(envValue(env, "SUNSTACK_HOME"), "ran", claims[0].Session+".json"))
+	requireContains(t, record, `"launcher":"codex"`, `"place":`)
 	r = sh(t, p, s.env, "sessions")
 	expect(t, r, 0, "sessions")
 	if out := r.out; strings.Contains(out, "not in tmux") || !strings.Contains(out, "reviewer_keep") {
