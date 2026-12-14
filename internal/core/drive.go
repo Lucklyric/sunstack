@@ -801,8 +801,6 @@ func typePrompt(socket, pane, tool, line, target string) (*transcript, string, e
 		}
 	}
 	// Only into an empty box: a draft is the user's (§47).
-	// A broken Sunstack line (a nudge whose first keys a menu ate) is not a
-	// draft: it is taken out, so the session does not wait on it for ever.
 	if err := checkBox(socket, pane, tool); err != nil {
 		return nil, note, err
 	}

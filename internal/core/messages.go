@@ -828,8 +828,7 @@ func typeOnce(socket, pane, tool, text string) (again bool, err error) {
 	if !ReadyForInput(tool, paneScreen(socket, pane)) {
 		return false, fmt.Errorf("the session is showing a prompt or menu")
 	}
-	// Typing into a draft is never done: what is there is the user's. A
-	// broken Sunstack line left by an earlier try is not a draft: it goes.
+	// Any pre-existing text belongs to the user, even if it looks like a nudge.
 	if err := checkBox(socket, pane, tool); err != nil {
 		return false, err
 	}
@@ -863,39 +862,6 @@ func takeBack(socket, pane, text string) {
 	quickTmux(socket, "send-keys", "-t", pane, "C-e")
 	quickTmux(socket, "send-keys", "-t", pane, "-N", fmt.Sprint(len([]rune(text))), "BSpace")
 	time.Sleep(300 * time.Millisecond)
-}
-
-// nudgeRemnant reports whether text in an input box is a piece of a line
-// Sunstack types (a nudge, or the check command send --wait types), cut at
-// either end: what is left when a notice or menu ate some of its keys. Such
-// text is Sunstack's own, never the user's draft.
-func nudgeRemnant(got string) bool {
-	got = strings.TrimSpace(got)
-	if len([]rune(got)) < 12 {
-		return false
-	}
-	for _, tool := range []string{"claude", "codex"} {
-		for _, typ := range MessageTypes {
-			if strings.Contains(NudgePrompt(tool, &Message{Type: typ}), got) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// clearRemnant takes a broken Sunstack line out of the input box, so a
-// session is not left waiting on it for ever. It reports whether the box
-// is empty after; anything else in the box is left alone.
-func clearRemnant(socket, pane, tool string) bool {
-	// The box line as shown, spaces kept: its length is what is deleted.
-	got, ok := inputLine(tool, screenTail(paneScreen(socket, pane), 15))
-	if !ok || !nudgeRemnant(got) {
-		return false
-	}
-	takeBack(socket, pane, got)
-	empty, known := boxEmpty(socket, pane, tool)
-	return empty && known
 }
 
 // requeue returns messages taken by sessions that no longer hold a claim.

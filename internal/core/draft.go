@@ -21,7 +21,7 @@ func checkBox(socket, pane, tool string) *Error {
 	if b == nil {
 		return fail(ExitFail, "not_accepted", "could not read the input box of pane %s; nothing was sent", pane)
 	}
-	if b.empty || clearRemnant(socket, pane, tool) {
+	if b.empty {
 		return nil
 	}
 	return fail(ExitClaim, "draft", "the input box of pane %s holds a draft; it was left as it was and nothing was sent%s", pane, b.save())

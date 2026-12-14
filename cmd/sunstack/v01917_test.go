@@ -265,44 +265,31 @@ func TestLaunchSetQuotedWords(t *testing.T) {
 	}
 }
 
-// A nudge whose first keys a notice ate leaves a broken line in the box
-// ("unstack:check a new task message is waiting"). That is Sunstack's own
-// text, not a draft: the next nudge takes it out and types the line whole,
-// so the session is not left waiting for ever. A real draft stays.
-func TestNudgeClearsBrokenNudge(t *testing.T) {
+func TestNudgeKeepsExistingText(t *testing.T) {
 	for _, tool := range []string{"claude", "codex"} {
-		t.Run(tool, func(t *testing.T) {
-			p := fixture(t)
-			s := privateTmux(t, p, isolatedEnv(t))
-			env := agentPane(t, p, s, tool, "1")
-			broken := core.NudgePrompt(tool, &core.Message{Type: "task"})[2:]
-			s.tmux(t, "send-keys", "-t", s.pane, "-l", broken)
-			eventually(t, "the broken line shows", func() bool {
-				return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", s.pane), broken)
+		line := core.NudgePrompt(tool, &core.Message{Type: "task"})
+		for _, draft := range []string{"message is waiting", line, line[2:], "my own words"} {
+			t.Run(tool+"/"+draft, func(t *testing.T) {
+				p := fixture(t)
+				s := privateTmux(t, p, isolatedEnv(t))
+				env := agentPane(t, p, s, tool, "1")
+				s.tmux(t, "send-keys", "-t", s.pane, "-l", draft)
+				screen := func() string { return s.tmux(t, "capture-pane", "-p", "-t", s.pane) }
+				eventually(t, "the draft shows", func() bool { return strings.Contains(screen(), draft) })
+				before := screen()
+				checkKeys := s.noKeys(t)
+				r := sh(t, p, env, "send", "reviewer", "please look", "--type", "question")
+				expect(t, r, 0, "message delivered without a nudge")
+				requireContains(t, r.out, "not nudged", "draft")
+				r = sh(t, p, env, "send", "reviewer", "again", "--type", "question", "--wait")
+				expect(t, r, 4, "send --wait refuses a draft")
+				requireContains(t, r.stderr, "draft")
+				checkKeys()
+				if screen() != before || len(submitted(t, s.env)) != 0 {
+					t.Fatal("draft changed or submitted")
+				}
 			})
-			r := sh(t, p, env, "send", "reviewer", "please look", "--type", "question")
-			expect(t, r, 0, "send")
-			eventually(t, "the nudge is sent whole", func() bool {
-				got := submitted(t, s.env)
-				return len(got) == 1 && got[0] == core.NudgePrompt(tool, &core.Message{Type: "question"})
-			})
-
-			// The user's own draft is never touched.
-			s.tmux(t, "send-keys", "-t", s.pane, "-l", "my own words")
-			eventually(t, "the draft shows", func() bool {
-				return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", s.pane), "my own words")
-			})
-			checkKeys := s.noKeys(t)
-			sh(t, p, env, "send", "reviewer", "again", "--type", "fyi")
-			checkKeys()
-
-			if got := submitted(t, s.env); len(got) != 1 {
-				t.Fatalf("typed into a draft: %q", got)
-			}
-			if !strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", s.pane), "my own words") {
-				t.Fatal("the draft was changed")
-			}
-		})
+		}
 	}
 }
 
