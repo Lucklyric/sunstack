@@ -110,11 +110,9 @@ and the agent's `done` reply still go through the inbox, so the reply printed is
 the `done` message stays the record. `--timeout <seconds>` changes the 600-second wait.
 
 - **0**: the reply is on stdout. Pass on what matters, labeled as the agent's claim.
-- **5 `blocked`**: the agent's session waits at a menu or an approval prompt. Tell the user at
-  once: the pane, what it asks (stdout) and `sunstack attach <session>`. Never answer it
-  yourself. Then run the `sunstack drive <session> --resume` that the message names (in the
-  background if you can); on `still_blocked`, remind the user once and run it again, as the
-  drive skill's "Waiting through a block" says.
+- **5 `blocked`** means the message is already in the inbox. Never send it again or answer
+  the approval yourself. Follow [Waiting through a block](../drive/SKILL.md#waiting-through-a-block)
+  using the reported `sunstack drive <session> --resume` command.
 - **5 `not_reached`**: no live session in tmux here; the message waits in the inbox. Offer the
   spawn skill if it is needed now.
 - **5 `timeout`**: the turn is still running; the reply comes as a `done` message.
