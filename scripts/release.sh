@@ -28,6 +28,10 @@ stop() { echo "release: $*; stopped, nothing tagged" >&2; exit 1; }
 
 step "checks"
 [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || stop "not on main"
+sha=$(git rev-parse --verify 'HEAD^{commit}') || stop "cannot identify release commit"
+check_main() {
+  [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] && [ "$(git rev-parse HEAD)" = "$sha" ] || stop "main moved during release"
+}
 [ -z "$(git status --porcelain)" ] || stop "the tree has uncommitted changes"
 for f in plugins/sunstack/.claude-plugin/plugin.json .claude-plugin/marketplace.json; do
   grep -q "\"version\": \"$version\"" "$f" || stop "$f does not say version $version"
@@ -53,7 +57,7 @@ host=$(hostname -s 2>/dev/null || true)
 [ ${#host} -ge 4 ] && pat="$pat|$host"
 # docs/index.html is left out: it is generated from the help, the skills and
 # the README, which are scanned as they change, and it repeats their text.
-outgoing=$(git diff "$base" HEAD -- . ':(exclude)docs/index.html' | awk '/^[+]/ && !/^[+][+][+]/' && git log --format='%s%n%b' "$base..HEAD") || stop "could not read what would be pushed"
+outgoing=$(git diff "$base" "$sha" -- . ':(exclude)docs/index.html' | awk '/^[+]/ && !/^[+][+][+]/' && git log --format='%s%n%b' "$base..$sha") || stop "could not read what would be pushed"
 # grep exits 1 for no match; anything else is a failed scan, which stops too.
 if leaks=$(printf '%s\n' "$outgoing" | grep -nE -- "$pat"); then
   printf '%s\n' "$leaks" | head -5 >&2 || true # head may close the pipe early
@@ -66,17 +70,19 @@ step "go vet"
 go vet ./... || stop "go vet failed"
 
 step "push main"
-if ! git push -q origin main 2>/dev/null; then
+check_main
+if ! git push -q origin "$sha:refs/heads/main" 2>/dev/null; then
   # Some hosts reach GitHub only over HTTPS.
-  git push -q "https://github.com/$repo.git" main || stop "could not push main"
-  git update-ref refs/remotes/origin/main HEAD
+  git push -q "https://github.com/$repo.git" "$sha:refs/heads/main" || stop "could not push main"
+  git update-ref refs/remotes/origin/main "$sha"
 fi
 
 step "CI on macOS and Linux"
-scripts/ci-green.sh HEAD --wait || stop "CI is not green"
+scripts/ci-green.sh "$sha" --wait || stop "CI is not green"
 
 step "tag $tag"
-git tag -a "$tag" -m "$tag"
+check_main
+git tag -a "$tag" -m "$tag" "$sha"
 if ! git push -q origin "$tag" 2>/dev/null; then
   git push -q "https://github.com/$repo.git" "$tag" || { git tag -d "$tag" >/dev/null; stop "could not push the tag"; }
 fi
