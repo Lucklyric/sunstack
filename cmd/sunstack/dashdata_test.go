@@ -78,6 +78,46 @@ func TestOrgLauncher(t *testing.T) {
 	}
 }
 
+func TestBackgroundJobAge(t *testing.T) {
+	p, env := fixture(t), isolatedEnv(t)
+	now := time.Now().UTC()
+	var entries []map[string]any
+	cases := []struct{ job, name, updated, status string }{
+		{"aaaaaaaa", "old-job", now.Add(-9 * 24 * time.Hour).Format(time.RFC3339Nano), "stale"},
+		{"bbbbbbbb", "fresh-job", now.Add(-time.Hour).Format(time.RFC3339Nano), "blocked"},
+		{"cccccccc", "undated-job", "", "blocked"},
+	}
+	for i, tc := range cases {
+		sid := standInSID(i + 1)
+		entries = append(entries, map[string]any{"sessionId": sid, "id": tc.job, "cwd": p, "kind": "background", "state": "blocked", "name": tc.name})
+		state := map[string]string{"sessionId": sid, "state": "blocked"}
+		if tc.updated != "" {
+			state["updatedAt"] = tc.updated
+		}
+		dir := filepath.Join(envValue(env, "HOME"), ".claude", "jobs", tc.job)
+		must(t, os.MkdirAll(dir, 0700))
+		b, err := json.Marshal(state)
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(dir, "state.json"), b, 0600))
+	}
+	claudeList(t, env, entries...)
+	o := readOrg(t, p, env)
+	for i, tc := range cases {
+		s := orgSession(o, standInSID(i+1))
+		if s == nil || s.Status != tc.status || s.Activity.LastActive != tc.updated || s.Job != tc.job || s.Reach != "background" {
+			t.Errorf("%s: unexpected session %+v", tc.name, s)
+		}
+	}
+	r := sh(t, p, env, "org", "--attention", "--all")
+	expect(t, r, 0, "attention")
+	requireContains(t, r.out, "fresh-job is blocked for you", "undated-job is blocked for you")
+	next := sh(t, p, env, "next", "--all")
+	expect(t, next, 0, "next")
+	if strings.Contains(r.out, "old-job") || strings.Contains(next.out, "old-job") {
+		t.Fatal("stale job requested attention")
+	}
+}
+
 // A background session names its job, and the panes where claude attach of
 // it runs in the foreground, first in tmux order; commands that only contain
 // the words, stopped or background clients, short IDs and an ID two sessions

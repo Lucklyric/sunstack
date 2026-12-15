@@ -35,7 +35,7 @@ type HostSession struct {
 	SessionID string `json:"session_id,omitempty"` // Claude session ID or Codex thread ID
 	Name      string `json:"name,omitempty"`
 	Cwd       string `json:"cwd,omitempty"`
-	Status    string `json:"status"`            // idle, busy, waiting, blocked, unknown
+	Status    string `json:"status"`            // idle, busy, waiting, blocked, stale, unknown
 	Reach     string `json:"reach"`             // nudge (a tmux pane: woken at once), next prompt (no pane), background
 	Pending   int    `json:"pending,omitempty"` // messages in its host inbox (sessions without an agent)
 	TTY       string `json:"tty,omitempty"`
@@ -201,6 +201,32 @@ func claudeSessions() ([]*HostSession, error) {
 	return out, nil
 }
 
+const backgroundStaleAfter = 7 * 24 * time.Hour
+
+// Claude's agent list gives a job's start time. Its state file records
+// the last change, including time spent waiting without a transcript.
+func backgroundUpdated(dir, job, sid string) time.Time {
+	if job == "" || job == "." || job == ".." || filepath.Base(job) != job {
+		return time.Time{}
+	}
+	if dir == "" {
+		dir = DefaultClaudeDir()
+	}
+	f, err := os.OpenInRoot(filepath.Join(dir, "jobs"), filepath.Join(job, "state.json"))
+	if err != nil {
+		return time.Time{}
+	}
+	defer f.Close()
+	var state struct {
+		SessionID string    `json:"sessionId"`
+		UpdatedAt time.Time `json:"updatedAt"`
+	}
+	if json.NewDecoder(f).Decode(&state) != nil || state.SessionID != "" && sid != "" && state.SessionID != sid {
+		return time.Time{}
+	}
+	return state.UpdatedAt
+}
+
 // claudeSessionsIn lists the sessions of one config folder ("" the default).
 func claudeSessionsIn(dir string) ([]*HostSession, error) {
 	var data []byte
@@ -247,9 +273,6 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 		if s.Status == "" {
 			s.Status = e.State // background sessions report a state instead
 		}
-		if s.Kind == "background" {
-			s.Job = e.ID
-		}
 		if s.Status == "" {
 			s.Status = "unknown"
 		}
@@ -257,6 +280,15 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 			if t := claudeTranscriptIn(dir, s.SessionID); t != "" {
 				s.Transcript = t
 				s.Activity = claudeActivity(s.Transcript)
+			}
+		}
+		if s.Kind == "background" {
+			s.Job = e.ID
+			if updated := backgroundUpdated(dir, e.ID, s.SessionID); !updated.IsZero() {
+				s.Activity.LastActive = updated.UTC().Format(time.RFC3339Nano)
+				if time.Since(updated) > backgroundStaleAfter {
+					s.Status = "stale"
+				}
 			}
 		}
 		out = append(out, s)

@@ -419,7 +419,7 @@ const NARROW = 72
 const WIDE = 150
 const DOUBLE = 400
 const LABEL = 13
-const STATUSES = ["busy", "waiting", "blocked", "idle", "not seen"]
+const STATUSES = ["busy", "waiting", "blocked", "idle", "not seen", "stale"]
 // A session that has ended but is remembered: pinned, or with its pane still open at a shell.
 const CLOSED = "closed"
 const BUFFER = 8 * 1024 * 1024
@@ -1509,7 +1509,7 @@ function hiddenOf(host: Host, folder: string, role: string, session: Session) {
   }
   const days = order.settings.hideDays
   // With no time in the data its age is not known: it is never hidden by age.
-  if (days > 0 && newest && (Date.parse(host.at) || Date.now()) - (Date.parse(newest) || 0) > days * DAY) {
+  if (status !== "stale" && days > 0 && newest && (Date.parse(host.at) || Date.now()) - (Date.parse(newest) || 0) > days * DAY) {
     return "age"
   }
   return ""
@@ -5883,7 +5883,10 @@ function drawTree(frame: Frame, rect: Rect) {
     // A session row has no counts: its name may run on under the columns, up to its flag.
     const limit = node.session ? end - 2 : first - 2
     const from = node.session ? x + 2 + badgeWide + 1 : x + 2
-    const room = Math.max(1, limit - from)
+    // Stale jobs stay discoverable even after the normal age cutoff.
+    const updated = node.session?.activity?.last_active
+    const stale = node.session?.status === "stale" && updated ? `stale ${ago(updated, node.host.at).replace(" ago", "")}` : ""
+    const room = Math.max(1, limit - from - (stale ? widthOf(stale) + 3 : 0))
     const after = text(frame, from, y, truncate(row.label, room), look, rect)
     if (off) {
       continue
@@ -5904,6 +5907,8 @@ function drawTree(frame: Frame, rect: Rect) {
       // Shown while "show hidden rows" is on: why it is hidden.
       note = node.hidden === "hand" ? "◌ hidden" : "◌ hidden by age"
       fg = faint
+    } else if (stale) {
+      note = stale
     } else if (node.session?.status === CLOSED) {
       note = node.session.reach === "lost" ? "Lost" : CLOSED
       fg = faint

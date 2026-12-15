@@ -3299,9 +3299,23 @@ if (lookRun) {
     await until(() => app.screen().some((line) => line.includes(" Cancel ") && line.includes(` ${label} `)) && P().confirmReady, `the ${label} button`)
     return confirmOn(label)
   }
-  use17(withAudit("", false, true))
+  // Go sets the status. Even past the normal hide-by-age cutoff, a stale
+  // job stays in the tree with the same actions as a fresh background job.
+  const jobs = JSON.parse(withAudit("", false, true)) as { teams: { free?: { name?: string; status: string; activity: { last_active?: string } }[] }[] }
+  const audit = jobs.teams.flatMap((team) => team.free ?? []).find((one) => one.name === "nightly-audit")!
+  audit.status = "blocked"
+  for (const activity of [{}, { last_active: "2026-12-08T19:20:00Z" }]) {
+    audit.activity = activity
+    use17(JSON.stringify(jobs))
+    must(activeNames().includes("nightly-audit"), "fresh and undated blocked jobs stay in Active")
+  }
+  audit.status = "stale"
+  audit.activity = { last_active: "2026-10-30T19:30:00Z" }
+  use17(JSON.stringify(jobs))
   choose("nightly-audit")
   const bgRow = treeSpot("nightly-audit")
+  const staleRow = app.screen()[bgRow.y]?.slice(0, P().divider) ?? ""
+  must(!activeNames().includes("nightly-audit") && staleRow.includes("stale 39d"), `stale job stays in the tree only: ${staleRow.trim()}`)
   rightClick(bgRow.x + 2, bgRow.y)
   app.settle()
   const bgItems = menuLabels()
