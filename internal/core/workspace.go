@@ -158,3 +158,21 @@ func (w *Workspace) Remember(panes []WorkspacePane) {
 func (p WorkspacePane) String() string {
 	return fmt.Sprintf("%s %s (%s, %s)", p.Where, p.Pane, p.Name, p.ID)
 }
+
+// SplitDirection applies the minimum usable pane sizes from openNear.
+func (w *Workspace) SplitDirection(pane string) (string, error) {
+	target, err := w.Target(pane)
+	if err != nil {
+		return "", err
+	}
+	panes, err := sessionPanes(w.Socket, "="+target.Session)
+	if err != nil {
+		return "", err
+	}
+	for _, x := range panes {
+		if x.id == pane && x.direction() != "" {
+			return x.direction(), nil
+		}
+	}
+	return "", fail(ExitFail, "no_room", "no room to split %s without shrinking a worker below its minimum size", pane)
+}

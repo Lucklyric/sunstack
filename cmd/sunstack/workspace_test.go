@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -99,5 +100,84 @@ func TestWorkspaceGoto(t *testing.T) {
 	got := workspaceCall(t, s, dir, 0, "goto", w, "--yes", "--plan", plan.Key)
 	if len(got.Done) != 1 || s.tmux(t, "display-message", "-p", "#{pane_id}") != w {
 		t.Fatalf("goto: %+v", got)
+	}
+}
+
+func newWorkerWindow(t *testing.T, s *tmuxFixture, name, dir string) string {
+	t.Helper()
+	x := *s
+	x.pane = s.tmux(t, "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", name, "-c", dir, "/bin/sh")
+	x.start(t, "claude", "idle")
+	return x.pane
+}
+func TestWorkspaceMove(t *testing.T) {
+	d := fixture(t)
+	s := workspaceFixture(t, d)
+	sid := standInSID(launches(t, s.env)[0].PID)
+	env := append(withTTYs(t, s.env), "CLAUDE_CODE_SESSION_ID="+sid)
+	claim := sh(t, d, env, "as", "reviewer", "--tool", "claude")
+	expect(t, claim, 0, "claim")
+	token := field(tokenRe, claim.out)
+	other := newWorkerWindow(t, s, "dest", d)
+	s.tmux(t, "select-pane", "-t", s.pane, "-T", "same-title")
+	plan := workspaceCall(t, s, d, 0, "move", sid, "--to", other)
+	if !plan.Plan.UserOnly || len(plan.Done) > 0 {
+		t.Fatal(plan)
+	}
+	a := *s
+	a.env = env
+	if got := workspaceCall(t, &a, d, 2, "move", sid, "--to", other, "--yes"); got.Reason != "user_only" {
+		t.Fatal(got)
+	}
+	got := workspaceCall(t, s, d, 0, "move", sid, "--to", other, "--plan", plan.Key, "--yes")
+	if len(got.Done) != 1 {
+		t.Fatal(got)
+	}
+	where := s.tmux(t, "display-message", "-p", "-t", s.pane, "#{window_name} #{pane_title}")
+	if where != "dest same-title" {
+		t.Fatal(where)
+	}
+	claimPath := filepath.Join(d, "sunstack", "_local", "live", "reviewer", token+".json")
+	requireContains(t, readFileOr(claimPath), sid, s.pane)
+	requireContains(t, readFileOr(filepath.Join(envValue(s.env, "SUNSTACK_HOME"), "ran", sid+".json")), "dest", s.pane)
+	env = withTTYs(t, s.env)
+	if x := orgSession(readOrg(t, d, env), sid); x == nil || x.Pane != s.pane || x.WindowName != "dest" || x.Agent != "reviewer" {
+		t.Fatalf("moved session: %+v", x)
+	}
+	expect(t, sh(t, d, env, "peek", "reviewer"), 0, "peek after move")
+	workspaceCall(t, s, d, 0, "move", sid, "--new-window", "--yes")
+	if s.tmux(t, "display-message", "-p", "-t", s.pane, "#{window_id}") == s.tmux(t, "display-message", "-p", "-t", other, "#{window_id}") {
+		t.Fatal("still joined")
+	}
+}
+func TestWorkspaceGather(t *testing.T) {
+	for _, into := range []string{"window", "session"} {
+		t.Run(into, func(t *testing.T) {
+			dir := t.TempDir()
+			s := workspaceFixture(t, dir)
+			pane := newWorkerWindow(t, s, "also", dir)
+			other := newWorkerWindow(t, s, "elsewhere", t.TempDir())
+			args := []string{"gather", dir, "--into", into}
+			plan := workspaceCall(t, s, dir, 0, args...)
+			if len(plan.Done) != 0 || len(plan.Plan.Panes) != 2 || len(plan.Plan.Moves) == 0 {
+				t.Fatal(plan)
+			}
+			got := workspaceCall(t, s, dir, 0, append(args, "--yes", "--plan", plan.Key)...)
+			if strings.Join(got.Done, "/") != strings.Join(plan.Plan.Steps, "/") {
+				t.Fatal(got)
+			}
+			location := func(id string) string {
+				return s.tmux(t, "display-message", "-p", "-t", id, "#{session_name} #{window_id}")
+			}
+			if into == "window" && location(s.pane) != location(pane) {
+				t.Fatal("not gathered")
+			}
+			if into == "session" && (strings.Fields(location(s.pane))[0] != strings.Fields(location(pane))[0] || strings.HasPrefix(location(pane), "tests ")) {
+				t.Fatalf("%s vs %s", location(s.pane), location(pane))
+			}
+			if !strings.HasPrefix(location(other), "tests ") {
+				t.Fatal("unrelated pane changed")
+			}
+		})
 	}
 }

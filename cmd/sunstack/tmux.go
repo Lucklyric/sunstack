@@ -27,7 +27,8 @@ func runTmux(rest []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if len(rest) > 0 {
 		sub, rest = rest[0], rest[1:]
 	}
-	if sub == "goto" || sub == "rename-window" || sub == "layout" {
+	switch sub {
+	case "goto", "rename-window", "layout", "move", "gather":
 		return runWorkspace(sub, rest, stdin, stdout, stderr)
 	}
 	if sub == "tree" {

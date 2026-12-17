@@ -21,6 +21,7 @@ type workPlan struct {
 	Target   string               `json:"target"`
 	Value    string               `json:"value,omitempty"`
 	Panes    []core.WorkspacePane `json:"panes"`
+	Moves    []paneMove           `json:"moves,omitempty"`
 	Steps    []string             `json:"steps"`
 	UserOnly bool                 `json:"user_only"`
 }
@@ -64,6 +65,11 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 	switch sub {
 	case "rename-window":
 		n = 2
+	case "move":
+		values += " to"
+		switches += " new-window"
+	case "gather":
+		values += " into"
 	case "layout":
 		values += " layout"
 	}
@@ -143,6 +149,8 @@ func planWork(w *core.Workspace, sub string, a *args) (*workPlan, error) {
 	target := a.pos[0]
 	p := &workPlan{Action: sub, Target: target, Socket: w.Socket, Server: w.Server, Panes: []core.WorkspacePane{}}
 	switch sub {
+	case "move", "gather":
+		return planMoves(w, p, a)
 	case "goto":
 		pane, err := w.Target(target)
 		if err != nil {
@@ -191,6 +199,9 @@ func otherTeam(panes []core.WorkspacePane) bool {
 }
 
 func applyWork(w *core.Workspace, p *workPlan, r *workReport) error {
+	if p.Action == "move" || p.Action == "gather" {
+		return applyMoves(w, p, r)
+	}
 	first := p.Panes[0]
 	var err error
 	switch p.Action {
