@@ -1,6 +1,6 @@
 ---
 name: wrap
-description: Before a compaction, /clear or the end of a session, write this session's progress back into the project's docs and leave a resume note, so the next session (or this one after compacting) gets the latest state back in a minute. Works in any Claude Code or Codex session, with or without a Sunstack team. Use for "sunstack wrap", "/sunstack:wrap", "wrap up before compacting", "before I compact", "prepare for compaction", "we are about to compact", "update the docs before compact", "save everything before compacting", "压缩前", "compact 之前更新文档". Not the save skill, which saves one Sunstack agent's board and context (wrap runs it when the session holds an agent).
+description: Before a compaction, /clear or the end of a session, write this session's progress back into the project's docs and leave a resume note, so the next session (or this one after compacting) gets the latest state back in a minute. Works in any Claude Code or Codex session, with or without a Sunstack team. Use for "sunstack wrap", "/sunstack:wrap", "wrap up before compacting", "before I compact", "prepare for compaction", "we are about to compact", "update the docs before compact", "save everything before compacting". Not the save skill, which saves one Sunstack agent's board and context (wrap runs it when the session holds an agent).
 ---
 
 # Sunstack: wrap

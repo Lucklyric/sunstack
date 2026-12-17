@@ -147,8 +147,8 @@ func TestSnapshotCutsLongLinesFirst(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(home, "log", "issues.jsonl")); len(b) != 0 {
 		t.Fatalf("cutting lines is not an issue:\n%s", b)
 	}
-	// A short line is not touched, and multi-byte text is cut on a character.
-	if cutLine("short") != "short" || !utf8.ValidString(cutLine(strings.Repeat("碘", 500))) {
+	// Keep short lines intact and cut repeated three-byte UTF-8 runes only at character boundaries.
+	if cutLine("short") != "short" || !utf8.ValidString(cutLine(strings.Repeat("\u7898", 500))) {
 		t.Fatal("cutLine")
 	}
 }

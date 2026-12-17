@@ -1,6 +1,6 @@
 ---
 name: pickup
-description: Give a quick progress report on the work this session is doing in this folder (what is done, what is in progress, the next steps, and what waits on the user) from git, the project's status docs, any Sunstack team board, this session's messages and the conversation. Read-only. Works in any Claude Code or Codex session, with or without a Sunstack team. Use for "sunstack pickup", "/sunstack:pickup", "pick up", "pick up where we left off", "pickup", "checkpoint", "progress report", "where are we", "what's done and what's next", "status of this project", "after compacting, where were we", "接着做", "进度", "汇报", "进展". Not the ranked to-do list (next skill), the team's OKRs (board skill) or every team (org skill), and not Claude Code's own rewind checkpoints.
+description: Give a quick progress report on the work this session is doing in this folder (what is done, what is in progress, the next steps, and what waits on the user) from git, the project's status docs, any Sunstack team board, this session's messages and the conversation. Read-only. Works in any Claude Code or Codex session, with or without a Sunstack team. Use for "sunstack pickup", "/sunstack:pickup", "pick up", "pick up where we left off", "pickup", "checkpoint", "progress report", "where are we", "what's done and what's next", "status of this project", "after compacting, where were we". Not the ranked to-do list (next skill), the team's OKRs (board skill) or every team (org skill), and not Claude Code's own rewind checkpoints.
 ---
 
 # Sunstack: pickup
