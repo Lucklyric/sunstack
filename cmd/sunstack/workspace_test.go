@@ -86,6 +86,55 @@ func TestWorkspaceWindow(t *testing.T) {
 	}
 }
 
+func TestWorkspaceOpen(t *testing.T) {
+	dir := t.TempDir()
+	s := privateTmux(t, dir, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1"))
+	preview := workspaceCall(t, s, dir, 0, "open", dir)
+	if !preview.Plan.UserOnly || preview.Plan.Launch.Operation != "spawn" || len(launches(t, s.env)) != 0 {
+		t.Fatal(preview)
+	}
+	agent := *s
+	agent.env = append(s.env, "CODEX_THREAD_ID="+standInSID(910))
+	if got := workspaceCall(t, &agent, dir, 2, "open", dir, "--yes"); got.Reason != "user_only" || len(launches(t, s.env)) != 0 {
+		t.Fatal(got)
+	}
+	result := workspaceCall(t, s, dir, 0, "open", dir, "--plan", preview.Key, "--yes")
+	if len(result.Done) != 1 || len(launches(t, s.env)) != 1 {
+		t.Fatal(result)
+	}
+	if got := workspaceCall(t, s, dir, 0, "open", dir); got.Plan.Launch != nil {
+		t.Fatal("would duplicate workspace")
+	}
+}
+
+func TestWorkspaceRestore(t *testing.T) {
+	dir := fixture(t)
+	s := privateTmux(t, dir, isolatedEnv(t))
+	sid := standInSID(816)
+	transcript(t, s.env, "claude", sid, dir)
+	pane := s.tmux(t, "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "original", "-c", dir, "/bin/sh")
+	env := append(append([]string{}, s.env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+sid, "TMUX_PANE="+pane)
+	claim := sh(t, dir, env, "as", "reviewer", "--tool", "claude")
+	expect(t, claim, 0, "claim")
+	path := filepath.Join(envValue(env, "SUNSTACK_HOME"), "ran", sid+".json")
+	var record map[string]any
+	must(t, json.Unmarshal([]byte(readFileOr(path)), &record))
+	record["launcher"] = "claude"
+	b, err := json.Marshal(record)
+	must(t, err)
+	must(t, os.WriteFile(path, b, 0600))
+	s.tmux(t, "kill-pane", "-t", pane)
+	r := workspaceCall(t, s, dir, 0, "restore-session", "reviewer")
+	if r.Plan.Launch.Target != sid || len(launches(t, env)) != 0 {
+		t.Fatal(r)
+	}
+	got := workspaceCall(t, s, dir, 0, "restore-session", sid, "--yes")
+	if len(got.Done) != 1 || len(launches(t, env)) != 1 {
+		t.Fatal(got)
+	}
+	requireContains(t, s.tmux(t, "list-windows", "-F", "#{window_name}"), "original")
+}
+
 func TestWorkspaceGoto(t *testing.T) {
 	dir := t.TempDir()
 	s := workspaceFixture(t, dir)

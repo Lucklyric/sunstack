@@ -17,6 +17,7 @@ import (
 
 // ReopenOptions are the inputs of `sunstack reopen`.
 type ReopenOptions struct {
+	workspace string // constrain a workspace resume to the requested folder
 	expected  string // existing claim required by batch recovery
 	SessionID string
 	Socket    string // the caller's tmux server
@@ -118,6 +119,15 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 		return nil, fail(ExitUsage, "usage", "invalid --launcher %q", o.Launcher)
 	}
 	team, terr := FindProject(realPath(cwd))
+	if o.workspace != "" {
+		root := cwd
+		if team != nil {
+			root = team.Root
+		}
+		if !SamePath(o.workspace, root) {
+			return nil, fail(ExitClaim, "changed", "transcript belongs to a different project")
+		}
+	}
 	// The launcher it resumes with is picked as spawn picks one, so a
 	// session started on an account or in a mode comes back on it: the ask,
 	// the agent whose claim recorded this session, the project, the host.

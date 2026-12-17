@@ -15,15 +15,16 @@ import (
 )
 
 type workPlan struct {
-	Action   string               `json:"action"`
-	Socket   string               `json:"socket"`
-	Server   string               `json:"server_pid"`
-	Target   string               `json:"target"`
-	Value    string               `json:"value,omitempty"`
-	Panes    []core.WorkspacePane `json:"panes"`
-	Moves    []paneMove           `json:"moves,omitempty"`
-	Steps    []string             `json:"steps"`
-	UserOnly bool                 `json:"user_only"`
+	Launch   *core.WorkspaceLaunch `json:"launch,omitempty"`
+	Action   string                `json:"action"`
+	Socket   string                `json:"socket"`
+	Server   string                `json:"server_pid"`
+	Target   string                `json:"target"`
+	Value    string                `json:"value,omitempty"`
+	Panes    []core.WorkspacePane  `json:"panes"`
+	Moves    []paneMove            `json:"moves,omitempty"`
+	Steps    []string              `json:"steps"`
+	UserOnly bool                  `json:"user_only"`
 }
 type workReport struct {
 	Plan    *workPlan `json:"plan"`
@@ -65,6 +66,8 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 	switch sub {
 	case "rename-window":
 		n = 2
+	case "open":
+		values += " agent resume tool launcher"
 	case "move":
 		values += " to"
 		switches += " new-window"
@@ -149,6 +152,8 @@ func planWork(w *core.Workspace, sub string, a *args) (*workPlan, error) {
 	target := a.pos[0]
 	p := &workPlan{Action: sub, Target: target, Socket: w.Socket, Server: w.Server, Panes: []core.WorkspacePane{}}
 	switch sub {
+	case "open", "restore-session":
+		return planOpen(w, p, a)
 	case "move", "gather":
 		return planMoves(w, p, a)
 	case "goto":
@@ -199,13 +204,21 @@ func otherTeam(panes []core.WorkspacePane) bool {
 }
 
 func applyWork(w *core.Workspace, p *workPlan, r *workReport) error {
+	if p.Launch != nil {
+		pane, err := p.Launch.Start(w, tmuxPane(), sessionLink())
+		if err != nil {
+			return err
+		}
+		r.Done = append(r.Done, p.Steps[0]+" in "+pane)
+		return nil
+	}
 	if p.Action == "move" || p.Action == "gather" {
 		return applyMoves(w, p, r)
 	}
 	first := p.Panes[0]
 	var err error
 	switch p.Action {
-	case "goto":
+	case "goto", "open":
 		// FindAttach can also resolve a default-server pane. Only follow the
 		// session ID, and require the same server and pane as the checked plan.
 		at, e := core.FindAttach(nil, first.ID)
@@ -240,4 +253,48 @@ func applyWork(w *core.Workspace, p *workPlan, r *workReport) error {
 		w.Remember(p.Panes)
 	}
 	return nil
+}
+
+func planOpen(w *core.Workspace, p *workPlan, a *args) (*workPlan, error) {
+	var launch *core.WorkspaceLaunch
+	var err error
+	if p.Action == "restore-session" {
+		launch, err = w.RestorePlan(p.Target)
+	} else {
+		dir, e := projectFolder(w, p.Target)
+		if e != nil {
+			return nil, e
+		}
+		p.Target = dir
+		if a.has("resume") && (a.has("agent") || a.has("tool") || a.has("launcher")) {
+			return nil, workError("usage", "use --resume alone")
+		}
+		if !a.has("agent") && !a.has("resume") && !a.has("tool") && !a.has("launcher") {
+			for _, x := range w.Panes {
+				if x.Project == dir && x.ID != "" {
+					p.Panes = append(p.Panes, x)
+				}
+			}
+			if len(p.Panes) > 0 {
+				// One workspace window is already open. Never pick between windows.
+				first := p.Panes[0]
+				for _, x := range p.Panes[1:] {
+					if x.Window != first.Window {
+						return nil, workError("ambiguous", "several windows already open, use goto or gather")
+					}
+				}
+				// Focus only the named project. No new work is launched.
+				p.Steps = []string{"focus the open workspace " + first.Window}
+				return p, nil
+			}
+		}
+		launch, err = w.OpenPlan(dir, a.flags["agent"], a.flags["resume"], a.flags["tool"], a.flags["launcher"])
+	}
+	if err != nil {
+		return nil, err
+	}
+	p.Launch = launch
+	p.UserOnly = true
+	p.Steps = []string{fmt.Sprintf("%s %s with %s in %s (%s, paid session)", launch.Operation, launch.Target, launch.Launcher, launch.Dir, launch.Place)}
+	return p, nil
 }
