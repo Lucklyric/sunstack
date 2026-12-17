@@ -197,6 +197,7 @@ func SendToSession(s *HostSession, o SendOptions) (*SendResult, error) {
 		return nil, fail(ExitFail, "fs", "%v", err)
 	}
 	SyncDir(dir)
+	o.Sender.messaged(s.SessionID)
 	release()
 	release = func() {}
 	res := &SendResult{ID: m.ID, To: to}

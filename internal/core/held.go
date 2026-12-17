@@ -209,6 +209,9 @@ func resumeDrive(p *Project, o DriveOptions, res *DriveResult, socket, pane, too
 		holdOnBlock(err, socket, pane, tool, o.Target, held{Stage: "sent", Text: h.Text, Line: h.Line})
 		return res, err
 	}
+	if !checkNudge(h.Line) {
+		o.Driver.drove(tr, socket, pane)
+	}
 	clearHeld(socket, pane)
 	r, err := finish(res, tr, socket, pane, o.Target, driveTimeout)
 	holdOnBlock(err, socket, pane, tool, o.Target, held{Stage: "sent"})

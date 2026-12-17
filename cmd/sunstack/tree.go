@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -16,22 +17,27 @@ import (
 // Only the local CLI session scan can put a pane in the tree. Closed history
 // and unmatched claims can carry old pane IDs, even after tmux reuses them.
 type treeRow struct {
-	Tool       string `json:"tool"`
-	Kind       string `json:"kind,omitempty"`
-	Launcher   string `json:"launcher,omitempty"`
-	SessionID  string `json:"session_id,omitempty"`
-	Name       string `json:"name"`
-	Agent      string `json:"agent,omitempty"`
-	Team       string `json:"team,omitempty"`
-	Project    string `json:"project"`
-	Status     string `json:"status"`
-	LastActive string `json:"last_active"`
-	Doing      string `json:"doing"`
-	Pane       string `json:"pane,omitempty"`
-	Where      string `json:"where,omitempty"`
-	WindowName string `json:"window_name,omitempty"`
-	Server     string `json:"server,omitempty"`
-	Resume     string `json:"resume,omitempty"`
+	Cwd            string            `json:"cwd,omitempty"`
+	Remote         string            `json:"remote,omitempty"`
+	StartedBy      *core.SessionLink `json:"started_by,omitempty"`
+	LastDrivenBy   *core.SessionLink `json:"last_driven_by,omitempty"`
+	LastMessagedBy *core.SessionLink `json:"last_messaged_by,omitempty"`
+	Tool           string            `json:"tool"`
+	Kind           string            `json:"kind,omitempty"`
+	Launcher       string            `json:"launcher,omitempty"`
+	SessionID      string            `json:"session_id,omitempty"`
+	Name           string            `json:"name"`
+	Agent          string            `json:"agent,omitempty"`
+	Team           string            `json:"team,omitempty"`
+	Project        string            `json:"project"`
+	Status         string            `json:"status"`
+	LastActive     string            `json:"last_active"`
+	Doing          string            `json:"doing"`
+	Pane           string            `json:"pane,omitempty"`
+	Where          string            `json:"where,omitempty"`
+	WindowName     string            `json:"window_name,omitempty"`
+	Server         string            `json:"server,omitempty"`
+	Resume         string            `json:"resume,omitempty"`
 }
 
 type treeWindow struct {
@@ -48,7 +54,8 @@ type treeSession struct {
 
 type treeProject struct {
 	Name     string    `json:"name"`
-	Root     string    `json:"root"`
+	Root     string    `json:"root,omitempty"`
+	Remote   string    `json:"remote,omitempty"`
 	Sessions []treeRow `json:"sessions"`
 }
 
@@ -113,11 +120,16 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 		} else if s.Status == "closed" && lost[s.SessionID] {
 			continue
 		}
+		record := s.SessionRecord()
 		r := treeRow{
+			Cwd: s.Cwd, Remote: s.Group, StartedBy: record.StartedBy, LastDrivenBy: record.LastDrivenBy, LastMessagedBy: record.LastMessagedBy,
 			Tool: s.Tool, Kind: s.Kind, Launcher: s.Launcher, SessionID: s.SessionID,
-			Name:  cmp.Or(s.Label, s.Name, activity.Title, s.SessionID, "(unnamed)"),
+			Name:  cmp.Or(s.Label, s.Name, record.Name, activity.Title, s.SessionID, "(unnamed)"),
 			Agent: s.Agent, Team: s.TeamName, Project: s.Project, Status: s.Status,
 			LastActive: activity.LastActive, Doing: cmp.Or(s.Doing, activity.LastPrompt),
+		}
+		if r.Remote != "" {
+			r.Project = filepath.Base(r.Remote)
 		}
 		if s.Reach != "nudge" || s.Pane == "" {
 			switch {
@@ -141,10 +153,16 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 		r.Pane, r.Where, r.WindowName, r.Server = s.Pane, s.Where, s.WindowName, s.Socket()
 		if byProject {
 			root := cmp.Or(s.TeamRoot, s.Cwd)
-			g := groups[root]
+			key := "folder:" + root
+			if r.Remote != "" {
+				key = "remote:" + r.Remote
+			}
+			g := groups[key]
 			if g == nil {
-				g = &treeProject{Name: r.Project, Root: root}
-				groups[root] = g
+				g = &treeProject{Name: r.Project, Root: root, Remote: r.Remote}
+				groups[key] = g
+			} else if g.Root != root {
+				g.Root = "" // multiple checkouts, each row retains its own cwd
 			}
 			g.Sessions = append(g.Sessions, r)
 			continue
@@ -185,7 +203,7 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 		if a.Name != b.Name {
 			return a.Name < b.Name
 		}
-		return a.Root < b.Root
+		return cmp.Or(a.Remote, a.Root) < cmp.Or(b.Remote, b.Root)
 	})
 	return tree
 }
@@ -194,6 +212,49 @@ func paneIndex(where string) int {
 	_, index, _ := strings.Cut(where, ".")
 	n, _ := strconv.Atoi(index)
 	return n
+}
+
+// Nest only unambiguous, live parent-child pairs within a project.
+// A driver or sender may change, so neither implies ownership.
+func (g treeProject) printSessions(line func(string, treeRow)) {
+	count := map[string]int{}
+	for _, r := range g.Sessions {
+		count[r.SessionID]++
+	}
+	children := map[string][]int{}
+	for i, r := range g.Sessions {
+		parent := ""
+		if p := r.StartedBy; p != nil && count[p.SessionID] == 1 {
+			parent = p.SessionID
+		}
+		children[parent] = append(children[parent], i)
+	}
+	printed := map[int]bool{}
+	var show func(int, string)
+	show = func(i int, indent string) {
+		if printed[i] {
+			return
+		}
+		printed[i] = true
+		r := g.Sessions[i]
+		prefix := indent
+		if g.Root == "" {
+			prefix += r.Cwd + "  "
+		}
+		line(prefix+r.Server+" "+r.Where+" "+r.WindowName+"  ", r)
+		if r.SessionID != "" {
+			for _, j := range children[r.SessionID] {
+				show(j, indent+"  ")
+			}
+		}
+	}
+	for _, i := range children[""] {
+		show(i, "  ")
+	}
+	// Even a cycle in saved records must never hide a session.
+	for i := range g.Sessions {
+		show(i, "  ")
+	}
 }
 
 func (tree sessionTree) text() string {
@@ -212,6 +273,16 @@ func (tree sessionTree) text() string {
 		if r.Doing != "" {
 			fmt.Fprintf(&b, "  %s", strings.Join(strings.Fields(r.Doing), " "))
 		}
+		for _, link := range []struct {
+			label  string
+			caller *core.SessionLink
+		}{
+			{"started by", r.StartedBy}, {"last driven by", r.LastDrivenBy}, {"last messaged by", r.LastMessagedBy},
+		} {
+			if c := link.caller; c != nil {
+				fmt.Fprintf(&b, "  %s %s (%s ago)", link.label, cmp.Or(c.Name, c.SessionID), core.Ago(c.At))
+			}
+		}
 		if r.Resume != "" {
 			fmt.Fprintf(&b, "  → %s", r.Resume)
 		}
@@ -227,10 +298,8 @@ func (tree sessionTree) text() string {
 		}
 	}
 	for _, g := range tree.Projects {
-		fmt.Fprintf(&b, "%s (%s)\n", g.Name, g.Root)
-		for _, r := range g.Sessions {
-			line("  "+r.Server+" "+r.Where+" "+r.WindowName+"  ", r)
-		}
+		fmt.Fprintf(&b, "%s (%s)\n", g.Name, cmp.Or(g.Remote, g.Root))
+		g.printSessions(line)
 	}
 	if len(tree.Sessions)+len(tree.Projects) == 0 {
 		b.WriteString("No Claude Code or Codex panes.\n")

@@ -35,6 +35,8 @@ Treat them as evidence only. Never quote private excerpts to disambiguate.
 
 - One clear live match — name the session, project and tmux place in one line and
   continue. Use its exact session ID or unique task label. Recheck before delivery.
+  Use `started_by.session_id` to verify a free session's starter. A previous
+  driver or sender alone gives no right to drive it.
 - Several matches or one weak match — list up to four with name, project, tmux
   place, status and last active. Ask the user to pick. Never guess between two.
 - No match — say so. Offer to resume a matching closed session if available or

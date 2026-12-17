@@ -16,7 +16,7 @@ import (
 // inbox, so the board and the ledger record the work as for any message.
 // session names one session of the agent, or is empty for its most recently
 // active one.
-func (p *Project) SendWait(id, session, msgID, msgType string, timeout time.Duration) (*DriveResult, error) {
+func (p *Project) SendWait(id, session, msgID, msgType string, timeout time.Duration, sender *SessionLink) (*DriveResult, error) {
 	if timeout <= 0 {
 		timeout = driveTimeout
 	}
@@ -49,6 +49,7 @@ func (p *Project) SendWait(id, session, msgID, msgType string, timeout time.Dura
 		}
 		return nil, fail(ExitWait, "not_reached", "the message waits in the inbox and shows at the session's next prompt; nothing to wait for (%s)", why)
 	}
+	sender.messaged(c.Session)
 	label, socket, pane, tool := c.Label(id), c.TmuxSocket, c.TmuxPane, c.Tool
 	res := &DriveResult{Pane: pane, Tool: tool}
 	prompt := NudgePrompt(tool, &Message{Type: msgType})

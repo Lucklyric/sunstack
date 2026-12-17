@@ -1298,6 +1298,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			}
 			return sendRemote(p, opts, stdout)
 		}
+		opts.Sender = sessionLink()
 		external := strings.HasPrefix(to, "%") || core.IsSessionID(to) || strings.Contains(to, "/")
 		if external && opts.From != "" {
 			// Sending as an agent beyond its team: check the claim here, then
@@ -1382,7 +1383,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if typ == "" {
 				typ = "fyi"
 			}
-			dr, err := dstTeam.SendWait(r.To, r.Session, r.ID, typ, waitFor)
+			dr, err := dstTeam.SendWait(r.To, r.Session, r.ID, typ, waitFor, r.WaitSender)
 			if dr != nil && dr.Note != "" {
 				fmt.Fprintf(stderr, "sunstack: %s\n", dr.Note)
 			}
@@ -1512,7 +1513,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 				root = p.Root
 			}
 			callerTool, _ := detectTool()
-			r, err := core.SpawnFree(core.FreeOptions{Tool: a.flags["tool"], DefaultTool: callerTool, Name: a.flags["name"], Title: a.flags["title"], Note: a.flags["note"],
+			r, err := core.SpawnFree(core.FreeOptions{Starter: sessionLink(), Tool: a.flags["tool"], DefaultTool: callerTool, Name: a.flags["name"], Title: a.flags["title"], Note: a.flags["note"],
 				Beside: a.flags["beside"], Dir: a.flags["dir"], Root: root, OverCap: a.has("over-cap"), Access: access, Model: a.flags["model"], Effort: a.flags["effort"],
 				Place: place, Socket: tmuxSocket(), Caller: tmuxPane(), Launcher: a.flags["launcher"]})
 			if err != nil {
@@ -1554,7 +1555,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return err
 		}
 		callerTool, callerSession := detectTool()
-		r, err := p.Spawn(core.SpawnOptions{Arg: a.pos[0], Tool: a.flags["tool"], DefaultTool: callerTool,
+		r, err := p.Spawn(core.SpawnOptions{Starter: sessionLink(), Arg: a.pos[0], Tool: a.flags["tool"], DefaultTool: callerTool,
 			FromSession: callerSession, Via: p.CallerLabel(callerTool, callerSession, tmuxPane(), tmuxSocket()), Task: a.flags["task"], Socket: tmuxSocket(), Server: tmuxServer(), Note: a.flags["note"],
 			Place: a.flags["place"], Window: a.has("window"), Caller: tmuxPane(), Brief: brief, OverCap: a.has("over-cap"), Launcher: a.flags["launcher"], Model: a.flags["model"], Effort: a.flags["effort"]})
 		if err != nil {
@@ -1866,6 +1867,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			o.Timeout = time.Duration(n) * time.Second
 		}
 		p, _ := core.FindProject(a.flags["root"])
+		if o.Text != "" || o.Resume {
+			o.Driver = sessionLink()
+		}
 		r, err := core.Drive(p, o)
 		if r != nil && r.Note != "" {
 			fmt.Fprintf(stderr, "sunstack: %s\n", r.Note)
@@ -3312,6 +3316,28 @@ func claimTitles(p *core.Project, sid string) []string {
 	return titles
 }
 
+// sessionLink uses the caller's own claim or pane, never a destination
+// supplied by --root. A plain terminal has no session to link.
+func sessionLink() *core.SessionLink {
+	tool, sid := detectTool()
+	if !core.IsSessionID(sid) {
+		return nil
+	}
+	name := ""
+	if p, err := core.FindProject(""); err == nil {
+		if names := claimNames(p, sid); len(names) == 1 {
+			name = names[0]
+		}
+	}
+	if name == "" {
+		name = paneLabel()
+	}
+	if name == "" {
+		name, _ = core.SessionTitle(tool, sid)
+	}
+	return &core.SessionLink{SessionID: sid, Name: name}
+}
+
 // paneTitle is the title sunstack gave a pane's free session (§48), else
 // its label, for one named before titles existed.
 func paneTitle(pane, socket string) string {
@@ -3335,16 +3361,21 @@ var paneMarks = sync.OnceValue(func() core.Ran {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "tmux", core.TmuxArgs(tmuxSocket(), "display-message", "-p", "-t", pane, "#{@sunstack_label}\t#{@sunstack_launcher}\t"+core.PlaceFormat)...)
+	cmd := exec.CommandContext(ctx, "tmux", core.TmuxArgs(tmuxSocket(), "display-message", "-p", "-t", pane, "#{@sunstack_label}\t#{@sunstack_launcher}\t#{@sunstack_started_by}\t"+core.PlaceFormat)...)
 	cmd.WaitDelay = 200 * time.Millisecond
 	out, err := cmd.Output()
 	if err != nil {
 		return core.Ran{}
 	}
 	label, rest, _ := strings.Cut(string(out), "\t")
-	launcher, raw, _ := strings.Cut(rest, "\t")
+	launcher, rest, _ := strings.Cut(rest, "\t")
+	starter, raw, _ := strings.Cut(rest, "\t")
 	tool, _ := detectTool()
-	return core.Ran{Name: strings.TrimSpace(label), Pane: pane, Launcher: core.LauncherMark(strings.TrimSpace(launcher)), Place: core.ParsePlace(tmuxSocket(), pane, tool, raw)}
+	r := core.Ran{Name: strings.TrimSpace(label), Pane: pane, Launcher: core.LauncherMark(strings.TrimSpace(launcher)), Place: core.ParsePlace(tmuxSocket(), pane, tool, raw)}
+	if r.Launcher != "" {
+		r.StartedBy = core.StarterMark(starter, launcher)
+	}
+	return r
 })
 
 // recordRan keeps what this session is while it runs (its name, its pane

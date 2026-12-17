@@ -189,6 +189,25 @@ func TreeSessions(socket string) ([]*HostSession, []string) {
 	}
 	o.Free = []*FreeGroup{free}
 	all := o.LocalSessions(socket)
+	// Match teamless checkouts by origin, falling back to the folder.
+	// Keep raw URLs, authentication parameters and account names out of the tree.
+	remotes := map[string]string{}
+	for _, s := range all {
+		if s.TeamRoot != "" || s.Cwd == "" {
+			continue
+		}
+		s.Cwd = realPath(s.Cwd)
+		remote, known := remotes[s.Cwd]
+		if !known {
+			raw := gitRemote(s.Cwd)
+			if i := strings.IndexAny(raw, "?#"); i >= 0 {
+				raw = raw[:i]
+			}
+			remote = normalizeRemote(raw)
+			remotes[s.Cwd] = remote
+		}
+		s.Group = remote
+	}
 	return all, o.Notes
 }
 

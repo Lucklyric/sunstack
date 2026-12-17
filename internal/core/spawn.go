@@ -15,20 +15,21 @@ import (
 
 // SpawnOptions are the inputs of `sunstack spawn`.
 type SpawnOptions struct {
-	Arg         string // agent ID or title
-	Tool        string // claude or codex; empty: the agent's tool:, else DefaultTool, else claude
-	DefaultTool string // the caller's own CLI
-	Task        string // session label
-	Socket      string // tmux server of the caller, from $TMUX
-	Server      string // that server's PID
-	Note        string // what the new session should do first, in words
-	Place       string // team (default), here or window (§20.1)
-	Window      bool   // open a new tmux window instead of a pane beside the caller (--window: place window)
-	Caller      string // the caller's pane, from $TMUX_PANE
-	Brief       string // a task brief, put in the new session's inbox (checked by the caller)
-	OverCap     bool   // start it even when the team is at max_sessions
-	Via         string // the agent session that spawned it, for the brief
-	FromSession string // that session's CLI session ID, so a reply can reach it
+	Starter     *SessionLink // local CLI session which requested this launch
+	Arg         string       // agent ID or title
+	Tool        string       // claude or codex; empty: the agent's tool:, else DefaultTool, else claude
+	DefaultTool string       // the caller's own CLI
+	Task        string       // session label
+	Socket      string       // tmux server of the caller, from $TMUX
+	Server      string       // that server's PID
+	Note        string       // what the new session should do first, in words
+	Place       string       // team (default), here or window (§20.1)
+	Window      bool         // open a new tmux window instead of a pane beside the caller (--window: place window)
+	Caller      string       // the caller's pane, from $TMUX_PANE
+	Brief       string       // a task brief, put in the new session's inbox (checked by the caller)
+	OverCap     bool         // start it even when the team is at max_sessions
+	Via         string       // the agent session that spawned it, for the brief
+	FromSession string       // that session's CLI session ID, so a reply can reach it
 	// FromHost names the host that asked for this spawn (§20.4); the brief
 	// then comes from <host>:user and its reply goes back there.
 	FromHost string
@@ -260,6 +261,7 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	// not taken for it (§34.10).
 	if pid, _, ok := paneToolProc(o.Socket, pane, o.Tool); running && ok {
 		markLauncher(o.Socket, pane, launch.Name, pid)
+		recordStarter(o.Socket, pane, o.Tool, name, launch.Name, pid, o.Starter)
 		if unlock, err := p.lock(id); err == nil {
 			if cs, _ := p.Claims(id); findToken(cs, l.Token) != nil {
 				c := findToken(cs, l.Token)

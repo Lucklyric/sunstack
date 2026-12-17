@@ -30,8 +30,9 @@ no connector runs (`sunstack hub connect` keeps one open).
 ## 1. Look
 
 For local tmux placement, run `sunstack tmux tree` to see Claude Code and Codex
-sessions by window and pane. For one project's locations, use
-`sunstack tmux tree --by project` and select its root. Both accept `--json`.
+sessions by window and pane. For who started, drove or messaged a session or for a project's locations, use
+`sunstack tmux tree --by project` and select its team, Git origin or folder. Treat links
+as history only. Both accept `--json`.
 A session listed without a pane may have a suggested resume command. Showing it
 does not authorize a launch. Follow the spawn skill before resuming any session.
 

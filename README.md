@@ -74,6 +74,10 @@ Use `sunstack reopen <session-id>` to return to a conversation in its previous t
 
 Use `sunstack tmux tree` to see local Claude Code and Codex sessions under their tmux sessions, windows and panes. Use `sunstack tmux tree --by project` to see placements by team or folder. Both accept `--json` and include sessions without panes in a separate list. Resume commands are suggestions only. A closed session may still appear in recent history even if it held no claim. Local `org --json` adds `project` and, when known, `window_name` (the last saved window for a closed session).
 
+The project view nests a live child under the session that started it when both are in the same project and the parent is unique. Sessions outside teams share a project when their Git origins match, otherwise they group by folder. Each row keeps its own `cwd`. The tree's JSON includes `remote` when known for a teamless project. The optional `started_by`, `last_driven_by` and `last_messaged_by` links each contain `session_id`, `name` and UTC `at`. Links describe local activity and grant no permissions. A shared inbox delivery with no identifiable session leaves the link unchanged.
+
+The existing local session records keep these links without copying prompts or messages. Recent history normally lists up to 20 closed sessions from the last seven days with a transcript and prompt history. The org history scan prunes unclaimed records older than the requested history period, with a minimum of seven days since the last record update. The tree never prunes records. Only claimed sessions qualify for automatic recovery.
+
 To enable automatic recovery, preview `sunstack tmux install --recover`, then apply with `--yes`. On first attach after the server restarts, Sunstack tries to resume claimed agent sessions once. Unknown launchers, missing transcripts and incomplete scans require attention. Release a claim before intentionally closing its pane. No layout plugin is required.
 
 Reusing an existing pane requires a recognized empty shell prompt. A custom prompt can prevent reuse. Leave that pane alone and use `reopen <session-id> --place here` for a fresh pane.

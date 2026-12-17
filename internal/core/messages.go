@@ -154,7 +154,8 @@ func (m *Message) text() string {
 
 // SendOptions are the inputs of `sunstack send`.
 type SendOptions struct {
-	To      string // agent ID, a title with one agent, or a session name <id>_<task>
+	Sender  *SessionLink // local caller only, never part of the message
+	To      string       // agent ID, a title with one agent, or a session name <id>_<task>
 	Body    string
 	Type    string
 	ReplyTo string
@@ -180,6 +181,7 @@ type SendOptions struct {
 
 // SendResult says where a message went.
 type SendResult struct {
+	WaitSender      *SessionLink `json:"-"` // if --wait still has to select the target
 	ID, To, Session string
 	Nudged          string // session name that was nudged, or ""
 	Note            string // why nobody was nudged
@@ -371,6 +373,18 @@ func (p *Project) Send(o SendOptions) (*SendResult, error) {
 		return nil, fail(ExitFail, "fs", "%v", err)
 	}
 	SyncDir(filepath.Dir(p.msgPath(dir, m.ID)))
+	// The recipient lock still protects the claim. An agent with several
+	// sessions has a shared inbox, so only attribute an actual target.
+	if o.Sender != nil {
+		claims, _ := p.Claims(id)
+		for _, c := range claims {
+			if len(claims) == 1 || c.Label(id) == session {
+				o.Sender.messaged(c.Session)
+				o.Sender = nil
+				break
+			}
+		}
+	}
 	release()
 	release = func() {}
 	fields := []string{m.Type, m.ID}
@@ -381,7 +395,7 @@ func (p *Project) Send(o SendOptions) (*SendResult, error) {
 		fields = append(fields, "via="+strings.ReplaceAll(m.Via, " ", "_"))
 	}
 	p.LogEvent("send", from+" -> "+id, fields...)
-	res := &SendResult{ID: m.ID, To: id, Session: session}
+	res := &SendResult{ID: m.ID, To: id, Session: session, WaitSender: o.Sender}
 	if o.NoNudge {
 		res.Note = "not nudged (--no-nudge)"
 		return res, nil
@@ -390,7 +404,7 @@ func (p *Project) Send(o SendOptions) (*SendResult, error) {
 		res.Note = fyiNote
 		return res, nil
 	}
-	res.Nudged, res.Note = p.nudge(id, session, m)
+	res.Nudged, res.Note = p.nudge(id, session, m, o.Sender)
 	return res, nil
 }
 
@@ -404,7 +418,7 @@ func quietFyi(o SendOptions, from string) bool {
 
 // nudge types a one-line prompt into the pane of the best live session:
 // the named one, or the most recently active one whose pane runs its tool.
-func (p *Project) nudge(id, session string, m *Message) (string, string) {
+func (p *Project) nudge(id, session string, m *Message, sender *SessionLink) (string, string) {
 	// One nudge per agent at a time, so two senders never type into the
 	// same pane at once.
 	unlock, lerr := p.lock("_nudge_" + id)
@@ -450,6 +464,7 @@ func (p *Project) nudge(id, session string, m *Message) (string, string) {
 			busy = c.Label(id) + ": " + err.Error()
 			continue
 		}
+		sender.messaged(c.Session)
 		p.LogEvent("nudge", c.Label(id), m.ID)
 		return c.Label(id), ""
 	}

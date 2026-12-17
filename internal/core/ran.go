@@ -16,12 +16,23 @@ import (
 // inside the session, in $SUNSTACK_HOME/ran/<session-id>.json; a record is
 // written only when it changes and goes after 7 days.
 
+// SessionLink records a local caller at the time of a successful action.
+// Names are for display only. Never address a session by a saved name.
+type SessionLink struct {
+	SessionID string `json:"session_id"`
+	Name      string `json:"name"`
+	At        string `json:"at"`
+}
+
 // Ran is one session's record.
 type Ran struct {
-	Name     string     `json:"name,omitempty"`
-	Pane     string     `json:"pane,omitempty"`
-	Launcher string     `json:"launcher,omitempty"`
-	Place    *lastPlace `json:"place,omitempty"`
+	StartedBy      *SessionLink `json:"started_by,omitempty"`
+	LastDrivenBy   *SessionLink `json:"last_driven_by,omitempty"`
+	LastMessagedBy *SessionLink `json:"last_messaged_by,omitempty"`
+	Name           string       `json:"name,omitempty"`
+	Pane           string       `json:"pane,omitempty"`
+	Launcher       string       `json:"launcher,omitempty"`
+	Place          *lastPlace   `json:"place,omitempty"`
 }
 
 func ranPath(sid string) string { return filepath.Join(Home(), "ran", sid+".json") }
@@ -38,6 +49,18 @@ func RecordRan(sid string, r Ran) {
 	}
 	defer unlock()
 	old := readRan(sid)
+	if old.StartedBy != nil {
+		r.StartedBy = old.StartedBy
+	}
+	if r.LastDrivenBy == nil || old.LastDrivenBy != nil && old.LastDrivenBy.At > r.LastDrivenBy.At {
+		r.LastDrivenBy = old.LastDrivenBy
+	}
+	if r.LastMessagedBy == nil || old.LastMessagedBy != nil && old.LastMessagedBy.At > r.LastMessagedBy.At {
+		r.LastMessagedBy = old.LastMessagedBy
+	}
+	if r.Pane == "" {
+		r.Pane = old.Pane
+	}
 	if r.Name == "" {
 		r.Name = old.Name
 	}
@@ -138,4 +161,103 @@ func parentPID(pid int) int {
 	}
 	n, _ := strconv.Atoi(strings.TrimSpace(string(b)))
 	return n
+}
+
+// Link a spawn to the launched process, not just the reusable pane ID.
+// The session ID may arrive later (notably on Codex's first prompt).
+func recordStarter(socket, pane, tool, name, launcher string, pid int, parent *SessionLink) {
+	if parent == nil || !IsSessionID(parent.SessionID) {
+		return
+	}
+	link := parent.stamped()
+	b, _ := json.Marshal(link)
+	quickTmux(socket, "set-option", "-p", "-t", pane, "@sunstack_started_by", strconv.Itoa(pid)+" "+string(b))
+	var sid string
+	if tool == "claude" {
+		list, _ := claudeSessionsOf(pid)
+		for _, s := range list {
+			if s.PID == pid {
+				sid = s.SessionID
+				break
+			}
+		}
+	} else if path := paneTranscript(socket, pane, tool); path != "" {
+		sid = transcriptID(tool, path)
+	}
+	if IsSessionID(sid) && sid != link.SessionID {
+		RecordRan(sid, Ran{Name: name, Launcher: launcher, Pane: pane, StartedBy: link})
+	}
+}
+
+// StarterMark is valid only with a launcher mark checked against the CLI PID.
+func StarterMark(mark, launcher string) *SessionLink {
+	_, pid, _ := strings.Cut(launcher, " ")
+	p, data, ok := strings.Cut(mark, " ")
+	var link SessionLink
+	if !ok || pid == "" || pid != p || json.Unmarshal([]byte(data), &link) != nil || !IsSessionID(link.SessionID) {
+		return nil
+	}
+	return &link
+}
+
+func (l *SessionLink) stamped() *SessionLink {
+	c := *l
+	if c.Name == "" {
+		c.Name = readRan(c.SessionID).Name
+	}
+	c.At = time.Now().UTC().Format("2006-01-02T15:04:05.000000000Z")
+	return &c
+}
+
+// SessionRecord reads the local links, including a newly started session
+// whose prompt hook hasn't run yet. Tree never writes a record.
+func (s *HostSession) SessionRecord() Ran {
+	r := readRan(s.SessionID)
+	if r.StartedBy == nil {
+		r.StartedBy = s.starter
+	}
+	return r
+}
+
+func (l *SessionLink) messaged(sid string) {
+	if l != nil && l.SessionID != sid {
+		RecordRan(sid, Ran{LastMessagedBy: l.stamped()})
+	}
+}
+
+// The accepted turn identifies the target even if the pane later exits.
+func transcriptID(tool, path string) string {
+	if tool == "claude" {
+		return strings.TrimSuffix(filepath.Base(path), ".jsonl")
+	}
+	var meta struct {
+		Payload struct {
+			ID string `json:"id"`
+		} `json:"payload"`
+	}
+	_ = json.Unmarshal(firstLine(path), &meta)
+	return meta.Payload.ID
+}
+
+func (l *SessionLink) drove(tr *transcript, socket, pane string) {
+	if l == nil || tr == nil {
+		return
+	}
+	sid := transcriptID(tr.tool, tr.path)
+	if !IsSessionID(sid) || l.SessionID == sid {
+		return
+	}
+	r := Ran{LastDrivenBy: l.stamped()}
+	// Bind a delayed first prompt to its spawn before the pane disappears.
+	if mark, err := quickTmux(socket, "display-message", "-p", "-t", pane, "#{@sunstack_launcher}\t#{@sunstack_started_by}\t#{@sunstack_label}"); err == nil {
+		parts := strings.SplitN(strings.TrimSuffix(string(mark), "\n"), "\t", 3)
+		if len(parts) == 3 && parts[1] != "" {
+			launcher, pid, _ := strings.Cut(parts[0], " ")
+			if current, _, ok := paneToolProc(socket, pane, tr.tool); ok && strconv.Itoa(current) == pid {
+				r.StartedBy = StarterMark(parts[1], parts[0])
+				r.Name, r.Launcher = parts[2], launcher
+			}
+		}
+	}
+	RecordRan(sid, r)
 }

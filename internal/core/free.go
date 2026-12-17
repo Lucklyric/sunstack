@@ -20,7 +20,8 @@ import (
 
 // FreeOptions are the inputs of spawn --free.
 type FreeOptions struct {
-	Tool        string // claude or codex; empty: DefaultTool, else claude
+	Starter     *SessionLink // local CLI session which requested this launch
+	Tool        string       // claude or codex; empty: DefaultTool, else claude
 	DefaultTool string
 	Name        string // the label; empty: <tool>-<n>
 	Title       string // the user's own title; empty: <project>/<label> (§48)
@@ -275,6 +276,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	}
 	if pid, _, ok := paneToolProc(h.socket, h.pane, o.Tool); running && ok {
 		markLauncher(h.socket, h.pane, launch.Name, pid)
+		recordStarter(h.socket, h.pane, o.Tool, label, launch.Name, pid, o.Starter)
 	}
 	_, notTeam := FindProject(cwd)
 	prompt := StartPrompt(h.socket, h.pane, o.Tool, notTeam == nil, running)

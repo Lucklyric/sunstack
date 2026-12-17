@@ -59,6 +59,7 @@ type HostSession struct {
 	WindowName string `json:"window_name,omitempty"`
 	Project    string `json:"project,omitempty"`
 	window     string
+	starter    *SessionLink
 
 	// Classification
 	Team      string `json:"team,omitempty"` // team ID, or the root when the team has no TEAM file
@@ -134,6 +135,7 @@ func scanSessionsFrom(dirs []string, homes ...string) ([]*HostSession, []string)
 			// another session since.
 			if name, pid, ok := strings.Cut(p.launcher, " "); ok && s.PID > 0 && pid == strconv.Itoa(s.PID) {
 				s.Launcher = name
+				s.starter = StarterMark(p.starter, p.launcher)
 			}
 		}
 		switch {
@@ -865,9 +867,9 @@ func oneLine(s string) string {
 }
 
 type paneInfo struct {
-	id, where, socket, label, cmd, window string
-	launcher                              string // @sunstack_launcher: "<name> <pid>"
-	order                                 int    // its place in tmux's list
+	id, where, socket, label, cmd, window, starter string
+	launcher                                       string // @sunstack_launcher: "<name> <pid>"
+	order                                          int    // its place in tmux's list
 }
 
 // tmuxPanes maps terminal names (ttys001, pts/3) to panes, on the default
@@ -907,7 +909,7 @@ func tmuxPanes() map[string]paneInfo {
 		sockets = append(sockets, strings.SplitN(t, ",", 2)[0])
 	}
 	for _, sock := range sockets {
-		cmd, done := quick("tmux", TmuxArgs(sock, "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}\t#{@sunstack_label}\t#{pane_current_command}\t#{@sunstack_launcher}\t#{window_name}")...)
+		cmd, done := quick("tmux", TmuxArgs(sock, "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}\t#{@sunstack_label}\t#{pane_current_command}\t#{@sunstack_launcher}\t#{@sunstack_started_by}\t#{window_name}")...)
 		defer done()
 		if sock == "" {
 			// The default server: inside another server, $TMUX would
@@ -936,11 +938,11 @@ func tmuxPanes() map[string]paneInfo {
 			}
 		}
 		for _, l := range strings.Split(string(b), "\n") {
-			f := strings.SplitN(l, "\t", 7)
-			if len(f) == 7 {
+			f := strings.SplitN(l, "\t", 8)
+			if len(f) == 8 {
 				tty := strings.TrimPrefix(f[0], "/dev/")
 				if _, seen := out[tty]; !seen {
-					out[tty] = paneInfo{id: f[1], where: f[2], socket: sock, label: f[3], cmd: f[4], launcher: f[5], window: f[6], order: len(out)}
+					out[tty] = paneInfo{id: f[1], where: f[2], socket: sock, label: f[3], cmd: f[4], launcher: f[5], starter: f[6], window: f[7], order: len(out)}
 				}
 			}
 		}

@@ -22,13 +22,14 @@ import (
 
 // DriveOptions are the inputs of sunstack drive.
 type DriveOptions struct {
-	Target string // a free or plain session: label, session ID or pane
-	Text   string // the prompt; empty with Wait, Reply or Cancel
-	NoWait bool   // return once the prompt is accepted
-	Wait   bool   // send nothing: wait for the running turn
-	Reply  bool   // send nothing: the last finished turn's reply
-	Cancel bool   // interrupt the running turn
-	Resume bool   // go on from a prompt a block held: wait for the answer, then send or follow it
+	Driver *SessionLink // local caller, only for work accepted by the target
+	Target string       // a free or plain session: label, session ID or pane
+	Text   string       // the prompt; empty with Wait, Reply or Cancel
+	NoWait bool         // return once the prompt is accepted
+	Wait   bool         // send nothing: wait for the running turn
+	Reply  bool         // send nothing: the last finished turn's reply
+	Cancel bool         // interrupt the running turn
+	Resume bool         // go on from a prompt a block held: wait for the answer, then send or follow it
 	// AllowAgent lets sunstack wait look at an agent session; drive never types into one.
 	AllowAgent bool
 	// Timeout bounds the wait for the turn's end; 0 is driveTimeout.
@@ -658,6 +659,9 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 	if err != nil {
 		holdOnBlock(err, socket, pane, tool, o.Target, held{Stage: stage, Text: o.Text, Line: line})
 		return res, err
+	}
+	if !o.AllowAgent {
+		o.Driver.drove(tr, socket, pane)
 	}
 	clearHeld(socket, pane)
 	if o.NoWait {
