@@ -119,6 +119,38 @@ func TestWorkspaceWindow(t *testing.T) {
 	}
 }
 
+func TestWorkspaceProjectNameBeforeLocalFolder(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	project := filepath.Join(base, "active", "sunstack")
+	caller := filepath.Join(base, "caller")
+	shadow := filepath.Join(caller, "sunstack")
+	fallback := filepath.Join(caller, "local")
+	for _, d := range []string{project, shadow, fallback} {
+		must(t, os.MkdirAll(d, 0700))
+	}
+	s := workspaceFixture(t, project)
+	for _, args := range [][]string{{"gather", "sunstack", "--into", "window"}, {"open", "sunstack"}} {
+		r := workspaceCall(t, s, caller, 0, args...)
+		if !core.SamePath(r.Plan.Target, project) || len(r.Plan.Panes) != 1 || r.Plan.Panes[0].Pane != s.pane || r.Plan.Launch != nil {
+			t.Fatalf("local folder shadowed live project: %+v", r.Plan)
+		}
+	}
+	for ref, want := range map[string]string{"./sunstack": shadow, shadow: shadow, ".": caller, "..": base, "local": fallback} {
+		got := workspaceCall(t, s, caller, 0, "open", ref)
+		if !core.SamePath(got.Plan.Target, want) || got.Plan.Launch == nil {
+			t.Fatalf("folder %q resolved to %+v", ref, got.Plan)
+		}
+	}
+	newWorkerWindow(t, s, "another", shadow)
+	if got := workspaceCall(t, s, caller, 2, "open", "sunstack"); got.Reason != "ambiguous" {
+		t.Fatal(got)
+	}
+	if got := workspaceCall(t, s, caller, 0, "gather", "./sunstack", "--into", "window"); !core.SamePath(got.Plan.Target, shadow) {
+		t.Fatal(got.Plan)
+	}
+}
+
 func TestWorkspaceVersionGate(t *testing.T) {
 	d := t.TempDir()
 	s := workspaceFixture(t, d)

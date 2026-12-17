@@ -17,6 +17,28 @@ type paneMove struct {
 }
 
 func projectFolder(w *core.Workspace, target string) (string, error) {
+	// A bare name refers to known projects first, even if the caller
+	// happens to have a child directory with that name. Use ./name locally.
+	if target != "." && target != ".." && !filepath.IsAbs(target) && !strings.ContainsAny(target, "/"+string(filepath.Separator)) {
+		roots := map[string]bool{}
+		for _, p := range w.Panes {
+			if p.Project != "" && filepath.Base(p.Project) == target {
+				roots[p.Project] = true
+			}
+		}
+		for _, p := range core.IndexedProjects() {
+			tf, _ := p.Team()
+			if tf.Name == target || filepath.Base(p.Root) == target {
+				roots[p.Root] = true
+			}
+		}
+		if len(roots) > 1 {
+			return "", workError("ambiguous", "several folders match, give the exact path")
+		}
+		for root := range roots {
+			return root, nil
+		}
+	}
 	if info, err := os.Stat(target); err == nil && info.IsDir() {
 		dir, err := filepath.Abs(target)
 		if err != nil {
@@ -26,24 +48,6 @@ func projectFolder(w *core.Workspace, target string) (string, error) {
 			return team.Root, nil
 		}
 		return filepath.EvalSymlinks(dir)
-	}
-	roots := map[string]bool{}
-	for _, p := range w.Panes {
-		if p.Project != "" && filepath.Base(p.Project) == target {
-			roots[p.Project] = true
-		}
-	}
-	for _, p := range core.IndexedProjects() {
-		tf, _ := p.Team()
-		if tf.Name == target || filepath.Base(p.Root) == target {
-			roots[p.Root] = true
-		}
-	}
-	if len(roots) > 1 {
-		return "", workError("ambiguous", "several folders match, give the exact path")
-	}
-	for root := range roots {
-		return root, nil
 	}
 	return "", workError("no_project", "give an existing project folder")
 }
