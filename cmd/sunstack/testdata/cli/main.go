@@ -39,6 +39,14 @@ func main() {
 	name := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
 	switch name {
 	case "tmux":
+		if len(args) == 1 && args[0] == "-V" {
+			if v := os.Getenv("SUNSTACK_TEST_TMUX_VERSION"); v != "" {
+				fmt.Println("tmux", v)
+				return
+			}
+			run(os.Getenv("SUNSTACK_TEST_REAL_TMUX"), args...)
+			return
+		}
 		// Production passes -u first; keep it and check what follows.
 		utf8 := len(args) > 0 && args[0] == "-u"
 		if utf8 {
@@ -225,6 +233,10 @@ func main() {
 		fmt.Printf("fcwd\nn%s\nf3\nn%s\n", os.Getenv("SUNSTACK_TEST_SCAN_CWD"), os.Getenv("SUNSTACK_TEST_ROLLOUT"))
 		return
 	case "claude", "codex":
+		if len(args) == 1 && args[0] == "--version" {
+			fmt.Println(name, "9.9.9")
+			return
+		}
 		if len(args) > 0 && args[0] == "agents" {
 			fmt.Println("[]")
 			return

@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"github.com/Lucklyric/sunstack/internal/core"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -70,6 +71,12 @@ func TestWorkspaceWindow(t *testing.T) {
 	second.pane = stray
 	second.start(t, "claude", "idle")
 	for _, kind := range []string{"tiled", "main-right"} {
+		if kind == "main-right" && core.RequireTmux(kind) != nil {
+			if r := workspaceCall(t, s, dir, 1, "layout", w, "--layout", kind, "--yes"); r.Reason != "tmux_too_old" {
+				t.Fatal(r)
+			}
+			continue
+		}
 		r := workspaceCall(t, s, dir, 0, "layout", w, "--layout", kind, "--yes")
 		if len(r.Done) != 1 {
 			t.Fatal(r)
@@ -84,6 +91,20 @@ func TestWorkspaceWindow(t *testing.T) {
 	if r := workspaceCall(t, s, dir, 2, "rename-window", w, "hold", "--yes", "--plan", guard.Key); r.Reason != "changed" {
 		t.Fatalf("changed: %+v", r)
 	}
+}
+
+func TestWorkspaceVersionGate(t *testing.T) {
+	d := t.TempDir()
+	s := workspaceFixture(t, d)
+	s.env = append(s.env, "SUNSTACK_TEST_TMUX_VERSION=3.4")
+	got := workspaceCall(t, s, d, 1, "layout", "work", "--layout", "main-right", "--yes")
+	if got.Reason != "tmux_too_old" || len(got.Done) != 0 {
+		t.Fatal(got)
+	}
+	health := sh(t, d, s.env, "health")
+	requireContains(t, health.out, "3.4", "main-right", "9.9.9")
+	r := sh(t, d, s.env, "launch", "list", "--json")
+	requireContains(t, r.out, `"versions"`, `"version":"9.9.9"`)
 }
 
 func TestWorkspaceOpen(t *testing.T) {

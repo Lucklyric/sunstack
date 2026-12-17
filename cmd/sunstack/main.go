@@ -2573,6 +2573,19 @@ func health(root string, out io.Writer) error {
 		cs = append(cs, core.Check{Level: "fail", Area: "project", Msg: "no sunstack/ here or above", Fix: "sunstack init (sets up sunstack/ in the current folder)"})
 	}
 	cs = append(cs, installChecks()...)
+	versions := []core.VersionInfo{core.TmuxVersion()}
+	if cfg, err := core.LoadLaunch(); err == nil {
+		versions = append(versions, cfg.LauncherVersions()...)
+	} else {
+		cs = append(cs, core.Check{Level: "warn", Area: "launch", Msg: err.Error()})
+	}
+	for _, v := range versions {
+		level := "ok"
+		if v.Warning != "" {
+			level = "warn"
+		}
+		cs = append(cs, core.Check{Level: level, Area: "version", Msg: v.String()})
+	}
 	if c, ok := core.TriageCheck(time.Now()); ok {
 		cs = append(cs, c)
 	}
@@ -3571,6 +3584,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 			names = append(names, n)
 		}
 		sort.Strings(names)
+		versions := c.LauncherVersions()
 		if a.has("json") {
 			rows := make([]map[string]any, 0, len(names))
 			for _, name := range names {
@@ -3578,7 +3592,10 @@ func launchCommand(rest []string, stdout io.Writer) error {
 				l.Env = nil // the dashboard needs command names, never environment values
 				rows = append(rows, map[string]any{"name": name, "tool": l.Tool, "command": l.Prefix(), "model": l.Model, "models": l.Models})
 			}
-			return json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "launchers": rows, "defaults": c.Default})
+			return json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "launchers": rows, "defaults": c.Default, "versions": versions})
+		}
+		for _, v := range versions {
+			fmt.Fprintln(stdout, v.String())
 		}
 		if len(names) == 0 {
 			fmt.Fprintln(stdout, "No launchers on this host: sessions start with the plain claude or codex.")

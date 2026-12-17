@@ -83,6 +83,13 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 	if len(a.pos) != n || a.pos[0] == "" {
 		return workError("usage", "wrong arguments for tmux "+sub)
 	}
+	feature := sub
+	if sub == "layout" {
+		feature = a.flags["layout"]
+	}
+	if err := core.RequireTmux(feature); err != nil {
+		return err
+	}
 	socket := tmuxSocket()
 	if socket == "" {
 		socket, _ = core.DefaultSocket()

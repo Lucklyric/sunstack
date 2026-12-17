@@ -56,10 +56,16 @@ func runTmux(rest []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		if sub == "remember" {
 			return core.RememberPanes(tmuxSocket(), false)
 		}
+		if err := core.RequireTmux(sub); err != nil {
+			return err
+		}
 		return core.RecoverLost(tmuxSocket(), true, true, stdout)
 	case "popup":
 		return popup(a.flags["pane"], a.flags["client"])
 	case "install":
+		if err := core.RequireTmux(sub); err != nil {
+			return err
+		}
 		return tmuxInstall(a.has("yes"), a.has("recover"), stdout)
 	case "save", "restore":
 		if len(a.pos) == 0 {
@@ -126,6 +132,9 @@ func popup(pane, client string) error {
 	}
 	dash, err := dashboardPath()
 	if err != nil {
+		return err
+	}
+	if err := core.RequireTmux("popup"); err != nil {
 		return err
 	}
 	args := []string{"display-popup", "-E", "-w", "90%", "-h", "85%", "-T", " sunstack "}

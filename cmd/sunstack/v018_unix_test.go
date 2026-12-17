@@ -17,6 +17,7 @@ import (
 )
 
 const fakeTmux = `#!/bin/sh
+if [ "$1" = "-V" ]; then echo 'tmux 3.5a'; exit 0; fi
 echo "$*" >> "$STATE/log"
 case "$*" in
   *"#{pane_current_path}") echo /work ;;
