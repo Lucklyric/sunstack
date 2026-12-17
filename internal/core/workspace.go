@@ -1,0 +1,160 @@
+package core
+
+import (
+	"fmt"
+	"strings"
+)
+
+// WorkspacePane identifies both the tmux location and the CLI occupying it.
+// Even on one host, pane numbers are only meaningful on one server.
+type WorkspacePane struct {
+	Pane       string `json:"pane"`
+	Window     string `json:"window_id"`
+	WindowName string `json:"window_name"`
+	Where      string `json:"where"`
+	Session    string `json:"tmux_session"`
+	Auto       bool   `json:"automatic_rename"`
+	ID         string `json:"session_id"`
+	PID        int    `json:"pid"`
+	Tool       string `json:"tool"`
+	Project    string `json:"project_root"`
+	Team       string `json:"team_root,omitempty"`
+	Name       string `json:"name,omitempty"`
+	Suggestion string `json:"suggestion,omitempty"`
+}
+
+type Workspace struct {
+	Socket string          `json:"socket"`
+	Server string          `json:"server_pid"`
+	Panes  []WorkspacePane `json:"panes"`
+}
+
+// InspectWorkspace keeps unrecognized panes as blockers. A saved location,
+// label, or tmux mark alone never proves a live session.
+func InspectWorkspace(socket string) (*Workspace, error) {
+	pid, ok := serverPID(socket)
+	if !ok {
+		return nil, fail(ExitFail, "no_tmux", "cannot identify the tmux server")
+	}
+	ss, notes := scanWithDirs(claudeConfigDirs(false))
+	if len(notes) > 0 {
+		return nil, fail(ExitFail, "scan_failed", "%s", strings.Join(notes, ", "))
+	}
+	classify(ss, discoverTeams(ss, false))
+	byPane := map[string]*HostSession{}
+	for _, s := range ss {
+		if s.Reach != "nudge" || s.Pane == "" || !sameSocket(socket, s.socket) {
+			continue
+		}
+		if _, exists := byPane[s.Pane]; exists {
+			byPane[s.Pane] = nil
+		} else {
+			byPane[s.Pane] = s
+		}
+	}
+	out, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pid}\t#{session_name}\t#{window_id}\t#{window_index}\t#{pane_id}\t#{pane_index}\t#{automatic-rename}\t#{window_name}")
+	if err != nil {
+		return nil, fail(ExitFail, "tmux", "cannot read the tmux layout")
+	}
+	w := &Workspace{Socket: socket, Server: pid}
+	seen := map[string]bool{}
+	for _, row := range paneRows(out) {
+		f := strings.Split(row, "\t")
+		if len(f) != 8 || f[0] != pid || seen[f[4]] {
+			return nil, fail(ExitFail, "changed", "server changed or window is linked in several sessions")
+		}
+		seen[f[4]] = true
+		p := WorkspacePane{Pane: f[4], Window: f[2], WindowName: f[7], Session: f[1], Where: f[1] + ":" + f[3] + "." + f[5], Auto: f[6] == "1"}
+		if s := byPane[p.Pane]; s != nil && IsSessionID(s.SessionID) && s.Where == p.Where && s.PID > 0 {
+			p.ID, p.PID, p.Tool, p.Name = s.SessionID, s.PID, s.Tool, s.Name
+			if s.Label != "" {
+				p.Name = strings.SplitN(s.Label, "@", 2)[0]
+			}
+			p.Team, p.Project = s.TeamRoot, s.TeamRoot
+			if p.Project == "" {
+				p.Project = realPath(s.Cwd)
+			}
+			p.Suggestion = SessionSlug(s)
+		}
+		w.Panes = append(w.Panes, p)
+	}
+	return w, nil
+}
+
+func (w *Workspace) Target(name string) (WorkspacePane, error) {
+	var found WorkspacePane
+	for _, p := range w.Panes {
+		if name == "" || p.ID == "" || (name != p.Pane && name != p.ID && name != p.Name) {
+			continue
+		}
+		if found.Pane != "" {
+			return WorkspacePane{}, fail(ExitUsage, "ambiguous", "several sessions match %q, use a unique ID", name)
+		}
+		found = p
+	}
+	if found.ID == "" {
+		return found, fail(ExitFail, "no_session", "no verified CLI session %q on this tmux server", name)
+	}
+	return found, nil
+}
+
+// Window accepts exact names, session:index, @window IDs or a pane in it.
+func (w *Workspace) Window(target string) ([]WorkspacePane, error) {
+	var id string
+	for _, p := range w.Panes {
+		place, _, _ := strings.Cut(p.Where, ".")
+		if target == "" || (target != p.Window && target != p.Pane && target != place && target != p.WindowName && target != p.Session+":"+p.WindowName) {
+			continue
+		}
+		if id != "" && id != p.Window {
+			return nil, fail(ExitUsage, "ambiguous", "several windows match %q, use session:index", target)
+		}
+		id = p.Window
+	}
+	if id == "" {
+		return nil, fail(ExitFail, "no_window", "window %q not found", target)
+	}
+	var members []WorkspacePane
+	var unknown []string
+	for _, p := range w.Panes {
+		if p.Window != id {
+			continue
+		}
+		members = append(members, p)
+		if p.ID == "" {
+			unknown = append(unknown, p.Pane)
+		}
+	}
+	if len(unknown) > 0 {
+		return nil, fail(ExitFail, "mixed_window", "%s contains unverified or non-agent panes %s", target, strings.Join(unknown, ", "))
+	}
+	return members, nil
+}
+
+func (w *Workspace) Verify(panes []WorkspacePane) error {
+	for _, p := range panes {
+		if pid, _, ok := paneToolProc(w.Socket, p.Pane, p.Tool); !ok || pid != p.PID || p.ID == "" {
+			return fail(ExitFail, "changed", "pane %s no longer holds session %s", p.Pane, p.ID)
+		}
+	}
+	return nil
+}
+
+func (w *Workspace) Run(args ...string) error {
+	if _, err := quickTmux(w.Socket, args...); err != nil {
+		return fail(ExitFail, "tmux", "%s failed: %v", args[0], err)
+	}
+	return nil
+}
+
+func (w *Workspace) Remember(panes []WorkspacePane) {
+	for _, p := range panes {
+		if pid, _, ok := paneToolProc(w.Socket, p.Pane, p.Tool); ok && pid == p.PID {
+			RecordPromptPlace(p.ID, "", p.Pane, w.Socket, p.Tool, "")
+		}
+	}
+}
+
+func (p WorkspacePane) String() string {
+	return fmt.Sprintf("%s %s (%s, %s)", p.Where, p.Pane, p.Name, p.ID)
+}

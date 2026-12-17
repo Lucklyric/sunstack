@@ -1,0 +1,103 @@
+//go:build !windows
+
+package main
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+func workspaceFixture(t *testing.T, dir string) *tmuxFixture {
+	t.Helper()
+	s := privateTmux(t, dir, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1"))
+	s.start(t, "claude", "idle")
+	s.tmux(t, "rename-window", "-t", s.pane, "work")
+	return s
+}
+
+func workspaceCall(t *testing.T, s *tmuxFixture, dir string, code int, args ...string) workReport {
+	t.Helper()
+	r := sh(t, dir, withTTYs(t, s.env), append(append([]string{"tmux"}, args...), "--json")...)
+	expect(t, r, code, strings.Join(args, " "))
+	var report workReport
+	if err := json.Unmarshal([]byte(r.out), &report); err != nil {
+		t.Fatalf("bad JSON: %v: %s %s", err, r.out, r.stderr)
+	}
+	if code != 0 && report.Reason == "" {
+		t.Fatalf("missing reason: %s", r.out)
+	}
+	return report
+}
+
+func workspaceClient(t *testing.T, s *tmuxFixture) {
+	t.Helper()
+	c := exec.Command(os.Getenv("SUNSTACK_TEST_REAL_TMUX"), "-S", s.socket, "-C", "attach-session", "-t", "tests")
+	c.Env = append(cleanEnv(), s.env...)
+	input, err := c.StdinPipe()
+	must(t, err)
+	must(t, c.Start())
+	t.Cleanup(func() { input.Close(); c.Wait() })
+	eventually(t, "private control client", func() bool { return s.tmux(t, "list-clients") != "" })
+}
+
+func TestWorkspaceWindow(t *testing.T) {
+	dir := t.TempDir()
+	s := workspaceFixture(t, dir)
+	other := workspaceFixture(t, t.TempDir())
+	s.env = append(s.env, "SUNSTACK_TMUX_SOCKET="+other.socket)
+	w := s.tmux(t, "display-message", "-p", "-t", s.pane, "#{window_id}")
+	s.tmux(t, "set-window-option", "-t", w, "automatic-rename", "on")
+	before := workspaceCall(t, s, dir, 0, "rename-window", w, "reviews")
+	if len(before.Done) != 0 || !before.Plan.Panes[0].Auto || before.Plan.Socket != s.socket {
+		t.Fatalf("bad plan: %+v", before)
+	}
+	report := workspaceCall(t, s, dir, 0, "rename-window", w, "reviews", "--yes")
+	if len(report.Done) == 0 || s.tmux(t, "display-message", "-p", "-t", w, "#{window_name} #{automatic-rename}") != "reviews 0" || other.tmux(t, "display-message", "-p", "#{window_name}") != "work" {
+		t.Fatal("wrong window or server")
+	}
+	stray := s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "/bin/sh")
+	for _, args := range [][]string{{"layout", w, "--layout", "tiled", "--yes"}, {"rename-window", w, "unsafe", "--yes"}} {
+		got := workspaceCall(t, s, dir, 1, args...)
+		if got.Reason != "mixed_window" || !strings.Contains(got.Message, stray) {
+			t.Fatalf("mixed: %+v", got)
+		}
+	}
+	second := *s
+	second.pane = stray
+	second.start(t, "claude", "idle")
+	for _, kind := range []string{"tiled", "main-right"} {
+		r := workspaceCall(t, s, dir, 0, "layout", w, "--layout", kind, "--yes")
+		if len(r.Done) != 1 {
+			t.Fatal(r)
+		}
+	}
+	guard := workspaceCall(t, s, dir, 0, "rename-window", w, "hold")
+	var rows []map[string]any
+	path := envValue(s.env, "SUNSTACK_CLAUDE_AGENTS")
+	must(t, json.Unmarshal([]byte(readFileOr(path)), &rows))
+	rows[0]["sessionId"] = standInSID(999)
+	claudeList(t, s.env, rows...)
+	if r := workspaceCall(t, s, dir, 2, "rename-window", w, "hold", "--yes", "--plan", guard.Key); r.Reason != "changed" {
+		t.Fatalf("changed: %+v", r)
+	}
+}
+
+func TestWorkspaceGoto(t *testing.T) {
+	dir := t.TempDir()
+	s := workspaceFixture(t, dir)
+	workspaceClient(t, s)
+	w := s.worker(t, "claude", "SUNSTACK_TEST_DRIVE=1")
+	eventually(t, "second CLI", func() bool { return len(launches(t, s.env)) == 2 })
+	s.tmux(t, "select-pane", "-t", s.pane)
+	plan := workspaceCall(t, s, dir, 0, "goto", w)
+	if s.tmux(t, "display-message", "-p", "#{pane_id}") != s.pane {
+		t.Fatal("preview changed pane")
+	}
+	got := workspaceCall(t, s, dir, 0, "goto", w, "--yes", "--plan", plan.Key)
+	if len(got.Done) != 1 || s.tmux(t, "display-message", "-p", "#{pane_id}") != w {
+		t.Fatalf("goto: %+v", got)
+	}
+}

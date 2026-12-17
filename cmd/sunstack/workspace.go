@@ -1,0 +1,232 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/Lucklyric/sunstack/internal/core"
+	"github.com/Lucklyric/sunstack/internal/setup"
+)
+
+type workPlan struct {
+	Action   string               `json:"action"`
+	Socket   string               `json:"socket"`
+	Server   string               `json:"server_pid"`
+	Target   string               `json:"target"`
+	Value    string               `json:"value,omitempty"`
+	Panes    []core.WorkspacePane `json:"panes"`
+	Steps    []string             `json:"steps"`
+	UserOnly bool                 `json:"user_only"`
+}
+type workReport struct {
+	Plan    *workPlan `json:"plan"`
+	Key     string    `json:"plan_id,omitempty"`
+	Done    []string  `json:"done"`
+	Reason  string    `json:"reason,omitempty"`
+	Message string    `json:"message,omitempty"`
+}
+
+func planID(p *workPlan) string {
+	b, _ := json.Marshal(p)
+	return fmt.Sprintf("%x", sha256.Sum256(b))[:24]
+}
+func workError(reason, msg string) error {
+	return &core.Error{Code: core.ExitUsage, Reason: reason, Msg: msg}
+}
+
+func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer) (err error) {
+	report := workReport{Done: []string{}}
+	asJSON := slices.Contains(rest, "--json")
+	defer func() {
+		if err != nil {
+			var ce *core.Error
+			if errors.As(err, &ce) {
+				report.Reason, report.Message = ce.Reason, ce.Msg
+			} else {
+				report.Reason, report.Message = "error", err.Error()
+			}
+		}
+		if asJSON {
+			_ = json.NewEncoder(out).Encode(report)
+		} else {
+			for _, done := range report.Done {
+				fmt.Fprintln(out, "done:", core.VisibleControls(done))
+			}
+		}
+	}()
+	values, switches, n := "plan", "yes json", 1
+	switch sub {
+	case "rename-window":
+		n = 2
+	case "layout":
+		values += " layout"
+	}
+	a, err := parse(rest, values, switches)
+	if err != nil {
+		return err
+	}
+	if len(a.pos) != n || a.pos[0] == "" {
+		return workError("usage", "wrong arguments for tmux "+sub)
+	}
+	socket := tmuxSocket()
+	if socket == "" {
+		socket, _ = core.DefaultSocket()
+	}
+	w, err := core.InspectWorkspace(socket)
+	if err != nil {
+		return err
+	}
+	plan, err := planWork(w, sub, a)
+	if err != nil {
+		return err
+	}
+	report.Plan, report.Key = plan, planID(plan)
+	if a.has("plan") && a.flags["plan"] != report.Key {
+		return workError("changed", "the reviewed plan changed, preview again")
+	}
+	printPlan := func(dst io.Writer) {
+		fmt.Fprintln(dst, "Plan", report.Key)
+		for _, s := range plan.Steps {
+			fmt.Fprintln(dst, " ", core.VisibleControls(s))
+		}
+		for _, p := range plan.Panes {
+			fmt.Fprintln(dst, " ", core.VisibleControls(p.String()))
+		}
+		if plan.UserOnly {
+			fmt.Fprintln(dst, "  Requires personal approval in a user terminal.")
+		}
+	}
+	if !asJSON {
+		printPlan(out)
+	}
+	if !a.has("yes") {
+		if !setup.IsTerminal(os.Stdin) {
+			return nil
+		}
+		if asJSON {
+			printPlan(stderr)
+		}
+		if !setup.Confirm(in, stderr, "Apply this plan?", false) {
+			return nil
+		}
+	}
+	if plan.UserOnly {
+		if os.Getenv("CODEX_SESSION_ID") != "" {
+			return workError("user_only", "run this reviewed plan in your own terminal")
+		}
+		if err := core.UserOnly("sunstack tmux " + sub); err != nil {
+			return err
+		}
+	}
+	// Resolve again after any delay for consent, including exact session IDs.
+	fresh, err := core.InspectWorkspace(socket)
+	if err != nil {
+		return err
+	}
+	checked, err := planWork(fresh, sub, a)
+	if err != nil || planID(checked) != report.Key {
+		return workError("changed", "the target or its session changed, preview again")
+	}
+	if err := fresh.Verify(plan.Panes); err != nil {
+		return err
+	}
+	return applyWork(fresh, plan, &report)
+}
+
+func planWork(w *core.Workspace, sub string, a *args) (*workPlan, error) {
+	target := a.pos[0]
+	p := &workPlan{Action: sub, Target: target, Socket: w.Socket, Server: w.Server, Panes: []core.WorkspacePane{}}
+	switch sub {
+	case "goto":
+		pane, err := w.Target(target)
+		if err != nil {
+			return nil, err
+		}
+		p.Panes = []core.WorkspacePane{pane}
+		p.Steps = []string{"select " + pane.String()}
+	case "rename-window", "layout":
+		members, err := w.Window(target)
+		if err != nil {
+			return nil, err
+		}
+		p.Panes = members
+		if sub == "layout" {
+			p.Value = a.flags["layout"]
+			if p.Value != "tiled" && p.Value != "main-right" {
+				return nil, workError("usage", "--layout must be tiled or main-right")
+			}
+			p.Steps = []string{"apply " + p.Value + " to " + members[0].Window}
+		} else {
+			p.Value = a.pos[1]
+			if !safeWindowName(p.Value) {
+				return nil, workError("invalid_name", "use a nonempty single-line window name without a leading dash or semicolon")
+			}
+			p.Steps = []string{fmt.Sprintf("rename %s from %q to %q", members[0].Window, members[0].WindowName, p.Value)}
+			if members[0].Auto {
+				p.Steps = append(p.Steps, "disable automatic-rename on this window only")
+			}
+			p.UserOnly = otherTeam(members)
+		}
+	}
+	return p, nil
+}
+
+func safeWindowName(name string) bool {
+	return strings.TrimSpace(name) != "" && !strings.HasPrefix(name, "-") && !strings.ContainsAny(name, ";\r\n\t") && core.VisibleControls(name) == name
+}
+func otherTeam(panes []core.WorkspacePane) bool {
+	here, _ := core.FindProject("")
+	for _, p := range panes {
+		if p.Team != "" && (here == nil || here.Root != p.Team) {
+			return true
+		}
+	}
+	return false
+}
+
+func applyWork(w *core.Workspace, p *workPlan, r *workReport) error {
+	first := p.Panes[0]
+	var err error
+	switch p.Action {
+	case "goto":
+		// FindAttach can also resolve a default-server pane. Only follow the
+		// session ID, and require the same server and pane as the checked plan.
+		at, e := core.FindAttach(nil, first.ID)
+		if e != nil {
+			return e
+		}
+		if !core.SamePath(at.Socket, w.Socket) || at.Pane != first.Pane {
+			return workError("changed", "session changed before attach")
+		}
+		if tmuxSocket() != "" {
+			err = attach(at, io.Discard)
+		} else if setup.IsTerminal(os.Stdin) && setup.IsTerminal(os.Stdout) {
+			err = attach(at, io.Discard)
+		} else {
+			return workError("no_client", "run in tmux or a terminal to go to this session")
+		}
+	case "rename-window":
+		// tmux rename-window turns automatic-rename off on this window.
+		err = w.Run("rename-window", "-t", first.Window, p.Value)
+	case "layout":
+		layout := "tiled"
+		if p.Value == "main-right" {
+			layout = "main-vertical-mirrored"
+		}
+		err = w.Run("select-layout", "-t", first.Window, layout)
+	}
+	if err != nil {
+		return err
+	}
+	r.Done = append(r.Done, p.Steps...)
+	if p.Action != "goto" {
+		w.Remember(p.Panes)
+	}
+	return nil
+}

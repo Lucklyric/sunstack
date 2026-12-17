@@ -22,10 +22,13 @@ func tmuxOut(args ...string) (string, error) {
 
 const panelRemoved = "the side panel was removed: use prefix F (sunstack tmux popup)"
 
-func runTmux(rest []string, stdout io.Writer) error {
+func runTmux(rest []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	sub := ""
 	if len(rest) > 0 {
 		sub, rest = rest[0], rest[1:]
+	}
+	if sub == "goto" || sub == "rename-window" || sub == "layout" {
+		return runWorkspace(sub, rest, stdin, stdout, stderr)
 	}
 	if sub == "tree" {
 		return tmuxTree(rest, stdout)

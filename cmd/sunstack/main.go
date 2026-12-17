@@ -2157,7 +2157,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return runSSH(rest, stdin, stdout)
 
 	case "tmux":
-		return runTmux(rest, stdout)
+		return runTmux(rest, stdin, stdout, stderr)
 
 	case "teams":
 		a, err := parse(rest, "scan", "prune json")
