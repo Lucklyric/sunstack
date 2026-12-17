@@ -290,6 +290,9 @@ func TestDriveNudge(t *testing.T) {
 		for _, prompt := range []string{
 			"ask sunstack which sessions are open", "let sunstack start a codex review of the last commit",
 			"use sunstack to message the builder", "check sunstack what waits on me",
+			"ask sunstack to let the billing pm know that X",
+			"let sunstack ask the builder to help with X",
+			"ask sunstack to tell the OCR session ...",
 			"Have Sunstack start a worker", "  Sunstack, show my sessions",
 			"让 sunstack 看一下现在有哪些会话", "问 sunstack billing 卡在哪", "用 sunstack 让 codex review 一下",
 		} {
