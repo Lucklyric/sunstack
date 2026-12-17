@@ -42,9 +42,8 @@ func TestDriveFreshSession(t *testing.T) {
 			for i := 0; i < 2; i++ {
 				// Still loading until the test says ready: keys typed then are lost.
 				w := s.worker(t, c.tool, "SUNSTACK_TEST_SLOW_MS=1 SUNSTACK_TEST_HOLD="+events+" SUNSTACK_TEST_DRIVE="+c.drive)
-				done := make(chan result, 1)
-				go func() { done <- sh(t, p, s.env, "drive", w, "reply OK") }()
-				// drive reads the pane while it loads, twice, before it may go ready.
+				// Enter only queues the command. Wait for the worker to take the
+				// foreground so drive cannot mistake the starting pane for a shell.
 				eventually(t, "the loading screen", func() bool {
 					return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "Starting, loading plugins")
 				})
@@ -53,7 +52,16 @@ func TestDriveFreshSession(t *testing.T) {
 					return strings.Count(string(b), "-t "+w+"\n")
 				}
 				seen := reads()
-				eventually(t, "drive reads the loading screen", func() bool { return reads() >= seen+2 })
+				done := make(chan result, 1)
+				go func() { done <- sh(t, p, s.env, "drive", w, "reply OK") }()
+				eventually(t, "drive reads the loading screen", func() bool {
+					select {
+					case r := <-done:
+						t.Fatalf("round %d: drive exited while loading: %+v", i, r)
+					default:
+					}
+					return reads() >= seen+2
+				})
 				must(t, os.WriteFile(filepath.Join(events, "ready-"+w), nil, 0o600))
 				var r result
 				select {
