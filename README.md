@@ -43,7 +43,7 @@ Then, in Claude Code, `/sunstack:as builder.alice` (in Codex, `$sunstack:as buil
 
 Skills run as `/sunstack:<name>` in Claude Code and `$sunstack:<name>` in Codex. Each skill has the name of the command it runs and drives it with the right questions (`ask`, `save`, `wrap`, `verify` and `formal-verify` are skills only):
 
-- **Ask in plain words** — Try “ask Sunstack which sessions are open”, “let Sunstack start a Codex review” or “问 sunstack 现在有哪些会话”. The `ask` skill answers state questions and routes actions to the existing skills. An agent’s question on the board still goes through `board`.
+- **Ask in plain words** — Try “ask Sunstack which sessions are open” or “let Sunstack start a Codex review”. The `ask` skill answers state questions and routes actions to the existing skills. An agent’s question on the board still goes through `board`.
 - **Set up and health:** `init`, `health`, `update`, `migrate` → skill `health` (also migrates an older project and suggests which agent fits the session)
 - **Work as an agent:** `as` (`--join`, `--task`) → skill `as`; `snapshot`, `commit`, `tidy` → skill `save`; `release` → skill `release`
 - **What to do next:** `next` (one ranked list: broken, waiting on you, blocked, drift, then your own next step; in a team that team, outside a team this session only; every team: `org --attention`) → skill `next`. `board`, `health` and `org` only count what needs you and point here
