@@ -95,19 +95,25 @@ func ScanSessions() ([]*HostSession, []string) { return scanWithDirs(nil) }
 // A non-nil list lets a read-only caller supply the discovered Claude
 // folders without updating the host's cache.
 func scanWithDirs(dirs []string) ([]*HostSession, []string) {
+	return scanWithFailures(dirs, nil)
+}
+
+// Only workspace actions can localize a failed inspection to the terminal
+// it affects. Inventory and recovery still need the complete list of notes.
+func scanWithFailures(dirs []string, blocked map[string]string) ([]*HostSession, []string) {
 	cfg, err := LoadLaunch()
 	if err != nil {
-		ss, notes := scanSessionsFrom(dirs, codexHome())
+		ss, notes := scanSessionsFrom(dirs, blocked, codexHome())
 		return ss, append(notes, "Codex sessions not listed: "+err.Error())
 	}
-	return scanSessionsFrom(dirs, cfg.codexHomes()...)
+	return scanSessionsFrom(dirs, blocked, cfg.codexHomes()...)
 }
 
 func scanSessionsIn(homes ...string) ([]*HostSession, []string) {
-	return scanSessionsFrom(nil, homes...)
+	return scanSessionsFrom(nil, nil, homes...)
 }
 
-func scanSessionsFrom(dirs []string, homes ...string) ([]*HostSession, []string) {
+func scanSessionsFrom(dirs []string, blocked map[string]string, homes ...string) ([]*HostSession, []string) {
 	var out []*HostSession
 	var notes []string
 	panes := tmuxPanes()
@@ -116,7 +122,7 @@ func scanSessionsFrom(dirs []string, homes ...string) ([]*HostSession, []string)
 		notes = append(notes, "Claude Code sessions not listed: "+err.Error())
 	}
 	out = append(out, cl...)
-	cx, err := codexSessionsIn(panes, homes...)
+	cx, err := codexSessionsIn(panes, blocked, homes...)
 	if err != nil {
 		notes = append(notes, "Codex sessions not listed: "+err.Error())
 	}
@@ -319,9 +325,9 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 // codexSessions finds codex processes with a terminal and the thread each
 // holds open, or, for Codex 0.172 and later, the thread the shared
 // background process writes for it.
-func codexSessions() ([]*HostSession, error) { return codexSessionsIn(tmuxPanes(), codexHome()) }
+func codexSessions() ([]*HostSession, error) { return codexSessionsIn(tmuxPanes(), nil, codexHome()) }
 
-func codexSessionsIn(panes map[string]paneInfo, homes ...string) ([]*HostSession, error) {
+func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes ...string) ([]*HostSession, error) {
 	if runtime.GOOS == "windows" || os.Getenv("SUNSTACK_CODEX_SCAN") == "off" {
 		return nil, nil
 	}
@@ -333,13 +339,18 @@ func codexSessionsIn(panes map[string]paneInfo, homes ...string) ([]*HostSession
 	pool.matchRecorded(panes)
 	var list []*HostSession
 	for _, w := range pool.windows {
-		rollout := w.rollout
-		if rollout == "" {
-			var ambiguous bool
-			rollout, ambiguous = pool.pair(w)
+		rollout, ambiguous := pool.pair(w)
+		if ambiguous || w.unreadable {
+			reason := strconv.Itoa(w.pid)
 			if ambiguous {
-				pool.failed = append(pool.failed, strconv.Itoa(w.pid)+" (ambiguous thread)")
+				reason += " (ambiguous thread)"
 			}
+			if blocked != nil && w.tty != "" {
+				blocked[w.tty] = reason
+			} else {
+				pool.failed = append(pool.failed, reason)
+			}
+			continue
 		}
 		if rollout == "" || !inCodexHomes(rollout, homes) {
 			continue // a helper, another Codex home's process, or no thread to tell
@@ -359,11 +370,11 @@ func codexSessionsIn(panes map[string]paneInfo, homes ...string) ([]*HostSession
 
 // codexWindow is a codex process with a terminal.
 type codexWindow struct {
-	pid      int
-	tty, cwd string
-	rollout  string // held directly or verified against a recorded session
-	conflict bool
-	started  time.Time
+	pid                  int
+	tty, cwd             string
+	rollout              string // held directly or verified against a recorded session
+	conflict, unreadable bool
+	started              time.Time
 }
 
 // codexPool is one look at this user's codex processes: the windows, and the
@@ -405,7 +416,7 @@ func readCodexPool() (*codexPool, error) {
 			// The check failed before it found the transcript: that is not
 			// the same as "no session here".
 			if processAlive(pid) {
-				pool.failed = append(pool.failed, strconv.Itoa(pid))
+				pool.windows = append(pool.windows, codexWindow{pid: pid, tty: strings.TrimPrefix(f[1], "/dev/"), unreadable: true})
 			}
 			continue
 		}

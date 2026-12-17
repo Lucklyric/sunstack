@@ -104,3 +104,48 @@ func TestSharedClosedWorker(t *testing.T) {
 	}
 	check(a)
 }
+
+func TestSharedWorkspaceGuards(t *testing.T) {
+	t.Parallel()
+	dir := fixture(t)
+	s := privateTmux(t, dir, isolatedEnv(t))
+	a := startShared(t, s, dir, "billing")
+	b := startShared(t, s, dir, "kite")
+	both := []sharedWorker{a, b}
+	sharedScan(s, dir, both, both)
+	s.tmux(t, "set-environment", "-g", "SUNSTACK_TEST_DRIVE", "1")
+	sibling := s.worker(t, "claude", "SUNSTACK_TEST_DRIVE=1")
+	eventually(t, "sibling CLI", func() bool {
+		return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", sibling), "Test Claude")
+	})
+	other := newWorkerWindow(t, s, "demo", dir)
+	s.tmux(t, "split-window", "-d", "-t", other, "/bin/sh")
+	r := sh(t, dir, withTTYs(t, s.env), "tmux", "tree", "--json")
+	expect(t, r, 0, "tree")
+	var tree sessionTree
+	must(t, json.Unmarshal([]byte(r.out), &tree))
+	requireContains(t, strings.Join(tree.Notes, " "), a.pid+" (ambiguous thread)", b.pid+" (ambiguous thread)")
+	for _, session := range tree.Sessions {
+		for _, win := range session.Windows {
+			for _, row := range win.Panes {
+				if row.Pane == a.pane || row.Pane == b.pane {
+					t.Fatal("guessed a shared thread")
+				}
+			}
+		}
+	}
+	for _, args := range [][]string{
+		{"move", sibling, "--new-window"}, {"open", dir, "--tool", "claude"},
+		{"move", a.pane, "--new-window"}, {"move", "kite", "--to", other},
+		{"move", other, "--to", b.pane}, {"layout", a.pane, "--layout", "tiled"},
+	} {
+		got := workspaceCall(t, s, dir, 1, args...)
+		if got.Reason != "scan_failed" || !strings.Contains(got.Message, "ambiguous thread") {
+			t.Fatalf("%v: %+v", args, got)
+		}
+	}
+	got := workspaceCall(t, s, dir, 0, "move", other, "--new-window", "--yes")
+	if len(got.Done) != 1 || got.Plan.Panes[0].Pane != other {
+		t.Fatal(got)
+	}
+}

@@ -100,6 +100,9 @@ func planMoves(w *core.Workspace, p *workPlan, a *args) (*workPlan, error) {
 		if err != nil {
 			return nil, err
 		}
+		if err := w.CheckWindow(x.Window); err != nil {
+			return nil, err
+		}
 		p.Panes = append(p.Panes, x)
 		if a.has("new-window") {
 			if windows[x.Window] == 1 {
@@ -139,6 +142,9 @@ func planMoves(w *core.Workspace, p *workPlan, a *args) (*workPlan, error) {
 		counts := map[string]int{}
 		for _, x := range w.Panes {
 			if x.Project == root && x.ID != "" {
+				if err := w.CheckWindow(x.Window); err != nil {
+					return nil, err
+				}
 				p.Panes = append(p.Panes, x)
 				counts[x.Window]++
 			}
@@ -229,6 +235,9 @@ func applyMoves(w *core.Workspace, p *workPlan, r *workReport) error {
 		src, err := w.Target(m.Source)
 		if err != nil || src.ID != expected[m.Source].ID || src.PID != expected[m.Source].PID || src.Window != expected[m.Source].Window {
 			return workError("changed", "source changed: "+m.Source)
+		}
+		if err := w.CheckWindow(src.Window); err != nil {
+			return err
 		}
 		// Moving the final pane would remove a window or tmux session.
 		windowCount, sessionCount := 0, 0

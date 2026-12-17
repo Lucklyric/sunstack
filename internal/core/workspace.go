@@ -21,6 +21,7 @@ type WorkspacePane struct {
 	Team       string `json:"team_root,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Suggestion string `json:"suggestion,omitempty"`
+	scanIssue  string
 }
 
 type Workspace struct {
@@ -36,7 +37,8 @@ func InspectWorkspace(socket string) (*Workspace, error) {
 	if !ok {
 		return nil, fail(ExitFail, "no_tmux", "cannot identify the tmux server")
 	}
-	ss, notes := scanWithDirs(claudeConfigDirs(false))
+	blocked := map[string]string{}
+	ss, notes := scanWithFailures(claudeConfigDirs(false), blocked)
 	if len(notes) > 0 {
 		return nil, fail(ExitFail, "scan_failed", "%s", strings.Join(notes, ", "))
 	}
@@ -52,7 +54,7 @@ func InspectWorkspace(socket string) (*Workspace, error) {
 			byPane[s.Pane] = s
 		}
 	}
-	out, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pid}\t#{session_name}\t#{window_id}\t#{window_index}\t#{pane_id}\t#{pane_index}\t#{automatic-rename}\t#{window_name}")
+	out, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pid}\t#{session_name}\t#{window_id}\t#{window_index}\t#{pane_id}\t#{pane_index}\t#{automatic-rename}\t#{window_name}\t#{pane_tty}\t#{@sunstack_label}")
 	if err != nil {
 		return nil, fail(ExitFail, "tmux", "cannot read the tmux layout")
 	}
@@ -60,12 +62,14 @@ func InspectWorkspace(socket string) (*Workspace, error) {
 	seen := map[string]bool{}
 	for _, row := range paneRows(out) {
 		f := strings.Split(row, "\t")
-		if len(f) != 8 || f[0] != pid || seen[f[4]] {
+		if len(f) != 10 || f[0] != pid || seen[f[4]] {
 			return nil, fail(ExitFail, "changed", "server changed or window is linked in several sessions")
 		}
 		seen[f[4]] = true
 		p := WorkspacePane{Pane: f[4], Window: f[2], WindowName: f[7], Session: f[1], Where: f[1] + ":" + f[3] + "." + f[5], Auto: f[6] == "1"}
-		if s := byPane[p.Pane]; s != nil && IsSessionID(s.SessionID) && s.Where == p.Where && s.PID > 0 {
+		if reason := blocked[strings.TrimPrefix(f[8], "/dev/")]; reason != "" {
+			p.scanIssue, p.Name = reason, f[9]
+		} else if s := byPane[p.Pane]; s != nil && IsSessionID(s.SessionID) && s.Where == p.Where && s.PID > 0 {
 			p.ID, p.PID, p.Tool, p.Name = s.SessionID, s.PID, s.Tool, s.Name
 			if s.Label != "" {
 				p.Name = strings.SplitN(s.Label, "@", 2)[0]
@@ -81,10 +85,31 @@ func InspectWorkspace(socket string) (*Workspace, error) {
 	return w, nil
 }
 
+func (p WorkspacePane) scanError() error {
+	return fail(ExitFail, "scan_failed", "pane %s in window %s: could not identify Codex process %s", p.Pane, p.Window, p.scanIssue)
+}
+
+// CheckWindow also guards siblings resized by a split or a departing pane.
+// Ordinary shells retain the action's existing mixed-window policy.
+func (w *Workspace) CheckWindow(window string) error {
+	for _, p := range w.Panes {
+		if p.Window == window && p.scanIssue != "" {
+			return p.scanError()
+		}
+	}
+	return nil
+}
+
 func (w *Workspace) Target(name string) (WorkspacePane, error) {
 	var found WorkspacePane
 	for _, p := range w.Panes {
-		if name == "" || p.ID == "" || (name != p.Pane && name != p.ID && name != p.Name) {
+		if name == "" || (name != p.Pane && name != p.ID && name != p.Name) {
+			continue
+		}
+		if p.scanIssue != "" {
+			return WorkspacePane{}, p.scanError()
+		}
+		if p.ID == "" {
 			continue
 		}
 		if found.Pane != "" {
@@ -120,6 +145,9 @@ func (w *Workspace) WindowMembers(target string) ([]WorkspacePane, []string, err
 	for _, p := range w.Panes {
 		if p.Window != id {
 			continue
+		}
+		if p.scanIssue != "" {
+			return nil, nil, p.scanError()
 		}
 		if p.ID == "" {
 			unknown = append(unknown, p.Pane)

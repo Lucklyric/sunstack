@@ -217,7 +217,42 @@ func (w *Workspace) OpenPlan(dir, agent, resume, tool, launcher string) (*Worksp
 		return nil, fail(ExitFail, "no_cli", "launcher %s is unavailable", choice.Name)
 	}
 	l.Tool, l.Launcher = tool, choice.Name
-	return l, nil
+	return l, w.checkSplit(dir, p)
+}
+
+// A new launch can split the caller's window or a matching project window.
+// Check the same destination openNear would choose, including on revalidation.
+func (w *Workspace) checkSplit(dir string, project *Project) error {
+	caller := selfPane()
+	var current WorkspacePane
+	hasIssue := false
+	for _, p := range w.Panes {
+		if p.Pane == caller {
+			current = p
+		}
+		hasIssue = hasIssue || p.scanIssue != ""
+	}
+	if !hasIssue || current.Pane == "" {
+		return nil
+	}
+	panes, err := sessionPanes(w.Socket, "="+current.Session)
+	if err != nil {
+		return err
+	}
+	var slug string
+	if project != nil {
+		slug = project.Slug()
+	} else {
+		group := gitRemote(dir)
+		if group == "" {
+			group = dir
+		}
+		slug = Slug(freeName(dir, group))
+	}
+	if dest := chooseSplit(panes, caller, current.Window, placementRoot(dir), slug); dest != nil {
+		return w.CheckWindow(dest.window)
+	}
+	return nil
 }
 
 func (l *WorkspaceLaunch) Start(w *Workspace, caller string, starter *SessionLink) (string, error) {
