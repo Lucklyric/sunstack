@@ -496,7 +496,12 @@ func interactive(tool string, args []string) {
 		Cwd    string
 		Args   []string
 	}{server, os.Getpid(), cwd, args})
-	if err := os.WriteFile(filepath.Join(dir, "launch-"+strconv.Itoa(os.Getpid())+".json"), launch, 0o600); err != nil {
+	// Tests and server cleanup read a launch as soon as its name appears.
+	path := filepath.Join(dir, "launch-"+strconv.Itoa(os.Getpid())+".json")
+	if err := os.WriteFile(path+".tmp", launch, 0o600); err != nil {
+		panic(err)
+	}
+	if err := os.Rename(path+".tmp", path); err != nil {
 		panic(err)
 	}
 	log, err := os.OpenFile(filepath.Join(dir, "input-"+strconv.Itoa(os.Getpid())+".jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
