@@ -54,7 +54,7 @@ Ask in plain words with /sunstack:ask <need> in Claude Code or $sunstack:ask <ne
   sunstack answer <id> Q<n> "<answer>"  answer an agent's ask
   sunstack hire <title> <name>          add an agent (sunstack library lists the titles)
   sunstack init                         set up a team in this folder
-  sunstack health                       check the project and the install
+  sunstack health                       check the install and versions. For local statistics: sunstack usage
   sunstack issues                       what went wrong on this host (sunstack issue "<text>" adds a note)
   sunstack update                       update this binary and the plugin
 
@@ -197,6 +197,7 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack launch [list] [--json]                 this host's launchers (how it starts Claude Code or Codex: a command,
                                                   env and options), its defaults, and which one a session started here
                                                   would use and why; names this project uses that this host lacks
+                                                  versions of plain CLIs and launchers, when safe to probe
   sunstack launch set NAME --tool claude|codex [--cmd "WORDS"] [--args "WORDS"] [--env "K=V ..."] [--model M | --models "M1,M2"]
                                                   define a launcher on this host (words split on spaces; quote one with spaces); never put secrets in it;
                                                   --model: the model its own command already runs (sessions get no --model);
@@ -270,7 +271,8 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack log [--id ID] [--follow]               the event log
   sunstack inbox <id>                             pending messages, read only
   sunstack pillar <id> | --team                   effective pillars with their source
-  sunstack health                                 read-only checks of the project and the install
+  sunstack health                                 project, install, tmux and per-launcher version checks
+  sunstack usage [--since 7d|DATE] [--json]       recorded local activity and current tmux counts, UTC days, no message text
   sunstack issue "<text>" [--code C]              note what went wrong in this host's issue log (no bodies or secrets)
   sunstack issues [--since 7d|DATE|triaged] [--code C] [--json] | --triaged [--upto AT]
                                                   this host's issue log grouped by code: count, last time, commands, last message;
@@ -2348,6 +2350,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		return issues(a, stdout)
 
+	case "usage":
+		return usageCommand(rest, stdout)
 	case "health":
 		a, err := parse(rest, "root", "")
 		if err != nil {

@@ -268,6 +268,8 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	unlock = func() {}
 	if terr == nil {
 		team.LogEvent("spawn", label, "tool="+o.Tool, "pane="+h.pane, "free")
+	} else {
+		hostEvent("spawn")
 	}
 	running := false
 	for i := 0; i < 20 && !running; i++ {

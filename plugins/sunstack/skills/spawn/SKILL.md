@@ -36,7 +36,11 @@ sunstack team --sessions
 Lists every live session: name (`<id>_<task>`), tool, host, tmux place, and the command to
 resume it. `sunstack team` shows the same per agent.
 
-## Launchers: how this host starts the CLI
+## Discover launchers on this host
+
+Read `sunstack help all` and `sunstack launch list --json` before choosing.
+Use the returned tools, launcher names, model constraints and version warnings.
+Ask if the choice is unclear. Never run a switcher to discover its version.
 
 A launcher is a named way this host starts Claude Code or Codex: a command (for example an
 account switcher such as `cswap run 2 --`), environment variables and options (model,
@@ -48,10 +52,9 @@ agents carry only a launcher's name.
   host's default, else the plain CLI. An undefined explicit choice is refused. An undefined
   inherited default is skipped with a note.
   Spawn prints the launcher it used and why: tell the user in one line.
-- The user names an account or a way to start ("use account 2", "start it with cswap run 2"):
-  `sunstack launch` lists this host's launchers. If none fits, show the definition and, on yes,
-  `sunstack launch set <name> --tool claude --cmd "cswap run 2 --"` (add `--args "..."` for
-  options, `--env "K=V"`; never a secret). Then spawn with `--launcher <name>`.
+- When the user names an account or a way to start, match it against the
+  current definitions. If none fits, show the proposed command and ask before
+  changing configuration. Never put secrets in a definition.
 - After that spawn, ask once whether to keep it: only this time (nothing to write), this agent
   (`launcher: <name>` in its `role.md`, through the save skill's approval step), this project
   (`sunstack launch use <name> --project`, then commit `sunstack.json`), or every session on
@@ -76,7 +79,7 @@ account or wrapper; the model is either set by the launcher itself or passed to 
 ### An agent's launchers
 
 An agent is one person who can work on any CLI, launcher and model. Its `role.md` may limit
-them with `launchers: [<name>, ...]` (`claude` and `codex` mean the plain CLIs); without the
+them with `launchers: [<name>, ...]` (tool names mean the plain CLIs); without the
 line, any launcher. Spawn skips launchers outside the list, and refuses an asked one
 (`not_allowed`). Then ask the user: start it on one of the listed launchers, or add the new one
 to the agent's `launchers:` (through the save skill's approval step) and spawn again. Never
@@ -107,7 +110,7 @@ hire another agent of the same role just to use another launcher or model.
 4. On yes:
 
    ```sh
-   sunstack spawn "<id>" --tool <claude|codex> --task "<task>" --note "<first instruction>"
+   sunstack spawn "<id>" --tool <tool> --task "<task>" --note "<first instruction>"
    ```
 
    Add `--place window` or `--place team` for another place the user chose in the plan, and then
@@ -160,7 +163,7 @@ To give it work, send a message (send skill) to the new session name.
 A plain Claude or Codex session that holds no agent, for work outside the team's roles:
 
 ```sh
-sunstack spawn --free --tool <claude|codex> [--name <label>] [--title "<title>"] [--note "<first prompt>"] [--dir <folder> | --beside <session>] [--read-only | --full-auto]
+sunstack spawn --free --tool <tool> [--name <label>] [--title "<title>"] [--note "<first prompt>"] [--dir <folder> | --beside <session>] [--read-only | --full-auto]
 ```
 
 For a free Codex session, `--read-only` passes `-s read-only` without enabling network access.

@@ -210,6 +210,7 @@ func resumeDrive(p *Project, o DriveOptions, res *DriveResult, socket, pane, too
 		return res, err
 	}
 	if !checkNudge(h.Line) {
+		hostEvent("drive")
 		o.Driver.drove(tr, socket, pane)
 	}
 	clearHeld(socket, pane)

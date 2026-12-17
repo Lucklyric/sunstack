@@ -97,6 +97,19 @@ Every action previews in a noninteractive shell and asks on a terminal. With `--
 
 The other layout is `tiled`. Rename disables automatic naming only on the target window. Gather reuses a project-only window or creates one, then tiles joined panes. Use `--into session` for a dedicated tmux session. Existing workers keep their pane IDs. Open focuses a single open window, restores a unique lost claim or plans one new worker. Choose `--agent ID`, `--tool TOOL`, `--launcher NAME` or `--resume SESSION_ID` explicitly when needed. Use the tree again between actions.
 
+### Versions and usage
+
+`sunstack health` checks the tmux version. The [tmux changelog](https://github.com/tmux/tmux/blob/master/CHANGES) places indexed hooks before 3.2, popups in 3.2, titled popups in 3.3 and mirrored layouts in 3.5. Use tmux 3.5 or later for the full workspace command set. Earlier versions receive a warning and unsupported actions stop before changing panes.
+
+`sunstack launch list --json` includes `versions` for the installed CLI adapters and this host's launcher definitions. Health reports the same checks. The supported baselines are [Claude Code 2.1.169](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md) for background job IDs and states, and [Codex 0.155.0](https://github.com/openai/codex/releases/tag/rust-v0.155.0) as the tested terminal baseline. Direct commands receive only their version flag with a two-second timeout. Wrappers and account switchers are reported as unknown without running them.
+
+`sunstack usage --since 7d --json` reads local session transcripts, current tmux counts and Sunstack event logs on demand. Omit `--json` for a text report. Use a day count, UTC date or RFC 3339 start time. The default is seven days. This command sends nothing and includes no prompts, replies or message bodies.
+
+- Session totals include distinct user turns, reported input and output tokens and the first and last activity within the requested period. A missing measure is null. Partial totals contain only known values. A session that spans days or models counts once in each relevant group.
+- Claude input uses the API input count. The last recorded context uses input plus cache reads and writes when all three fields exist. Codex uses differences of cumulative token counts and the [last active context total](https://github.com/openai/codex/blob/main/codex-rs/tui/src/token_usage.rs). Check `context_at` for freshness. These are transcript observations, not live estimates or billing data.
+- Projects are team roots or working folders. Launcher names come from local session records and models from transcripts. Unknown means no reliable attribution. The scan includes additional configured account homes and omits nested subagent transcripts.
+- Tmux counts cover the default and caller's servers. Sunstack counts are recorded spawn, send and accepted drive events. Earlier logs may lack free launches, host inbox deliveries and drives. Those actions now append a time and event type locally when they occur. No background collector is installed.
+
 ### Automatic recovery
 
 To enable automatic recovery, preview `sunstack tmux install --recover`, then apply with `--yes`. On first attach after the server restarts, Sunstack tries to resume claimed agent sessions once. Unknown launchers, missing transcripts and incomplete scans require attention. Release a claim before intentionally closing its pane. No layout plugin is required.

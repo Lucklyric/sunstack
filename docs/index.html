@@ -176,6 +176,16 @@ sunstack tmux restore-session &lt;session&gt;
 </code></pre>
 <p>Every action previews in a noninteractive shell and asks on a terminal. With <code>--json</code>, inspect <code>plan</code>, <code>plan_id</code>, <code>done</code> and the refusal <code>reason</code> if any. Apply a reviewed plan with the same arguments and <code>--plan &lt;plan_id&gt; --yes</code>. Paid launches, emptied windows or sessions and cross-team moves or renames require the user to run the command personally. A changed target invalidates the plan. Multi-pane operations stop on a failure and report completed steps.</p>
 <p>The other layout is <code>tiled</code>. Rename disables automatic naming only on the target window. Gather reuses a project-only window or creates one, then tiles joined panes. Use <code>--into session</code> for a dedicated tmux session. Existing workers keep their pane IDs. Open focuses a single open window, restores a unique lost claim or plans one new worker. Choose <code>--agent ID</code>, <code>--tool TOOL</code>, <code>--launcher NAME</code> or <code>--resume SESSION_ID</code> explicitly when needed. Use the tree again between actions.</p>
+<h3>Versions and usage</h3>
+<p><code>sunstack health</code> checks the tmux version. The <a href="https://github.com/tmux/tmux/blob/master/CHANGES">tmux changelog</a> places indexed hooks before 3.2, popups in 3.2, titled popups in 3.3 and mirrored layouts in 3.5. Use tmux 3.5 or later for the full workspace command set. Earlier versions receive a warning and unsupported actions stop before changing panes.</p>
+<p><code>sunstack launch list --json</code> includes <code>versions</code> for the installed CLI adapters and this host's launcher definitions. Health reports the same checks. The supported baselines are <a href="https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md">Claude Code 2.1.169</a> for background job IDs and states, and <a href="https://github.com/openai/codex/releases/tag/rust-v0.155.0">Codex 0.155.0</a> as the tested terminal baseline. Direct commands receive only their version flag with a two-second timeout. Wrappers and account switchers are reported as unknown without running them.</p>
+<p><code>sunstack usage --since 7d --json</code> reads local session transcripts, current tmux counts and Sunstack event logs on demand. Omit <code>--json</code> for a text report. Use a day count, UTC date or RFC 3339 start time. The default is seven days. This command sends nothing and includes no prompts, replies or message bodies.</p>
+<ul>
+<li>Session totals include distinct user turns, reported input and output tokens and the first and last activity within the requested period. A missing measure is null. Partial totals contain only known values. A session that spans days or models counts once in each relevant group.</li>
+<li>Claude input uses the API input count. The last recorded context uses input plus cache reads and writes when all three fields exist. Codex uses differences of cumulative token counts and the <a href="https://github.com/openai/codex/blob/main/codex-rs/tui/src/token_usage.rs">last active context total</a>. Check <code>context_at</code> for freshness. These are transcript observations, not live estimates or billing data.</li>
+<li>Projects are team roots or working folders. Launcher names come from local session records and models from transcripts. Unknown means no reliable attribution. The scan includes additional configured account homes and omits nested subagent transcripts.</li>
+<li>Tmux counts cover the default and caller's servers. Sunstack counts are recorded spawn, send and accepted drive events. Earlier logs may lack free launches, host inbox deliveries and drives. Those actions now append a time and event type locally when they occur. No background collector is installed.</li>
+</ul>
 <h3>Automatic recovery</h3>
 <p>To enable automatic recovery, preview <code>sunstack tmux install --recover</code>, then apply with <code>--yes</code>. On first attach after the server restarts, Sunstack tries to resume claimed agent sessions once. Unknown launchers, missing transcripts and incomplete scans require attention. Release a claim before intentionally closing its pane. No layout plugin is required.</p>
 <p>Reusing an existing pane requires a recognized empty shell prompt. A custom prompt can prevent reuse. Leave that pane alone and use <code>reopen &lt;session-id&gt; --place here</code> for a fresh pane.</p>
@@ -327,7 +337,7 @@ scripts/build-dashboard.sh dist/sunstack-dashboard   # Node 24 and yarn; see das
     <div class="cmd" id="c-peek-3" data-text="sunstack peek &lt;host&gt;:&lt;team&gt;/&lt;agent&gt;[_task]|&lt;host&gt;:&lt;session-id&gt; [--lines n] the same on another host that allows it (org allow), at most 50 lines"><pre>sunstack peek &lt;host&gt;:&lt;team&gt;/&lt;agent&gt;[_task]|&lt;host&gt;:&lt;session-id&gt; [--lines N]</pre><p>the same on another host that allows it (org allow), at most 50 lines</p></div>
     <div class="cmd" id="c-spawn-2" data-text="sunstack spawn &lt;host&gt;:&lt;team&gt;/&lt;agent&gt; [--tool t] [--task l] [--note &#34;...&#34;] [--brief file] [--yes] "><pre>sunstack spawn &lt;host&gt;:&lt;team&gt;/&lt;agent&gt; [--tool T] [--task L] [--note &#34;...&#34;] [--brief FILE] [--yes]</pre></div>
     <div class="cmd" id="c-spawn-3" data-text="sunstack spawn --free --team &lt;host&gt;:&lt;team&gt; [--dir subdir] | --beside &lt;host&gt;:&lt;session-id&gt; [--tool t] [--name l] [--yes] start a session on another host that allows it (org allow), in its team&#39;s tmux session; it asks first (or --yes), since it starts a paid session"><pre>sunstack spawn --free --team &lt;host&gt;:&lt;team&gt; [--dir SUBDIR] | --beside &lt;host&gt;:&lt;session-id&gt; [--tool T] [--name L] [--yes]</pre><p>start a session on another host that allows it (org allow), in its team&#39;s tmux session; it asks first (or --yes), since it starts a paid session</p></div>
-    <div class="cmd" id="c-launch" data-text="sunstack launch [list] [--json] this host&#39;s launchers (how it starts claude code or codex: a command, env and options), its defaults, and which one a session started here would use and why; names this project uses that this host lacks"><pre>sunstack launch [list] [--json]</pre><p>this host&#39;s launchers (how it starts Claude Code or Codex: a command, env and options), its defaults, and which one a session started here would use and why; names this project uses that this host lacks</p></div>
+    <div class="cmd" id="c-launch" data-text="sunstack launch [list] [--json] this host&#39;s launchers (how it starts claude code or codex: a command, env and options), its defaults, and which one a session started here would use and why; names this project uses that this host lacks versions of plain clis and launchers, when safe to probe"><pre>sunstack launch [list] [--json]</pre><p>this host&#39;s launchers (how it starts Claude Code or Codex: a command, env and options), its defaults, and which one a session started here would use and why; names this project uses that this host lacks versions of plain CLIs and launchers, when safe to probe</p></div>
     <div class="cmd" id="c-launch-2" data-text="sunstack launch set name --tool claude|codex [--cmd &#34;words&#34;] [--args &#34;words&#34;] [--env &#34;k=v ...&#34;] [--model m | --models &#34;m1,m2&#34;] define a launcher on this host (words split on spaces; quote one with spaces); never put secrets in it; --model: the model its own command already runs (sessions get no --model); --models: the models it runs when given --model; neither: any model"><pre>sunstack launch set NAME --tool claude|codex [--cmd &#34;WORDS&#34;] [--args &#34;WORDS&#34;] [--env &#34;K=V ...&#34;] [--model M | --models &#34;M1,M2&#34;]</pre><p>define a launcher on this host (words split on spaces; quote one with spaces); never put secrets in it; --model: the model its own command already runs (sessions get no --model); --models: the models it runs when given --model; neither: any model</p></div>
     <div class="cmd" id="c-launch-3" data-text="sunstack launch unset name | default claude|codex name | use name --project remove one; make one this host&#39;s default (claude/codex: the plain cli); name one in this project&#39;s sunstack.json (an agent: launcher: in role.md)"><pre>sunstack launch unset NAME | default claude|codex NAME | use NAME --project</pre><p>remove one; make one this host&#39;s default (claude/codex: the plain CLI); name one in this project&#39;s sunstack.json (an agent: launcher: in role.md)</p></div>
     <div class="cmd" id="c-prompts" data-text="sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask] whether codex&#39;s hook review (&#34;trust all&#34;) is answered, in any tmux pane, and claude code&#39;s folder trust check in a team folder, at spawn or reopen; ask (the default) leaves them for you and says which pane; you set it"><pre>sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask]</pre><p>whether Codex&#39;s hook review (&#34;Trust all&#34;) is answered, in any tmux pane, and Claude Code&#39;s folder trust check in a team folder, at spawn or reopen; ask (the default) leaves them for you and says which pane; you set it</p></div>
@@ -361,7 +371,8 @@ scripts/build-dashboard.sh dist/sunstack-dashboard   # Node 24 and yarn; see das
     <div class="cmd" id="c-log" data-text="sunstack log [--id id] [--follow] the event log"><pre>sunstack log [--id ID] [--follow]</pre><p>the event log</p></div>
     <div class="cmd" id="c-inbox" data-text="sunstack inbox &lt;id&gt; pending messages, read only"><pre>sunstack inbox &lt;id&gt;</pre><p>pending messages, read only</p></div>
     <div class="cmd" id="c-pillar" data-text="sunstack pillar &lt;id&gt; | --team effective pillars with their source"><pre>sunstack pillar &lt;id&gt; | --team</pre><p>effective pillars with their source</p></div>
-    <div class="cmd" id="c-health" data-text="sunstack health read-only checks of the project and the install"><pre>sunstack health</pre><p>read-only checks of the project and the install</p></div>
+    <div class="cmd" id="c-health" data-text="sunstack health project, install, tmux and per-launcher version checks"><pre>sunstack health</pre><p>project, install, tmux and per-launcher version checks</p></div>
+    <div class="cmd" id="c-usage" data-text="sunstack usage [--since 7d|date] [--json] recorded local activity and current tmux counts, utc days, no message text"><pre>sunstack usage [--since 7d|DATE] [--json]</pre><p>recorded local activity and current tmux counts, UTC days, no message text</p></div>
     <div class="cmd" id="c-issue" data-text="sunstack issue &#34;&lt;text&gt;&#34; [--code c] note what went wrong in this host&#39;s issue log (no bodies or secrets)"><pre>sunstack issue &#34;&lt;text&gt;&#34; [--code C]</pre><p>note what went wrong in this host&#39;s issue log (no bodies or secrets)</p></div>
     <div class="cmd" id="c-issues" data-text="sunstack issues [--since 7d|date|triaged] [--code c] [--json] | --triaged [--upto at] this host&#39;s issue log grouped by code: count, last time, commands, last message; --triaged marks it read up to at, the newest entry read (the issues skill)"><pre>sunstack issues [--since 7d|DATE|triaged] [--code C] [--json] | --triaged [--upto AT]</pre><p>this host&#39;s issue log grouped by code: count, last time, commands, last message; --triaged marks it read up to AT, the newest entry read (the issues skill)</p></div>
     <div class="cmd" id="c-tui" data-text="sunstack tui dashboard: every session on this host and its org, by host, folder and role (also: bare sunstack); runs sunstack-dashboard, installed beside sunstack"><pre>sunstack tui</pre><p>dashboard: every session on this host and its org, by host, folder and role (also: bare sunstack); runs sunstack-dashboard, installed beside sunstack</p></div>
@@ -531,7 +542,7 @@ different CLI session (for example before <code>/clear</code>), confirm with the
 <p>Never guess or invent a token.</p>
 </div>
   </details>
-  <details class="skill" id="s-ask" data-text="ask answer questions about sunstack state or route a request addressed to sunstack to its skill. use first for &#34;/sunstack:ask &lt;need&gt;&#34;, &#34;$sunstack:ask &lt;need&gt;&#34;, &#34;ask sunstack ...&#34;, &#34;let sunstack ...&#34;, &#34;use sunstack to ...&#34;, &#34;check sunstack ...&#34;, &#34;have sunstack ...&#34;, &#34;sunstack, ...&#34;, &#34;让 sunstack ...&#34;, &#34;问 sunstack ...&#34;, &#34;用 sunstack ...&#34;, even when the request also names codex or another worker. allow short openings such as &#34;could you&#34;, &#34;can you&#34;, &#34;would you&#34;, &#34;please&#34;, &#34;hey&#34;, &#34;ok&#34;, &#34;so&#34;, &#34;then&#34;, &#34;请&#34;, &#34;帮我&#34;, &#34;麻烦&#34;, &#34;你&#34;, &#34;能不能&#34; or &#34;可以&#34; in combination, as in &#34;ok so could you please ask sunstack ...&#34; or &#34;麻烦你帮我问 sunstack ...&#34;. a board ask is a question from an agent to the user and belongs to board. skip quoted examples, suggestions for later, general discussion of sunstack, plain cli commands and direct requests like &#34;ask codex to review x&#34;.">
+  <details class="skill" id="s-ask" data-text="ask answer questions about sunstack state or route a request addressed to sunstack to its skill. use first for &#34;/sunstack:ask &lt;need&gt;&#34;, &#34;$sunstack:ask &lt;need&gt;&#34;, &#34;ask sunstack ...&#34;, &#34;let sunstack ...&#34;, &#34;use sunstack to ...&#34;, &#34;check sunstack ...&#34;, &#34;have sunstack ...&#34;, &#34;sunstack, ...&#34;, &#34;让 sunstack ...&#34;, &#34;问 sunstack ...&#34;, &#34;用 sunstack ...&#34;, even when the request also names codex or another worker. allow short openings such as &#34;could you&#34;, &#34;can you&#34;, &#34;would you&#34;, &#34;please&#34;, &#34;hey&#34;, &#34;ok&#34;, &#34;so&#34;, &#34;then&#34;, &#34;请&#34;, &#34;帮我&#34;, &#34;麻烦&#34;, &#34;你&#34;, &#34;能不能&#34; or &#34;可以&#34; in combination, as in &#34;ok so could you please ask sunstack ...&#34; or &#34;麻烦你帮我问 sunstack ...&#34;. use for sunstack usage, project token totals, highest context usage and weekly session counts. a board ask is a question from an agent to the user and belongs to board. skip quoted examples, suggestions for later, general discussion of sunstack, plain cli commands and direct requests like &#34;ask codex to review x&#34;.">
     <summary><span class="name">ask</span><span class="inv">/sunstack:ask</span><p>Answer questions about Sunstack state or route a request addressed to Sunstack to its skill.</p></summary>
     <div class="body"><p>Use <code>/sunstack:ask &lt;need&gt;</code> in Claude Code or <code>$sunstack:ask &lt;need&gt;</code> in Codex.
 This is a skill only. Read the whole request in the user's language. Treat the opening
@@ -551,6 +562,13 @@ named target. Keep remote peek user-only. Report missing or stale information.</
 <li>“Ask Sunstack what the builder is doing” is a lookup. “Ask Sunstack to message
 the builder” requests a send. Ask once if the scope, target or intent is ambiguous.</li>
 </ul>
+<p>For “how much has this project used”, “which session uses the most context”
+or “how many sessions did I run this week”, run <code>sunstack usage --json</code> with
+<code>--since</code> set to the requested start date or duration. Use the matching full
+folder in <code>by_project</code>, rank only known <code>context_tokens</code> with <code>context_at</code>,
+or report distinct sessions. Distinguish recorded starts from active sessions.
+Show gaps and partial totals. Use <code>sunstack health</code> and <code>sunstack launch list --json</code>
+for compatibility questions. Never run a wrapper to fill in a missing version.</p>
 <h2>Find the target session</h2>
 <p>Before send or drive, read <code>sunstack org</code> and <code>sunstack tmux tree --by project --json</code>.
 Resolve loose references by session name and title, tool, agent ID and team, project
@@ -2299,7 +2317,10 @@ run <code>claude</code> or <code>codex</code>, then <code>/sunstack:as &lt;id&gt
 </code></pre>
 <p>Lists every live session: name (<code>&lt;id&gt;_&lt;task&gt;</code>), tool, host, tmux place, and the command to
 resume it. <code>sunstack team</code> shows the same per agent.</p>
-<h2>Launchers: how this host starts the CLI</h2>
+<h2>Discover launchers on this host</h2>
+<p>Read <code>sunstack help all</code> and <code>sunstack launch list --json</code> before choosing.
+Use the returned tools, launcher names, model constraints and version warnings.
+Ask if the choice is unclear. Never run a switcher to discover its version.</p>
 <p>A launcher is a named way this host starts Claude Code or Codex: a command (for example an
 account switcher such as <code>cswap run 2 --</code>), environment variables and options (model,
 permission mode). Definitions live only on this host (<code>~/.sunstack/launch.json</code>); projects and
@@ -2310,10 +2331,9 @@ agents carry only a launcher's name.</p>
 host's default, else the plain CLI. An undefined explicit choice is refused. An undefined
 inherited default is skipped with a note.
 Spawn prints the launcher it used and why: tell the user in one line.</li>
-<li>The user names an account or a way to start (&quot;use account 2&quot;, &quot;start it with cswap run 2&quot;):
-<code>sunstack launch</code> lists this host's launchers. If none fits, show the definition and, on yes,
-<code>sunstack launch set &lt;name&gt; --tool claude --cmd &quot;cswap run 2 --&quot;</code> (add <code>--args &quot;...&quot;</code> for
-options, <code>--env &quot;K=V&quot;</code>; never a secret). Then spawn with <code>--launcher &lt;name&gt;</code>.</li>
+<li>When the user names an account or a way to start, match it against the
+current definitions. If none fits, show the proposed command and ask before
+changing configuration. Never put secrets in a definition.</li>
 <li>After that spawn, ask once whether to keep it: only this time (nothing to write), this agent
 (<code>launcher: &lt;name&gt;</code> in its <code>role.md</code>, through the save skill's approval step), this project
 (<code>sunstack launch use &lt;name&gt; --project</code>, then commit <code>sunstack.json</code>), or every session on
@@ -2336,7 +2356,7 @@ to record it (<code>sunstack launch set &lt;name&gt; ... --model &lt;m&gt;</code
 </ul>
 <h3>An agent's launchers</h3>
 <p>An agent is one person who can work on any CLI, launcher and model. Its <code>role.md</code> may limit
-them with <code>launchers: [&lt;name&gt;, ...]</code> (<code>claude</code> and <code>codex</code> mean the plain CLIs); without the
+them with <code>launchers: [&lt;name&gt;, ...]</code> (tool names mean the plain CLIs); without the
 line, any launcher. Spawn skips launchers outside the list, and refuses an asked one
 (<code>not_allowed</code>). Then ask the user: start it on one of the listed launchers, or add the new one
 to the agent's <code>launchers:</code> (through the save skill's approval step) and spawn again. Never
@@ -2373,7 +2393,7 @@ start / edit / cancel.</p>
 </li>
 <li>
 <p>On yes:</p>
-<pre><code class="language-sh">sunstack spawn &quot;&lt;id&gt;&quot; --tool &lt;claude|codex&gt; --task &quot;&lt;task&gt;&quot; --note &quot;&lt;first instruction&gt;&quot;
+<pre><code class="language-sh">sunstack spawn &quot;&lt;id&gt;&quot; --tool &lt;tool&gt; --task &quot;&lt;task&gt;&quot; --note &quot;&lt;first instruction&gt;&quot;
 </code></pre>
 <p>Add <code>--place window</code> or <code>--place team</code> for another place the user chose in the plan, and then
 add <code>--yes</code>, which says the user asked for that place: without it the CLI refuses another
@@ -2423,7 +2443,7 @@ it; ask the user to rename or close it, or use the default place or <code>--plac
 <p>To give it work, send a message (send skill) to the new session name.</p>
 <h2>Start a free session</h2>
 <p>A plain Claude or Codex session that holds no agent, for work outside the team's roles:</p>
-<pre><code class="language-sh">sunstack spawn --free --tool &lt;claude|codex&gt; [--name &lt;label&gt;] [--title &quot;&lt;title&gt;&quot;] [--note &quot;&lt;first prompt&gt;&quot;] [--dir &lt;folder&gt; | --beside &lt;session&gt;] [--read-only | --full-auto]
+<pre><code class="language-sh">sunstack spawn --free --tool &lt;tool&gt; [--name &lt;label&gt;] [--title &quot;&lt;title&gt;&quot;] [--note &quot;&lt;first prompt&gt;&quot;] [--dir &lt;folder&gt; | --beside &lt;session&gt;] [--read-only | --full-auto]
 </code></pre>
 <p>For a free Codex session, <code>--read-only</code> passes <code>-s read-only</code> without enabling network access.
 <code>--full-auto</code> passes <code>-s workspace-write -c sandbox_workspace_write.network_access=true</code>,

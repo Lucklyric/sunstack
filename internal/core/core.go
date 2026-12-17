@@ -271,7 +271,14 @@ func publishFile(path string, data []byte, mode os.FileMode, durable bool) error
 // LogEvent appends one line to _local/log/events.log. Best effort: a logging
 // failure never fails the command.
 func (p *Project) LogEvent(event, subject string, fields ...string) {
-	dir := p.local("log")
+	appendEvent(p.local("log"), event, subject, fields...)
+}
+
+// Activity outside a team's event log. Record only a time and event kind
+// synchronously with the action, never a prompt, recipient, or response.
+func hostEvent(event string) { appendEvent(filepath.Join(Home(), "log"), event, "") }
+
+func appendEvent(dir, event, subject string, fields ...string) {
 	if os.MkdirAll(dir, 0o755) != nil {
 		return
 	}

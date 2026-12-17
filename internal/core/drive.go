@@ -661,6 +661,7 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 		return res, err
 	}
 	if !o.AllowAgent {
+		hostEvent("drive")
 		o.Driver.drove(tr, socket, pane)
 	}
 	clearHeld(socket, pane)
