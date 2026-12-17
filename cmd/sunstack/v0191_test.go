@@ -20,6 +20,7 @@ func wantTitle(t *testing.T, p, who, task string) string {
 // A free session is titled <project>/<label>, whether Sunstack or the caller
 // picked the label; a title the user gives is kept as given.
 func TestSessionTitles(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	opt := func(pane, name string) string {
@@ -63,6 +64,7 @@ func TestSessionTitles(t *testing.T) {
 
 // A co-worker reused for other work takes its new title in the CLI too.
 func TestNameRetitlesCoworker(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1"))
 	r := sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "codex", "--name", "review")

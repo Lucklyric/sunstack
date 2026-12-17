@@ -60,6 +60,7 @@ func resurrectAgents(t *testing.T, env []string, ids map[int]string) {
 }
 
 func TestTmuxResurrectHooks(t *testing.T) {
+	t.Parallel()
 	if _, err := os.Stat(filepath.Join(resurrectSource, "scripts", "save.sh")); os.IsNotExist(err) {
 		t.Skip("requires tmux-resurrect")
 	}
@@ -197,6 +198,7 @@ printf "fcwd\nn%s\nf3\nn%s\n" "$PWD" "$TEST_ROLLOUT"
 }
 
 func TestTmuxResurrectGuards(t *testing.T) {
+	t.Parallel()
 	root, env := fixture(t), isolatedEnv(t)
 	path := writeFile(t, t.TempDir(), "save.txt", fmt.Sprintf("pane\ttests\t0\t1\t:*\t0\treview\t:%s\t1\tclaude\t:claude -c\n", root))
 	sid := standInSID(9)

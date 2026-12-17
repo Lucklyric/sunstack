@@ -111,6 +111,7 @@ func TestLedgerReplies(t *testing.T) {
 // spawn --brief: the brief is in the inbox before the CLI starts, and an
 // agent's spawn keeps its reply route.
 func TestSpawnBriefBeforeLaunch(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	sid := "00000000-0000-4000-8000-000000000811"

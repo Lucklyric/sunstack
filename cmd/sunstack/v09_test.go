@@ -119,6 +119,7 @@ func orgOf(t *testing.T, h *orgHost) orgFile {
 }
 
 func TestHubJoin(t *testing.T) {
+	t.Parallel()
 	hub, addr, hs := newOrg(t, "laptop", "server", "spare")
 	a, b, c := hs[0], hs[1], hs[2]
 	expect(t, hub.run(t, "org", "leave"), 1, "the hub cannot leave")
@@ -199,6 +200,7 @@ func call(t *testing.T, addr, token, method, path, body string) (int, string) {
 }
 
 func TestHubRefusals(t *testing.T) {
+	t.Parallel()
 	hub, addr, hs := newOrg(t, "laptop", "server")
 	a, b := hs[0], hs[1]
 	a.join(t, hub, addr)
@@ -343,6 +345,7 @@ func inboxFiles(t *testing.T, p, agent string) []string {
 var sentIDRe = regexp.MustCompile(`sent (\S+) to`)
 
 func TestHubMail(t *testing.T) {
+	t.Parallel()
 	hub, addr, hs := newOrg(t, "laptop", "server")
 	a, b := hs[0], hs[1]
 	a.join(t, hub, addr)
@@ -446,6 +449,7 @@ func TestHubMail(t *testing.T) {
 
 // A key that changes on the hub stops that host's mail until org trust.
 func TestHubKeyChange(t *testing.T) {
+	t.Parallel()
 	hub, addr, hs := newOrg(t, "laptop", "server")
 	a, b := hs[0], hs[1]
 	a.join(t, hub, addr)
@@ -491,6 +495,7 @@ func TestHubKeyChange(t *testing.T) {
 }
 
 func TestHubConnectorEndsOnRevoke(t *testing.T) {
+	t.Parallel()
 	hub, addr, hs := newOrg(t, "laptop")
 	a := hs[0]
 	a.join(t, hub, addr)
@@ -540,6 +545,7 @@ func TestHubInstallFiles(t *testing.T) {
 }
 
 func TestHubViews(t *testing.T) {
+	t.Parallel()
 	hub, addr, hs := newOrg(t, "laptop", "server")
 	a, b := hs[0], hs[1]
 	a.join(t, hub, addr)

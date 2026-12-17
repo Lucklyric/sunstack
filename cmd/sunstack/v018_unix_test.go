@@ -216,6 +216,7 @@ func TestUpdateRemovesTheSidePanel(t *testing.T) {
 // sunstack tui runs the dashboard in its place, with the pane it was opened
 // from; the old dashboard's flags are accepted.
 func TestTuiRunsTheDashboard(t *testing.T) {
+	t.Parallel()
 	env, _ := tmuxEnv(t)
 	for _, c := range []struct {
 		args []string

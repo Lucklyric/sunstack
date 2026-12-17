@@ -15,6 +15,7 @@ import (
 )
 
 func TestCleanOutsideTeam(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	loose := t.TempDir()

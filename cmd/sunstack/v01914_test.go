@@ -54,6 +54,7 @@ func TestLaunchCommand(t *testing.T) {
 // command, env and options, then spawn's own flags; a name this host does not
 // define falls back with a note.
 func TestSpawnThroughLauncher(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS == "windows" {
 		t.Skip("the wrapper is a shell script")
 	}

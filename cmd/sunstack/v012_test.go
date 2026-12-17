@@ -94,6 +94,7 @@ func newManaged(t *testing.T, hubEnv []string) (hubHost, laptop, gcloud *orgHost
 }
 
 func TestManagedHostSetup(t *testing.T) {
+	t.Parallel()
 	hubHost, laptop, gcloud := newManaged(t, nil)
 
 	// The pull's SSH call takes the address from the alias and nothing else.
@@ -152,6 +153,7 @@ func TestManagedHostSetup(t *testing.T) {
 }
 
 func TestManagedHostMail(t *testing.T) {
+	t.Parallel()
 	hubHost, laptop, gcloud := newManaged(t, nil)
 	lp := laptop.team(t, "shop")
 	gp := gcloud.team(t, "shop")
@@ -190,6 +192,7 @@ func TestManagedHostMail(t *testing.T) {
 }
 
 func TestManagedHostControl(t *testing.T) {
+	t.Parallel()
 	events := t.TempDir()
 	s := privateTmux(t, t.TempDir(), []string{"SUNSTACK_TEST_EVENTS=" + events})
 	hubHost, laptop, gcloud := newManaged(t, nil)

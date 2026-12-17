@@ -39,6 +39,7 @@ func review172cEditClaim(t *testing.T, p string, f func(map[string]any)) map[str
 }
 
 func TestReview172cPeekLegacySameSecond(t *testing.T) {
+	t.Parallel()
 	events := t.TempDir()
 	s := privateTmux(t, t.TempDir(), []string{"SUNSTACK_TEST_EVENTS=" + events})
 	hubHost, addr, hosts := newOrgEnv(t, []string{"SUNSTACK_TMUX_SOCKET=" + s.socket}, "laptop")
@@ -69,6 +70,7 @@ func TestReview172cPeekLegacySameSecond(t *testing.T) {
 }
 
 func TestReview172cPeekInspectionFailure(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	flag := filepath.Join(dir, "fail")
 	ps := "#!/bin/sh\ncase \"$*\" in *stat=,pid=,lstart=,comm=*) if test -f '" + flag + "'; then exit 1; fi;; esac\nexec '" + filepath.Join(testTools, "ps") + "' \"$@\"\n"
@@ -113,6 +115,7 @@ func peekAfterLimit(t *testing.T, host *orgHost, target string) result {
 }
 
 func TestReview172cCodexClaimResumePeek(t *testing.T) {
+	t.Parallel()
 	events := t.TempDir()
 	s := privateTmux(t, t.TempDir(), []string{"SUNSTACK_TEST_EVENTS=" + events})
 	hubHost, addr, hosts := newOrgEnv(t, []string{"SUNSTACK_TMUX_SOCKET=" + s.socket}, "laptop")

@@ -9,6 +9,7 @@ import (
 // A host ID already in the org joins again only after hub revoke: the
 // roster's public keys are no proof of being that host.
 func TestRejoinNeedsRevoke(t *testing.T) {
+	t.Parallel()
 	hubHost, addr, hosts := newOrgEnv(t, nil, "laptop")
 	laptop := hosts[0]
 	laptop.join(t, hubHost, addr)
@@ -46,6 +47,7 @@ func TestOrgAdminIsUserOnly(t *testing.T) {
 // a new window of the caller's session when that pane is too small to split;
 // the team's home only with --place team.
 func TestSpawnBesideCaller(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	win := s.tmux(t, "display-message", "-p", "-t", s.pane, "#{window_id}")

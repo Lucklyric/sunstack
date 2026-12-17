@@ -40,6 +40,7 @@ func TestAsRenameStep(t *testing.T) {
 }
 
 func TestCleanReleasedAndStale(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	spawn := func(id, task string) string {

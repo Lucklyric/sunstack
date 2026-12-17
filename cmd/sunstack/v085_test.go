@@ -138,6 +138,7 @@ func TestPillarsAfterCompaction(t *testing.T) {
 }
 
 func TestSpawnWithBrief(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	brief := writeFile(t, t.TempDir(), "brief.md", fullBrief)

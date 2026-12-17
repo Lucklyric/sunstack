@@ -3,6 +3,7 @@ package main
 import "testing"
 
 func TestSpawnDifferentProject(t *testing.T) {
+	t.Parallel()
 	a, b := fixture(t), fixture(t)
 	s := privateTmux(t, a, isolatedEnv(t))
 	window := func(pane string) string { return s.tmux(t, "display-message", "-p", "-t", pane, "#{window_id}") }

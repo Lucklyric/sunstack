@@ -14,6 +14,7 @@ import (
 )
 
 func TestRecoverLostAgents(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	env := isolatedEnv(t)
 	s := privateTmux(t, p, env)
@@ -102,6 +103,7 @@ func TestRecoveryHooks(t *testing.T) {
 // Exercise the installed hook, not a direct recover invocation or a fabricated
 // former server PID. Only the fixture's named private server is restarted.
 func TestRecoveryRealRestart(t *testing.T) {
+	t.Parallel()
 	dir, env := fixture(t), isolatedEnv(t)
 	s := privateTmux(t, dir, append(env, "SUNSTACK_TEST_DRIVE=1"))
 	name := filepath.Base(s.socket)

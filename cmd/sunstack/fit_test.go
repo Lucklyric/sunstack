@@ -13,6 +13,7 @@ import (
 )
 
 func TestCodexNudgeState(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"busy", "unknown", "wrapped"} {
 		t.Run(state, func(t *testing.T) {
 			p := fixture(t)
@@ -65,6 +66,7 @@ func TestCodexDriveLongTurn(t *testing.T) {
 }
 
 func TestDriveLastCapture(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	w := s.worker(t, "codex", "SUNSTACK_TEST_DRIVE=1")

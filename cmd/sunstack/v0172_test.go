@@ -19,6 +19,7 @@ import (
 // pane alone, whoami from the other pane does not hand over the claim, and
 // health names both panes.
 func TestDuplicateSessionPanes(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	sid := "00000000-0000-4000-8000-000000000079"

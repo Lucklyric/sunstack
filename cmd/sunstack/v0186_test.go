@@ -10,6 +10,7 @@ import (
 // A session sunstack did not start gets a label on its pane, and a label
 // alone never makes it one that clean may close.
 func TestNamePlainSession(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	s.start(t, "claude", "idle")
@@ -59,6 +60,7 @@ func TestNamePlainSession(t *testing.T) {
 // An agent session's name is <id>_<task>: naming it changes the task label
 // and keeps the claim.
 func TestNameAgentSession(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	s.start(t, "claude", "idle")
@@ -90,6 +92,7 @@ func TestNameAgentSession(t *testing.T) {
 // A Claude Code that takes --name starts already titled with the session's
 // Sunstack name; Codex, and a Claude Code without the option, start as before.
 func TestSpawnTitlesClaude(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	env := isolatedEnv(t)
 	s := privateTmux(t, p, append(env, "SUNSTACK_TEST_CLI_NAME=1"))
@@ -113,6 +116,7 @@ func TestSpawnTitlesClaude(t *testing.T) {
 // Codex's hook review is answered in any pane, also one sunstack did not
 // start and long after it started, and only on the exact known screen.
 func TestSweepHookReviews(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		mode  string
 		known bool

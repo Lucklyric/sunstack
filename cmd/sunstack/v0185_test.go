@@ -107,6 +107,7 @@ func TestCallerGuidance(t *testing.T) {
 // A join refused because the name is taken leaves the code good: the host
 // joins with another name and the same code. Then the code is spent.
 func TestJoinCodeSurvivesNameClash(t *testing.T) {
+	t.Parallel()
 	hub, addr, hs := newOrg(t, "laptop", "spare", "third")
 	hs[0].join(t, hub, addr)
 	r := hub.run(t, "hub", "invite")

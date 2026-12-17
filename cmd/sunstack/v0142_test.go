@@ -20,6 +20,7 @@ func eventsLog(t *testing.T, p string) string {
 // A second message to a session with a nudge waiting is not typed; check,
 // take and ack clear the wait, and a marker over 5 minutes old no longer holds.
 func TestNudgeOncePerSession(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	s.start(t, "claude", "idle")
@@ -97,6 +98,7 @@ func TestNudgeHeldAcrossSessions(t *testing.T) {
 
 // The host inbox marker: held while fresh, cleared by check --session.
 func TestHostNudgeOnce(t *testing.T) {
+	t.Parallel()
 	p := t.TempDir()
 	sid := "00000000-0000-4000-8000-000000000001"
 	s := privateTmux(t, p, isolatedEnv(t))
@@ -176,6 +178,7 @@ func TestHookHostNewAndTaken(t *testing.T) {
 // A check that runs right after the nudge's Enter, before the sender returns,
 // clears the marker: the next message nudges again (review finding, §30).
 func TestNudgeMarkerBeforeEnter(t *testing.T) {
+	t.Parallel()
 	real, err := exec.LookPath("tmux")
 	if err != nil {
 		t.Skip("needs tmux")

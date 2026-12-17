@@ -13,6 +13,7 @@ import (
 
 // §34.7: after org leave the connector stops: no new mail, no snapshots.
 func TestLeaveStopsConnector(t *testing.T) {
+	t.Parallel()
 	hubHost, addr, hosts := newOrg(t, "laptop")
 	laptop := hosts[0]
 	laptop.join(t, hubHost, addr)
@@ -65,6 +66,7 @@ func TestServiceUpdateNoMigrate(t *testing.T) {
 
 // §34.10: remote peek refuses a pane whose CLI is not the claimed session.
 func TestPeekReplacedSession(t *testing.T) {
+	t.Parallel()
 	events := t.TempDir()
 	s := privateTmux(t, t.TempDir(), []string{"SUNSTACK_TEST_EVENTS=" + events})
 	hubHost, addr, hosts := newOrgEnv(t, []string{"SUNSTACK_TMUX_SOCKET=" + s.socket}, "laptop")

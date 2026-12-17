@@ -7,6 +7,7 @@ import (
 )
 
 func TestReview172eFailedScanSecondClaimNudge(t *testing.T) {
+	t.Parallel()
 	p, s, panes, entries := review172Sessions(t)
 	sid := entries[0]["sessionId"].(string)
 	expect(t, sh(t, p, review172Identity(s, panes[0], sid), "as", "reviewer", "--tool", "claude", "--task", "one"), 0, "first claim")
@@ -28,6 +29,7 @@ func TestReview172eFailedScanSecondClaimNudge(t *testing.T) {
 }
 
 func TestReview172eStaleClaimNudgeAndKill(t *testing.T) {
+	t.Parallel()
 	p, s, panes, entries := review172Sessions(t)
 	sid := entries[0]["sessionId"].(string)
 	expect(t, sh(t, p, review172Identity(s, panes[0], sid), "as", "reviewer", "--tool", "claude"), 0, "claim")

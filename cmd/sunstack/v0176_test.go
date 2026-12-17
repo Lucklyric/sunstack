@@ -23,6 +23,7 @@ func titleLine176(sid, title string) string {
 }
 
 func TestNextSuggestsRename(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	env := isolatedEnv(t)
 	sid := "00000000-0000-4000-8000-000000000381"

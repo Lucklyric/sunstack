@@ -8,6 +8,7 @@ import (
 )
 
 func TestReopenPreviousWindow(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	env := isolatedEnv(t)
 	s := privateTmux(t, p, env)
@@ -29,6 +30,7 @@ func TestReopenPreviousWindow(t *testing.T) {
 }
 
 func TestReopenRetriesOnlyClaimTransfer(t *testing.T) {
+	t.Parallel()
 	p, env := fixture(t), isolatedEnv(t)
 	s := privateTmux(t, p, env)
 	sid := standInSID(483)
@@ -54,6 +56,7 @@ func TestReopenRetriesOnlyClaimTransfer(t *testing.T) {
 }
 
 func TestReopenWrongSessionKeepsClaim(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	env := append(isolatedEnv(t), "SUNSTACK_TEST_RESUMED_ID="+standInSID(482))
 	s := privateTmux(t, p, env)

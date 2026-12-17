@@ -30,8 +30,10 @@ func (s *tmuxFixture) worker(t *testing.T, tool, env string) string {
 // reply is read from the transcript, also one that starts with the first
 // prompt.
 func TestDriveFreshSession(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ tool, drive string }{{"codex", "1"}, {"codex", "late"}, {"claude", "1"}} {
 		t.Run(c.tool+"-"+c.drive, func(t *testing.T) {
+			t.Parallel()
 			p := fixture(t)
 			s := privateTmux(t, p, isolatedEnv(t))
 			events := envValue(s.env, "SUNSTACK_TEST_EVENTS")
@@ -72,6 +74,7 @@ func TestDriveFreshSession(t *testing.T) {
 // A long or many-line prompt goes in a file, named by one fixed line, and a
 // narrow pane that wraps that line changes nothing.
 func TestDriveLongPrompt(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"codex", "claude"} {
 		t.Run(tool, func(t *testing.T) {
 			p := fixture(t)
@@ -106,8 +109,10 @@ func TestDriveLongPrompt(t *testing.T) {
 // The parts of the loop: --no-wait, --wait, --reply, --cancel, a session in
 // a turn, a timeout, and a turn that stops at an approval prompt.
 func TestDriveTurn(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"codex", "claude"} {
 		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
 			p := fixture(t)
 			s := privateTmux(t, p, isolatedEnv(t))
 			// Each turn runs until the test writes release-<n> into the hold folder.
@@ -155,6 +160,7 @@ func TestDriveTurn(t *testing.T) {
 	}
 	// A Claude Code that writes no end record: its own idle report ends the turn.
 	t.Run("noduration", func(t *testing.T) {
+		t.Parallel()
 		p := fixture(t)
 		s := privateTmux(t, p, isolatedEnv(t))
 		w := s.worker(t, "claude", "SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_DRIVE=noduration")
@@ -165,6 +171,7 @@ func TestDriveTurn(t *testing.T) {
 	})
 	// A menu already on the screen: nothing is typed into it.
 	t.Run("menu", func(t *testing.T) {
+		t.Parallel()
 		p := fixture(t)
 		s := privateTmux(t, p, isolatedEnv(t))
 		w := strings.TrimSpace(s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", s.pane, "/bin/sh"))
@@ -181,6 +188,7 @@ func TestDriveTurn(t *testing.T) {
 		}
 	})
 	t.Run("approval", func(t *testing.T) {
+		t.Parallel()
 		p := fixture(t)
 		s := privateTmux(t, p, isolatedEnv(t))
 		w := s.worker(t, "codex", "SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_DRIVE=approval")
@@ -194,6 +202,7 @@ func TestDriveTurn(t *testing.T) {
 // What drive never does: send a user's draft, type into a menu, or put work
 // into an agent session past its inbox.
 func TestDriveRefuses(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	w := s.worker(t, "codex", "SUNSTACK_TEST_DRIVE=1")
@@ -244,6 +253,7 @@ func TestDriveRefuses(t *testing.T) {
 // A free session sunstack starts is driven by its name, and Codex's hook
 // review on the way is answered only with the user's consent.
 func TestDriveFreeSessionAndHookReview(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	env := isolatedEnv(t)
 	s := privateTmux(t, p, append(env, "SUNSTACK_TEST_DRIVE=1", "SUNSTACK_TEST_MODE=codexhooks"))
@@ -260,6 +270,7 @@ func TestDriveFreeSessionAndHookReview(t *testing.T) {
 
 // Outside any team: a free session is started, driven by its name and closed.
 func TestDriveOutsideTeam(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := privateTmux(t, dir, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1"))
 	r := sh(t, dir, s.env, "spawn", "--place", "here", "--free", "--tool", "codex", "--name", "review", "--dir", dir)
@@ -275,6 +286,7 @@ func TestDriveOutsideTeam(t *testing.T) {
 
 // The prompt hook chooses one hint, inside or outside a team.
 func TestDriveNudge(t *testing.T) {
+	t.Parallel()
 	env := isolatedEnv(t)
 	hook := func(dir, prompt string) string {
 		cmd := exec.Command(bin, "hook")
@@ -331,6 +343,7 @@ func TestDriveNudge(t *testing.T) {
 
 // spawn --free starts the CLI with the access the caller asked for.
 func TestSpawnFreeAccess(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	expect(t, sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "codex", "--name", "ro", "--read-only"), 0, "read-only codex")
@@ -358,6 +371,7 @@ func TestSpawnFreeAccess(t *testing.T) {
 // (§47.2). A prompt is never typed into that gap: drive waits for the model
 // footer Codex draws once it is done starting.
 func TestDriveLateHookReview(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	// No consent: drive stops at the review and no key reaches it.
@@ -389,6 +403,7 @@ func TestDriveLateHookReview(t *testing.T) {
 // spawn --free answers a late hook review, and titles a Codex session with
 // its name through /rename before its first prompt.
 func TestSpawnFreeCodexLateReviewAndTitle(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, append(isolatedEnv(t), "SUNSTACK_TEST_LATEHOOKS=900", "SUNSTACK_TEST_DRIVE=1"))
 	expect(t, sh(t, p, s.env, "prompts", "--codex-hooks", "on"), 0, "consent")
@@ -407,6 +422,7 @@ func TestSpawnFreeCodexLateReviewAndTitle(t *testing.T) {
 // A lost Enter is never answered by sending again: the prompt stays in the
 // input box and drive says it is unconfirmed, not that nothing was sent.
 func TestDriveLostEnter(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	w := s.worker(t, "codex", "SUNSTACK_TEST_DRIVE=dropenter")
@@ -425,6 +441,7 @@ func TestDriveLostEnter(t *testing.T) {
 // A draft of a few letters that the prompt starts with is not erased, and a
 // draft of blank space is not sent.
 func TestDriveKeepsShortDraft(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	w := s.worker(t, "codex", "SUNSTACK_TEST_DRIVE=1")
@@ -442,6 +459,7 @@ func TestDriveKeepsShortDraft(t *testing.T) {
 
 // The automatic /rename never types into a draft.
 func TestSpawnFreeRenameKeepsDraft(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1", "SUNSTACK_TEST_MODE=draft"))
 	r := sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "codex", "--name", "review")

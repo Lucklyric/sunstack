@@ -86,7 +86,13 @@ func privateTmux(t *testing.T, cwd string, env []string) *tmuxFixture {
 	}
 	name := fmt.Sprintf("sunstack-test-%d-%d", os.Getpid(), time.Now().UnixNano())
 	cmd := exec.Command("tmux", "-L", name, "-f", os.DevNull, "new-session", "-d", "-s", "tests", "-x", "200", "-y", "60", "-c", cwd, "/bin/sh")
-	cmd.Env = append(cleanEnv(), env...)
+	// Hub tests supply their own host homes for CLI calls, but their
+	// server still needs an independent home before the host exists.
+	cmd.Env = cleanEnv()
+	if envValue(env, "HOME") == "" {
+		cmd.Env = append(cmd.Env, isolatedEnv(t)...)
+	}
+	cmd.Env = append(cmd.Env, env...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("create private tmux server: %v: %s", err, out)
 	}
@@ -292,6 +298,7 @@ func requireContains(t *testing.T, text string, wants ...string) {
 }
 
 func TestAgentPaneNudge(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"claude", "codex"} {
 		for _, mode := range []string{"idle", "menu", "draft"} {
 			t.Run(tool+"/"+mode, func(t *testing.T) {
@@ -351,6 +358,7 @@ func TestAgentPaneNudge(t *testing.T) {
 }
 
 func TestFreeSessionPaneNudge(t *testing.T) {
+	t.Parallel()
 	p := t.TempDir()
 	sid := "00000000-0000-4000-8000-000000000001"
 	s := privateTmux(t, p, isolatedEnv(t))
@@ -371,6 +379,7 @@ func TestFreeSessionPaneNudge(t *testing.T) {
 var paneRe = regexp.MustCompile(`\bpane (%\d+)`)
 
 func TestSpawnPaneLifecycle(t *testing.T) {
+	t.Parallel()
 	for _, window := range []bool{false, true} {
 		t.Run(fmt.Sprintf("window=%t", window), func(t *testing.T) {
 			p := fixture(t)
@@ -450,6 +459,7 @@ func TestSpawnPaneLifecycle(t *testing.T) {
 }
 
 func TestSpawnNotRunningWarning(t *testing.T) {
+	t.Parallel()
 	env := append(isolatedEnv(t), "SUNSTACK_TEST_MODE=exit")
 	p := fixture(t)
 	s := privateTmux(t, p, env)
@@ -480,6 +490,7 @@ func transcript(t *testing.T, env []string, tool, sid, cwd string) string {
 }
 
 func TestReopenPrivatePane(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"claude", "codex"} {
 		t.Run(tool, func(t *testing.T) {
 			p := fixture(t)
@@ -891,6 +902,7 @@ func TestOldTeamMigrationSequence(t *testing.T) {
 // Without --place, a session goes to its team's home on the default tmux
 // server: one tmux session per team, one window per agent (§20.1).
 func TestSpawnTeamHome(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	must(t, os.WriteFile(filepath.Join(p, "sunstack", "TEAM"), []byte("id: a1b2000000000000\nname: alpha.team\n"), 0o644))
 	home := privateTmux(t, p, isolatedEnv(t))   // stands in for the default server
@@ -955,6 +967,7 @@ func TestSpawnTeamHome(t *testing.T) {
 // attach finds a session by name and brings its pane forward; from another
 // tmux server, or without a terminal, it prints the command instead.
 func TestAttach(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	must(t, os.WriteFile(filepath.Join(p, "sunstack", "TEAM"), []byte("id: a1b2000000000000\nname: alpha\n"), 0o644))
 	home := privateTmux(t, p, isolatedEnv(t))
@@ -992,6 +1005,7 @@ func TestAttach(t *testing.T) {
 // in the team's home (window free), in a subfolder, or in a folder outside
 // any team; labels are unique, the team's cap counts it, kill closes it.
 func TestSpawnFree(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	must(t, os.WriteFile(filepath.Join(p, "sunstack", "TEAM"), []byte("id: a1b2000000000000\nname: alpha\nmax_sessions: 3\n"), 0o644))
 	env := isolatedEnv(t)
@@ -1058,6 +1072,7 @@ func TestSpawnFree(t *testing.T) {
 // tabs in formats as "_". Spawning and the free-session count must still
 // read tmux's answers.
 func TestSpawnWithoutLocale(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	must(t, os.WriteFile(filepath.Join(p, "sunstack", "TEAM"), []byte("id: a1b2000000000000\nname: alpha\nmax_sessions: 1\n"), 0o644))
 	s := privateTmux(t, p, isolatedEnv(t))

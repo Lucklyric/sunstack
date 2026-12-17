@@ -41,6 +41,7 @@ func withTTYs(t *testing.T, env []string) []string {
 // not, and neither does a hand-started CLI in a pane that still carries an
 // older session's mark.
 func TestOrgLauncher(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	env := s.env
@@ -199,6 +200,7 @@ func TestOrgAttachedViews(t *testing.T) {
 // in the session's folder, and moves its claim there; a pane that is gone,
 // dead or runs anything but its shell is refused and nothing changes.
 func TestReopenInPane(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	env := isolatedEnv(t)
 	sid := "00000000-0000-4000-8000-000000000020"

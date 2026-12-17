@@ -14,6 +14,7 @@ import (
 )
 
 func TestTmuxTree(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	// The caller's shell and an entire shell-only window must stay invisible.

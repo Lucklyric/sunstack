@@ -17,6 +17,7 @@ import (
 )
 
 func TestSessionLinks(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := privateTmux(t, dir, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1"))
 	s.tmux(t, "set-option", "-p", "-t", s.pane, "@sunstack_label", "pm")
@@ -145,6 +146,7 @@ func TestSendAgentSessionLinks(t *testing.T) {
 }
 
 func TestCodexDriverLink(t *testing.T) {
+	t.Parallel()
 	p := t.TempDir()
 	s := privateTmux(t, p, isolatedEnv(t))
 	w := s.worker(t, "codex", "SUNSTACK_TEST_DRIVE=1")
@@ -163,6 +165,7 @@ func TestCodexDriverLink(t *testing.T) {
 }
 
 func TestSpawnAgentLink(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1"))
 	parent := standInSID(555)

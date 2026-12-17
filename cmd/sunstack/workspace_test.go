@@ -46,6 +46,7 @@ func workspaceClient(t *testing.T, s *tmuxFixture) {
 }
 
 func TestWorkspaceWindow(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := workspaceFixture(t, dir)
 	other := workspaceFixture(t, t.TempDir())
@@ -108,6 +109,7 @@ func TestWorkspaceVersionGate(t *testing.T) {
 }
 
 func TestWorkspaceOpen(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := privateTmux(t, dir, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1"))
 	preview := workspaceCall(t, s, dir, 0, "open", dir)
@@ -129,6 +131,7 @@ func TestWorkspaceOpen(t *testing.T) {
 }
 
 func TestWorkspaceRestore(t *testing.T) {
+	t.Parallel()
 	dir := fixture(t)
 	s := privateTmux(t, dir, isolatedEnv(t))
 	sid := standInSID(816)
@@ -157,6 +160,7 @@ func TestWorkspaceRestore(t *testing.T) {
 }
 
 func TestWorkspaceGoto(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := workspaceFixture(t, dir)
 	workspaceClient(t, s)
@@ -181,6 +185,7 @@ func newWorkerWindow(t *testing.T, s *tmuxFixture, name, dir string) string {
 	return x.pane
 }
 func TestWorkspaceMove(t *testing.T) {
+	t.Parallel()
 	d := fixture(t)
 	s := workspaceFixture(t, d)
 	sid := standInSID(launches(t, s.env)[0].PID)
@@ -221,6 +226,7 @@ func TestWorkspaceMove(t *testing.T) {
 	}
 }
 func TestWorkspaceGather(t *testing.T) {
+	t.Parallel()
 	for _, into := range []string{"window", "session"} {
 		t.Run(into, func(t *testing.T) {
 			dir := t.TempDir()

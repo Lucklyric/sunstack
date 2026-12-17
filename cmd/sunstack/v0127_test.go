@@ -16,6 +16,7 @@ import (
 )
 
 func TestIdleSessions(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	spawn := func(task string) string {

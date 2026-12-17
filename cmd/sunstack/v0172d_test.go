@@ -37,6 +37,7 @@ func matchClaimStart(t *testing.T, p string, s *tmuxFixture, before []launchEven
 }
 
 func TestReview172bPeekSameSecondReplacement(t *testing.T) {
+	t.Parallel()
 	events := t.TempDir()
 	s := privateTmux(t, t.TempDir(), []string{"SUNSTACK_TEST_EVENTS=" + events})
 	hubHost, addr, hosts := newOrgEnv(t, []string{"SUNSTACK_TMUX_SOCKET=" + s.socket}, "laptop")
@@ -75,6 +76,7 @@ func TestReview172bUserUpdateStillMigrates(t *testing.T) {
 	}
 }
 func TestReview172bLeaveServiceAndRejoin(t *testing.T) {
+	t.Parallel()
 	hubHost, addr, hosts := newOrg(t, "laptop")
 	laptop := hosts[0]
 	laptop.join(t, hubHost, addr)
@@ -92,6 +94,7 @@ func TestReview172bLeaveServiceAndRejoin(t *testing.T) {
 	soon(t, "rejoined roster", func() bool { _, e := os.Stat(laptop.file("remote/roster.json")); return e == nil })
 }
 func TestReview172bFirstKeysProcesses(t *testing.T) {
+	t.Parallel()
 	h := t.TempDir()
 	env := append(isolatedEnv(t), "SUNSTACK_HOME="+filepath.Join(h, ".sunstack"))
 	type resultKey struct {

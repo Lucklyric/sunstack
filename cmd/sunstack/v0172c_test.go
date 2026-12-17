@@ -73,6 +73,7 @@ func TestReview172DuplicateFreeNudgeByPane(t *testing.T) {
 }
 
 func TestReview172DuplicateAgentNudgeAndRecovery(t *testing.T) {
+	t.Parallel()
 	p, s, panes, entries := review172Sessions(t)
 	sid := entries[0]["sessionId"].(string)
 	env := review172Identity(s, panes[1], sid)
@@ -99,6 +100,7 @@ func TestReview172DuplicateAgentNudgeAndRecovery(t *testing.T) {
 }
 
 func TestReview172MovedSessionRecovery(t *testing.T) {
+	t.Parallel()
 	p, s, panes, entries := review172Sessions(t)
 	sid := entries[0]["sessionId"].(string)
 	r := sh(t, p, review172Identity(s, panes[0], sid), "as", "reviewer", "--tool", "claude")

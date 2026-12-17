@@ -15,6 +15,7 @@ import (
 // org allow and deny are the user's: refused from an agent session, and
 // a grant names the host's key (§20.7).
 func TestOrgAllow(t *testing.T) {
+	t.Parallel()
 	hubHost, addr, hosts := newOrg(t, "laptop")
 	laptop := hosts[0]
 	laptop.join(t, hubHost, addr)
@@ -127,6 +128,7 @@ func TestOrgAllow(t *testing.T) {
 // Remote peek (§20.5): granted on the host that has the session, asked by
 // the user, answered sealed; pane text never sits in a file in the clear.
 func TestRemotePeek(t *testing.T) {
+	t.Parallel()
 	// The hub-host's sessions run on a private tmux server, which its
 	// connector knows as the default one.
 	events := t.TempDir() // the stand-in CLI records what it was given here
@@ -190,6 +192,7 @@ func TestRemotePeek(t *testing.T) {
 // Remote spawn (§20.4): the receiving host starts the session in the team's
 // home after its own checks; the reply never carries the claim token.
 func TestRemoteSpawn(t *testing.T) {
+	t.Parallel()
 	events := t.TempDir()
 	s := privateTmux(t, t.TempDir(), []string{"SUNSTACK_TEST_EVENTS=" + events})
 	hubHost, addr, hosts := newOrgEnv(t, []string{"SUNSTACK_TMUX_SOCKET=" + s.socket}, "laptop")
@@ -269,6 +272,7 @@ func TestRemoteSpawn(t *testing.T) {
 // Remote update (§20.6): the asked host updates, answers with its version,
 // then ends its connector; the restarted connector sends the reply.
 func TestRemoteUpdate(t *testing.T) {
+	t.Parallel()
 	hubHost, addr, hosts := newOrg(t, "desk", "laptop")
 	desk, laptop := hosts[0], hosts[1]
 	laptop.env = append(laptop.env, "SUNSTACK_SERVICE=1", "SUNSTACK_UPDATE_CMD=echo updated", "SUNSTACK_NO_UPDATE_CHECK=1")
@@ -364,6 +368,7 @@ func entries(dir string) []string {
 // A host's org name can differ from its machine's host name; the roster
 // and the views carry both, and either names the host.
 func TestHostMachineName(t *testing.T) {
+	t.Parallel()
 	hubHost, addr, hosts := newOrg(t, "laptop")
 	laptop := hosts[0]
 	laptop.env = append(laptop.env, "SUNSTACK_MACHINE_NAME=laptop-box-7")

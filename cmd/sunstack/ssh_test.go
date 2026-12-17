@@ -100,6 +100,7 @@ func TestSSHStatus(t *testing.T) {
 
 // An org host mapped to an alias shows its connection in org --by host.
 func TestSSHOrgHost(t *testing.T) {
+	t.Parallel()
 	hubHost, addr, hosts := newOrg(t, "laptop")
 	laptop := hosts[0]
 	f := newSSHFixture(t, laptop.env)

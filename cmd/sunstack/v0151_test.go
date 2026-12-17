@@ -14,6 +14,7 @@ import (
 // An fyi from an agent is delivered without a nudge; --nudge, an fyi from
 // the user and the other types still nudge.
 func TestFyiFromAgentNotNudged(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	s.start(t, "claude", "idle")

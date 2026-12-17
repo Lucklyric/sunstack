@@ -21,6 +21,7 @@ func heldFiles(t *testing.T, env []string) []string {
 }
 
 func TestConcurrentTypedResume(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	w := s.worker(t, "codex", "SUNSTACK_TEST_DRIVE=1")
@@ -52,6 +53,7 @@ func TestConcurrentTypedResume(t *testing.T) {
 
 // A prompt stopped before it was typed is sent once the user has answered.
 func TestDriveResumeHeldPrompt(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	w := s.worker(t, "codex", "SUNSTACK_TEST_MODE=menu SUNSTACK_TEST_DRIVE=1")
@@ -126,6 +128,7 @@ func TestDriveResumeHeldPrompt(t *testing.T) {
 // A turn that stops at an approval prompt is followed to its end once the
 // user answers, and the prompt is never sent again.
 func TestDriveResumeAfterApproval(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	w := s.worker(t, "codex", "SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_DRIVE=approval")
@@ -166,6 +169,7 @@ func agentPane(t *testing.T, p string, s *tmuxFixture, tool, drive string) []str
 // send --wait hands a message to an agent session as drive hands a prompt:
 // the check command is typed, its turn is followed, and its reply printed.
 func TestSendWait(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"codex", "claude"} {
 		t.Run(tool, func(t *testing.T) {
 			p := fixture(t)
@@ -200,6 +204,7 @@ func TestSendWait(t *testing.T) {
 // shows in the sender's next and check with the pane and a jump command; once
 // answered, drive --resume follows the turn to its reply.
 func TestSendWaitBlockedAgent(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	env := agentPane(t, p, s, "codex", "approval")

@@ -15,6 +15,7 @@ import (
 )
 
 func TestKillIdleFreeAndExited(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	spawn := func(args ...string) string {

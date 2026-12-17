@@ -10,6 +10,7 @@ import (
 // A free session's request to another host carries its session ID, so the
 // reply can come back to it as <host>:<session ID>.
 func TestRemoteFreeSessionReply(t *testing.T) {
+	t.Parallel()
 	hub, addr, hs := newOrg(t, "laptop", "server")
 	a, b := hs[0], hs[1]
 	a.join(t, hub, addr)

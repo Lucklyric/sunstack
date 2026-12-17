@@ -48,6 +48,7 @@ func freeRepo(t *testing.T) (repo, sub string) {
 }
 
 func TestFreeNameSubfolder(t *testing.T) {
+	t.Parallel()
 	repo, sub := freeRepo(t)
 	window, title, home, scopes := freeNames(t, repo, sub)
 	if window != "lab" || title != "lab/claude-1" || !strings.HasPrefix(home, "ss-lab-") {
@@ -61,6 +62,7 @@ func TestFreeNameSubfolder(t *testing.T) {
 }
 
 func TestFreeNameTopFolder(t *testing.T) {
+	t.Parallel()
 	repo, _ := freeRepo(t)
 	window, title, home, scopes := freeNames(t, repo, repo)
 	if window != "bigrepo" || title != "bigrepo/claude-1" || !strings.HasPrefix(home, "ss-bigrepo-") {
@@ -74,6 +76,7 @@ func TestFreeNameTopFolder(t *testing.T) {
 }
 
 func TestReopenWindowName(t *testing.T) {
+	t.Parallel()
 	repo, sub := freeRepo(t)
 	s := privateTmux(t, repo, isolatedEnv(t))
 	for i, tc := range []struct{ dir, want string }{{sub, "lab"}, {repo, "bigrepo"}} {

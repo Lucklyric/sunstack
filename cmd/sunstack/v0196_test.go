@@ -20,6 +20,7 @@ import (
 
 // A pane exactly twice the minimum width has no room for the divider.
 func TestSpawnSplitNeedsDivider(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	s.tmux(t, "resize-window", "-t", s.pane, "-x", "160", "-y", "30")
@@ -35,6 +36,7 @@ func TestSpawnSplitNeedsDivider(t *testing.T) {
 // kill with a --root that is no team fails, even when a free session of
 // that name runs elsewhere on the host.
 func TestKillBadRootStaysInScope(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	r := sh(t, p, s.env, "spawn", "--free", "--tool", "claude", "--name", "scratch", "--place", "here")
@@ -53,6 +55,7 @@ func TestKillBadRootStaysInScope(t *testing.T) {
 // idle long enough, it is listed as that agent's session, and a taken
 // message holds it back.
 func TestCleanFreePaneWithClaim(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	r := sh(t, p, s.env, "spawn", "--free", "--tool", "claude", "--name", "scratch", "--place", "here")
@@ -141,6 +144,7 @@ func TestPlanCodeNamesTeam(t *testing.T) {
 
 // A pane back at its shell with a background subshell still runs something.
 func TestCleanExitedShellWithSubshell(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	r := sh(t, p, s.env, "spawn", "--free", "--tool", "claude", "--name", "bg", "--place", "here")

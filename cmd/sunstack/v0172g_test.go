@@ -7,6 +7,7 @@ import (
 )
 
 func TestReview172dSpawnedPeekReplacement(t *testing.T) {
+	t.Parallel()
 	events := t.TempDir()
 	s := privateTmux(t, t.TempDir(), []string{"SUNSTACK_TEST_EVENTS=" + events})
 	hubHost, addr, hosts := newOrgEnv(t, []string{"SUNSTACK_TMUX_SOCKET=" + s.socket}, "laptop")
@@ -46,6 +47,7 @@ func TestReview172dSpawnedPeekReplacement(t *testing.T) {
 }
 
 func TestReview172dDuplicateNudgeFailedScan(t *testing.T) {
+	t.Parallel()
 	p, s, panes, entries := review172Sessions(t)
 	sid := entries[0]["sessionId"].(string)
 	r := sh(t, p, review172Identity(s, panes[0], sid), "as", "reviewer", "--tool", "claude")

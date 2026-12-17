@@ -71,6 +71,7 @@ func TestTidyKeepsLoadSmall(t *testing.T) {
 }
 
 func TestLoadBudget(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	env := isolatedEnv(t)
 	dir := filepath.Join(p, "sunstack", "builder.alice")

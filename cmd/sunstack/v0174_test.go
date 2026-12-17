@@ -39,6 +39,7 @@ func TestPromptsCommand(t *testing.T) {
 }
 
 func TestSpawnAnswersTrustScreens(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		tool, mode, flag, value, want string
 		answered                      bool

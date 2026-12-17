@@ -15,6 +15,7 @@ import (
 )
 
 func TestNextSuggestsName(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	sid := "00000000-0000-4000-8000-000000001917"
@@ -93,8 +94,10 @@ var msgIDRe = regexp.MustCompile(`\d{8}T\d{6}Z-[A-Za-z0-9._-]+`)
 // turn. If that turn took the message, its reply is printed; if not, the
 // check command is typed after it and that turn's reply printed.
 func TestSendWaitBusyRecipient(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"pending", "taken", "another session", "acked"} {
 		t.Run(state, func(t *testing.T) {
+			t.Parallel()
 			p := fixture(t)
 			s := privateTmux(t, p, isolatedEnv(t))
 			s.tmux(t, "send-keys", "-t", s.pane, "-l", "SUNSTACK_TEST_MODE=idle SUNSTACK_TEST_TURN_MS=4000 SUNSTACK_TEST_DRIVE=1 codex")
@@ -254,6 +257,7 @@ func TestReopenUsesLauncher(t *testing.T) {
 // launch set keeps a quoted word with spaces whole (a PATH with an app
 // folder in it), and two writers at once both land.
 func TestLaunchSetQuotedWords(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	env := isolatedEnv(t)
 	expect(t, sh(t, p, env, "launch", "set", "acct2", "--tool", "claude", "--env", `PATH="/opt/My App/bin:/usr/bin" FOO=1`, "--args", `--settings '{"a": 1}'`), 0, "set")
@@ -281,6 +285,7 @@ func TestLaunchSetQuotedWords(t *testing.T) {
 }
 
 func TestNudgeKeepsExistingText(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"claude", "codex"} {
 		line := core.NudgePrompt(tool, &core.Message{Type: "task"})
 		for _, draft := range []string{"message is waiting", line, line[2:], "my own words"} {
@@ -335,6 +340,7 @@ func TestSendSessionWithNoPromptYet(t *testing.T) {
 // sender's next when that agent's session waits at an approval prompt,
 // with the team in front and a jump by pane.
 func TestWaitingLineAcrossTeams(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	env := agentPane(t, p, s, "codex", "approval")

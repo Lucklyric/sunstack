@@ -14,6 +14,7 @@ import (
 // shell_environment_policy inherit = "core") keeps the pane spawn recorded
 // when it takes its claim with the spawn token.
 func TestResumeKeepsSpawnedPane(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	env := isolatedEnv(t)
 	s := privateTmux(t, p, env)

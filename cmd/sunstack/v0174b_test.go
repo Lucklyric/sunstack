@@ -12,8 +12,10 @@ import (
 )
 
 func TestTrustWatchUnsafeScreens(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"unsafelabel", "unsafeinput", "unsafechange", "unsafewrap", "unsafenofooter", "unsafefooter", "unsafetitle", "unsafeafter", "unsafeafterclaude"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
 			p := fixture(t)
 			s := privateTmux(t, p, isolatedEnv(t))
 			expect(t, sh(t, p, s.env, "prompts", "--codex-hooks", "on"), 0, "prompts")
@@ -62,6 +64,7 @@ func TestTrustWatchUnsafeScreens(t *testing.T) {
 }
 
 func TestTrustWatchExitedCLI(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	expect(t, sh(t, p, s.env, "prompts", "--codex-hooks", "on"), 0, "prompts")
@@ -75,6 +78,7 @@ func TestTrustWatchExitedCLI(t *testing.T) {
 
 // §37 review: a draft with dialog-like words does not stall spawn.
 func TestTrustWatchDraftText(t *testing.T) {
+	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	s.tmux(t, "set-environment", "-g", "SUNSTACK_TEST_MODE", "drafttext")
