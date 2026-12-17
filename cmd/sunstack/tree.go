@@ -99,7 +99,17 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 	// identity and reach, with the activity from its history.
 	closed := map[string]*core.HostSession{}
 	lost := map[string]bool{}
+	live := map[string]*core.HostSession{}
+	records := make(map[*core.HostSession]core.Ran, len(all))
 	for _, s := range all {
+		records[s] = s.SessionRecord()
+		if byProject && s.SessionID != "" && s.Reach == "nudge" && s.Pane != "" {
+			if _, seen := live[s.SessionID]; seen {
+				live[s.SessionID] = nil // duplicate ID, no unique starter
+			} else {
+				live[s.SessionID] = s
+			}
+		}
 		if s.Reach == "lost" {
 			lost[s.SessionID] = true
 		} else if s.Status == "closed" && s.SessionID != "" {
@@ -120,16 +130,13 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 		} else if s.Status == "closed" && lost[s.SessionID] {
 			continue
 		}
-		record := s.SessionRecord()
+		record := records[s]
 		r := treeRow{
 			Cwd: s.Cwd, Remote: s.Group, StartedBy: record.StartedBy, LastDrivenBy: record.LastDrivenBy, LastMessagedBy: record.LastMessagedBy,
 			Tool: s.Tool, Kind: s.Kind, Launcher: s.Launcher, SessionID: s.SessionID,
 			Name:  cmp.Or(s.Label, s.Name, record.Name, activity.Title, s.SessionID, "(unnamed)"),
 			Agent: s.Agent, Team: s.TeamName, Project: s.Project, Status: s.Status,
 			LastActive: activity.LastActive, Doing: cmp.Or(s.Doing, activity.LastPrompt),
-		}
-		if r.Remote != "" {
-			r.Project = filepath.Base(r.Remote)
 		}
 		if s.Reach != "nudge" || s.Pane == "" {
 			switch {
@@ -152,17 +159,12 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 		}
 		r.Pane, r.Where, r.WindowName, r.Server = s.Pane, s.Where, s.WindowName, s.Socket()
 		if byProject {
-			root := cmp.Or(s.TeamRoot, s.Cwd)
-			key := "folder:" + root
-			if r.Remote != "" {
-				key = "remote:" + r.Remote
-			}
-			g := groups[key]
+			owner := projectOwner(s, live, records)
+			root := cmp.Or(owner.TeamRoot, owner.Cwd)
+			g := groups[root]
 			if g == nil {
-				g = &treeProject{Name: r.Project, Root: root, Remote: r.Remote}
-				groups[key] = g
-			} else if g.Root != root {
-				g.Root = "" // multiple checkouts, each row retains its own cwd
+				g = &treeProject{Name: owner.Project, Root: root, Remote: owner.Group}
+				groups[root] = g
 			}
 			g.Sessions = append(g.Sessions, r)
 			continue
@@ -203,9 +205,30 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 		if a.Name != b.Name {
 			return a.Name < b.Name
 		}
-		return cmp.Or(a.Remote, a.Root) < cmp.Or(b.Remote, b.Root)
+		return a.Root < b.Root
 	})
 	return tree
+}
+
+// A teamless child may follow its starter up the folder tree. Keep the
+// child's own project on its row, as in org and the window view.
+func projectOwner(s *core.HostSession, live map[string]*core.HostSession, records map[*core.HostSession]core.Ran) *core.HostSession {
+	for range len(live) {
+		starter := records[s].StartedBy
+		if starter == nil {
+			break
+		}
+		parent := live[starter.SessionID]
+		if parent == nil || s.TeamRoot != "" || parent.TeamRoot != "" || s.Cwd == "" || parent.Cwd == "" {
+			break
+		}
+		rel, err := filepath.Rel(parent.Cwd, s.Cwd)
+		if err != nil || !filepath.IsLocal(rel) {
+			break
+		}
+		s = parent
+	}
+	return s
 }
 
 func paneIndex(where string) int {
@@ -237,11 +260,7 @@ func (g treeProject) printSessions(line func(string, treeRow)) {
 		}
 		printed[i] = true
 		r := g.Sessions[i]
-		prefix := indent
-		if g.Root == "" {
-			prefix += r.Cwd + "  "
-		}
-		line(prefix+r.Server+" "+r.Where+" "+r.WindowName+"  ", r)
+		line(indent+r.Server+" "+r.Where+" "+r.WindowName+"  ", r)
 		if r.SessionID != "" {
 			for _, j := range children[r.SessionID] {
 				show(j, indent+"  ")
@@ -298,7 +317,7 @@ func (tree sessionTree) text() string {
 		}
 	}
 	for _, g := range tree.Projects {
-		fmt.Fprintf(&b, "%s (%s)\n", g.Name, cmp.Or(g.Remote, g.Root))
+		fmt.Fprintf(&b, "%s (%s)\n", g.Name, g.Root)
 		g.printSessions(line)
 	}
 	if len(tree.Sessions)+len(tree.Projects) == 0 {

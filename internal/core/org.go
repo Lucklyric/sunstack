@@ -189,7 +189,7 @@ func TreeSessions(socket string) ([]*HostSession, []string) {
 	}
 	o.Free = []*FreeGroup{free}
 	all := o.LocalSessions(socket)
-	// Match teamless checkouts by origin, falling back to the folder.
+	// The canonical folder identifies the project. Origin is metadata only.
 	// Keep raw URLs, authentication parameters and account names out of the tree.
 	remotes := map[string]string{}
 	for _, s := range all {

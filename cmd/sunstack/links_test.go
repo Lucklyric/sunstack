@@ -180,29 +180,74 @@ func TestSpawnAgentLink(t *testing.T) {
 	}
 }
 
-func TestTreeRemoteProject(t *testing.T) {
+func TestTreeProjectsWithinOneRepo(t *testing.T) {
 	env := isolatedEnv(t)
 	d := t.TempDir()
 	s := privateTmux(t, d, env)
+	must(t, exec.Command("git", "init", "-q", d).Run())
+	must(t, exec.Command("git", "-C", d, "remote", "add", "origin", "https://example.test/acme/review.git").Run())
 	dirs := []string{filepath.Join(d, "client"), filepath.Join(d, "worker")}
 	panes := []string{s.pane, s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "/bin/sh")}
 	var entries []map[string]any
 	mapping := map[string]string{}
 	for i, dir := range dirs {
-		must(t, exec.Command("git", "init", "-q", dir).Run())
-		remote := []string{"https://example.test/acme/review.git", "git@example.test:acme/review.git"}[i]
-		must(t, exec.Command("git", "-C", dir, "remote", "add", "origin", remote).Run())
+		must(t, os.MkdirAll(dir, 0700))
 		entries = append(entries, map[string]any{"sessionId": standInSID(610 + i), "pid": 610 + i, "cwd": dir, "status": "idle"})
 		mapping[strconv.Itoa(610+i)] = strings.TrimPrefix(s.tmux(t, "display-message", "-p", "-t", panes[i], "#{pane_tty}"), "/dev/")
 	}
 	claudeList(t, env, entries...)
 	b, err := json.Marshal(mapping)
 	must(t, err)
-	r := sh(t, d, append(s.env, "SUNSTACK_TEST_PROCESS_TTYS="+string(b)), "tmux", "tree", "--by", "project", "--json")
-	expect(t, r, 0, "tree")
-	var tree sessionTree
-	must(t, json.Unmarshal([]byte(r.out), &tree))
-	if len(tree.Projects) != 1 || tree.Projects[0].Remote != "example.test/acme/review" || len(tree.Projects[0].Sessions) != 2 || tree.Projects[0].Root != "" {
-		t.Fatalf("projects: %s", r.out)
+	env = append(s.env, "SUNSTACK_TEST_PROCESS_TTYS="+string(b))
+	read := func(flags ...string) sessionTree {
+		r := sh(t, d, env, append([]string{"tmux", "tree", "--json"}, flags...)...)
+		expect(t, r, 0, "tree")
+		var tree sessionTree
+		must(t, json.Unmarshal([]byte(r.out), &tree))
+		return tree
+	}
+	org := readOrg(t, d, env)
+	projects := read("--by", "project").Projects
+	windows := read().Sessions
+	if len(projects) != 2 || len(windows) != 1 || len(windows[0].Windows) != 1 || len(windows[0].Windows[0].Panes) != 2 {
+		t.Fatalf("projects=%+v windows=%+v", projects, windows)
+	}
+	for i, dir := range dirs {
+		g := projects[i]
+		sid := standInSID(610 + i)
+		want := filepath.Base(dir)
+		row := orgSession(org, sid)
+		if g.Name != want || !core.SamePath(g.Root, dir) || g.Remote != "example.test/acme/review" || len(g.Sessions) != 1 || g.Sessions[0].SessionID != sid || g.Sessions[0].Project != want || row == nil || row.Project != want || row.Group == "" {
+			t.Fatalf("project=%+v org=%+v", g, row)
+		}
+	}
+	for _, r := range windows[0].Windows[0].Panes {
+		if r.Project != filepath.Base(r.Cwd) || r.Remote != "example.test/acme/review" {
+			t.Fatalf("window row: %+v", r)
+		}
+	}
+}
+
+func TestTreeChildInSubfolder(t *testing.T) {
+	t.Setenv("SUNSTACK_HOME", t.TempDir())
+	d := t.TempDir()
+	childDir := filepath.Join(d, "sub")
+	parent := &core.HostSession{SessionID: standInSID(620), Name: "pm", Cwd: d, Project: filepath.Base(d), Reach: "nudge", Pane: "%1"}
+	child := &core.HostSession{SessionID: standInSID(621), Name: "worker", Cwd: childDir, Project: "sub", Reach: "nudge", Pane: "%2"}
+	core.RecordRan(child.SessionID, core.Ran{StartedBy: &core.SessionLink{SessionID: parent.SessionID, Name: "pm"}})
+	tree := makeTree([]*core.HostSession{child, parent}, true)
+	if len(tree.Projects) != 1 || tree.Projects[0].Root != d || len(tree.Projects[0].Sessions) != 2 || tree.Projects[0].Sessions[0].Project != "sub" {
+		t.Fatalf("child lost its folder or parent: %+v", tree)
+	}
+	var order []string
+	tree.Projects[0].printSessions(func(prefix string, row treeRow) {
+		order = append(order, prefix+row.Name)
+	})
+	if len(order) != 2 || !strings.HasSuffix(order[0], "pm") || !strings.HasSuffix(order[1], "worker") || len(order[1])-len("worker") != len(order[0])-len("pm")+2 {
+		t.Fatalf("expected the worker nested under pm: %q", order)
+	}
+	child.Cwd = d + "-other"
+	if got := makeTree([]*core.HostSession{parent, child}, true); len(got.Projects) != 2 {
+		t.Fatalf("unrelated folder joined: %+v", got)
 	}
 }
