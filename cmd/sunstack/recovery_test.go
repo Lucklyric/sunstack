@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
-	"testing"
 )
 
 func TestRecoverLostAgents(t *testing.T) {
@@ -79,27 +79,6 @@ func TestRecoverLostAgents(t *testing.T) {
 	}
 }
 
-func TestRecoveryHooks(t *testing.T) {
-	p := fixture(t)
-	env := isolatedEnv(t)
-	s := privateTmux(t, p, env)
-	// Generate and source only the isolated fixture's hook file.
-	r := sh(t, p, s.env, "tmux", "install", "--recover", "--yes")
-	expect(t, r, 0, "install fixture")
-	requireContains(t, s.tmux(t, "show-hooks", "-g"), "client-attached[1042]", "tmux recover")
-	requireContains(t, s.tmux(t, "show-hooks", "-gw"), "window-layout-changed[1042]", "window-renamed[1042]", "tmux remember")
-	// A real control-mode client exercises run-shell's server environment.
-	client := exec.Command(os.Getenv("SUNSTACK_TEST_REAL_TMUX"), "-S", s.socket, "-C", "attach-session", "-t", "tests")
-	client.Env = append(cleanEnv(), env...)
-	input, err := client.StdinPipe()
-	must(t, err)
-	must(t, client.Start())
-	defer func() { input.Close(); client.Wait() }()
-	eventually(t, "first-attach recovery marker", func() bool {
-		return s.tmux(t, "show-options", "-gqv", "@sunstack_recovered") == s.pid
-	})
-}
-
 // Exercise the installed hook, not a direct recover invocation or a fabricated
 // former server PID. Only the fixture's named private server is restarted.
 func TestRecoveryRealRestart(t *testing.T) {
@@ -139,6 +118,14 @@ func TestRecoveryRealRestart(t *testing.T) {
 		before = append(before, saved{sid, win, filepath.Join(dir, "sunstack", "_local", "live", agent, tok+".json")})
 	}
 	expect(t, sh(t, dir, withTTYs(t, s.env), "tmux", "install", "--recover", "--yes"), 0, "install isolated hooks")
+	requireContains(t, s.tmux(t, "show-hooks", "-g"), "client-attached[1042]", "tmux recover")
+	requireContains(t, s.tmux(t, "show-hooks", "-gw"), "window-layout-changed[1042]", "window-renamed[1042]", "tmux remember")
+	// The initial attach has no lost sessions and must not launch anything.
+	workspaceClient(t, s)
+	eventually(t, "first attach marker", func() bool { return s.tmux(t, "show-options", "-gqv", "@sunstack_recovered") == s.pid })
+	if n := len(launches(t, env)); n != 2 {
+		t.Fatalf("initial attach duplicated a worker: %d", n)
+	}
 	for _, prev := range before {
 		requireContains(t, readFileOr(filepath.Join(envValue(env, "SUNSTACK_HOME"), "ran", prev.sid+".json")), prev.window, s.pid)
 	}

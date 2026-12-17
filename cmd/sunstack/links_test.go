@@ -184,6 +184,7 @@ func TestSpawnAgentLink(t *testing.T) {
 }
 
 func TestTreeProjectsWithinOneRepo(t *testing.T) {
+	t.Parallel()
 	env := isolatedEnv(t)
 	d := t.TempDir()
 	s := privateTmux(t, d, env)
@@ -229,28 +230,43 @@ func TestTreeProjectsWithinOneRepo(t *testing.T) {
 			t.Fatalf("window row: %+v", r)
 		}
 	}
-}
-
-func TestTreeChildInSubfolder(t *testing.T) {
-	t.Setenv("SUNSTACK_HOME", t.TempDir())
-	d := t.TempDir()
-	childDir := filepath.Join(d, "sub")
-	parent := &core.HostSession{SessionID: standInSID(620), Name: "pm", Cwd: d, Project: filepath.Base(d), Reach: "nudge", Pane: "%1"}
-	child := &core.HostSession{SessionID: standInSID(621), Name: "worker", Cwd: childDir, Project: "sub", Reach: "nudge", Pane: "%2"}
-	core.RecordRan(child.SessionID, core.Ran{StartedBy: &core.SessionLink{SessionID: parent.SessionID, Name: "pm"}})
-	tree := makeTree([]*core.HostSession{child, parent}, true)
-	if len(tree.Projects) != 1 || tree.Projects[0].Root != d || len(tree.Projects[0].Sessions) != 2 || tree.Projects[0].Sessions[0].Project != "sub" {
-		t.Fatalf("child lost its folder or parent: %+v", tree)
+	// A child in a nested folder follows its starter, independent of
+	// scan order. A sibling with the same path prefix must stay separate.
+	parentID, childID := standInSID(611), standInSID(610)
+	entries[0]["name"] = "worker"
+	entries[1]["name"] = "pm"
+	record, err := json.Marshal(core.Ran{StartedBy: &core.SessionLink{SessionID: parentID, Name: "pm"}})
+	must(t, err)
+	ran := filepath.Join(envValue(env, "SUNSTACK_HOME"), "ran")
+	must(t, os.MkdirAll(ran, 0700))
+	must(t, os.WriteFile(filepath.Join(ran, childID+".json"), record, 0600))
+	childDir := filepath.Join(dirs[1], "sub")
+	must(t, os.MkdirAll(childDir, 0700))
+	entries[0]["cwd"] = childDir
+	claudeList(t, env, entries...)
+	nested := read("--by", "project").Projects
+	if len(nested) != 1 || !core.SamePath(nested[0].Root, dirs[1]) || len(nested[0].Sessions) != 2 {
+		t.Fatalf("child lost its parent: %+v", nested)
 	}
-	var order []string
-	tree.Projects[0].printSessions(func(prefix string, row treeRow) {
-		order = append(order, prefix+row.Name)
-	})
-	if len(order) != 2 || !strings.HasSuffix(order[0], "pm") || !strings.HasSuffix(order[1], "worker") || len(order[1])-len("worker") != len(order[0])-len("pm")+2 {
-		t.Fatalf("expected the worker nested under pm: %q", order)
+	seen := false
+	for _, row := range nested[0].Sessions {
+		if row.SessionID == childID {
+			seen = row.Project == "sub" && row.StartedBy != nil && row.StartedBy.SessionID == parentID
+		}
 	}
-	child.Cwd = d + "-other"
-	if got := makeTree([]*core.HostSession{parent, child}, true); len(got.Projects) != 2 {
+	if !seen {
+		t.Fatalf("missing child project or link: %+v", nested)
+	}
+	text := sh(t, d, env, "tmux", "tree", "--by", "project")
+	expect(t, text, 0, "nested tree")
+	lines := strings.Split(strings.TrimSpace(text.out), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[1], "  "+s.socket) || !strings.Contains(lines[1], "claude pm ") || !strings.HasPrefix(lines[2], "    "+s.socket) || !strings.Contains(lines[2], "claude worker ") {
+		t.Fatalf("expected child under pm: %s", text.out)
+	}
+	entries[0]["cwd"] = dirs[1] + "-other"
+	must(t, os.MkdirAll(dirs[1]+"-other", 0700))
+	claudeList(t, env, entries...)
+	if got := read("--by", "project"); len(got.Projects) != 2 {
 		t.Fatalf("unrelated folder joined: %+v", got)
 	}
 }

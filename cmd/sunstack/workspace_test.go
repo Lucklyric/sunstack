@@ -4,12 +4,13 @@ package main
 
 import (
 	"encoding/json"
-	"github.com/Lucklyric/sunstack/internal/core"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Lucklyric/sunstack/internal/core"
 )
 
 func workspaceFixture(t *testing.T, dir string) *tmuxFixture {
@@ -167,6 +168,12 @@ func TestWorkspaceGoto(t *testing.T) {
 	w := s.worker(t, "claude", "SUNSTACK_TEST_DRIVE=1")
 	eventually(t, "second CLI", func() bool { return len(launches(t, s.env)) == 2 })
 	s.tmux(t, "select-pane", "-t", s.pane)
+	// The free session keeps its identity and remains drivable after a move.
+	moved := workspaceCall(t, s, dir, 0, "move", w, "--new-window", "--yes")
+	if len(moved.Done) != 1 {
+		t.Fatal(moved)
+	}
+	sid := moved.Plan.Panes[0].ID
 	plan := workspaceCall(t, s, dir, 0, "goto", w)
 	if s.tmux(t, "display-message", "-p", "#{pane_id}") != s.pane {
 		t.Fatal("preview changed pane")
@@ -175,6 +182,9 @@ func TestWorkspaceGoto(t *testing.T) {
 	if len(got.Done) != 1 || s.tmux(t, "display-message", "-p", "#{pane_id}") != w {
 		t.Fatalf("goto: %+v", got)
 	}
+	reply := sh(t, dir, withTTYs(t, s.env), "drive", sid, "verify the moved pane")
+	expect(t, reply, 0, "drive moved session by ID")
+	requireContains(t, reply.out, "reply: verify the moved pane")
 }
 
 func newWorkerWindow(t *testing.T, s *tmuxFixture, name, dir string) string {
@@ -220,6 +230,15 @@ func TestWorkspaceMove(t *testing.T) {
 		t.Fatalf("moved session: %+v", x)
 	}
 	expect(t, sh(t, d, env, "peek", "reviewer"), 0, "peek after move")
+	workspaceClient(t, s)
+	s.tmux(t, "select-pane", "-t", other)
+	expect(t, sh(t, d, env, "attach", "reviewer"), 0, "attach after move")
+	if got := s.tmux(t, "display-message", "-p", "#{pane_id}"); got != s.pane {
+		t.Fatalf("attached to %s instead of %s", got, s.pane)
+	}
+	refused := sh(t, d, append(env, "TMUX_PANE="+other), "drive", sid, "must stay in the inbox")
+	expect(t, refused, 2, "move preserves agent drive guard")
+	requireContains(t, refused.stderr, "agent_session")
 	workspaceCall(t, s, d, 0, "move", sid, "--new-window", "--yes")
 	if s.tmux(t, "display-message", "-p", "-t", s.pane, "#{window_id}") == s.tmux(t, "display-message", "-p", "-t", other, "#{window_id}") {
 		t.Fatal("still joined")

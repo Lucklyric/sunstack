@@ -1,16 +1,20 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/Lucklyric/sunstack/internal/core"
 )
 
 // sunstack launch defines this host's launchers; projects only name them.
 func TestLaunchCommand(t *testing.T) {
+	t.Parallel()
 	env := isolatedEnv(t)
 	p := fixture(t)
 	expect(t, sh(t, p, env, "launch", "set", "acct2", "--tool", "claude", "--cmd", "cswap run 2 --", "--args", "--model opus"), 0, "set")
@@ -47,6 +51,46 @@ func TestLaunchCommand(t *testing.T) {
 	must(t, err)
 	if strings.Contains(string(b), "acct2") {
 		t.Errorf("launch.json still holds acct2:\n%s", b)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	} // shell fixtures
+	// A second launch list must rediscover changes on disk, probe aliases
+	// only once, and never run an account switcher (even for --version).
+	d := t.TempDir()
+	for name, body := range map[string]string{
+		"claude":   "echo probe >> probes; echo 2.1.1",
+		"codex":    "exit 3",
+		"switcher": "echo side-effect > switched",
+		"other":    "echo 'other 7.4'",
+	} {
+		must(t, os.WriteFile(filepath.Join(d, name), []byte("#!/bin/sh\n"+body+"\n"), 0700))
+	}
+	cfg := core.LaunchConfig{Launchers: map[string]core.Launcher{
+		"alias":   {Tool: "claude"},
+		"wrap":    {Tool: "claude", Cmd: []string{"switcher", "run", "2", "--"}},
+		"custom":  {Tool: "other"},
+		"missing": {Tool: "absent"},
+	}}
+	data, err := json.Marshal(cfg)
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(envValue(env, "SUNSTACK_HOME"), "launch.json"), data, 0600))
+	r = sh(t, d, append(env, "PATH="+d), "launch", "list", "--json")
+	expect(t, r, 0, "probe launcher versions")
+	var report struct{ Versions []core.VersionInfo }
+	must(t, json.Unmarshal([]byte(r.out), &report))
+	seen := map[string]core.VersionInfo{}
+	for _, v := range report.Versions {
+		seen[v.Name] = v
+	}
+	if seen["custom"].Version != "7.4" || !strings.Contains(seen["custom"].Warning, "unknown tool") || !strings.Contains(seen["alias"].Warning, "older") || !strings.Contains(seen["missing"].Warning, "missing") || !strings.Contains(seen["codex"].Warning, "failed") || !strings.Contains(seen["wrap"].Warning, "not run") {
+		t.Fatalf("%+v", seen)
+	}
+	if _, err := os.Stat(filepath.Join(d, "switched")); !os.IsNotExist(err) {
+		t.Fatal("switcher ran")
+	}
+	if b, _ := os.ReadFile(filepath.Join(d, "probes")); string(b) != "probe\n" {
+		t.Fatalf("probe count: %s", b)
 	}
 }
 
