@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Lucklyric/sunstack/internal/core"
 )
@@ -120,6 +121,9 @@ func planMoves(w *core.Workspace, p *workPlan, a *args) (*workPlan, error) {
 		}
 	} else {
 		p.Value = a.flags["into"]
+		if a.has("new-window") && p.Value != "window" {
+			return nil, workError("usage", "--new-window requires --into window")
+		}
 		if p.Value != "window" && p.Value != "session" {
 			return nil, workError("usage", "--into must be window or session")
 		}
@@ -150,16 +154,41 @@ func planMoves(w *core.Workspace, p *workPlan, a *args) (*workPlan, error) {
 				}
 			}
 		} else {
-			// Reuse a project-only window, otherwise isolate the first pane.
-			for _, x := range p.Panes {
-				if counts[x.Window] == windows[x.Window] {
-					first = x
-					break
+			create := a.has("new-window")
+			if !create && len(counts) == 1 {
+				_, others, err := w.WindowMembers(first.Window)
+				if err != nil {
+					return nil, err
 				}
+				p.OtherPanes = others
+				p.Steps = []string{"already gathered"}
+				if len(others) > 0 {
+					p.Steps = append(p.Steps, "window also holds non-agent panes "+strings.Join(others, ", "))
+				}
+				return p, nil
 			}
-			create := counts[first.Window] != windows[first.Window]
 			if create {
+				// Prefer a source we can split without emptying a window.
+				for _, x := range p.Panes {
+					if windows[x.Window] > 1 {
+						first = x
+						break
+					}
+				}
+				if windows[first.Window] == 1 {
+					return nil, workError("already_alone", "every worker already has a separate window, omit --new-window to reuse one")
+				}
 				add(first, "", "")
+			} else {
+				for _, x := range p.Panes {
+					if counts[x.Window] == windows[x.Window] {
+						first = x
+						break
+					}
+				}
+				if counts[first.Window] != windows[first.Window] {
+					return nil, workError("mixed_window", "no project-only destination, use --into window --new-window to separate the workers")
+				}
 			}
 			for _, x := range p.Panes {
 				if x.Pane != first.Pane && (create || x.Window != first.Window) {

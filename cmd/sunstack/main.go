@@ -252,8 +252,9 @@ Org (every team and Claude Code or Codex session on this host):
                                                   apply a layout, with personal terminal approval for mixed windows
   sunstack tmux move <session> --to <window>|--new-window
                                                   move the live pane without restarting it
-  sunstack tmux gather <project> --into window|session
-                                                  collect the folder's live agent panes on this server
+  sunstack tmux gather <project> --into window|session [--new-window]
+                                                  already shared windows stay together, including mixed ones
+                                                  --new-window explicitly separates workers with --into window
   sunstack tmux open <project> [--agent ID] [--tool TOOL] [--launcher NAME] | --resume SESSION_ID
                                                   focus an open workspace, resume a session or start one
   sunstack tmux restore-session <session>         resume a lost claim in its remembered window

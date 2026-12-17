@@ -291,6 +291,32 @@ func TestWorkspaceGather(t *testing.T) {
 			if into == "window" && location(s.pane) != location(pane) {
 				t.Fatal("not gathered")
 			}
+			if into == "window" {
+				shared := location(pane)
+				shell := s.tmux(t, "split-window", "-d", "-t", s.pane, "-P", "-F", "#{pane_id}", "/bin/sh")
+				together := workspaceCall(t, s, dir, 0, append(args, "--yes")...)
+				if len(together.Done) != 0 || len(together.Plan.Moves) != 0 || location(shell) != shared || location(pane) != shared || location(s.pane) != shared {
+					t.Fatalf("unnecessary moves: %+v", together)
+				}
+				requireContains(t, strings.Join(together.Plan.Steps, " "), "already gathered", "non-agent", shell)
+				extract := append(args, "--new-window")
+				preview := workspaceCall(t, s, dir, 0, extract...)
+				if len(preview.Plan.Moves) != 2 || location(s.pane) != shared {
+					t.Fatal(preview)
+				}
+				for _, m := range preview.Plan.Moves {
+					if m.Source == shell || m.Destination == shell {
+						t.Fatal("shell selected for extraction")
+					}
+				}
+				applied := workspaceCall(t, s, dir, 0, append(extract, "--yes", "--plan", preview.Key)...)
+				if len(applied.Done) != 2 || location(s.pane) != location(pane) || location(shell) != shared || location(pane) == shared {
+					t.Fatalf("extraction: %+v", applied)
+				}
+				if again := workspaceCall(t, s, dir, 0, args...); len(again.Plan.Moves) != 0 {
+					t.Fatal("not idempotent")
+				}
+			}
 			if into == "session" && (strings.Fields(location(s.pane))[0] != strings.Fields(location(pane))[0] || strings.HasPrefix(location(pane), "tests ")) {
 				t.Fatalf("%s vs %s", location(s.pane), location(pane))
 			}

@@ -74,6 +74,7 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 		switches += " new-window"
 	case "gather":
 		values += " into"
+		switches += " new-window"
 	case "layout":
 		values += " layout"
 	}
@@ -121,6 +122,9 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 	}
 	if !asJSON {
 		printPlan(out)
+	}
+	if sub == "gather" && len(plan.Moves) == 0 {
+		return nil
 	}
 	if !a.has("yes") {
 		if !setup.IsTerminal(os.Stdin) {

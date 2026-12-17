@@ -39,7 +39,9 @@ reviewed command personally in a terminal on that server. Never bypass a refusal
   non-agent pane from `other_panes`. A mixed layout requires the user's
   confirmation in a terminal. Choose the layout from the user's intent.
 - Move to a destination window or use --new-window. Gather only for an entire
-  project. For a subset, filter first and preview each move on fresh state.
+  project. Keep a shared window intact unless the user asks to separate the
+  workers with `--into window --new-window`. For a subset, filter first and
+  preview each move on fresh state.
 - Open focuses an existing project window or plans a paid launch. Select
   --agent or --resume only for an identified target. Use restore-session for
   one lost claim. Follow the spawn skill's consent rules.
