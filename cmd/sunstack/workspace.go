@@ -15,16 +15,17 @@ import (
 )
 
 type workPlan struct {
-	Launch   *core.WorkspaceLaunch `json:"launch,omitempty"`
-	Action   string                `json:"action"`
-	Socket   string                `json:"socket"`
-	Server   string                `json:"server_pid"`
-	Target   string                `json:"target"`
-	Value    string                `json:"value,omitempty"`
-	Panes    []core.WorkspacePane  `json:"panes"`
-	Moves    []paneMove            `json:"moves,omitempty"`
-	Steps    []string              `json:"steps"`
-	UserOnly bool                  `json:"user_only"`
+	OtherPanes []string              `json:"other_panes,omitempty"`
+	Launch     *core.WorkspaceLaunch `json:"launch,omitempty"`
+	Action     string                `json:"action"`
+	Socket     string                `json:"socket"`
+	Server     string                `json:"server_pid"`
+	Target     string                `json:"target"`
+	Value      string                `json:"value,omitempty"`
+	Panes      []core.WorkspacePane  `json:"panes"`
+	Moves      []paneMove            `json:"moves,omitempty"`
+	Steps      []string              `json:"steps"`
+	UserOnly   bool                  `json:"user_only"`
 }
 type workReport struct {
 	Plan    *workPlan `json:"plan"`
@@ -133,6 +134,9 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 		}
 	}
 	if plan.UserOnly {
+		if sub == "layout" && len(plan.OtherPanes) > 0 && !setup.IsTerminal(os.Stdin) {
+			return workError("user_only", "confirm this mixed-window layout in your own terminal")
+		}
 		if os.Getenv("CODEX_SESSION_ID") != "" {
 			return workError("user_only", "run this reviewed plan in your own terminal")
 		}
@@ -171,17 +175,21 @@ func planWork(w *core.Workspace, sub string, a *args) (*workPlan, error) {
 		p.Panes = []core.WorkspacePane{pane}
 		p.Steps = []string{"select " + pane.String()}
 	case "rename-window", "layout":
-		members, err := w.Window(target)
+		members, others, err := w.WindowMembers(target)
 		if err != nil {
 			return nil, err
 		}
-		p.Panes = members
+		p.Panes, p.OtherPanes = members, others
 		if sub == "layout" {
 			p.Value = a.flags["layout"]
 			if p.Value != "tiled" && p.Value != "main-right" {
 				return nil, workError("usage", "--layout must be tiled or main-right")
 			}
 			p.Steps = []string{"apply " + p.Value + " to " + members[0].Window}
+			if len(others) > 0 {
+				p.Steps = append(p.Steps, "resize or reposition non-agent panes "+strings.Join(others, ", "))
+				p.UserOnly = true
+			}
 		} else {
 			p.Value = a.pos[1]
 			if !safeWindowName(p.Value) {

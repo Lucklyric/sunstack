@@ -63,12 +63,36 @@ func TestWorkspaceWindow(t *testing.T) {
 		t.Fatal("wrong window or server")
 	}
 	stray := s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "/bin/sh")
-	for _, args := range [][]string{{"layout", w, "--layout", "tiled", "--yes"}, {"rename-window", w, "unsafe", "--yes"}} {
-		got := workspaceCall(t, s, dir, 1, args...)
-		if got.Reason != "mixed_window" || !strings.Contains(got.Message, stray) {
-			t.Fatalf("mixed: %+v", got)
-		}
+	shell := s.tmux(t, "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "shell-only", "/bin/sh")
+	if got := workspaceCall(t, s, dir, 1, "rename-window", shell, "other", "--yes"); got.Reason != "no_session" {
+		t.Fatal(got)
 	}
+	layout := func() string {
+		return s.tmux(t, "display-message", "-p", "-t", stray, "#{pane_pid} #{pane_width} #{pane_height} #{pane_title}")
+	}
+	original := layout()
+	workspaceCall(t, s, dir, 0, "rename-window", w, "mixed", "--yes")
+	if layout() != original || s.tmux(t, "display-message", "-p", "-t", stray, "#{window_name}") != "mixed" {
+		t.Fatal("rename affected the shell")
+	}
+	preview := workspaceCall(t, s, dir, 0, "layout", w, "--layout", "tiled")
+	if !preview.Plan.UserOnly || len(preview.Plan.OtherPanes) != 1 || preview.Plan.OtherPanes[0] != stray || !strings.Contains(strings.Join(preview.Plan.Steps, " "), stray) {
+		t.Fatalf("mixed layout: %+v", preview.Plan)
+	}
+	if got := workspaceCall(t, s, dir, 2, "layout", w, "--layout", "tiled", "--yes"); got.Reason != "user_only" || layout() != original {
+		t.Fatal(got)
+	}
+	// Confirm from an actual shell on this private server, not a pipe.
+	out := filepath.Join(dir, "layout.json")
+	command := "SUNSTACK_TEST_PROCESS_TTYS=" + core.ShellQuote(envValue(withTTYs(t, s.env), "SUNSTACK_TEST_PROCESS_TTYS")) + " " + core.ShellQuote(bin) + " tmux layout " + w + " --layout tiled --plan " + preview.Key + " --json > " + core.ShellQuote(out)
+	s.tmux(t, "send-keys", "-t", shell, "-l", command)
+	s.tmux(t, "send-keys", "-t", shell, "Enter")
+	eventually(t, "terminal layout question", func() bool { return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", shell), "Apply this plan?") })
+	s.tmux(t, "send-keys", "-t", shell, "y", "Enter")
+	eventually(t, "approved layout", func() bool {
+		var r workReport
+		return json.Unmarshal([]byte(readFileOr(out)), &r) == nil && r.Key == preview.Key && len(r.Done) == len(preview.Plan.Steps)
+	})
 	second := *s
 	second.pane = stray
 	second.start(t, "claude", "idle")

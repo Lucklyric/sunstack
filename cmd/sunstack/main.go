@@ -247,9 +247,9 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack tmux tree [--by project] [--json]      local Claude Code and Codex sessions by tmux session, window and pane
                                                   or by project, with sessions without a pane listed separately
   sunstack tmux goto <session>                   focus a live CLI session on this server
-  sunstack tmux rename-window <window> <name>     rename an agent-only window, disabling automatic-rename there
+  sunstack tmux rename-window <window> <name>     rename a window containing a verified worker, disabling automatic-rename there
   sunstack tmux layout <window> --layout tiled|main-right
-                                                  apply a layout to an agent-only window
+                                                  apply a layout, with personal terminal approval for mixed windows
   sunstack tmux move <session> --to <window>|--new-window
                                                   move the live pane without restarting it
   sunstack tmux gather <project> --into window|session

@@ -34,8 +34,10 @@ sessions emptied. Preview one action at a time. On approval use the identical
 arguments with `--plan <plan_id> --yes`. For `user_only`, have the user run the
 reviewed command personally in a terminal on that server. Never bypass a refusal.
 
-- Use goto to focus a session. Use rename-window or layout on a window of
-  verified workers only. Choose the layout from the user's intent.
+- Use goto to focus a session. Rename a window containing a verified
+  worker even when it also holds a shell. For layout, show every affected
+  non-agent pane from `other_panes`. A mixed layout requires the user's
+  confirmation in a terminal. Choose the layout from the user's intent.
 - Move to a destination window or use --new-window. Gather only for an entire
   project. For a subset, filter first and preview each move on fresh state.
 - Open focuses an existing project window or plans a paid launch. Select

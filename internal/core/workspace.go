@@ -98,8 +98,9 @@ func (w *Workspace) Target(name string) (WorkspacePane, error) {
 	return found, nil
 }
 
-// Window accepts exact names, session:index, @window IDs or a pane in it.
-func (w *Workspace) Window(target string) ([]WorkspacePane, error) {
+// WindowMembers separates verified workers from every other pane so each
+// operation can apply its own policy without treating a shell as a worker.
+func (w *Workspace) WindowMembers(target string) ([]WorkspacePane, []string, error) {
 	var id string
 	for _, p := range w.Panes {
 		place, _, _ := strings.Cut(p.Where, ".")
@@ -107,12 +108,12 @@ func (w *Workspace) Window(target string) ([]WorkspacePane, error) {
 			continue
 		}
 		if id != "" && id != p.Window {
-			return nil, fail(ExitUsage, "ambiguous", "several windows match %q, use session:index", target)
+			return nil, nil, fail(ExitUsage, "ambiguous", "several windows match %q, use session:index", target)
 		}
 		id = p.Window
 	}
 	if id == "" {
-		return nil, fail(ExitFail, "no_window", "window %q not found", target)
+		return nil, nil, fail(ExitFail, "no_window", "window %q not found", target)
 	}
 	var members []WorkspacePane
 	var unknown []string
@@ -120,10 +121,23 @@ func (w *Workspace) Window(target string) ([]WorkspacePane, error) {
 		if p.Window != id {
 			continue
 		}
-		members = append(members, p)
 		if p.ID == "" {
 			unknown = append(unknown, p.Pane)
+		} else {
+			members = append(members, p)
 		}
+	}
+	if len(members) == 0 {
+		return nil, nil, fail(ExitFail, "no_session", "%s has no verified agent session (panes %s)", target, strings.Join(unknown, ", "))
+	}
+	return members, unknown, nil
+}
+
+// Window requires an agent-only destination for moves and joins.
+func (w *Workspace) Window(target string) ([]WorkspacePane, error) {
+	members, unknown, err := w.WindowMembers(target)
+	if err != nil {
+		return nil, err
 	}
 	if len(unknown) > 0 {
 		return nil, fail(ExitFail, "mixed_window", "%s contains unverified or non-agent panes %s", target, strings.Join(unknown, ", "))
