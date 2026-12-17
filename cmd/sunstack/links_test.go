@@ -112,6 +112,57 @@ func TestSessionLinks(t *testing.T) {
 	}
 }
 
+// The ask skill sees sessions, not just one result per role or agent.
+// Run the same inventory commands from the first team with two more
+// sessions of a single builder in a second team.
+func TestAskBuilderInventory(t *testing.T) {
+	t.Parallel()
+	local, other := fixture(t), fixture(t)
+	must(t, os.Rename(filepath.Join(other, "sunstack", "builder.alice"), filepath.Join(other, "sunstack", "builder.core")))
+	s := privateTmux(t, local, isolatedEnv(t))
+	cases := []struct{ root, agent, task string }{
+		{local, "builder.alice", "one"}, {local, "builder.bob", "two"},
+		{other, "builder.core", "three"}, {other, "builder.core", "four"},
+	}
+	var sessions []map[string]any
+	ttys := map[string]string{}
+	for i, c := range cases {
+		pane := s.tmux(t, "new-window", "-d", "-P", "-F", "#{pane_id}", "-c", c.root, "/bin/sh")
+		sid := standInSID(900 + i)
+		ttys[strconv.Itoa(900+i)] = strings.TrimPrefix(s.tmux(t, "display-message", "-p", "-t", pane, "#{pane_tty}"), "/dev/")
+		sessions = append(sessions, map[string]any{"sessionId": sid, "pid": 900 + i, "cwd": c.root, "kind": "interactive", "status": "idle"})
+		env := append(append([]string{}, s.env...), "CLAUDE_CODE_SESSION_ID="+sid, "TMUX_PANE="+pane)
+		expect(t, sh(t, c.root, env, "as", c.agent, "--join", "--task", c.task, "--tool", "claude"), 0, "claim builder")
+	}
+	claudeList(t, s.env, sessions...)
+	b, err := json.Marshal(ttys)
+	must(t, err)
+	env := append(s.env, "SUNSTACK_TEST_PROCESS_TTYS="+string(b))
+	org := readOrg(t, local, env)
+	r := sh(t, local, env, "tmux", "tree", "--by", "project", "--json")
+	expect(t, r, 0, "builder inventory")
+	var tree sessionTree
+	must(t, json.Unmarshal([]byte(r.out), &tree))
+	if len(tree.Projects) != 2 {
+		t.Fatalf("expected both teams: %s", r.out)
+	}
+	seen := map[string]bool{}
+	for _, p := range tree.Projects {
+		for _, row := range p.Sessions {
+			if strings.HasPrefix(row.Agent, "builder.") {
+				seen[row.SessionID] = true
+			}
+		}
+	}
+	for i, c := range cases {
+		sid := standInSID(900 + i)
+		row := orgSession(org, sid)
+		if !seen[sid] || row == nil || row.Agent != c.agent || !core.SamePath(row.TeamRoot, c.root) {
+			t.Fatalf("missing %s in %s: %s", c.task, c.root, r.out)
+		}
+	}
+}
+
 func TestSendAgentSessionLinks(t *testing.T) {
 	p, env := fixture(t), isolatedEnv(t)
 	one, two := standInSID(520), standInSID(521)

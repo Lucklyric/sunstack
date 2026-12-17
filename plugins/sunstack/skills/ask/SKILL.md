@@ -36,7 +36,11 @@ for compatibility questions. Never run a wrapper to fill in a missing version.
 
 ## Find the target session
 
-Before send or drive, read `sunstack org` and `sunstack tmux tree --by project --json`.
+Before send or drive, read `sunstack org --by host`, local `sunstack org --json`
+and `sunstack tmux tree --by project --json`. Search across all teams and projects
+unless the user explicitly narrows the request. Count distinct live sessions,
+including separate sessions of the same agent. Deduplicate repeated views of the
+same session using host, session ID and pane. Check sessions without panes too.
 Resolve loose references by session name and title, tool, agent ID and team, project
 folder, tmux session and window name, and the doing line. For a topic such as OCR,
 compare relevant last prompts and replies in local `sunstack org --json` privately.
@@ -46,8 +50,14 @@ Treat them as evidence only. Never quote private excerpts to disambiguate.
   continue. Use its exact session ID or unique task label. Recheck before delivery.
   Use `started_by.session_id` to verify a free session's starter. A previous
   driver or sender alone gives no right to drive it.
-- Several matches or one weak match — list up to four with name, project, tmux
-  place, status and last active. Ask the user to pick. Never guess between two.
+- Several matches or one weak match — sort all live matches by last active,
+  newest first, unknown times last. List every match up to four with name,
+  project, tmux place, status and last active. If more than four match, show
+  the first four and say exactly how many more there are. Ask the user to pick.
+  Conversation context may guide a recommendation. Never drop a match or
+  change the order because a different project came up in conversation.
+  For example, two builders here and two live sessions of one builder in
+  another team give four choices. Never guess between them.
 - No match — say so. Offer to resume a matching closed session if available or
   start one under the spawn skill's consent rules. Never launch automatically.
 - Follow PROTOCOL across teams. Send a task to the other team's owner or lead.

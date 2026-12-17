@@ -309,6 +309,7 @@ func TestDriveNudge(t *testing.T) {
 			"use sunstack to message the builder", "check sunstack what waits on me",
 			"ask sunstack to let the billing pm know that X",
 			"let sunstack ask the builder to help with X",
+			"ask sunstack to let the builder know X",
 			"ask sunstack to tell the OCR session ...",
 			"Have Sunstack start a worker", "  Sunstack, show my sessions",
 		} {

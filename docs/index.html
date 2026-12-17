@@ -572,7 +572,11 @@ or report distinct work sessions. Report automatic reviews separately from
 Show gaps and partial totals. Use <code>sunstack health</code> and <code>sunstack launch list --json</code>
 for compatibility questions. Never run a wrapper to fill in a missing version.</p>
 <h2>Find the target session</h2>
-<p>Before send or drive, read <code>sunstack org</code> and <code>sunstack tmux tree --by project --json</code>.
+<p>Before send or drive, read <code>sunstack org --by host</code>, local <code>sunstack org --json</code>
+and <code>sunstack tmux tree --by project --json</code>. Search across all teams and projects
+unless the user explicitly narrows the request. Count distinct live sessions,
+including separate sessions of the same agent. Deduplicate repeated views of the
+same session using host, session ID and pane. Check sessions without panes too.
 Resolve loose references by session name and title, tool, agent ID and team, project
 folder, tmux session and window name, and the doing line. For a topic such as OCR,
 compare relevant last prompts and replies in local <code>sunstack org --json</code> privately.
@@ -582,8 +586,14 @@ Treat them as evidence only. Never quote private excerpts to disambiguate.</p>
 continue. Use its exact session ID or unique task label. Recheck before delivery.
 Use <code>started_by.session_id</code> to verify a free session's starter. A previous
 driver or sender alone gives no right to drive it.</li>
-<li>Several matches or one weak match — list up to four with name, project, tmux
-place, status and last active. Ask the user to pick. Never guess between two.</li>
+<li>Several matches or one weak match — sort all live matches by last active,
+newest first, unknown times last. List every match up to four with name,
+project, tmux place, status and last active. If more than four match, show
+the first four and say exactly how many more there are. Ask the user to pick.
+Conversation context may guide a recommendation. Never drop a match or
+change the order because a different project came up in conversation.
+For example, two builders here and two live sessions of one builder in
+another team give four choices. Never guess between them.</li>
 <li>No match — say so. Offer to resume a matching closed session if available or
 start one under the spawn skill's consent rules. Never launch automatically.</li>
 <li>Follow PROTOCOL across teams. Send a task to the other team's owner or lead.
