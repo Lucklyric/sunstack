@@ -17,15 +17,15 @@ func TestLeaveStopsConnector(t *testing.T) {
 	laptop := hosts[0]
 	laptop.join(t, hubHost, addr)
 	project := laptop.team(t, "shop")
-	laptop.connector(t)
+	_, _, exited := laptop.connectorProc(t)
 	snap := filepath.Join(hubHost.file("hub"), orgOf(t, hubHost).OrgID, "snap", hostID(t, laptop)+".json")
 	soon(t, "hub pins laptop", func() bool { return strings.Contains(hubHost.run(t, "org", "keys").out, "laptop") })
 	soon(t, "initial snapshot", func() bool { _, err := os.Stat(snap); return err == nil })
 	expect(t, laptop.run(t, "org", "leave"), 0, "leave")
 	expect(t, hubHost.run(t, "send", "laptop:shop/builder.alice", "AFTER-LEAVE-MARKER", "--type", "fyi"), 0, "send to the old member")
 	laptop.team(t, "made-after-leave")
-	deadline := time.Now().Add(6 * time.Second)
-	for time.Now().Before(deadline) {
+	deadline := time.After(6 * time.Second)
+	check := func() {
 		for _, path := range inboxFiles(t, project, "builder.alice") {
 			if b, _ := os.ReadFile(path); strings.Contains(string(b), "AFTER-LEAVE-MARKER") {
 				t.Fatal("mail arrived after org leave")
@@ -37,7 +37,17 @@ func TestLeaveStopsConnector(t *testing.T) {
 		if _, err := os.Stat(laptop.file("remote/roster.json")); err == nil {
 			t.Fatal("the roster came back after org leave")
 		}
-		time.Sleep(100 * time.Millisecond)
+	}
+	for {
+		check()
+		select {
+		case <-exited:
+			check()
+			return
+		case <-deadline:
+			t.Fatal("connector still running after leave")
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 }
 

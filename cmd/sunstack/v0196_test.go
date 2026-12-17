@@ -175,8 +175,9 @@ func TestCleanExitedShellWithSubshell(t *testing.T) {
 	must(t, exec.Command("mkfifo", fifo).Run())
 	// C-j, not Enter: the killed stand-in leaves the terminal raw, and dash
 	// does not run a line ended by a carriage return.
-	s.tmux(t, "send-keys", "-t", pane, "(read x < "+fifo+") &", "C-j")
-	time.Sleep(time.Second) // the subshell starts
+	ready := fifo + ".ready"
+	s.tmux(t, "send-keys", "-t", pane, "(echo ready > "+core.ShellQuote(ready)+"; read x < "+core.ShellQuote(fifo)+") &", "C-j")
+	eventually(t, "background subshell", func() bool { return readFileOr(ready) == "ready\n" })
 	r = sh(t, p, s.env, "clean")
 	if strings.Contains(r.stderr+r.out, "bg (free") {
 		t.Errorf("a shell with a background subshell is listed as exited:\n%s%s", r.out, r.stderr)

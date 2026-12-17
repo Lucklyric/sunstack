@@ -93,6 +93,21 @@ func TestReview172bTrustNewReplacementOwnership(t *testing.T) {
 		t.Error("roster reclaimed a name after explicit trust moved it to a different key")
 	}
 }
+
+// These tests deliberately block the connector until after Leave returns.
+// Exercise its expired wait path directly, without delaying membership removal.
+func leaveWhileBlocked(t *testing.T) error {
+	t.Helper()
+	err := leave(0)
+	if err == nil || !strings.Contains(err.Error(), "connector is still running") {
+		t.Fatalf("wanted a blocked connector after leave, got %v", err)
+	}
+	if _, err := os.Stat(configPath()); !os.IsNotExist(err) {
+		t.Fatal("membership still present")
+	}
+	return err
+}
+
 func TestReview172bLeavePendingWatchUploads(t *testing.T) {
 	review172bHome(t)
 	started := make(chan struct{}, 1)
@@ -130,22 +145,23 @@ func TestReview172bLeavePendingWatchUploads(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("the connector did not start")
 	}
-	err := Leave()
+	err := leaveWhileBlocked(t)
 	t.Logf("leave returned=%v configMissing=%v connectorRunning=%v", err, func() bool { _, e := os.Stat(configPath()); return os.IsNotExist(e) }(), ConnectorRunning())
 	t.Setenv("SUNSTACK_HOST_NAME", "after-leave-private-marker")
 	close(release)
-	select {
-	case body := <-pushed:
-		t.Logf("old hub received snapshot after Leave returned: marker=%v bytes=%d", strings.Contains(body, "after-leave-private-marker"), len(body))
-		t.Error("initial/reconnect snapshot was sent after membership removal")
-	case <-time.After(5 * time.Second):
-	}
 	select {
 	case e := <-ended:
 		t.Logf("connector finally ended=%v", e)
 	case <-time.After(5 * time.Second):
 		ts.CloseClientConnections()
 		t.Fatal("connector did not stop")
+	}
+	// Close joins every handler, including uploads racing connector shutdown.
+	ts.Close()
+	close(pushed)
+	for body := range pushed {
+		t.Logf("old hub received snapshot after Leave returned: marker=%v bytes=%d", strings.Contains(body, "after-leave-private-marker"), len(body))
+		t.Error("initial/reconnect snapshot was sent after membership removal")
 	}
 }
 func TestReview172bConnectorExpiredCleanup(t *testing.T) {

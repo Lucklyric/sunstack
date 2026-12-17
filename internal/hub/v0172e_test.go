@@ -66,7 +66,7 @@ func TestReview172cManagedLeaveInFlight(t *testing.T) {
 	if !strings.Contains(string(first), `"op":"hello"`) {
 		t.Fatal("managed fixture did not start")
 	}
-	e = Leave()
+	e = leaveWhileBlocked(t)
 	t.Logf("Leave=%v connectorRunning=%v", e, ConnectorRunning())
 	t.Setenv("SUNSTACK_HOST_NAME", "b3-after-leave-marker")
 	roster := frame{Op: "roster", Roster: &Roster{OrgID: cfg.OrgID, Hosts: []*Host{}}, HubTime: stamp(time.Now())}

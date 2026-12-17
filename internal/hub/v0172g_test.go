@@ -57,7 +57,7 @@ func TestReview172dLeaveDuringSnapshot(t *testing.T) {
 		t.Fatal("FIFO open failed")
 	}
 	defer writer.Close()
-	e := Leave()
+	e := leaveWhileBlocked(t)
 	t.Logf("Leave=%v membershipMissing=%v connectorRunning=%v", e, func() bool { c, _ := LoadConfig(); return c == nil }(), ConnectorRunning())
 	newDir := filepath.Join(t.TempDir(), "B4-PRIVATE-AFTER-LEAVE")
 	must172(t, os.MkdirAll(newDir, 0700))
@@ -66,18 +66,19 @@ func TestReview172dLeaveDuringSnapshot(t *testing.T) {
 	must172(t, e)
 	must172(t, writer.Close())
 	select {
-	case body := <-pushed:
-		t.Logf("post-leave snapshot=%s", body)
-		if strings.Contains(body, "B4-PRIVATE-AFTER-LEAVE") {
-			t.Error("snapshot assembled across leave uploaded new private state to old org")
-		}
-	case <-time.After(5 * time.Second):
-	}
-	select {
 	case e := <-ended:
 		t.Logf("connector ended=%v", e)
 	case <-time.After(5 * time.Second):
 		ts.CloseClientConnections()
 		t.Fatal("connector did not end")
+	}
+	// Close joins every handler, including uploads racing connector shutdown.
+	ts.Close()
+	close(pushed)
+	for body := range pushed {
+		t.Logf("post-leave snapshot=%s", body)
+		if strings.Contains(body, "B4-PRIVATE-AFTER-LEAVE") {
+			t.Error("snapshot assembled across leave uploaded new private state to old org")
+		}
 	}
 }

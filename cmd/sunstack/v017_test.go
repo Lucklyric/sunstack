@@ -118,7 +118,8 @@ func TestIssuesTriage(t *testing.T) {
 	}
 	requireContains(t, sh(t, p, env, "issues", "--since", "triaged").out, "the save skill stopped")
 
-	time.Sleep(1100 * time.Millisecond) // past the note's second, which still counts as new
+	stamp := time.Now().Unix()
+	eventually(t, "past the recorded second", func() bool { return time.Now().Unix() > stamp })
 	expect(t, sh(t, p, env, "issues", "--triaged"), 0, "mark triaged")
 	if _, err := os.Stat(filepath.Join(home, "log", "triaged")); err != nil {
 		t.Fatal("no triaged mark:", err)

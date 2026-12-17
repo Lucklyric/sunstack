@@ -41,7 +41,7 @@ func TestReview172eManagedLeaveDuringSnapshot(t *testing.T) {
 		t.Fatal("FIFO failed")
 	}
 	defer w.Close()
-	leave := Leave()
+	leave := leaveWhileBlocked(t)
 	c, _ := LoadConfig()
 	t.Logf("Leave=%v configGone=%v", leave, c == nil)
 	dir := filepath.Join(t.TempDir(), "B5-PRIVATE-AFTER-LEAVE")

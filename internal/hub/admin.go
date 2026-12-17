@@ -243,7 +243,9 @@ func Join(target, code string) (*Config, error) {
 }
 
 // Leave removes this host's org files. The hub entry goes with hub revoke.
-func Leave() error {
+func Leave() error { return leave(10 * time.Second) }
+
+func leave(wait time.Duration) error {
 	c, err := LoadConfig()
 	if err != nil {
 		return failErr("org", "%v", err)
@@ -269,7 +271,7 @@ func Leave() error {
 			_ = Uninstall(io.Discard) // the service manager would restart it
 		}
 	}
-	for deadline := time.Now().Add(10 * time.Second); ConnectorRunning() && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(wait); ConnectorRunning() && time.Now().Before(deadline); {
 		time.Sleep(100 * time.Millisecond)
 	}
 	os.RemoveAll(remoteDir())

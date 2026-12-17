@@ -229,7 +229,8 @@ func TestLatestReplacementNamed(t *testing.T) {
 	t1 := field(msgRe, sh(t, p, nil, "send", "builder.alice", "--type", "task", "--file", brief).out)
 	b := field(msgRe, sh(t, p, nil, "send", "builder.alice", "--type", "task", "--file", brief, "--replaces", t1).out)
 	expect(t, sh(t, p, nil, "ack", "builder.alice", b, "--token", ta), 0, "ack the first replacement")
-	time.Sleep(1100 * time.Millisecond)
+	stamp := time.Now().Unix()
+	eventually(t, "past the recorded second", func() bool { return time.Now().Unix() > stamp })
 	c := field(msgRe, sh(t, p, nil, "send", "builder.alice", "--type", "task", "--file", brief, "--replaces", t1).out)
 	requireContains(t, sh(t, p, nil, "check", "builder.alice", "--token", ta).out, "replaced by "+c)
 }
