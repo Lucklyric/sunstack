@@ -55,6 +55,11 @@ type HostSession struct {
 	ConfigDir  string         `json:"-"` // Claude config folder other than ~/.claude; never leaves the host (it may name an account)
 	Activity   Activity       `json:"activity"`
 
+	// Local views only. Keep window titles out of the hub snapshot.
+	WindowName string `json:"window_name,omitempty"`
+	Project    string `json:"project,omitempty"`
+	window     string
+
 	// Classification
 	Team      string `json:"team,omitempty"` // team ID, or the root when the team has no TEAM file
 	TeamName  string `json:"team_name,omitempty"`
@@ -112,7 +117,7 @@ func scanSessionsIn(homes ...string) ([]*HostSession, []string) {
 			s.TTY = processTTY(s.PID)
 		}
 		if p, ok := panes[s.TTY]; ok && s.TTY != "" {
-			s.Pane, s.Where, s.socket = p.id, p.where, p.socket
+			s.Pane, s.Where, s.socket, s.window = p.id, p.where, p.socket, p.window
 			if p.label != "" {
 				// A free session started by spawn --free (§20.2).
 				s.Name = p.label
@@ -847,9 +852,9 @@ func oneLine(s string) string {
 }
 
 type paneInfo struct {
-	id, where, socket, label, cmd string
-	launcher                      string // @sunstack_launcher: "<name> <pid>"
-	order                         int    // its place in tmux's list
+	id, where, socket, label, cmd, window string
+	launcher                              string // @sunstack_launcher: "<name> <pid>"
+	order                                 int    // its place in tmux's list
 }
 
 // tmuxPanes maps terminal names (ttys001, pts/3) to panes, on the default
@@ -889,7 +894,7 @@ func tmuxPanes() map[string]paneInfo {
 		sockets = append(sockets, strings.SplitN(t, ",", 2)[0])
 	}
 	for _, sock := range sockets {
-		cmd, done := quick("tmux", TmuxArgs(sock, "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}\t#{@sunstack_label}\t#{pane_current_command}\t#{@sunstack_launcher}")...)
+		cmd, done := quick("tmux", TmuxArgs(sock, "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}\t#{@sunstack_label}\t#{pane_current_command}\t#{@sunstack_launcher}\t#{window_name}")...)
 		defer done()
 		if sock == "" {
 			// The default server: inside another server, $TMUX would
@@ -918,11 +923,11 @@ func tmuxPanes() map[string]paneInfo {
 			}
 		}
 		for _, l := range strings.Split(string(b), "\n") {
-			f := strings.SplitN(l, "\t", 6)
-			if len(f) == 6 {
+			f := strings.SplitN(l, "\t", 7)
+			if len(f) == 7 {
 				tty := strings.TrimPrefix(f[0], "/dev/")
 				if _, seen := out[tty]; !seen {
-					out[tty] = paneInfo{id: f[1], where: f[2], socket: sock, label: f[3], cmd: f[4], launcher: f[5], order: len(out)}
+					out[tty] = paneInfo{id: f[1], where: f[2], socket: sock, label: f[3], cmd: f[4], launcher: f[5], window: f[6], order: len(out)}
 				}
 			}
 		}

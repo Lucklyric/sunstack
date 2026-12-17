@@ -16,16 +16,22 @@ import (
 // and flags the others that hold a session; it never renames a window it
 // did not open.
 
-// SessionSlug is the context name for a session's window: its team's slug,
-// else its folder's.
-func SessionSlug(s *HostSession) string {
+// ProjectName is the team name, falling back to the project's folder.
+func (s *HostSession) ProjectName() string {
 	switch {
 	case s.TeamName != "":
-		return Slug(s.TeamName)
+		return s.TeamName
 	case s.TeamRoot != "":
-		return Slug(filepath.Base(s.TeamRoot))
+		return filepath.Base(s.TeamRoot)
+	case s.Cwd != "":
+		return filepath.Base(s.Cwd)
 	}
-	return Slug(filepath.Base(s.Cwd))
+	return ""
+}
+
+// SessionSlug is the context name for a session's window.
+func SessionSlug(s *HostSession) string {
+	return Slug(s.ProjectName())
 }
 
 // folderGone says whether a pane's folder was deleted or moved to a trash.

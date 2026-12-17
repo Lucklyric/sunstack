@@ -156,6 +156,7 @@ func (o *Org) AddLost(socket string) {
 						s.Cwd = l.p.Root
 						s.Launcher = l.r.Launcher
 						if l.r.Place != nil {
+							s.window = l.r.Place.Window
 							s.Where = l.r.Place.target()
 							s.Cwd = l.r.Place.Dir
 						}

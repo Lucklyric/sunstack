@@ -182,6 +182,7 @@ Org (every team and Claude Code or Codex session on this host):
                                                   of the org follow (--refresh fetches them from the hub first);
                                                   --closed-days (1-90, default 7) and --closed-max (1-200,
                                                   default 20): how far back and how many rows --json lists as closed
+                                                  --json includes project and window_name when known (last window for closed sessions)
   sunstack peek <id_task|label|pane-id> [--lines N]  the end of a session's tmux pane: an agent session, a free session's label, or %12 (read only)
   sunstack peek <session> --chat [--turns N] [--json]
                                                   a session's recent prompts and replies from its transcript, open or closed,
@@ -1774,7 +1775,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if socket == "" {
 				socket, _ = core.DefaultSocket()
 			}
-			o.AddLost(socket)
+			o.LocalSessions(socket)
 			// Add account folders here only. The hub marshals core.Org directly.
 			b, _ := json.MarshalIndent(struct {
 				*core.Org

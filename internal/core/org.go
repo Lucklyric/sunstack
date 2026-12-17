@@ -159,6 +159,27 @@ func BuildOrg() *Org {
 	return o
 }
 
+// LocalSessions adds local-only metadata after finding lost claims. The
+// hub marshals BuildOrg directly, without window names or saved locations.
+func (o *Org) LocalSessions(socket string) []*HostSession {
+	o.AddLost(socket)
+	var all []*HostSession
+	for _, team := range o.Teams {
+		for _, a := range team.Agents {
+			all = append(all, a.Sessions...)
+		}
+		all = append(all, team.Free...)
+	}
+	for _, group := range o.Free {
+		all = append(all, group.Sessions...)
+	}
+	all = append(all, o.Closed...)
+	for _, s := range all {
+		s.Project, s.WindowName = s.ProjectName(), s.window
+	}
+	return all
+}
+
 // fillEmpty turns nil lists into empty ones, so the JSON never has nulls.
 func (o *Org) fillEmpty() {
 	if o.Teams == nil {

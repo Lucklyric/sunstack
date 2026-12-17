@@ -147,6 +147,9 @@ func RecentClosed(open []*HostSession, notes []string) []*HostSession {
 		s.EndedAt = s.Activity.LastActive
 		r := readRan(e.sid) // what the prompt hook saw while it ran
 		s.Name, s.Pane, s.Launcher = r.Name, r.Pane, r.Launcher
+		if r.Place != nil {
+			s.window = r.Place.Window
+		}
 		if t, err := time.Parse("2006-01-02T15:04:05Z", s.EndedAt); err == nil && t.Before(since) {
 			continue
 		}

@@ -60,12 +60,20 @@ func TestOrgLauncher(t *testing.T) {
 	s.tmux(t, "set-option", "-p", "-t", byHand, "@sunstack_launcher", "acct2 1")
 
 	env = withTTYs(t, env)
+	s.tmux(t, "rename-window", "-t", s.pane, "active reviews")
 	o := readOrg(t, p, env)
 	got := map[string]string{} // name, or the pane for the unnamed one: its launcher
 	for _, e := range launches(t, env) {
 		one := orgSession(o, standInSID(e.PID))
 		if one == nil {
 			t.Fatalf("session of pid %d not in org --json", e.PID)
+		}
+		wantProject := one.TeamName
+		if wantProject == "" {
+			wantProject = filepath.Base(one.Cwd)
+		}
+		if one.Project != wantProject || one.WindowName != "active reviews" || o.Schema != 1 {
+			t.Errorf("local session metadata: project=%q team=%q window=%q schema=%d", one.Project, one.TeamName, one.WindowName, o.Schema)
 		}
 		key := one.Name
 		if one.Pane == byHand {
@@ -443,6 +451,9 @@ func TestOrgClosed(t *testing.T) {
 	var closed []string
 	for _, s := range o.Closed {
 		closed = append(closed, s.SessionID+" "+s.Status+" "+s.Agent+" "+s.Activity.LastPrompt)
+		if s.Project == "" || s.Project != s.TeamName {
+			t.Errorf("closed project=%q team=%q", s.Project, s.TeamName)
+		}
 		if s.TeamRoot == "" || s.EndedAt == "" || s.Name != "" {
 			t.Errorf("closed %s: team root %q, ended at %q, name %q", s.SessionID, s.TeamRoot, s.EndedAt, s.Name)
 		}
