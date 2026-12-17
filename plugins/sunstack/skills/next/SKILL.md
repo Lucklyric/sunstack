@@ -1,6 +1,6 @@
 ---
 name: next
-description: Rank the best next actions for this Sunstack team across setup, what waits on the user, blocked work, board drift and this session's work, then hand the top one to its skill; or take any request typed after it and route it to the Sunstack skill that does it. Use for "sunstack next", "/sunstack:next", "$sunstack:next" with or without a request, "what should I do next", "what needs doing on the team", "what needs me". By default it covers this session, then its team when it is in one. This whole host is `--host`; "across all teams" or "everything that needs me" is `sunstack org --attention`.
+description: Rank the best next actions for this Sunstack team across setup, what waits on the user, blocked work, board drift and this session's work, then hand the top one to its skill; or pass a typed request to the ask skill. Use for "sunstack next", "/sunstack:next", "$sunstack:next" with or without a request, "what should I do next", "what needs doing on the team", "what needs me". By default it covers this session, then its team when it is in one. This whole host is `--host`; "across all teams" or "everything that needs me" is `sunstack org --attention`.
 ---
 
 # Sunstack: next
@@ -12,36 +12,7 @@ Command: `sunstack next`. Skill: `/sunstack:next` in Claude Code, `$sunstack:nex
 - Nothing after `/sunstack:next` (or `$sunstack:next`), or only a scope ("for the team", "on
   this host", "everything that needs me"), or a question about what to do ("what needs me"):
   rank, steps 1 to 3 below.
-- Any other request ("have codex review the diff", "ask the builder whether the export is
-  done", "close the review session"): route it, the next section. The user need not know which
-  skill does it.
-
-## Route a request
-
-1. Pick the one route that does what the request asks:
-   - message, hand off or ask an agent or another session: the send skill
-   - have Codex or another Claude Code do something, a co-worker pane: the drive skill
-   - start, list, name, dismiss or close a session: the spawn skill (idle sessions and exited
-     panes in bulk: the clean skill)
-   - check a delivery, agree expected results, write the run map: the verify skill (a property
-     that must always hold: the formal-verify skill)
-   - objectives, key results, asks: the board skill; a directive for the whole team: the
-     direct skill
-   - every team, other hosts, attach to a session, open tasks across teams: the org skill
-   - add, change or remove an agent: the hire, hr or fire skill
-   - take on, recover or hand over an identity: the as, pickup or release skill
-   - save an agent's progress: the save skill; before a compaction or `/clear`: the wrap skill
-   - messages waiting: the check skill
-   - setup, upgrade, migrate, Sunstack broken: the health skill; what keeps failing: the issues
-     skill
-2. Plain project work with no Sunstack side (edit a file, explain code, run the tests): do it
-   in this session, without a skill.
-3. When two routes fit about equally, ask once, with them as the options.
-4. Say the route in one line ("Routing to the drive skill: Codex reviews the release diff"),
-   load that skill and follow it with the request as its input. Its rules all hold: its
-   confirmations, approval-gated commands, and one item per yes.
-5. When the routed work ends, run `sunstack next` once. Mention only its `[broken]` and
-   `[user]` items, in one line, and the `This session:` line if any; no full list unless asked.
+- Any other typed request: pass it unchanged to the ask skill, which chooses the route.
 
 ## Rules
 

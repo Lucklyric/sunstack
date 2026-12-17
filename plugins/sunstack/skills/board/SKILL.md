@@ -1,6 +1,6 @@
 ---
 name: board
-description: Show and align the Sunstack team's objectives and key results across the user and every agent, with dependencies, stale or overdue entries and unfollowed directives. Use for "sunstack board", "/sunstack:board", "the team's OKRs", "the team's dependencies", "align the team". Not the ranked to-do list (next skill).
+description: Show and align the Sunstack team's objectives and key results across the user and every agent, with dependencies, stale or overdue entries and unfollowed directives. Use for "sunstack board", "/sunstack:board", "the team's OKRs", "the team's dependencies", "align the team". Handle an agent's board ask here. Requests addressed to Sunstack go to the ask skill. Use next for the ranked to-do list.
 ---
 
 # Sunstack: board

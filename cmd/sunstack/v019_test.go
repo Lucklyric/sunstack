@@ -273,8 +273,7 @@ func TestDriveOutsideTeam(t *testing.T) {
 	expect(t, sh(t, dir, s.env, "kill", "review", "--yes"), 0, "kill by name")
 }
 
-// The prompt hook names the drive skill when a prompt names Codex or a
-// Claude Code co-worker, in a team or not, and says nothing otherwise.
+// The prompt hook chooses one hint, inside or outside a team.
 func TestDriveNudge(t *testing.T) {
 	env := isolatedEnv(t)
 	hook := func(dir, prompt string) string {
@@ -288,6 +287,28 @@ func TestDriveNudge(t *testing.T) {
 		return string(out)
 	}
 	for _, dir := range []string{fixture(t), t.TempDir()} {
+		for _, prompt := range []string{
+			"ask sunstack which sessions are open", "let sunstack start a codex review of the last commit",
+			"use sunstack to message the builder", "check sunstack what waits on me",
+			"Have Sunstack start a worker", "  Sunstack, show my sessions",
+			"让 sunstack 看一下现在有哪些会话", "问 sunstack billing 卡在哪", "用 sunstack 让 codex review 一下",
+		} {
+			out := hook(dir, prompt)
+			requireContains(t, out, "Sunstack ask skill", "unless already loaded")
+			if strings.Contains(out, "drive skill") {
+				t.Errorf("competing hints for %q: %s", prompt, out)
+			}
+		}
+		for _, prompt := range []string{
+			"what is sunstack?", "explain ask sunstack routing", "review the Sunstack patch",
+			"sunstack send codex hello", "sunstack check", "sunstack board", "ask sunstack",
+			"/sunstack:next", "$sunstack:ask ask codex to review", "/sunstack:drive codex",
+			"ask codex to review X", "show the board asks", "check sunstack-dev status",
+		} {
+			if out := hook(dir, prompt); strings.Contains(out, "ask skill") {
+				t.Errorf("unexpected ask hint for %q: %s", prompt, out)
+			}
+		}
 		requireContains(t, hook(dir, "ask codex to review the diff"), "Sunstack drive skill", "names Codex")
 		requireContains(t, hook(dir, "spawn a second claude for the tests"), "a Claude Code co-worker")
 		for _, quiet := range []string{"fix the build", "what does claude think", "the codexes table"} {

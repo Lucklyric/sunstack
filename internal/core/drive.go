@@ -1031,14 +1031,25 @@ func finish(res *DriveResult, tr *transcript, socket, pane, target string, timeo
 }
 
 var (
+	nudgeAsk    = regexp.MustCompile(`(?i)^((ask|let|check|have)\s+sunstack[\s,，:：]+|use\s+sunstack\s+to\s+|sunstack\s*[,，]\s*|[让问用]\s*sunstack[\s,，:：]*)([^\s,，:：])`)
 	nudgeCodex  = regexp.MustCompile(`(?i)(^|[^a-z0-9_])codex([^a-z0-9_]|$)`)
 	nudgeClaude = regexp.MustCompile(`(?i)(^|[^a-z0-9_])((spawn|launch|start|drive|open|another|second)[a-z ]{0,24} claude([^a-z0-9_]|$)|claude +(pane|co-?worker|worker|instance|cli))`)
 )
 
-// DriveNudge is the line the prompt hook adds when a prompt names Codex, or
-// a Claude Code co-worker: skills are picked by their description, which can
-// miss, and the co-worker must go through the drive skill. Empty otherwise.
-func DriveNudge(prompt string) string {
+// PromptNudge gives a request addressed to Sunstack priority over a worker
+// named inside it. Explicit commands and skill invocations already route it.
+func PromptNudge(prompt string) string {
+	prompt = strings.TrimSpace(prompt)
+	lower := strings.ToLower(prompt)
+	if strings.HasPrefix(lower, "/sunstack:") || strings.HasPrefix(lower, "$sunstack:") {
+		return ""
+	}
+	if nudgeAsk.MatchString(prompt) {
+		return " [sunstack] For a request addressed to Sunstack, load the Sunstack ask skill first unless already loaded. Skip this if Sunstack is only the topic."
+	}
+	if strings.HasPrefix(lower, "sunstack ") {
+		return ""
+	}
 	who := ""
 	switch {
 	case nudgeCodex.MatchString(prompt):

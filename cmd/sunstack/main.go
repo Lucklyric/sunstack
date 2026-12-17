@@ -57,15 +57,16 @@ const shortUsage = `sunstack — agent-team layer for Claude Code and Codex
   sunstack issues                       what went wrong on this host (sunstack issue "<text>" adds a note)
   sunstack update                       update this binary and the plugin
 
+Ask in plain words: /sunstack:ask <need> in Claude Code or $sunstack:ask <need> in Codex
 Skills have the command's name: /sunstack:<name> in Claude Code, $sunstack:<name> in Codex
 (as, board, check, clean, direct, drive, fire, health, hire, hr, issues, next, org, pickup, release, send, spawn;
-save, wrap, verify and formal-verify are skills only). Every command and flag: sunstack help all
+ask, save, wrap, verify and formal-verify are skills only). Every command and flag: sunstack help all
 `
 
 const usage = `sunstack — agent-team layer for Claude Code and Codex
 
 Each skill has the name of the command it runs: sunstack <name>, /sunstack:<name> in Claude Code,
-$sunstack:<name> in Codex; save, wrap, verify and formal-verify are skills only.
+$sunstack:<name> in Codex; ask, save, wrap, verify and formal-verify are skills only.
 
 Agent identity (used by the plugin's skills):
   sunstack as <id|title> [--task LABEL] [--join] [--token T] [--takeover --expect CLAIM] [--tool claude|codex] [--root DIR]
@@ -419,7 +420,7 @@ func tmuxServer() string {
 }
 
 // skillOnly names the plugin's skills that have no command of their own.
-var skillOnly = map[string]bool{"save": true, "wrap": true, "verify": true, "formal-verify": true}
+var skillOnly = map[string]bool{"ask": true, "save": true, "wrap": true, "verify": true, "formal-verify": true}
 
 func missing(what string) error {
 	return &core.Error{Code: core.ExitUsage, Reason: "missing_arguments", Msg: "missing " + what, Stdout: "missing_arguments: " + what + "\n"}
@@ -2216,7 +2217,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if in.Event != "SessionStart" {
 			recordRan(in.SessionID)
 		}
-		drive := core.DriveNudge(in.Prompt) // a prompt that names a co-worker (§47)
+		hint := core.PromptNudge(in.Prompt)
 		p, err := core.FindProject(in.Cwd)
 		if err != nil {
 			// Outside a team, only the host inbox can hold something,
@@ -2229,9 +2230,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if in.Event != "SessionStart" {
 				name := sessionNameLine(nil, in.SessionID)
 				if lines := hostWaitingLines(in.SessionID); len(lines) > 0 {
-					hookContext(stdout, name+"[sunstack] "+strings.Join(lines, "; ")+". Use the Sunstack check skill (sunstack check --session) when it fits the current work."+drive)
-				} else if name != "" || drive != "" {
-					hookContext(stdout, strings.TrimSpace(name+drive))
+					hookContext(stdout, name+"[sunstack] "+strings.Join(lines, "; ")+". Use the Sunstack check skill (sunstack check --session) when it fits the current work."+hint)
+				} else if name != "" || hint != "" {
+					hookContext(stdout, strings.TrimSpace(name+hint))
 				}
 			}
 			return nil
@@ -2260,10 +2261,10 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		name := sessionNameLine(p, in.SessionID) // which session this is (§36)
 		if len(lines) == 0 {
-			hookContext(stdout, strings.TrimSpace(name+halt+drive))
+			hookContext(stdout, strings.TrimSpace(name+halt+hint))
 			return nil
 		}
-		hookContext(stdout, name+halt+"[sunstack] "+strings.Join(lines, "; ")+". Use the Sunstack check skill to handle them when it fits the current work."+drive)
+		hookContext(stdout, name+halt+"[sunstack] "+strings.Join(lines, "; ")+". Use the Sunstack check skill to handle them when it fits the current work."+hint)
 		return nil
 
 	case "tui":

@@ -137,6 +137,7 @@ func TestSkillRefNames(t *testing.T) {
 
 func TestSkillListingBudget(t *testing.T) {
 	for name, triggers := range map[string][]string{
+		"ask":    {"/sunstack:ask", "$sunstack:ask", "ask sunstack", "let sunstack", "use sunstack to", "check sunstack", "have sunstack", "sunstack,", "让 sunstack", "问 sunstack", "用 sunstack", "board ask"},
 		"drive":  {"use codex", "ask codex", "run codex", "call codex", "have codex", "let codex", "tell codex", "get codex to", "delegate this to codex", "with codex", "via codex", "codex cli", "resume the codex session"},
 		"verify": {"verify this", "acceptance check", "write the verification document", "run map"},
 	} {
