@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"text/tabwriter"
 	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
@@ -25,7 +27,7 @@ func usageCommand(rest []string, out io.Writer) (err error) {
 			}
 		}()
 	}
-	a, err := parse(rest, "since", "json")
+	a, err := parse(rest, "since", "json sessions")
 	if err != nil {
 		return err
 	}
@@ -59,52 +61,97 @@ func usageCommand(rest []string, out io.Writer) (err error) {
 	if a.has("json") {
 		return json.NewEncoder(out).Encode(r)
 	}
+	fmt.Fprint(out, core.VisibleControls(usageText(r, a.has("sessions"))))
+	return nil
+}
+
+func usageNumber(n int64) string {
+	for _, scale := range []struct {
+		factor int64
+		unit   string
+	}{{1000000000, "B"}, {1000000, "M"}, {1000, "k"}} {
+		if n >= scale.factor {
+			return fmt.Sprintf("%.2f%s", float64(n)/float64(scale.factor), scale.unit)
+		}
+	}
+	return strconv.FormatInt(n, 10)
+}
+
+func usageText(r *core.UsageReport, details bool) string {
 	value := func(n *int64) string {
 		if n == nil {
-			return "unknown"
+			return "-"
 		}
-		return strconv.FormatInt(*n, 10)
+		return usageNumber(*n)
+	}
+	stamp := func(at string) string {
+		t, err := time.Parse(time.RFC3339Nano, at)
+		if err != nil {
+			return "-"
+		}
+		return t.UTC().Format("Jan 02 15:04")
 	}
 	var b strings.Builder
-	show := func(m core.UsageTotals) string {
-		extra := ""
-		if m.Partial {
-			extra = " (partial)"
-		}
-		return fmt.Sprintf("%d sessions, %s turns, %s in, %s out, last %s%s", m.Sessions, value(m.Turns), value(m.Input), value(m.Output), stampOrUnknown(m.Last), extra)
+	fmt.Fprintf(&b, "Usage since %s UTC  (- unknown, * partial)\n", r.Since.Format("2006-01-02 15:04"))
+	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	header := func(label string) {
+		fmt.Fprintf(tw, "%s\tSessions\tTurns\tInput\tUncached\tCache read\tCache made\tOutput\tLast UTC\n", label)
 	}
-	fmt.Fprintf(&b, "Since %s UTC: %s\n", r.Since.Format(time.DateTime), show(r.Total))
-	for _, s := range r.Sessions {
-		fmt.Fprintf(&b, "%s %s %s/%s [%s] — %s, first %s, context %s of %s\n", s.ID, s.Folder, s.Tool, s.Launcher, strings.Join(s.Models, ", "), show(s.UsageTotals), stampOrUnknown(s.First), value(s.Context), value(s.Window))
+	row := func(label string, v *core.UsageTotals) {
+		if v.Partial {
+			label += " *"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", label, usageNumber(int64(v.Sessions)), value(v.Turns), value(v.Input), value(v.Uncached), value(v.CacheRead), value(v.CacheCreate), value(v.Output), stamp(v.Last))
+	}
+	header("Overall")
+	row("Work", &r.Total)
+	row("Auto-review", &r.ReviewerTotal)
+	tw.Flush()
+	for _, note := range r.Notes {
+		fmt.Fprintln(&b, note)
 	}
 	for _, group := range []struct {
 		name string
 		data map[string]*core.UsageTotals
 	}{
-		{"project", r.Projects}, {"tool", r.Tools}, {"launcher", r.Launchers}, {"model", r.Models}, {"day", r.Days},
+		{"Project", r.Projects}, {"Tool", r.Tools}, {"Launcher", r.Launchers}, {"Model", r.Models}, {"Day", r.Days},
 	} {
+		if len(group.data) == 0 {
+			continue
+		}
 		keys := make([]string, 0, len(group.data))
-		for k := range group.data {
-			keys = append(keys, k)
+		for key := range group.data {
+			keys = append(keys, key)
 		}
 		sort.Strings(keys)
-		for _, k := range keys {
-			fmt.Fprintf(&b, "%s %s: %s\n", group.name, k, show(*group.data[k]))
+		if group.name == "Project" {
+			sort.SliceStable(keys, func(i, j int) bool { return group.data[keys[i]].Last > group.data[keys[j]].Last })
 		}
+		fmt.Fprintln(&b)
+		header(group.name)
+		for _, key := range keys {
+			label := key
+			if group.name == "Project" {
+				label = filepath.Base(key)
+			}
+			row(label, group.data[key])
+		}
+		tw.Flush()
 	}
 	if t := r.Tmux; t != nil {
-		fmt.Fprintf(&b, "tmux now: %d sessions, %d windows, %d panes, %d agent panes\n", t.Sessions, t.Windows, t.Panes, t.Agents)
+		fmt.Fprintf(&b, "\ntmux now: %d sessions, %d windows, %d panes, %d agent panes\n", t.Sessions, t.Windows, t.Panes, t.Agents)
 	}
-	fmt.Fprintf(&b, "Sunstack logs: %d sessions started, %d messages sent, %d drives\n", r.Sunstack.Starts, r.Sunstack.Sends, r.Sunstack.Drives)
-	for _, note := range r.Notes {
-		fmt.Fprintln(&b, note)
+	fmt.Fprintf(&b, "Sunstack logs: %d sessions started, %d messages sent, drives %s\n", r.Sunstack.Starts, r.Sunstack.Sends, value(r.Sunstack.Drives))
+	if details {
+		fmt.Fprintln(&b, "\nWork sessions")
+		for _, s := range r.Sessions {
+			name := s.Name
+			if name == "" || filepath.IsAbs(name) || core.IsSessionID(name) {
+				name = "(unnamed)"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s/%s\t%s turns\t%s in\t%s out\tcontext %s of %s\t%s UTC\n", name, s.Project, s.Tool, s.Launcher, value(s.Turns), value(s.Input), value(s.Output), value(s.Context), value(s.Window), stamp(s.Last))
+		}
+		tw.Flush()
 	}
-	fmt.Fprint(out, core.VisibleControls(b.String()))
-	return nil
-}
-func stampOrUnknown(s string) string {
-	if s == "" {
-		return "unknown"
-	}
-	return s
+	return b.String()
 }

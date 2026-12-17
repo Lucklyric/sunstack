@@ -273,7 +273,9 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack inbox <id>                             pending messages, read only
   sunstack pillar <id> | --team                   effective pillars with their source
   sunstack health                                 project, install, tmux and per-launcher version checks
-  sunstack usage [--since 7d|DATE] [--json]       recorded local activity and current tmux counts, UTC days, no message text
+  sunstack usage [--since 7d|DATE] [--sessions] [--json]
+                                                  local totals in UTC, with automatic reviews counted separately
+                                                  --sessions adds work session names and context. JSON keeps exact counts
   sunstack issue "<text>" [--code C]              note what went wrong in this host's issue log (no bodies or secrets)
   sunstack issues [--since 7d|DATE|triaged] [--code C] [--json] | --triaged [--upto AT]
                                                   this host's issue log grouped by code: count, last time, commands, last message;

@@ -29,7 +29,8 @@ For “how much has this project used”, “which session uses the most context
 or “how many sessions did I run this week”, run `sunstack usage --json` with
 `--since` set to the requested start date or duration. Use the matching full
 folder in `by_project`, rank only known `context_tokens` with `context_at`,
-or report distinct sessions. Distinguish recorded starts from active sessions.
+or report distinct work sessions. Report automatic reviews separately from
+`reviewer_total`. Input already includes cache. Distinguish recorded starts from active sessions.
 Show gaps and partial totals. Use `sunstack health` and `sunstack launch list --json`
 for compatibility questions. Never run a wrapper to fill in a missing version.
 

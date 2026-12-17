@@ -17,18 +17,22 @@ import (
 
 // A nil count is unknown. Partial totals include only recorded values.
 type UsageTotals struct {
-	Sessions int    `json:"sessions"`
-	Turns    *int64 `json:"turns"`
-	Input    *int64 `json:"input_tokens"`
-	Output   *int64 `json:"output_tokens"`
-	First    string `json:"first_active,omitempty"`
-	Last     string `json:"last_active,omitempty"`
-	Partial  bool   `json:"partial,omitempty"`
+	Sessions    int    `json:"sessions"`
+	Turns       *int64 `json:"turns"`
+	Input       *int64 `json:"input_tokens"` // inclusive of cache
+	Uncached    *int64 `json:"uncached_input_tokens"`
+	CacheRead   *int64 `json:"cache_read_input_tokens"`
+	CacheCreate *int64 `json:"cache_creation_input_tokens"`
+	Output      *int64 `json:"output_tokens"`
+	First       string `json:"first_active,omitempty"`
+	Last        string `json:"last_active,omitempty"`
+	Partial     bool   `json:"partial,omitempty"`
 }
 
 type SessionUsage struct {
 	UsageTotals
 	ID        string   `json:"session_id"`
+	Name      string   `json:"name,omitempty"`
 	Tool      string   `json:"tool"`
 	Launcher  string   `json:"launcher"`
 	Project   string   `json:"project"`
@@ -46,25 +50,27 @@ type TmuxCounts struct {
 	Agents   int `json:"agent_panes"`
 }
 type EventCounts struct {
-	Starts int `json:"sessions_started"`
-	Sends  int `json:"messages_sent"`
-	Drives int `json:"drives"`
+	Starts int    `json:"sessions_started"`
+	Sends  int    `json:"messages_sent"`
+	Drives *int64 `json:"drives"`
 }
 type UsageReport struct {
-	Schema    int                     `json:"schema"`
-	Since     time.Time               `json:"since"`
-	Until     time.Time               `json:"until"`
-	Sessions  []SessionUsage          `json:"sessions"`
-	Total     UsageTotals             `json:"total"`
-	Projects  map[string]*UsageTotals `json:"by_project"`
-	Tools     map[string]*UsageTotals `json:"by_tool"`
-	Launchers map[string]*UsageTotals `json:"by_launcher"`
-	Models    map[string]*UsageTotals `json:"by_model"`
-	Days      map[string]*UsageTotals `json:"by_day"`
-	Tmux      *TmuxCounts             `json:"tmux"`
-	Sunstack  EventCounts             `json:"sunstack"`
-	Skipped   int                     `json:"skipped_records"`
-	Notes     []string                `json:"notes"`
+	Schema        int                     `json:"schema"`
+	Since         time.Time               `json:"since"`
+	Until         time.Time               `json:"until"`
+	Sessions      []SessionUsage          `json:"sessions"`
+	Total         UsageTotals             `json:"total"`
+	Reviewers     []SessionUsage          `json:"reviewer_sessions"`
+	ReviewerTotal UsageTotals             `json:"reviewer_total"`
+	Projects      map[string]*UsageTotals `json:"by_project"`
+	Tools         map[string]*UsageTotals `json:"by_tool"`
+	Launchers     map[string]*UsageTotals `json:"by_launcher"`
+	Models        map[string]*UsageTotals `json:"by_model"`
+	Days          map[string]*UsageTotals `json:"by_day"`
+	Tmux          *TmuxCounts             `json:"tmux"`
+	Sunstack      EventCounts             `json:"sunstack"`
+	Skipped       int                     `json:"skipped_records"`
+	Notes         []string                `json:"notes"`
 }
 
 func addCount(dst **int64, n *int64) {
@@ -83,6 +89,9 @@ func (u *UsageTotals) add(v UsageTotals) {
 	u.Sessions += v.Sessions
 	addCount(&u.Turns, v.Turns)
 	addCount(&u.Input, v.Input)
+	addCount(&u.Uncached, v.Uncached)
+	addCount(&u.CacheRead, v.CacheRead)
+	addCount(&u.CacheCreate, v.CacheCreate)
 	addCount(&u.Output, v.Output)
 	if u.First == "" || v.First < u.First {
 		u.First = v.First
@@ -98,7 +107,7 @@ func bucket(m map[string]*UsageTotals, key string) *UsageTotals {
 	}
 	return m[key]
 }
-func (u *UsageTotals) observe(at string, turn bool, in, out *int64) {
+func (u *UsageTotals) observe(at string, p usagePoint) {
 	u.Sessions = 1
 	if u.First == "" || at < u.First {
 		u.First = at
@@ -106,12 +115,18 @@ func (u *UsageTotals) observe(at string, turn bool, in, out *int64) {
 	if at > u.Last {
 		u.Last = at
 	}
-	if turn {
+	if p.turn {
 		one := int64(1)
 		addCount(&u.Turns, &one)
 	}
-	addCount(&u.Input, in)
-	addCount(&u.Output, out)
+	addCount(&u.Input, p.input)
+	addCount(&u.Uncached, p.uncached)
+	addCount(&u.CacheRead, p.cacheRead)
+	addCount(&u.CacheCreate, p.cacheCreate)
+	addCount(&u.Output, p.output)
+	if p.input == nil && (p.uncached != nil || p.output != nil || p.cacheRead != nil || p.cacheCreate != nil) {
+		u.Partial = true
+	}
 }
 
 type rawTokens struct {
@@ -119,6 +134,8 @@ type rawTokens struct {
 	Output      *int64 `json:"output_tokens"`
 	CacheRead   *int64 `json:"cache_read_input_tokens"`
 	CacheCreate *int64 `json:"cache_creation_input_tokens"`
+	Cached      *int64 `json:"cached_input_tokens"`
+	Written     *int64 `json:"cache_write_input_tokens"`
 	Total       *int64 `json:"total_tokens"`
 }
 
@@ -129,6 +146,8 @@ type usageRecord struct {
 	Timestamp        string
 	Cwd              string
 	SessionID        string
+	Entrypoint       string
+	CustomTitle      string
 	IsMeta           bool
 	IsSidechain      bool
 	IsCompactSummary bool
@@ -139,6 +158,8 @@ type usageRecord struct {
 	}
 	Payload struct {
 		ID, Type, Cwd, Model string
+		Source               json.RawMessage
+		Originator           string
 		Turn                 string `json:"turn_id"`
 		Info                 *struct {
 			Total  rawTokens `json:"total_token_usage"`
@@ -149,11 +170,12 @@ type usageRecord struct {
 }
 
 type usagePoint struct {
-	when                           time.Time
-	model                          string
-	turn                           bool
-	input, output, context, window *int64
-	reset                          bool
+	when                             time.Time
+	model                            string
+	turn                             bool
+	input, output, context, window   *int64
+	uncached, cacheRead, cacheCreate *int64
+	reset                            bool
 }
 
 func delta(n, prev *int64) *int64 {
@@ -219,12 +241,21 @@ func (r *UsageReport) transcript(in io.Reader, tool, expected string) (SessionUs
 			if s.ID == "" {
 				s.ID = e.Payload.ID
 				s.Folder = e.Payload.Cwd
+				if string(e.Payload.Source) == `"cli"` || e.Payload.Originator == "codex_cli_rs" {
+					s.Launcher = tool
+				}
 			}
 		} else if tool == "claude" {
 			if e.SessionID != "" && e.SessionID != expected {
 				continue
 			}
 			s.ID = expected
+			if e.Entrypoint == "cli" {
+				s.Launcher = tool
+			}
+			if e.Type == "custom-title" && ValidTitle(e.CustomTitle) {
+				s.Name = e.CustomTitle
+			}
 			if s.Folder == "" {
 				s.Folder = e.Cwd
 			}
@@ -248,10 +279,10 @@ func (r *UsageReport) transcript(in io.Reader, tool, expected string) (SessionUs
 					p.model = model
 				}
 				if u := e.Message.Usage; u != nil {
-					p.input, p.output = u.Input, u.Output
+					p.uncached, p.cacheRead, p.cacheCreate, p.output = u.Input, u.CacheRead, u.CacheCreate, u.Output
 					if u.Input != nil && u.CacheCreate != nil && u.CacheRead != nil {
 						n := *u.Input + *u.CacheCreate + *u.CacheRead
-						p.context = &n
+						p.input, p.context = &n, &n
 					}
 					if id := e.Message.ID; id != "" {
 						if i, ok := messages[id]; ok {
@@ -306,6 +337,26 @@ func (r *UsageReport) transcript(in io.Reader, tool, expected string) (SessionUs
 					}
 					p.input = delta(info.Total.Input, prev.Input)
 					p.output = delta(info.Total.Output, prev.Output)
+					// Codex reports cached reads inside its cumulative input.
+					// Use deltas for cache counters too, including repeated events.
+					if info.Total.Cached == nil {
+						info.Total.Cached = info.Total.CacheRead
+					}
+					if info.Total.Written == nil {
+						info.Total.Written = info.Total.CacheCreate
+					}
+					if info.Total.Cached != nil {
+						p.cacheRead = delta(info.Total.Cached, prev.Cached)
+						prev.Cached = info.Total.Cached
+					}
+					if info.Total.Written != nil {
+						p.cacheCreate = delta(info.Total.Written, prev.Written)
+						prev.Written = info.Total.Written
+					}
+					if p.input != nil && p.cacheRead != nil && *p.input >= *p.cacheRead {
+						n := *p.input - *p.cacheRead
+						p.uncached = &n
+					}
 					if info.Total.Input != nil {
 						prev.Input = info.Total.Input
 					}
@@ -356,9 +407,9 @@ func (r *UsageReport) include(s SessionUsage, points []usagePoint) {
 		if p.window != nil {
 			s.Window = p.window
 		}
-		s.observe(at, p.turn, p.input, p.output)
-		bucket(daily, at[:10]).observe(at, p.turn, p.input, p.output)
-		bucket(models, p.model).observe(at, p.turn, p.input, p.output)
+		s.observe(at, p)
+		bucket(daily, at[:10]).observe(at, p)
+		bucket(models, p.model).observe(at, p)
 	}
 	if s.Sessions == 0 {
 		return
@@ -373,18 +424,35 @@ func (r *UsageReport) include(s SessionUsage, points []usagePoint) {
 		}
 		s.Project = filepath.Base(s.Folder)
 	}
-	s.Launcher = readRan(s.ID).Launcher
+	rec := readRan(s.ID)
+	if rec.Name != "" {
+		s.Name = rec.Name
+	}
+	if ValidLauncherName(rec.Launcher) {
+		s.Launcher = rec.Launcher
+	}
 	if !ValidLauncherName(s.Launcher) {
 		s.Launcher = "unknown"
+	}
+	reviewer := s.Tool == "codex" && models["codex-auto-review"] != nil
+	for key := range models {
+		s.Models = append(s.Models, key)
+		if key != "unknown" && key != "codex-auto-review" {
+			reviewer = false
+		}
+	}
+	slices.Sort(s.Models)
+	if reviewer {
+		r.ReviewerTotal.add(s.UsageTotals)
+		r.Reviewers = append(r.Reviewers, s)
+		return
 	}
 	for key, v := range daily {
 		bucket(r.Days, key).add(*v)
 	}
 	for key, v := range models {
 		bucket(r.Models, key).add(*v)
-		s.Models = append(s.Models, key)
 	}
-	slices.Sort(s.Models)
 	r.Total.add(s.UsageTotals)
 	bucket(r.Projects, s.Folder).add(s.UsageTotals)
 	bucket(r.Tools, s.Tool).add(s.UsageTotals)
@@ -402,6 +470,10 @@ func (r *UsageReport) readHome(home, sub, tool string, seen map[string]bool) {
 	}
 	defer root.Close()
 	files := root.FS()
+	var names map[string]string
+	if tool == "codex" {
+		names = usageThreadNames(root)
+	}
 	_ = fs.WalkDir(files, sub, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if !os.IsNotExist(err) {
@@ -444,6 +516,9 @@ func (r *UsageReport) readHome(home, sub, tool string, seen map[string]bool) {
 			r.Skipped++
 			return nil
 		}
+		if names[s.ID] != "" {
+			s.Name = names[s.ID]
+		}
 		key := tool + ":" + s.ID
 		if !seen[key] {
 			seen[key] = true
@@ -453,12 +528,40 @@ func (r *UsageReport) readHome(home, sub, tool string, seen map[string]bool) {
 	})
 }
 
+// Read only explicit thread names, once per account, without using prompt text.
+func usageThreadNames(root *os.Root) map[string]string {
+	f, err := root.Open("session_index.jsonl")
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	names := map[string]string{}
+	scan := bufio.NewScanner(f)
+	for scan.Scan() {
+		var e struct {
+			ID   string
+			Name string `json:"thread_name"`
+		}
+		if json.Unmarshal(scan.Bytes(), &e) == nil && IsSessionID(e.ID) && ValidTitle(e.Name) {
+			names[e.ID] = e.Name
+		}
+	}
+	return names
+}
+
+const DriveHistory = "Drives were not recorded before build 34a3838 (after v0.21.1)."
+
 func Usage(since, until time.Time) (*UsageReport, error) {
 	cfg, err := LoadLaunch()
 	if err != nil {
 		return nil, err
 	}
-	r := &UsageReport{Schema: 1, Since: since.UTC(), Until: until.UTC(), Sessions: []SessionUsage{}, Projects: map[string]*UsageTotals{}, Tools: map[string]*UsageTotals{}, Launchers: map[string]*UsageTotals{}, Models: map[string]*UsageTotals{}, Days: map[string]*UsageTotals{}, Notes: []string{"Local recorded activity only. Missing metrics are unknown. Event counts cover available logs only."}}
+	r := &UsageReport{Schema: 1, Since: since.UTC(), Until: until.UTC(), Sessions: []SessionUsage{}, Projects: map[string]*UsageTotals{}, Tools: map[string]*UsageTotals{}, Launchers: map[string]*UsageTotals{}, Models: map[string]*UsageTotals{}, Days: map[string]*UsageTotals{}, Reviewers: []SessionUsage{}, Notes: []string{
+		"Claude input includes uncached tokens, cache reads and creation. Codex input already includes cached tokens.",
+		"Cache columns are included in input. Totals exclude automatic reviews.",
+		"Manual starts may lack launcher records. Explicit CLI sources use the plain tool. Other missing launchers stay unknown.",
+		"Event counts cover available local logs only. " + DriveHistory,
+	}}
 	for tool := range adapterMinimum {
 		bucket(r.Tools, tool)
 		bucket(r.Launchers, tool)
@@ -486,7 +589,7 @@ func Usage(since, until time.Time) (*UsageReport, error) {
 	})
 	r.readCounts()
 	if r.Skipped > 0 {
-		r.Notes = append(r.Notes, fmt.Sprintf("%d unreadable or malformed records skipped", r.Skipped))
+		r.Notes = append(r.Notes, fmt.Sprintf("Unreadable or malformed records skipped: %d", r.Skipped))
 	}
 	return r, nil
 }
@@ -569,7 +672,8 @@ func (r *UsageReport) events(dir, path string) {
 		case "send":
 			r.Sunstack.Sends++
 		case "drive":
-			r.Sunstack.Drives++
+			one := int64(1)
+			addCount(&r.Sunstack.Drives, &one)
 		}
 	}
 	if scan.Err() != nil {
