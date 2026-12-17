@@ -33,7 +33,7 @@ var version = "dev"
 // shortUsage lists the commands people run; usage (help all) lists every
 // one, including those the plugin's skills run.
 const shortUsage = `sunstack — agent-team layer for Claude Code and Codex
-
+Ask in plain words with /sunstack:ask <need> in Claude Code or $sunstack:ask <need> in Codex.
   sunstack next [--team] [--host] [--all]  what to do now: this session's own work, then its team's; --host: plus this host's own items
   sunstack pickup                       where this folder's work stands: done, in progress, next (works without a team)
   sunstack                              dashboard (also sunstack tui)
@@ -45,6 +45,7 @@ const shortUsage = `sunstack — agent-team layer for Claude Code and Codex
   sunstack spawn <id|title>             start a session as that agent
   sunstack clean [--yes --plan <code>]  close idle, released and exited sessions, stale claims (lists first)
   sunstack attach <session>             go to a session's tmux pane
+  sunstack tmux tree [--by project]     Claude Code and Codex sessions by window or project
   sunstack tmux popup|install           the dashboard in a tmux popup (prefix F)
   sunstack tmux save|restore <file>     resume sessions with tmux-resurrect
   sunstack peek <session> [--lines N]   the end of a session's pane, read only
@@ -57,7 +58,6 @@ const shortUsage = `sunstack — agent-team layer for Claude Code and Codex
   sunstack issues                       what went wrong on this host (sunstack issue "<text>" adds a note)
   sunstack update                       update this binary and the plugin
 
-Ask in plain words: /sunstack:ask <need> in Claude Code or $sunstack:ask <need> in Codex
 Skills have the command's name: /sunstack:<name> in Claude Code, $sunstack:<name> in Codex
 (as, board, check, clean, direct, drive, fire, health, hire, hr, issues, next, org, pickup, release, send, spawn;
 ask, save, wrap, verify and formal-verify are skills only). Every command and flag: sunstack help all
@@ -243,6 +243,8 @@ Org (every team and Claude Code or Codex session on this host):
                                                   with the launcher spawn would pick (its agent's, the project's, the host default), or NAME
   sunstack attach <session>                       go to a session's tmux pane: an agent session's name, any session's ID or label,
                                                   or a pane (%12)
+  sunstack tmux tree [--by project] [--json]      local Claude Code and Codex sessions by tmux session, window and pane
+                                                  or by project, with sessions without a pane listed separately
   sunstack tmux popup                             the dashboard in a floating window; going to a pane closes it
   sunstack tmux install [--recover] [--yes]       bind prefix F to the popup, optionally recover claimed sessions on first attach. Writes
                                                   ~/.config/sunstack/sunstack.tmux and sources it from your tmux config

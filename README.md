@@ -33,6 +33,7 @@ cd your-project
 sunstack init                 # sunstack/, the AGENTS.md block, the .gitignore line
 sunstack hire builder alice   # or ask an agent to recruit one from a description
 sunstack                      # the dashboard: every session on this host
+sunstack tmux tree            # local Claude Code and Codex sessions by window and pane
 sunstack next                 # what to do now, ranked, each with its command
 ```
 
@@ -70,6 +71,8 @@ Older scripts can still use `checkpoint` for `pickup` and `kill --idle` for `cle
 Use `sunstack reopen <session-id>` to return to a conversation in its previous tmux session and window when possible. Sunstack remembers the folder, window, pane and launcher in a private record on this host. It can recreate a missing window. Pane order and split sizes are best effort. Use `--place here` to override the previous destination.
 
 `sunstack reopen --lost` previews lost agent claims on this server. Use `sunstack reopen --lost --yes` to retry them. The dashboard also shows Lost rows. Sunstack checks the conversation ID before moving the claim. If it cannot confirm the ID, inspect the pane before retrying.
+
+Use `sunstack tmux tree` to see local Claude Code and Codex sessions under their tmux sessions, windows and panes. Use `sunstack tmux tree --by project` to see placements by team or folder. Both accept `--json` and include sessions without panes in a separate list. Resume commands are suggestions only. A closed session may still appear in recent history even if it held no claim. Local `org --json` adds `project` and, when known, `window_name` (the last saved window for a closed session).
 
 To enable automatic recovery, preview `sunstack tmux install --recover`, then apply with `--yes`. On first attach after the server restarts, Sunstack tries to resume claimed agent sessions once. Unknown launchers, missing transcripts and incomplete scans require attention. Release a claim before intentionally closing its pane. No layout plugin is required.
 

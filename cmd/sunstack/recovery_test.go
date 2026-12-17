@@ -49,6 +49,18 @@ func TestRecoverLostAgents(t *testing.T) {
 	if strings.Count(r.out, `"reach": "lost"`) != 2 {
 		t.Fatalf("lost agents missing from dashboard: %s", r.out)
 	}
+	r = sh(t, p, s.env, "tmux", "tree", "--json")
+	expect(t, r, 0, "lost sessions in tree")
+	var tree sessionTree
+	must(t, json.Unmarshal([]byte(r.out), &tree))
+	if len(tree.NoPane) != 2 || len(tree.Sessions) != 0 || len(launches(t, env)) != 0 {
+		t.Fatalf("lost tree: %+v", tree)
+	}
+	for _, row := range tree.NoPane {
+		if row.Status != "lost" || row.Project == "" || row.Agent == "" || !strings.HasPrefix(row.Resume, "sunstack reopen "+row.SessionID) {
+			t.Fatalf("lost row: %+v", row)
+		}
+	}
 	r = sh(t, p, s.env, "tmux", "recover")
 	expect(t, r, 0, "first attach")
 	requireContains(t, r.out, "2 resumed")

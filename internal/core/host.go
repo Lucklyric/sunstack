@@ -34,8 +34,6 @@ type HostInfo struct {
 	Name string `json:"name"`
 }
 
-// ThisHost reads ~/.sunstack/host.json, creating it on first use. The name
-// follows the current short host name.
 // MachineName is the machine's short host name (hostname -s), whatever
 // the host is called in the org. SUNSTACK_MACHINE_NAME stands in for it in
 // tests.
@@ -59,7 +57,7 @@ func MachineName() string {
 	return name
 }
 
-func ThisHost() HostInfo {
+func localHostName() string {
 	name, _ := os.Hostname()
 	if i := strings.IndexByte(name, '.'); i > 0 {
 		name = name[:i]
@@ -69,6 +67,12 @@ func ThisHost() HostInfo {
 	if n := os.Getenv("SUNSTACK_HOST_NAME"); n != "" {
 		name = n
 	}
+	return name
+}
+
+// ThisHost reads ~/.sunstack/host.json, creating it on first use.
+func ThisHost() HostInfo {
+	name := localHostName()
 	path := filepath.Join(Home(), "host.json")
 	var h HostInfo
 	if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &h) == nil && h.ID != "" {

@@ -30,10 +30,12 @@ func claudeDirsFile() string { return filepath.Join(Home(), "claude-config-dirs.
 // ClaudeConfigDirs lists this host's Claude config folders other than the
 // default: those named by running Claude processes and those seen before.
 // Folders that no longer exist drop out; a newly seen one is remembered.
-func ClaudeConfigDirs() []string {
+func ClaudeConfigDirs() []string { return claudeConfigDirs(true) }
+
+func claudeConfigDirs(remember bool) []string {
 	known := readClaudeDirs()
 	seen := map[string]bool{realPath(DefaultClaudeDir()): true}
-	var out []string
+	out := []string{}
 	add := func(d string) {
 		if d == "" {
 			return
@@ -62,7 +64,7 @@ func ClaudeConfigDirs() []string {
 		}
 	}
 	sort.Strings(out)
-	if !sameStrings(out, known) {
+	if remember && !sameStrings(out, known) {
 		if b, err := json.MarshalIndent(out, "", "  "); err == nil {
 			_ = os.MkdirAll(Home(), 0o755)
 			_ = writeAtomic(claudeDirsFile(), append(b, '\n'))

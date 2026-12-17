@@ -99,13 +99,18 @@ func codexScanned() bool {
 // as open and whose transcript is on this host. A tool whose scan did not
 // run, or failed (notes), lists none.
 func RecentClosed(open []*HostSession, notes []string) []*HostSession {
+	pruneRan()
+	return recentClosed(open, notes, readClaudeDirs())
+}
+
+func recentClosed(open []*HostSession, notes, dirs []string) []*HostSession {
 	running := map[string]bool{}
 	for _, s := range open {
 		running[s.SessionID] = true
 	}
 	var entries []closedEntry
 	if claudeScanned() && !scanMissed(notes, "claude") {
-		for _, d := range append([]string{DefaultClaudeDir()}, readClaudeDirs()...) {
+		for _, d := range append([]string{DefaultClaudeDir()}, dirs...) {
 			entries = append(entries, historyEntries(filepath.Join(d, "history.jsonl"), "claude", d)...)
 		}
 	}
@@ -117,7 +122,6 @@ func RecentClosed(open []*HostSession, notes []string) []*HostSession {
 		}
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].at.After(entries[j].at) })
-	pruneRan()
 	since := time.Now().Add(-closedFor)
 	seen := map[string]bool{}
 	var out []*HostSession

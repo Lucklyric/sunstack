@@ -27,6 +27,9 @@ func runTmux(rest []string, stdout io.Writer) error {
 	if len(rest) > 0 {
 		sub, rest = rest[0], rest[1:]
 	}
+	if sub == "tree" {
+		return tmuxTree(rest, stdout)
+	}
 	a, err := parse(rest, "pane client window", "yes if-attached recover")
 	if err != nil {
 		return err
@@ -75,7 +78,7 @@ func runTmux(rest []string, stdout io.Writer) error {
 	case "panel", "side", "scope":
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: panelRemoved}
 	}
-	return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack tmux popup|install [--yes] or tmux save|restore <file>"}
+	return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack tmux tree [--by project] [--json], popup|install [--yes] or tmux save|restore <file>"}
 }
 
 func needTmux() error {

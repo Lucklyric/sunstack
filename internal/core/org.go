@@ -143,13 +143,7 @@ func BuildOrg() *Org {
 				s.Pane = c.Pane
 			}
 		}
-		if p := TeamOf(s.Cwd, teams); p != nil {
-			tf, ok := p.Team()
-			s.Team, s.TeamName, s.TeamRoot = tf.ID, tf.Name, p.Root
-			if !ok {
-				s.Team = p.Root
-			}
-		}
+		s.setTeam(teams)
 		o.Closed = append(o.Closed, s)
 	}
 	for _, is := range o.Next() {
@@ -157,6 +151,45 @@ func BuildOrg() *Org {
 	}
 	o.fillEmpty()
 	return o
+}
+
+func (s *HostSession) setTeam(teams []*Project) {
+	if p := TeamOf(s.Cwd, teams); p != nil {
+		tf, ok := p.Team()
+		s.Team, s.TeamName, s.TeamRoot = tf.ID, tf.Name, p.Root
+		if !ok {
+			s.Team = p.Root
+		}
+	}
+}
+
+// TreeSessions reads the same session sources as org, without registering
+// teams, updating caches, pruning history or scanning unrelated boards.
+func TreeSessions(socket string) ([]*HostSession, []string) {
+	dirs := claudeConfigDirs(false)
+	live, notes := scanWithDirs(dirs)
+	teams := discoverTeams(live, false)
+	claims := classify(live, teams)
+	o := &Org{Notes: notes, Closed: recentClosed(live, notes, dirs)}
+	for _, s := range o.Closed {
+		s.setTeam(teams)
+	}
+	for _, p := range teams {
+		t := &OrgTeam{Root: p.Root}
+		for _, id := range p.Agents() {
+			t.Agents = append(t.Agents, &OrgAgent{ID: id, Sessions: claims[p.Root][id]})
+		}
+		o.Teams = append(o.Teams, t)
+	}
+	free := &FreeGroup{}
+	for _, s := range live {
+		if s.Agent == "" {
+			free.Sessions = append(free.Sessions, s)
+		}
+	}
+	o.Free = []*FreeGroup{free}
+	all := o.LocalSessions(socket)
+	return all, o.Notes
 }
 
 // LocalSessions adds local-only metadata after finding lost claims. The
@@ -225,7 +258,9 @@ func (o *Org) fillEmpty() {
 
 // teamsFor is the indexed teams plus any team a session runs in, which is
 // registered on the way.
-func teamsFor(sessions []*HostSession) []*Project {
+func teamsFor(sessions []*HostSession) []*Project { return discoverTeams(sessions, true) }
+
+func discoverTeams(sessions []*HostSession, register bool) []*Project {
 	teams := IndexedProjects()
 	checked := map[string]bool{}
 	for _, s := range sessions {
@@ -234,7 +269,9 @@ func teamsFor(sessions []*HostSession) []*Project {
 		}
 		checked[s.Cwd] = true
 		if p, err := FindProject(realPath(s.Cwd)); err == nil && !hasRoot(teams, p.Root) {
-			_ = p.Register()
+			if register {
+				_ = p.Register()
+			}
 			teams = append(teams, p)
 		}
 	}
@@ -247,7 +284,7 @@ func teamsFor(sessions []*HostSession) []*Project {
 // "not seen" entry for a claim no running process matches. Sessions holding
 // no claim are placed in the deepest team whose project holds their folder.
 func classify(sessions []*HostSession, teams []*Project) map[string]map[string][]*HostSession {
-	host := ThisHost().Name
+	host := localHostName()
 	servers := map[string]string{}
 	serverOf := func(socket string) string {
 		if v, ok := servers[socket]; ok {
@@ -314,13 +351,7 @@ func classify(sessions []*HostSession, teams []*Project) map[string]map[string][
 		if s.Agent != "" || s.Cwd == "" {
 			continue
 		}
-		if p := TeamOf(s.Cwd, teams); p != nil {
-			tf, ok := p.Team()
-			s.Team, s.TeamName, s.TeamRoot = tf.ID, tf.Name, p.Root
-			if !ok {
-				s.Team = p.Root
-			}
-		}
+		s.setTeam(teams)
 	}
 	return out
 }

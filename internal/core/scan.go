@@ -89,20 +89,28 @@ type Activity struct {
 
 // ScanSessions lists this host's sessions. Notes say which part of the scan
 // could not run; a failed check never empties the list silently.
-func ScanSessions() ([]*HostSession, []string) {
+func ScanSessions() ([]*HostSession, []string) { return scanWithDirs(nil) }
+
+// A non-nil list lets a read-only caller supply the discovered Claude
+// folders without updating the host's cache.
+func scanWithDirs(dirs []string) ([]*HostSession, []string) {
 	cfg, err := LoadLaunch()
 	if err != nil {
-		ss, notes := scanSessionsIn(codexHome())
+		ss, notes := scanSessionsFrom(dirs, codexHome())
 		return ss, append(notes, "Codex sessions not listed: "+err.Error())
 	}
-	return scanSessionsIn(cfg.codexHomes()...)
+	return scanSessionsFrom(dirs, cfg.codexHomes()...)
 }
 
 func scanSessionsIn(homes ...string) ([]*HostSession, []string) {
+	return scanSessionsFrom(nil, homes...)
+}
+
+func scanSessionsFrom(dirs []string, homes ...string) ([]*HostSession, []string) {
 	var out []*HostSession
 	var notes []string
 	panes := tmuxPanes()
-	cl, err := claudeSessions()
+	cl, err := claudeSessionsFrom(dirs)
 	if err != nil {
 		notes = append(notes, "Claude Code sessions not listed: "+err.Error())
 	}
@@ -179,7 +187,9 @@ func hasDialog(screen string) bool {
 // and every other one this host runs (ClaudeConfigDirs). SUNSTACK_CLAUDE_AGENTS
 // names a file with the default folder's JSON instead (tests); another
 // folder's then comes from its sunstack-agents.json.
-func claudeSessions() ([]*HostSession, error) {
+func claudeSessions() ([]*HostSession, error) { return claudeSessionsFrom(nil) }
+
+func claudeSessionsFrom(dirs []string) ([]*HostSession, error) {
 	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") == "" {
 		if _, err := exec.LookPath("claude"); err != nil {
 			return nil, nil
@@ -187,7 +197,10 @@ func claudeSessions() ([]*HostSession, error) {
 	}
 	out, defErr := claudeSessionsIn("")
 	failed := 0
-	for _, d := range ClaudeConfigDirs() {
+	if dirs == nil {
+		dirs = ClaudeConfigDirs()
+	}
+	for _, d := range dirs {
 		list, err := claudeSessionsIn(d)
 		if err != nil {
 			failed++ // the folder's name may name an account: the note goes into the org snapshot
