@@ -97,24 +97,8 @@ func privateTmux(t *testing.T, cwd string, env []string) *tmuxFixture {
 		t.Fatalf("create private tmux server: %v: %s", err, out)
 	}
 	// Register cleanup immediately, including when metadata retrieval fails.
-	t.Cleanup(func() {
-		q := exec.Command("tmux", "-L", name, "display-message", "-p", "#{socket_path}")
-		q.Env = append(cleanEnv(), env...)
-		sock, _ := q.Output()
-		standIns := standInPIDs(envValue(env, "SUNSTACK_TEST_EVENTS"))
-		cmd := exec.Command("tmux", "-L", name, "kill-server")
-		cmd.Env = append(cleanEnv(), env...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Errorf("clean up private server: %v: %s", err, out)
-		}
-		// The stand-ins outlive kill-server briefly and may still write to
-		// the events folder, which would race the temp dir's removal.
-		waitExited(standIns, 5*time.Second)
-		// tmux leaves the socket file behind; remove it.
-		if p := strings.TrimSpace(string(sock)); strings.Contains(filepath.Base(p), "sunstack-test-") {
-			os.Remove(p)
-		}
-	})
+	s := &tmuxFixture{env: env}
+	t.Cleanup(func() { s.stop(t, name) })
 	cmd = exec.Command("tmux", "-L", name, "display-message", "-p", "#{socket_path}\t#{pid}\t#{pane_id}")
 	cmd.Env = append(cleanEnv(), env...)
 	out, err := cmd.Output()
@@ -123,7 +107,7 @@ func privateTmux(t *testing.T, cwd string, env []string) *tmuxFixture {
 	if len(fields) != 3 {
 		t.Fatalf("tmux metadata: %q", out)
 	}
-	s := &tmuxFixture{fields[0], fields[1], fields[2], env}
+	s.socket, s.pid, s.pane = fields[0], fields[1], fields[2]
 	s.env = append(append([]string{}, env...), "TMUX="+s.socket+","+s.pid+",0", "TMUX_PANE="+s.pane, "SUNSTACK_TMUX_SOCKET="+s.socket)
 	// Prevent user shell startup files from influencing spawned panes.
 	s.tmux(t, "set-option", "-g", "default-shell", "/bin/sh")
@@ -131,33 +115,66 @@ func privateTmux(t *testing.T, cwd string, env []string) *tmuxFixture {
 	return s
 }
 
-// standInPIDs are the processes of the stand-in CLIs launched so far, from
-// their launch events.
-func standInPIDs(events string) []int {
+// kill-server returns before the server, pane shells and stand-ins have
+// necessarily exited. Join them before reusing the socket or removing HOME.
+func (s *tmuxFixture) stop(t *testing.T, name string) {
+	t.Helper()
+	cmd := func(args ...string) *exec.Cmd {
+		c := exec.Command(realTmux, append([]string{"-L", name}, args...)...)
+		c.Env = cleanEnv()
+		return c
+	}
+	pids := standInPIDs(envValue(s.env, "SUNSTACK_TEST_EVENTS"), s.pid)
+	panes, err := cmd("list-panes", "-a", "-F", "#{pane_pid}").Output()
+	if err != nil {
+		t.Errorf("list private panes before shutdown: %v", err)
+	}
+	if out, err := cmd("kill-server").CombinedOutput(); err != nil {
+		t.Errorf("clean up private server: %v: %s", err, out)
+	}
+	for _, field := range strings.Fields(s.pid + " " + string(panes)) {
+		pid, err := strconv.Atoi(field)
+		if err != nil || pid <= 0 {
+			t.Errorf("invalid private tmux PID %q", field)
+			continue
+		}
+		pids = append(pids, pid)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for _, pid := range pids {
+		for processAlive(pid) {
+			if time.Now().After(deadline) {
+				t.Errorf("private tmux process %d still alive after shutdown", pid)
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	if filepath.Base(s.socket) == name {
+		os.Remove(s.socket)
+	}
+}
+
+// Several private servers can share a test's events folder.
+func standInPIDs(events, server string) []int {
 	files, _ := filepath.Glob(filepath.Join(events, "launch-*.json"))
 	var pids []int
 	for _, path := range files {
 		var e launchEvent
-		if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &e) == nil && e.PID > 0 {
+		if b, err := os.ReadFile(path); err == nil && json.Unmarshal(b, &e) == nil && e.Server == server && e.PID > 0 {
 			pids = append(pids, e.PID)
 		}
 	}
 	return pids
 }
 
-// waitExited waits until none of pids is alive, or the timeout passes.
-func waitExited(pids []int, timeout time.Duration) {
-	deadline := time.Now().Add(timeout)
-	for _, pid := range pids {
-		for time.Now().Before(deadline) && processAlive(pid) {
-			time.Sleep(20 * time.Millisecond)
-		}
-	}
-}
-
 func processAlive(pid int) bool {
 	p, err := os.FindProcess(pid)
-	return err == nil && p.Signal(syscall.Signal(0)) == nil
+	if err != nil {
+		return false
+	}
+	defer p.Release()
+	return p.Signal(syscall.Signal(0)) == nil
 }
 
 func (s *tmuxFixture) tmux(t *testing.T, args ...string) string {
@@ -207,9 +224,10 @@ func (s *tmuxFixture) start(t *testing.T, tool, mode string) {
 }
 
 type launchEvent struct {
-	PID  int
-	Cwd  string
-	Args []string
+	Server string
+	PID    int
+	Cwd    string
+	Args   []string
 }
 
 func launches(t *testing.T, env []string) []launchEvent {

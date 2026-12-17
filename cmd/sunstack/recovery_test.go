@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
-	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
 )
@@ -79,6 +79,29 @@ func TestRecoverLostAgents(t *testing.T) {
 	}
 }
 
+// show-messages -J needs an attached client on older tmux versions.
+// Drain the installed background jobs before detaching the control client.
+func recoveryClient(t *testing.T, s *tmuxFixture) func() {
+	t.Helper()
+	workspaceClient(t, s)
+	stop := sync.OnceFunc(func() {
+		s.tmux(t, "set-hook", "-gu", "client-attached[1042]",
+			";", "set-hook", "-gu", "after-rename-session[1042]",
+			";", "set-hook", "-gwu", "window-layout-changed[1042]",
+			";", "set-hook", "-gwu", "window-renamed[1042]")
+		waitRecoveryJobs(t, s)
+	})
+	t.Cleanup(stop)
+	return stop
+}
+
+func waitRecoveryJobs(t *testing.T, s *tmuxFixture) {
+	t.Helper()
+	eventually(t, "recovery hooks to finish", func() bool {
+		return s.tmux(t, "show-messages", "-J") == ""
+	})
+}
+
 // Exercise the installed hook, not a direct recover invocation or a fabricated
 // former server PID. Only the fixture's named private server is restarted.
 func TestRecoveryRealRestart(t *testing.T) {
@@ -121,8 +144,9 @@ func TestRecoveryRealRestart(t *testing.T) {
 	requireContains(t, s.tmux(t, "show-hooks", "-g"), "client-attached[1042]", "tmux recover")
 	requireContains(t, s.tmux(t, "show-hooks", "-gw"), "window-layout-changed[1042]", "window-renamed[1042]", "tmux remember")
 	// The initial attach has no lost sessions and must not launch anything.
-	workspaceClient(t, s)
+	stopHooks := recoveryClient(t, s)
 	eventually(t, "first attach marker", func() bool { return s.tmux(t, "show-options", "-gqv", "@sunstack_recovered") == s.pid })
+	stopHooks()
 	if n := len(launches(t, env)); n != 2 {
 		t.Fatalf("initial attach duplicated a worker: %d", n)
 	}
@@ -130,8 +154,7 @@ func TestRecoveryRealRestart(t *testing.T) {
 		requireContains(t, readFileOr(filepath.Join(envValue(env, "SUNSTACK_HOME"), "ran", prev.sid+".json")), prev.window, s.pid)
 	}
 	old := s.pid
-	s.tmux(t, "kill-server")
-	waitExited(standInPIDs(envValue(env, "SUNSTACK_TEST_EVENTS")), 5*time.Second)
+	s.stop(t, name)
 	claudeList(t, env)
 	restart := exec.Command("tmux", "-L", name, "-f", filepath.Join(envValue(env, "HOME"), ".tmux.conf"), "new-session", "-d", "-s", "tests", "-x", "200", "-y", "60", "-c", dir, "/bin/sh")
 	restart.Env = append(cleanEnv(), env...)
@@ -148,7 +171,7 @@ func TestRecoveryRealRestart(t *testing.T) {
 	if n := len(launches(t, env)); n != 2 {
 		t.Fatalf("before attach: %d", n)
 	}
-	workspaceClient(t, s)
+	stopHooks = recoveryClient(t, s)
 	eventually(t, "hook restored both claims", func() bool {
 		for _, prev := range before {
 			var c core.Live
@@ -167,9 +190,10 @@ func TestRecoveryRealRestart(t *testing.T) {
 		}
 		requireContains(t, s.tmux(t, "show-options", "-pqv", "-t", c.TmuxPane, "@sunstack_resume"), prev.sid+" "+strconv.Itoa(c.CLIPID))
 	}
+	waitRecoveryJobs(t, s)
 	workspaceClient(t, s)
 	eventually(t, "second client", func() bool { return strings.Count(s.tmux(t, "list-clients"), "\n") >= 1 })
-	time.Sleep(500 * time.Millisecond)
+	stopHooks()
 	if n := len(launches(t, env)); n != 4 {
 		t.Fatalf("wanted two original and two resumed launches, got %d", n)
 	}

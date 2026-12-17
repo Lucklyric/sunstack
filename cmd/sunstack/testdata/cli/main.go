@@ -488,11 +488,14 @@ func interactive(tool string, args []string) {
 		panic("missing test event directory")
 	}
 	cwd, _ := os.Getwd()
+	_, tmux, _ := strings.Cut(os.Getenv("TMUX"), ",")
+	server, _, _ := strings.Cut(tmux, ",")
 	launch, _ := json.Marshal(struct {
-		PID  int
-		Cwd  string
-		Args []string
-	}{os.Getpid(), cwd, args})
+		Server string
+		PID    int
+		Cwd    string
+		Args   []string
+	}{server, os.Getpid(), cwd, args})
 	if err := os.WriteFile(filepath.Join(dir, "launch-"+strconv.Itoa(os.Getpid())+".json"), launch, 0o600); err != nil {
 		panic(err)
 	}
