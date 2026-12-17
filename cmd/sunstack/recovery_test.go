@@ -5,7 +5,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
+
+	"github.com/Lucklyric/sunstack/internal/core"
 	"testing"
 )
 
@@ -93,4 +97,91 @@ func TestRecoveryHooks(t *testing.T) {
 	eventually(t, "first-attach recovery marker", func() bool {
 		return s.tmux(t, "show-options", "-gqv", "@sunstack_recovered") == s.pid
 	})
+}
+
+// Exercise the installed hook, not a direct recover invocation or a fabricated
+// former server PID. Only the fixture's named private server is restarted.
+func TestRecoveryRealRestart(t *testing.T) {
+	dir, env := fixture(t), isolatedEnv(t)
+	s := privateTmux(t, dir, append(env, "SUNSTACK_TEST_DRIVE=1"))
+	name := filepath.Base(s.socket)
+	if !strings.HasPrefix(name, "sunstack-test-") {
+		t.Fatal("not a private server")
+	}
+	type saved struct{ sid, window, claim string }
+	var before []saved
+	for i, agent := range []string{"builder.alice", "reviewer"} {
+		r := sh(t, dir, s.env, "spawn", agent, "--tool", "claude", "--place", "window", "--yes")
+		expect(t, r, 0, "spawn")
+		pane := field(paneRe, r.out)
+		win := "work-" + strconv.Itoa(i)
+		s.tmux(t, "rename-window", "-t", pane, win)
+		mark := strings.Fields(s.tmux(t, "show-options", "-pqv", "-t", pane, "@sunstack_launcher"))
+		if len(mark) != 2 {
+			t.Fatal("missing launcher")
+		}
+		pid, err := strconv.Atoi(mark[1])
+		must(t, err)
+		sid := standInSID(pid)
+		transcript(t, env, "claude", sid, dir)
+		cs := append(withTTYs(t, s.env), "CLAUDE_CODE_SESSION_ID="+sid, "TMUX_PANE="+pane)
+		p, err := core.FindProject(dir)
+		must(t, err)
+		claims, err := p.Claims(agent)
+		must(t, err)
+		if len(claims) != 1 {
+			t.Fatal("missing spawned claim")
+		}
+		tok := claims[0].Token
+		expect(t, sh(t, dir, cs, "as", agent, "--token", tok, "--tool", "claude"), 0, "bind session")
+		before = append(before, saved{sid, win, filepath.Join(dir, "sunstack", "_local", "live", agent, tok+".json")})
+	}
+	expect(t, sh(t, dir, withTTYs(t, s.env), "tmux", "install", "--recover", "--yes"), 0, "install isolated hooks")
+	for _, prev := range before {
+		requireContains(t, readFileOr(filepath.Join(envValue(env, "SUNSTACK_HOME"), "ran", prev.sid+".json")), prev.window, s.pid)
+	}
+	old := s.pid
+	s.tmux(t, "kill-server")
+	waitExited(standInPIDs(envValue(env, "SUNSTACK_TEST_EVENTS")), 5*time.Second)
+	claudeList(t, env)
+	restart := exec.Command("tmux", "-L", name, "-f", filepath.Join(envValue(env, "HOME"), ".tmux.conf"), "new-session", "-d", "-s", "tests", "-x", "200", "-y", "60", "-c", dir, "/bin/sh")
+	restart.Env = append(cleanEnv(), env...)
+	if out, err := restart.CombinedOutput(); err != nil {
+		t.Fatalf("restart: %v %s", err, out)
+	}
+	s.pid = s.tmux(t, "display-message", "-p", "#{pid}")
+	if s.pid == old || s.tmux(t, "display-message", "-p", "#{socket_path}") != s.socket {
+		t.Fatal("server did not restart on original socket")
+	}
+	s.tmux(t, "set-option", "-g", "default-shell", "/bin/sh")
+	s.tmux(t, "set-option", "-g", "default-command", "/bin/sh")
+	requireContains(t, s.tmux(t, "show-hooks", "-g"), "client-attached[1042]", "tmux recover")
+	if n := len(launches(t, env)); n != 2 {
+		t.Fatalf("before attach: %d", n)
+	}
+	workspaceClient(t, s)
+	eventually(t, "hook restored both claims", func() bool {
+		for _, prev := range before {
+			var c core.Live
+			if json.Unmarshal([]byte(readFileOr(prev.claim)), &c) != nil || c.TmuxServer != s.pid || c.Session != prev.sid || c.CLIPID == 0 {
+				return false
+			}
+		}
+		return true
+	})
+	for _, prev := range before {
+		var c core.Live
+		must(t, json.Unmarshal([]byte(readFileOr(prev.claim)), &c))
+		got := s.tmux(t, "display-message", "-p", "-t", c.TmuxPane, "#{session_name}:#{window_name}")
+		if got != "tests:"+prev.window {
+			t.Fatalf("wanted %s, got %s", prev.window, got)
+		}
+		requireContains(t, s.tmux(t, "show-options", "-pqv", "-t", c.TmuxPane, "@sunstack_resume"), prev.sid+" "+strconv.Itoa(c.CLIPID))
+	}
+	workspaceClient(t, s)
+	eventually(t, "second client", func() bool { return strings.Count(s.tmux(t, "list-clients"), "\n") >= 1 })
+	time.Sleep(500 * time.Millisecond)
+	if n := len(launches(t, env)); n != 4 {
+		t.Fatalf("wanted two original and two resumed launches, got %d", n)
+	}
 }
