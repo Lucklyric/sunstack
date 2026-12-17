@@ -1034,8 +1034,12 @@ func finish(res *DriveResult, tr *transcript, socket, pane, target string, timeo
 	return res, nil
 }
 
+// Match a short greeting or polite request only at the beginning. Never
+// search the rest of a sentence for an example of a Sunstack request.
+const askLeadIn = `(?:(?:(?:could|can|would)[ \t]+you|please|hey|ok|so|then)[ \t,，]+|(?:请|帮我|麻烦|你|能不能|可以)[ \t,，]*){0,6}`
+
 var (
-	nudgeAsk    = regexp.MustCompile(`(?i)^((ask|let|check|have)\s+sunstack[\s,，:：]+|use\s+sunstack\s+to\s+|sunstack\s*[,，]\s*|[让问用]\s*sunstack[\s,，:：]*)([^\s,，:：])`)
+	nudgeAsk    = regexp.MustCompile(`(?i)^` + askLeadIn + `((ask|let|check|have)\s+sunstack[\s,，:：]+|use\s+sunstack\s+to\s+|sunstack\s*[,，]\s*|[让问用]\s*sunstack[\s,，:：]*)([^\s,，:：])`)
 	nudgeCodex  = regexp.MustCompile(`(?i)(^|[^a-z0-9_])codex([^a-z0-9_]|$)`)
 	nudgeClaude = regexp.MustCompile(`(?i)(^|[^a-z0-9_])((spawn|launch|start|drive|open|another|second)[a-z ]{0,24} claude([^a-z0-9_]|$)|claude +(pane|co-?worker|worker|instance|cli))`)
 )

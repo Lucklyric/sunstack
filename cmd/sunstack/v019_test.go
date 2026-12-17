@@ -289,6 +289,15 @@ func TestDriveNudge(t *testing.T) {
 	for _, dir := range []string{fixture(t), t.TempDir()} {
 		for _, prompt := range []string{
 			"ask sunstack which sessions are open", "let sunstack start a codex review of the last commit",
+			"could you ask sunstack to tell the builder to stop",
+			"please use sunstack to check the teaching window",
+			"ok so could you please ask sunstack which sessions are open",
+			"Hey, can you let Sunstack start a Codex review?",
+			"then would you have sunstack show my sessions",
+			"请帮我让 sunstack 看一下现在有哪些会话",
+			"麻烦你帮我问 sunstack 现在谁在做 OCR",
+			"你能不能用 sunstack 让 codex review 一下",
+			"可以，请问 sunstack 有哪些会话？",
 			"use sunstack to message the builder", "check sunstack what waits on me",
 			"ask sunstack to let the billing pm know that X",
 			"let sunstack ask the builder to help with X",
@@ -304,6 +313,9 @@ func TestDriveNudge(t *testing.T) {
 		}
 		for _, prompt := range []string{
 			"what is sunstack?", "explain ask sunstack routing", "review the Sunstack patch",
+			"I think we should ask sunstack later", "sunstack next",
+			"the docs say you can ask sunstack to do X", "please explain how to ask sunstack for help",
+			"请解释一下怎么问 sunstack", "soask sunstack for help", "please sunstack next",
 			"sunstack send codex hello", "sunstack check", "sunstack board", "ask sunstack",
 			"/sunstack:next", "$sunstack:ask ask codex to review", "/sunstack:drive codex",
 			"ask codex to review X", "show the board asks", "check sunstack-dev status",
