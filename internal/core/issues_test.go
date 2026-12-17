@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,10 +11,24 @@ import (
 
 func TestIssueLogRotates(t *testing.T) {
 	t.Setenv("SUNSTACK_HOME", t.TempDir())
-	long := strings.Repeat("x", 1000)
-	for i := 0; i < 1500; i++ {
-		RecordIssue(IssueEntry{Source: "cli", Cmd: "send", Code: "usage", Exit: 2, Msg: long})
+	// Seed the history from a real bounded entry. Only the boundary
+	// writes need to acquire the cross-process writer lock.
+	entry := IssueEntry{Source: "cli", Cmd: "send", Code: "usage", Exit: 2, Msg: strings.Repeat("x", 1000)}
+	RecordIssue(entry)
+	line, err := os.ReadFile(issuePath())
+	if err != nil || len(line) == 0 {
+		t.Fatalf("no seed entry: %v", err)
 	}
+	fit := issueMax / len(line)
+	if err := os.WriteFile(issuePath(), bytes.Repeat(line, fit-1), 0600); err != nil {
+		t.Fatal(err)
+	}
+	RecordIssue(entry)
+	if _, err := os.Stat(filepath.Join(Home(), "log", "issues.1.jsonl")); !os.IsNotExist(err) {
+		t.Fatal("rotated before the limit")
+	}
+	RecordIssue(entry)
+	RecordIssue(entry)
 	dir := filepath.Join(Home(), "log")
 	cur, err := os.Stat(filepath.Join(dir, "issues.jsonl"))
 	if err != nil || cur.Size() > issueMax+1024 {
@@ -27,7 +42,10 @@ func TestIssueLogRotates(t *testing.T) {
 		t.Fatalf("want 2 files, got %d", len(es))
 	}
 	got := ReadIssues(time.Time{})
-	if len(got) == 0 || len(got[0].Msg) > issueMsgMax {
+	if len(got) != fit+2 {
+		t.Fatalf("lost entries across rotation: got %d want %d", len(got), fit+2)
+	}
+	if len(got[0].Msg) > issueMsgMax {
 		t.Fatalf("read %d entries, msg %d", len(got), len(got[0].Msg))
 	}
 	if c := IssueCounts(time.Now().Add(-time.Hour)); c["usage"] != len(got) {
