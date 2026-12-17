@@ -175,6 +175,24 @@ func TestCodexHookReviewStatus(t *testing.T) {
 	if got = AnswerTrust("socket", "%1", "codex", false, true); !strings.Contains(got, "selection sent") {
 		t.Errorf("still on screen: %q", got)
 	}
+	// Reproduce a stale first capture after Enter. The next read sees
+	// the fresh input box, without sending the approval a second time.
+	t.Setenv("KEYS", filepath.Join(dir, "delayed"))
+	fitCommand(t, dir, "tmux", `case "$*" in
+		*display-message*) echo tty1;;
+		*capture-pane*)
+			if [ -e "$KEYS.seen" ]; then echo "Ready"; else
+				printf '%s' "$SCREEN"
+				if [ -e "$KEYS" ]; then : > "$KEYS.seen"; fi
+			fi;;
+		*send-keys*) echo key >> "$KEYS";;
+	esac`)
+	if got = AnswerTrust("socket", "%1", "codex", false, true); !strings.Contains(got, "answered Codex's hook review") {
+		t.Errorf("delayed repaint: %q", got)
+	}
+	if keys, err := os.ReadFile(os.Getenv("KEYS")); err != nil || string(keys) != "key\n" {
+		t.Fatalf("expected exactly one key, got %q (%v)", keys, err)
+	}
 }
 
 func TestCodexInstructionWarnings(t *testing.T) {

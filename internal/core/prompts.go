@@ -254,9 +254,18 @@ func narrowReview(screen string, ts trustScreen) bool {
 
 func selectionStatus(socket, pane string, ts trustScreen) string {
 	if ts.tool == "codex" {
-		screen := paneScreen(socket, pane)
-		if screen == "" || strings.Contains(screen, ts.title) {
-			return "selection sent for " + ts.mark + "; check the pane"
+		// tmux can acknowledge Enter before the CLI repaints the menu.
+		// Only read again. Never retry the selection or send a second key.
+		deadline := time.Now().Add(250 * time.Millisecond)
+		for {
+			screen := paneScreen(socket, pane)
+			if screen != "" && !strings.Contains(screen, ts.title) {
+				break
+			}
+			if screen == "" || !time.Now().Before(deadline) {
+				return "selection sent for " + ts.mark + "; check the pane"
+			}
+			time.Sleep(20 * time.Millisecond)
 		}
 	}
 	return "answered " + ts.mark + ": " + ts.options[ts.answer]
