@@ -69,6 +69,8 @@ func TestLaunchCommand(t *testing.T) {
 	cfg := core.LaunchConfig{Launchers: map[string]core.Launcher{
 		"alias":   {Tool: "claude"},
 		"wrap":    {Tool: "claude", Cmd: []string{"switcher", "run", "2", "--"}},
+		"via":     {Tool: "claude", Cmd: []string{"switcher", "--", "claude"}},
+		"gone":    {Tool: "claude", Cmd: []string{"absent", "--", "claude"}},
 		"custom":  {Tool: "other"},
 		"missing": {Tool: "absent"},
 	}}
@@ -83,14 +85,22 @@ func TestLaunchCommand(t *testing.T) {
 	for _, v := range report.Versions {
 		seen[v.Name] = v
 	}
-	if seen["custom"].Version != "7.4" || !strings.Contains(seen["custom"].Warning, "unknown tool") || !strings.Contains(seen["alias"].Warning, "older") || !strings.Contains(seen["missing"].Warning, "missing") || !strings.Contains(seen["codex"].Warning, "failed") || !strings.Contains(seen["wrap"].Warning, "not run") {
+	if seen["custom"].Version != "7.4" || !strings.Contains(seen["custom"].Warning, "unknown tool") || !strings.Contains(seen["alias"].Warning, "older") || !strings.Contains(seen["missing"].Warning, "missing") || !strings.Contains(seen["codex"].Warning, "failed") || !strings.Contains(seen["gone"].Warning, "missing") {
 		t.Fatalf("%+v", seen)
 	}
-	if _, err := os.Stat(filepath.Join(d, "switched")); !os.IsNotExist(err) {
-		t.Fatal("switcher ran")
+	if v := seen["wrap"]; !v.Wrapper || v.Warning != "" || v.Version != "" || v.PathVersion != "" {
+		t.Fatal(v)
+	}
+	if v := seen["via"]; !v.Wrapper || v.Warning != "" || v.Version != "" || v.PathVersion != "2.1.1" {
+		t.Fatal(v)
 	}
 	if b, _ := os.ReadFile(filepath.Join(d, "probes")); string(b) != "probe\n" {
 		t.Fatalf("probe count: %s", b)
+	}
+	health := sh(t, d, append(env, "PATH="+d), "health")
+	requireContains(t, health.out, "ok   version  wrap runs claude through a wrapper, version not probed", "ok   version  via runs claude through a wrapper, version not probed (the CLI on PATH is 2.1.1)", "warn version  gone", "warn version  alias")
+	if _, err := os.Stat(filepath.Join(d, "switched")); !os.IsNotExist(err) {
+		t.Fatal("switcher ran")
 	}
 }
 

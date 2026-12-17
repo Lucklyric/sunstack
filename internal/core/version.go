@@ -23,11 +23,13 @@ const MinTmux = "3.5"
 var adapterMinimum = map[string]string{"claude": "2.1.169", "codex": "0.155.0"}
 
 type VersionInfo struct {
-	Name    string `json:"name"`
-	Tool    string `json:"tool"`
-	Version string `json:"version,omitempty"`
-	Minimum string `json:"minimum,omitempty"`
-	Warning string `json:"warning,omitempty"`
+	Name        string `json:"name"`
+	Tool        string `json:"tool"`
+	Version     string `json:"version,omitempty"`
+	Minimum     string `json:"minimum,omitempty"`
+	Warning     string `json:"warning,omitempty"`
+	Wrapper     bool   `json:"wrapper,omitempty"`
+	PathVersion string `json:"path_version,omitempty"`
 }
 
 var versionNumber = regexp.MustCompile(`^(?:next-)?([0-9]+)\.([0-9]+)(?:\.([0-9]+))?([a-z]?)(?:[-+][a-zA-Z0-9.-]+)?$`)
@@ -141,24 +143,39 @@ func (c *LaunchConfig) LauncherVersions() []VersionInfo {
 	}
 	slices.Sort(names)
 	cache := map[string]VersionInfo{}
+	probe := func(program string) VersionInfo {
+		if v, ok := cache[program]; ok {
+			return v
+		}
+		version, warning := probeVersion(program, "--version")
+		v := VersionInfo{Version: version, Warning: warning}
+		cache[program] = v
+		return v
+	}
 	var result []VersionInfo
 	for _, name := range names {
 		l := all[name]
 		v := VersionInfo{Name: name, Tool: l.Tool, Minimum: adapterMinimum[l.Tool]}
 		program := l.Program()
 		if len(l.Cmd) > 1 || !launcherProgramOK(program) || filepath.Base(program) != l.Tool || !ValidLauncherName(l.Tool) {
-			v.Warning = "wrapper or indirect command, version unknown (not run)"
-		} else {
-			probe, ok := cache[program]
-			if !ok {
-				probe.Version, probe.Warning = probeVersion(program, "--version")
-				cache[program] = probe
+			v.Wrapper = true
+			if _, err := exec.LookPath(program); err != nil || !launcherProgramOK(program) {
+				v.Warning = "wrapper executable missing or unavailable"
+			} else if len(l.Cmd) > 1 && ValidLauncherName(l.Tool) {
+				// A trailing CLI executable can be identified without running
+				// the wrapper. Its PATH version is only a reference.
+				end := expandHome(l.Cmd[len(l.Cmd)-1])
+				if path, err := exec.LookPath(l.Tool); err == nil && (end == l.Tool || (filepath.IsAbs(end) && SamePath(path, end))) {
+					v.PathVersion = probe(l.Tool).Version
+				}
 			}
-			v.Version, v.Warning = probe.Version, probe.Warning
+		} else {
+			direct := probe(program)
+			v.Version, v.Warning = direct.Version, direct.Warning
 		}
 		if v.Minimum == "" {
 			v.Warning = strings.TrimSuffix("unknown tool ("+VisibleControls(program)+"), "+v.Warning, ", ")
-		} else if v.Warning == "" && !meetsVersion(v.Version, v.Minimum) {
+		} else if !v.Wrapper && v.Warning == "" && !meetsVersion(v.Version, v.Minimum) {
 			v.Warning = fmt.Sprintf("older than supported %s %s", v.Tool, v.Minimum)
 		}
 		result = append(result, v)
@@ -172,6 +189,12 @@ func (v VersionInfo) String() string {
 		version = "unknown"
 	}
 	s := fmt.Sprintf("%s (%s) version %s", v.Name, v.Tool, version)
+	if v.Wrapper {
+		s = fmt.Sprintf("%s runs %s through a wrapper, version not probed", v.Name, v.Tool)
+		if v.PathVersion != "" {
+			s += " (the CLI on PATH is " + v.PathVersion + ")"
+		}
+	}
 	if v.Warning != "" {
 		s += " — " + v.Warning
 	}
