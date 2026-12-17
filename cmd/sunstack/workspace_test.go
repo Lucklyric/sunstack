@@ -119,6 +119,56 @@ func TestWorkspaceWindow(t *testing.T) {
 	}
 }
 
+func TestWorkspaceRestoreOlderClaims(t *testing.T) {
+	t.Parallel()
+	env := isolatedEnv(t)
+	s := privateTmux(t, t.TempDir(), env)
+	projects := map[string]string{}
+	panes := []string{}
+	for i, name := range []string{"orchard", "harbor"} {
+		dir := fixture(t)
+		must(t, os.WriteFile(filepath.Join(dir, "sunstack", "TEAM"), []byte("id: test-"+name+"\nname: "+name+"\n"), 0600))
+		sid := standInSID(930 + i)
+		projects[sid] = name
+		pane := s.tmux(t, "new-window", "-d", "-P", "-F", "#{pane_id}", "-c", dir, "/bin/sh")
+		panes = append(panes, pane)
+		transcript(t, env, "claude", sid, dir)
+		caller := append(append([]string{}, s.env...), "CLAUDE_CODE_SESSION_ID="+sid, "TMUX_PANE="+pane)
+		expect(t, sh(t, dir, caller, "as", "reviewer", "--tool", "claude"), 0, "claim")
+		// Older claims have a session ID but no recorded tmux location.
+		must(t, os.Remove(filepath.Join(envValue(env, "SUNSTACK_HOME"), "ran", sid+".json")))
+	}
+	for _, pane := range panes {
+		s.tmux(t, "kill-pane", "-t", pane)
+	}
+	dir := t.TempDir()
+	r := workspaceCall(t, s, dir, 2, "restore-session", "reviewer")
+	if r.Reason != "ambiguous" || len(r.Matches) != 2 {
+		t.Fatalf("missing choices: %+v", r)
+	}
+	text := sh(t, dir, s.env, "tmux", "restore-session", "reviewer")
+	expect(t, text, 2, "choose a session")
+	for _, m := range r.Matches {
+		if projects[m.SessionID] != m.Project || m.Project == "" || m.LastActive == "" || m.LastActive == "unknown" {
+			t.Fatalf("bad choice: %+v", m)
+		}
+		requireContains(t, text.stderr, m.SessionID, m.Project, m.LastActive)
+		delete(projects, m.SessionID)
+		next := workspaceCall(t, s, dir, 1, "restore-session", m.SessionID, "--yes")
+		want := "sunstack reopen " + m.SessionID
+		if next.Reason != "no_location" || next.NextCommand != want {
+			t.Fatalf("missing alternative: %+v", next)
+		}
+		requireContains(t, next.Message, "no window was recorded", want)
+		fallback := sh(t, dir, s.env, "tmux", "restore-session", m.SessionID)
+		expect(t, fallback, 1, "lost before window tracking")
+		requireContains(t, fallback.stderr, want)
+	}
+	if len(launches(t, env)) != 0 {
+		t.Fatal("recovery advice launched a session")
+	}
+}
+
 func TestWorkspaceProjectNameBeforeLocalFolder(t *testing.T) {
 	t.Parallel()
 	base := t.TempDir()

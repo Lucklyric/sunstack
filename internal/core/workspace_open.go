@@ -1,9 +1,11 @@
 package core
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Only display the launcher alias. Its command, account and claim stay local.
@@ -17,27 +19,80 @@ type WorkspaceLaunch struct {
 	expected  string
 }
 
+// RestoreAdvice adds read-only recovery choices to a normal CLI refusal.
+type RestoreAdvice struct {
+	cause       *Error
+	NextCommand string
+	Matches     []RestoreMatch
+}
+
+type RestoreMatch struct {
+	SessionID  string `json:"session_id"`
+	Project    string `json:"project"`
+	LastActive string `json:"last_active"`
+}
+
+func (e *RestoreAdvice) Error() string { return e.cause.Error() }
+func (e *RestoreAdvice) Unwrap() error { return e.cause }
+
+func ambiguousRestore(lost []lostSession) error {
+	advice := &RestoreAdvice{}
+	var msg strings.Builder
+	msg.WriteString("several lost sessions match. Choose a session ID:")
+	for _, l := range lost {
+		team, _ := l.p.Team()
+		active := l.c.LastContact
+		path, _ := findTranscript(l.c.Session)
+		if l.c.Tool == "codex" && path == "" {
+			if cfg, err := LoadLaunch(); err == nil {
+				for _, home := range cfg.codexHomes() {
+					if path = codexRolloutIn(home, l.c.Session, time.Now()); path != "" {
+						break
+					}
+				}
+			}
+		}
+		if stamp := modTime(path); stamp > active {
+			active = stamp
+		}
+		if active == "" {
+			active = "unknown"
+		}
+		advice.Matches = append(advice.Matches, RestoreMatch{SessionID: l.c.Session, Project: team.Name, LastActive: active})
+		fmt.Fprintf(&msg, "\n  %s  %s  last active %s", l.c.Session, VisibleControls(team.Name), VisibleControls(active))
+	}
+	advice.cause = fail(ExitUsage, "ambiguous", "%s", msg.String())
+	return advice
+}
+
 func (w *Workspace) RestorePlan(ref string) (*WorkspaceLaunch, error) {
 	lost, err := lostSessions(w.Socket, w.Server, false)
 	if err != nil {
 		return nil, err
 	}
-	var match *lostSession
-	for i, l := range lost {
-		if ref != l.c.Session && ref != l.c.Label(l.id) && ref != l.id {
-			continue
+	var matches []lostSession
+	for _, l := range lost {
+		if ref == l.c.Session || ref == l.c.Label(l.id) || ref == l.id {
+			matches = append(matches, l)
 		}
-		if match != nil {
-			return nil, fail(ExitUsage, "ambiguous", "several lost sessions match, give a session ID")
-		}
-		match = &lost[i]
 	}
-	if match == nil {
+	if len(matches) == 0 {
 		return nil, fail(ExitFail, "not_lost", "no lost claim for %s on this server", ref)
 	}
-	l := match
+	if len(matches) > 1 {
+		return nil, ambiguousRestore(matches)
+	}
+	l := matches[0]
 	if !recoverable(l.c) || l.r.Place == nil || l.r.Place.Window == "" || l.r.Place.Session == "" || l.r.Place.Tool != "" && l.r.Place.Tool != l.c.Tool {
-		return nil, fail(ExitFail, "no_location", "no consistent saved window for %s", ref)
+		why := "the saved window does not match this claim"
+		if l.r.Place == nil || l.r.Place.Window == "" || l.r.Place.Session == "" {
+			why = "no window was recorded for this session"
+		}
+		cmd := "sunstack reopen " + l.c.Session
+		if l.r.Place != nil {
+			cmd += " --place here"
+		}
+		return nil, &RestoreAdvice{cause: fail(ExitFail, "no_location", "%s. To resume from the current window, run %s", why, cmd), NextCommand: cmd}
 	}
 	if l.r.Launcher == "" {
 		return nil, fail(ExitFail, "unknown_launcher", "no recorded launcher for %s", ref)
@@ -70,17 +125,17 @@ func (w *Workspace) OpenPlan(dir, agent, resume, tool, launcher string) (*Worksp
 		if err != nil {
 			return nil, err
 		}
+		var matches []lostSession
 		for _, x := range lost {
-			if !SamePath(x.p.Root, dir) {
-				continue
+			if SamePath(x.p.Root, dir) {
+				matches = append(matches, x)
 			}
-			if resume != "" {
-				return nil, fail(ExitUsage, "ambiguous", "several lost sessions here, use --resume with a session ID")
-			}
-			resume = x.c.Session
 		}
-		if resume != "" {
-			return w.RestorePlan(resume)
+		if len(matches) > 1 {
+			return nil, ambiguousRestore(matches)
+		}
+		if len(matches) == 1 {
+			return w.RestorePlan(matches[0].c.Session)
 		}
 	}
 	if resume != "" {

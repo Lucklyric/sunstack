@@ -44,7 +44,9 @@ reviewed command personally in a terminal on that server. Never bypass a refusal
   preview each move on fresh state.
 - Open focuses an existing project window or plans a paid launch. Select
   --agent or --resume only for an identified target. Use restore-session for
-  one lost claim. Follow the spawn skill's consent rules.
+  one lost claim. On `ambiguous`, show all returned `matches` with project,
+  session ID and last activity. On `no_location`, offer `next_command` to
+  reopen from this window. Follow the spawn skill's consent rules.
 - After a change, read the tree again. Report partial completion and stop if
   identities changed. Never retry a launch merely because confirmation timed out.
 

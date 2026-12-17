@@ -28,11 +28,13 @@ type workPlan struct {
 	UserOnly   bool                  `json:"user_only"`
 }
 type workReport struct {
-	Plan    *workPlan `json:"plan"`
-	Key     string    `json:"plan_id,omitempty"`
-	Done    []string  `json:"done"`
-	Reason  string    `json:"reason,omitempty"`
-	Message string    `json:"message,omitempty"`
+	NextCommand string              `json:"next_command,omitempty"`
+	Matches     []core.RestoreMatch `json:"matches,omitempty"`
+	Plan        *workPlan           `json:"plan"`
+	Key         string              `json:"plan_id,omitempty"`
+	Done        []string            `json:"done"`
+	Reason      string              `json:"reason,omitempty"`
+	Message     string              `json:"message,omitempty"`
 }
 
 func planID(p *workPlan) string {
@@ -48,6 +50,10 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 	asJSON := slices.Contains(rest, "--json")
 	defer func() {
 		if err != nil {
+			var advice *core.RestoreAdvice
+			if errors.As(err, &advice) {
+				report.NextCommand, report.Matches = advice.NextCommand, advice.Matches
+			}
 			var ce *core.Error
 			if errors.As(err, &ce) {
 				report.Reason, report.Message = ce.Reason, ce.Msg
