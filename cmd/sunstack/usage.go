@@ -15,6 +15,9 @@ import (
 	"github.com/Lucklyric/sunstack/internal/core"
 )
 
+// Release builds keep the original reporting boundary across upgrades.
+var driveSince string
+
 func usageCommand(rest []string, out io.Writer) (err error) {
 	if slices.Contains(rest, "--json") {
 		defer func() {
@@ -57,6 +60,15 @@ func usageCommand(rest []string, out io.Writer) (err error) {
 	r, err := core.Usage(since, now)
 	if err != nil {
 		return err
+	}
+	release := driveSince
+	if release == "" {
+		release = version
+	}
+	if release == "" || release == "dev" {
+		r.Notes = append(r.Notes, "Drives were not recorded before this feature. No release version is stamped on this development build.")
+	} else {
+		r.Notes = append(r.Notes, "Drives were not recorded before v"+strings.TrimPrefix(release, "v")+".")
 	}
 	if a.has("json") {
 		return json.NewEncoder(out).Encode(r)

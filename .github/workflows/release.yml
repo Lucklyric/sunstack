@@ -47,6 +47,14 @@ jobs:
           path: ${{ runner.temp }}/dashboard-bin
       # Artifacts lose the executable bit.
       - run: chmod 755 "$RUNNER_TEMP"/dashboard-bin/*/sunstack-dashboard
+      # The first tagged release with usage logging remains the cutoff on upgrades.
+      - name: Identify the first release with drive counts
+        run: |
+          introduced=$(git log --reverse --diff-filter=A --format=%H -- internal/core/usage.go | sed -n '1p')
+          test -n "$introduced"
+          first=$(git tag --contains "$introduced" --merged HEAD --sort=version:refname | sed -nE '/^v[0-9]+\.[0-9]+\.[0-9]+$/p' | sed -n '1p')
+          test -n "$first"
+          echo "SUNSTACK_DRIVE_SINCE=$first" >> "$GITHUB_ENV"
       - uses: goreleaser/goreleaser-action@v7
         with:
           version: "~> v2"

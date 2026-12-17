@@ -549,8 +549,6 @@ func usageThreadNames(root *os.Root) map[string]string {
 	return names
 }
 
-const DriveHistory = "Drives were not recorded before build 34a3838 (after v0.21.1)."
-
 func Usage(since, until time.Time) (*UsageReport, error) {
 	cfg, err := LoadLaunch()
 	if err != nil {
@@ -560,7 +558,7 @@ func Usage(since, until time.Time) (*UsageReport, error) {
 		"Claude input includes uncached tokens, cache reads and creation. Codex input already includes cached tokens.",
 		"Cache columns are included in input. Totals exclude automatic reviews.",
 		"Manual starts may lack launcher records. Explicit CLI sources use the plain tool. Other missing launchers stay unknown.",
-		"Event counts cover available local logs only. " + DriveHistory,
+		"Event counts cover available local logs only.",
 	}}
 	for tool := range adapterMinimum {
 		bucket(r.Tools, tool)

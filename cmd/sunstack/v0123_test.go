@@ -53,8 +53,16 @@ func TestNextIsTheOnlyList(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		rel += ".exe"
 	}
-	if out, err := exec.Command("go", "build", "-ldflags", "-X main.version=0.1.0", "-o", rel, ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-ldflags", "-X main.version=0.1.0 -X main.driveSince=v0.0.9", "-o", rel, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
+	}
+	// An upgrade still reports the first release that counted drives.
+	for _, args := range [][]string{{"usage"}, {"usage", "--json"}} {
+		check := exec.Command(rel, args...)
+		check.Dir, check.Env = p, append(cleanEnv(), isolatedEnv(t)...)
+		out, err := check.Output()
+		must(t, err)
+		requireContains(t, string(out), "Drives were not recorded before v0.0.9.")
 	}
 	must(t, os.WriteFile(filepath.Join(p, ".home", "latest.json"), []byte(`{"version":"99.0.0"}`), 0o600))
 	cmd := exec.Command(rel, "next", "--all", "--host")

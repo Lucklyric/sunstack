@@ -6,7 +6,8 @@ builds:
     env: [CGO_ENABLED=0]
     goos: [darwin, linux]
     goarch: [amd64, arm64]
-    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    ldflags:
+      - '-s -w -X main.version={{ .Version }}{{ with index .Env "SUNSTACK_DRIVE_SINCE" }} -X main.driveSince={{ . }}{{ end }}'
 archives:
   # A version-free name lets install.sh use releases/latest/download/.
   - name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
