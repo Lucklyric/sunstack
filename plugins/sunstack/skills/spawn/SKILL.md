@@ -134,7 +134,7 @@ hire another agent of the same role just to use another launcher or model.
    - A window Sunstack opens is named for the project (a window holds several sessions and
      tasks, so never one task's name); the tmux session is the user's own. A `sunstack: this
      tmux window is named after its program` line means the session was split into a window
-     tmux still names after `zsh` or a CLI version: offer the `tmux rename-window` it shows,
+     tmux still names after `zsh` or a CLI version: use the org skill to preview a checked window rename,
      with a name for the window's context, and run it only on the user's yes.
    - A `warning:` line means the CLI was not seen running a few seconds after launch: it may
      be at a login or trust prompt, or have exited. Tell the user which pane to look at.

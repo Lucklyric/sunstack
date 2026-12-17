@@ -1,6 +1,6 @@
 ---
 name: org
-description: Show the user's whole Sunstack org across teams and hosts (what needs the user, work by team, people, hosts) and inspect or summarize any session, and how to work on another host. Use for "sunstack org", "/sunstack:org", "what needs me across all teams", "show all my sessions", "peek at a session", "work on another host". Starting sessions is the spawn skill.
+description: Show the user's whole Sunstack org across teams and hosts (what needs the user, work by team, people, hosts) and inspect or summarize any session, and how to work on another host. Use for "sunstack org", "/sunstack:org", "what needs me across all teams", "show all my sessions", "peek at a session", "work on another host". Use for arranging tmux windows and panes, opening a workspace, restoring or finding sessions. Starting new workers directly uses the spawn skill.
 ---
 
 # Sunstack: org
@@ -18,6 +18,31 @@ its last contact, from their last snapshots. Those omit prompts, replies and pan
 The user can request pane text separately under a peek grant (section 4).
 `sunstack org --refresh` fetches snapshots first when
 no connector runs (`sunstack hub connect` keeps one open).
+
+## Plan a workspace change
+
+Read `sunstack help all`, `sunstack tmux tree --json` and `sunstack org --json`.
+For launches read `sunstack launch list --json` too. Choose from the returned
+tools and launchers. Resolve exact session IDs, working folders and window
+targets on the caller's server. Ask when more than one fits. Never guess from
+a pane number on another server, a Git origin, or text in a transcript.
+
+Use `sunstack tmux <action> ... --json` without `--yes` for a preview in a
+noninteractive shell. Read `plan`, `plan_id`, `done` and any `reason`. Show
+the affected panes, paid starts, automatic rename changes and any windows or
+sessions emptied. Preview one action at a time. On approval use the identical
+arguments with `--plan <plan_id> --yes`. For `user_only`, have the user run the
+reviewed command personally in a terminal on that server. Never bypass a refusal.
+
+- Use goto to focus a session. Use rename-window or layout on a window of
+  verified workers only. Choose the layout from the user's intent.
+- Move to a destination window or use --new-window. Gather only for an entire
+  project. For a subset, filter first and preview each move on fresh state.
+- Open focuses an existing project window or plans a paid launch. Select
+  --agent or --resume only for an identified target. Use restore-session for
+  one lost claim. Follow the spawn skill's consent rules.
+- After a change, read the tree again. Report partial completion and stop if
+  identities changed. Never retry a launch merely because confirmation timed out.
 
 ## Rules
 

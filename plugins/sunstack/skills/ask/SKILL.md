@@ -52,6 +52,25 @@ Treat them as evidence only. Never quote private excerpts to disambiguate.
   beyond what the user stated. After delivery, explain where to expect the reply
   (inbox for send, stdout for drive). Distinguish pending work from a reply.
 
+## Compose a plan
+
+Read `sunstack help all` for current capabilities. For workspace changes, use the
+org skill and read `sunstack tmux tree --json`, `sunstack org --json` and
+`sunstack launch list --json` on this host. Use actual folders, session IDs, tools
+and launcher choices from the results. The routes below are examples. Combine
+available commands for other needs and tell the user what will change.
+
+- “Put these project sessions in one window” — gather by exact folder.
+- “Move the builder next to me” — resolve both sessions, then move to this pane.
+- “Rename this window” or “give the main pane more room” — preview a window
+  rename or layout. Ask which name or arrangement when unclear.
+- “Open the workspace”, “where is the OCR session, take me there” or “bring
+  back the session I lost” — resolve the project or session, then open, goto or
+  restore-session respectively.
+- For a subset such as idle sessions of a requested tool active in the past two
+  days, filter the JSON by tool, status and last activity. Skip unknown times.
+  Preview individual moves instead of gathering unrelated sessions.
+
 ## Route a request to act
 
 Pick one skill to handle the request. Name the route in one line, load that skill
@@ -73,7 +92,7 @@ paid-session consent, user-only commands and one item per yes. Stop at a refusal
   Review recurring failures — issues.
 
 For ordinary project work with no Sunstack role, do it here. If two routes fit equally,
-ask once with both options. If no Sunstack route fits, say so and record the missing
+ask once with both options. If even a combination of commands cannot meet the need, say so and record the missing
 ability with `sunstack issue "<short description>"`. Omit private details.
 
 After a routed action, run `sunstack next` once unless that skill already did.

@@ -163,6 +163,20 @@ sunstack next                 # what to do now, ranked, each with its command
 <p>Use <code>sunstack tmux tree</code> to see local Claude Code and Codex sessions under their tmux sessions, windows and panes. Use <code>sunstack tmux tree --by project</code> to see placements by team or folder. Both accept <code>--json</code> and include sessions without panes in a separate list. Resume commands are suggestions only. A closed session may still appear in recent history even if it held no claim. Local <code>org --json</code> adds <code>project</code> and, when known, <code>window_name</code> (the last saved window for a closed session).</p>
 <p>The project view groups sessions by team root or, outside a team, by working folder. Sessions in separate folders stay separate even within one Git repository. A live child in the same project or a teamless subfolder nests under its unique starter. Each row keeps its own <code>cwd</code> and <code>project</code>. The tree's JSON includes <code>remote</code> when known for a teamless project. The optional <code>started_by</code>, <code>last_driven_by</code> and <code>last_messaged_by</code> links each contain <code>session_id</code>, <code>name</code> and UTC <code>at</code>. Links describe local activity and grant no permissions. A shared inbox delivery with no identifiable session leaves the link unchanged.</p>
 <p>The existing local session records keep these links without copying prompts or messages. Recent history normally lists up to 20 closed sessions from the last seven days with a transcript and prompt history. The org history scan prunes unclaimed records older than the requested history period, with a minimum of seven days since the last record update. The tree never prunes records. Only claimed sessions qualify for automatic recovery.</p>
+<h3>Arrange, open and find</h3>
+<p>Run these commands inside tmux. Use an exact working folder, a session ID or unique name, and a window target from <code>tmux tree</code> (session:index, @ID, an exact name or a pane in it).</p>
+<pre><code class="language-sh">sunstack tmux goto &lt;session&gt;
+sunstack tmux rename-window &lt;window&gt; &lt;name&gt;
+sunstack tmux layout &lt;window&gt; --layout main-right
+sunstack tmux move &lt;session&gt; --to &lt;window&gt;
+sunstack tmux move &lt;session&gt; --new-window
+sunstack tmux gather &lt;folder&gt; --into window
+sunstack tmux open &lt;folder&gt;
+sunstack tmux restore-session &lt;session&gt;
+</code></pre>
+<p>Every action previews in a noninteractive shell and asks on a terminal. With <code>--json</code>, inspect <code>plan</code>, <code>plan_id</code>, <code>done</code> and the refusal <code>reason</code> if any. Apply a reviewed plan with the same arguments and <code>--plan &lt;plan_id&gt; --yes</code>. Paid launches, emptied windows or sessions and cross-team moves or renames require the user to run the command personally. A changed target invalidates the plan. Multi-pane operations stop on a failure and report completed steps.</p>
+<p>The other layout is <code>tiled</code>. Rename disables automatic naming only on the target window. Gather reuses a project-only window or creates one, then tiles joined panes. Use <code>--into session</code> for a dedicated tmux session. Existing workers keep their pane IDs. Open focuses a single open window, restores a unique lost claim or plans one new worker. Choose <code>--agent ID</code>, <code>--tool TOOL</code>, <code>--launcher NAME</code> or <code>--resume SESSION_ID</code> explicitly when needed. Use the tree again between actions.</p>
+<h3>Automatic recovery</h3>
 <p>To enable automatic recovery, preview <code>sunstack tmux install --recover</code>, then apply with <code>--yes</code>. On first attach after the server restarts, Sunstack tries to resume claimed agent sessions once. Unknown launchers, missing transcripts and incomplete scans require attention. Release a claim before intentionally closing its pane. No layout plugin is required.</p>
 <p>Reusing an existing pane requires a recognized empty shell prompt. A custom prompt can prevent reuse. Leave that pane alone and use <code>reopen &lt;session-id&gt; --place here</code> for a fresh pane.</p>
 <h2>Resume sessions with tmux-resurrect</h2>
@@ -333,10 +347,17 @@ scripts/build-dashboard.sh dist/sunstack-dashboard   # Node 24 and yarn; see das
     <div class="cmd" id="c-reopen-2" data-text="sunstack reopen &lt;session-id&gt; [--place p | --pane %n] [--launcher name] resume at its recorded tmux location when possible (else near this pane; outside tmux its team&#39;s tmux session), so messages wake it at once (exit it where it ran first); --pane: in that pane of this host&#39;s tmux, when it is at its shell with nothing else running; with the launcher spawn would pick (its agent&#39;s, the project&#39;s, the host default), or name"><pre>sunstack reopen &lt;session-id&gt; [--place P | --pane %N] [--launcher NAME]</pre><p>resume at its recorded tmux location when possible (else near this pane; outside tmux its team&#39;s tmux session), so messages wake it at once (exit it where it ran first); --pane: in that pane of this host&#39;s tmux, when it is at its shell with nothing else running; with the launcher spawn would pick (its agent&#39;s, the project&#39;s, the host default), or NAME</p></div>
     <div class="cmd" id="c-attach" data-text="sunstack attach &lt;session&gt; go to a session&#39;s tmux pane: an agent session&#39;s name, any session&#39;s id or label, or a pane (%12)"><pre>sunstack attach &lt;session&gt;</pre><p>go to a session&#39;s tmux pane: an agent session&#39;s name, any session&#39;s ID or label, or a pane (%12)</p></div>
     <div class="cmd" id="c-tmux" data-text="sunstack tmux tree [--by project] [--json] local claude code and codex sessions by tmux session, window and pane or by project, with sessions without a pane listed separately"><pre>sunstack tmux tree [--by project] [--json]</pre><p>local Claude Code and Codex sessions by tmux session, window and pane or by project, with sessions without a pane listed separately</p></div>
-    <div class="cmd" id="c-tmux-2" data-text="sunstack tmux popup the dashboard in a floating window; going to a pane closes it"><pre>sunstack tmux popup</pre><p>the dashboard in a floating window; going to a pane closes it</p></div>
-    <div class="cmd" id="c-tmux-3" data-text="sunstack tmux install [--recover] [--yes] bind prefix f to the popup, optionally recover claimed sessions on first attach. writes ~/.config/sunstack/sunstack.tmux and sources it from your tmux config"><pre>sunstack tmux install [--recover] [--yes]</pre><p>bind prefix F to the popup, optionally recover claimed sessions on first attach. Writes ~/.config/sunstack/sunstack.tmux and sources it from your tmux config</p></div>
-    <div class="cmd" id="c-tmux-4" data-text="sunstack tmux save &lt;file&gt; redact claim tokens and save session ids beside a tmux-resurrect layout"><pre>sunstack tmux save &lt;file&gt;</pre><p>redact claim tokens and save session IDs beside a tmux-resurrect layout</p></div>
-    <div class="cmd" id="c-tmux-5" data-text="sunstack tmux restore &lt;file&gt; resume those ids at their saved positions in idle shells in the same folders add both lines to your tmux config to enable these hooks: set -g @resurrect-hook-post-save-layout &#39;sunstack tmux save&#39; set -g @resurrect-hook-post-restore-all &#39;sunstack tmux restore &#34;$(last_resurrect_file)&#34;&#39;"><pre>sunstack tmux restore &lt;file&gt;</pre><p>resume those IDs at their saved positions in idle shells in the same folders Add both lines to your tmux config to enable these hooks: set -g @resurrect-hook-post-save-layout &#39;sunstack tmux save&#39; set -g @resurrect-hook-post-restore-all &#39;sunstack tmux restore &#34;$(last_resurrect_file)&#34;&#39;</p></div>
+    <div class="cmd" id="c-tmux-2" data-text="sunstack tmux goto &lt;session&gt; focus a live cli session on this server"><pre>sunstack tmux goto &lt;session&gt;</pre><p>focus a live CLI session on this server</p></div>
+    <div class="cmd" id="c-tmux-3" data-text="sunstack tmux rename-window &lt;window&gt; &lt;name&gt; rename an agent-only window, disabling automatic-rename there"><pre>sunstack tmux rename-window &lt;window&gt; &lt;name&gt;</pre><p>rename an agent-only window, disabling automatic-rename there</p></div>
+    <div class="cmd" id="c-tmux-4" data-text="sunstack tmux layout &lt;window&gt; --layout tiled|main-right apply a layout to an agent-only window"><pre>sunstack tmux layout &lt;window&gt; --layout tiled|main-right</pre><p>apply a layout to an agent-only window</p></div>
+    <div class="cmd" id="c-tmux-5" data-text="sunstack tmux move &lt;session&gt; --to &lt;window&gt;|--new-window move the live pane without restarting it"><pre>sunstack tmux move &lt;session&gt; --to &lt;window&gt;|--new-window</pre><p>move the live pane without restarting it</p></div>
+    <div class="cmd" id="c-tmux-6" data-text="sunstack tmux gather &lt;project&gt; --into window|session collect the folder&#39;s live agent panes on this server"><pre>sunstack tmux gather &lt;project&gt; --into window|session</pre><p>collect the folder&#39;s live agent panes on this server</p></div>
+    <div class="cmd" id="c-tmux-7" data-text="sunstack tmux open &lt;project&gt; [--agent id] [--tool tool] [--launcher name] | --resume session_id focus an open workspace, resume a session or start one"><pre>sunstack tmux open &lt;project&gt; [--agent ID] [--tool TOOL] [--launcher NAME] | --resume SESSION_ID</pre><p>focus an open workspace, resume a session or start one</p></div>
+    <div class="cmd" id="c-tmux-8" data-text="sunstack tmux restore-session &lt;session&gt; resume a lost claim in its remembered window all seven actions accept --json, --plan id and --yes. preview first. a window is session:index, a unique name, @id or a pane in it. a session is a cli session id, unique name or pane id (%12)."><pre>sunstack tmux restore-session &lt;session&gt;</pre><p>resume a lost claim in its remembered window All seven actions accept --json, --plan ID and --yes. Preview first. A window is session:index, a unique name, @ID or a pane in it. A session is a CLI session ID, unique name or pane ID (%12).</p></div>
+    <div class="cmd" id="c-tmux-9" data-text="sunstack tmux popup the dashboard in a floating window; going to a pane closes it"><pre>sunstack tmux popup</pre><p>the dashboard in a floating window; going to a pane closes it</p></div>
+    <div class="cmd" id="c-tmux-10" data-text="sunstack tmux install [--recover] [--yes] bind prefix f to the popup, optionally recover claimed sessions on first attach. writes ~/.config/sunstack/sunstack.tmux and sources it from your tmux config"><pre>sunstack tmux install [--recover] [--yes]</pre><p>bind prefix F to the popup, optionally recover claimed sessions on first attach. Writes ~/.config/sunstack/sunstack.tmux and sources it from your tmux config</p></div>
+    <div class="cmd" id="c-tmux-11" data-text="sunstack tmux save &lt;file&gt; redact claim tokens and save session ids beside a tmux-resurrect layout"><pre>sunstack tmux save &lt;file&gt;</pre><p>redact claim tokens and save session IDs beside a tmux-resurrect layout</p></div>
+    <div class="cmd" id="c-tmux-12" data-text="sunstack tmux restore &lt;file&gt; resume those ids at their saved positions in idle shells in the same folders add both lines to your tmux config to enable these hooks: set -g @resurrect-hook-post-save-layout &#39;sunstack tmux save&#39; set -g @resurrect-hook-post-restore-all &#39;sunstack tmux restore &#34;$(last_resurrect_file)&#34;&#39;"><pre>sunstack tmux restore &lt;file&gt;</pre><p>resume those IDs at their saved positions in idle shells in the same folders Add both lines to your tmux config to enable these hooks: set -g @resurrect-hook-post-save-layout &#39;sunstack tmux save&#39; set -g @resurrect-hook-post-restore-all &#39;sunstack tmux restore &#34;$(last_resurrect_file)&#34;&#39;</p></div>
     <div class="cmd" id="c-log" data-text="sunstack log [--id id] [--follow] the event log"><pre>sunstack log [--id ID] [--follow]</pre><p>the event log</p></div>
     <div class="cmd" id="c-inbox" data-text="sunstack inbox &lt;id&gt; pending messages, read only"><pre>sunstack inbox &lt;id&gt;</pre><p>pending messages, read only</p></div>
     <div class="cmd" id="c-pillar" data-text="sunstack pillar &lt;id&gt; | --team effective pillars with their source"><pre>sunstack pillar &lt;id&gt; | --team</pre><p>effective pillars with their source</p></div>
@@ -556,6 +577,24 @@ private details. Show the proposed message before sending if adding context
 beyond what the user stated. After delivery, explain where to expect the reply
 (inbox for send, stdout for drive). Distinguish pending work from a reply.</li>
 </ul>
+<h2>Compose a plan</h2>
+<p>Read <code>sunstack help all</code> for current capabilities. For workspace changes, use the
+org skill and read <code>sunstack tmux tree --json</code>, <code>sunstack org --json</code> and
+<code>sunstack launch list --json</code> on this host. Use actual folders, session IDs, tools
+and launcher choices from the results. The routes below are examples. Combine
+available commands for other needs and tell the user what will change.</p>
+<ul>
+<li>“Put these project sessions in one window” — gather by exact folder.</li>
+<li>“Move the builder next to me” — resolve both sessions, then move to this pane.</li>
+<li>“Rename this window” or “give the main pane more room” — preview a window
+rename or layout. Ask which name or arrangement when unclear.</li>
+<li>“Open the workspace”, “where is the OCR session, take me there” or “bring
+back the session I lost” — resolve the project or session, then open, goto or
+restore-session respectively.</li>
+<li>For a subset such as idle sessions of a requested tool active in the past two
+days, filter the JSON by tool, status and last activity. Skip unknown times.
+Preview individual moves instead of gathering unrelated sessions.</li>
+</ul>
 <h2>Route a request to act</h2>
 <p>Pick one skill to handle the request. Name the route in one line, load that skill
 and pass along the original need. Follow all its rules, including confirmations,
@@ -576,7 +615,7 @@ only the scope. Never pass a request back to next for routing.</li>
 Review recurring failures — issues.</li>
 </ul>
 <p>For ordinary project work with no Sunstack role, do it here. If two routes fit equally,
-ask once with both options. If no Sunstack route fits, say so and record the missing
+ask once with both options. If even a combination of commands cannot meet the need, say so and record the missing
 ability with <code>sunstack issue &quot;&lt;short description&gt;&quot;</code>. Omit private details.</p>
 <p>After a routed action, run <code>sunstack next</code> once unless that skill already did.
 Mention only broken items, user items and the current session line in one line.</p>
@@ -1600,7 +1639,7 @@ outside a team the tasks this session sent that have no reply yet</li>
 and tmux windows of the team's sessions that are named after their program (<code>zsh</code>, a
 Claude version), named for one task, or whose folder is gone. A window holds several
 sessions, so its name says the context (the project or area), not one task: show the
-suggested <code>tmux rename-window</code> and run it only on the user's yes. <code>sunstack org --attention</code>
+suggested name and preview it with the org skill's checked window rename. <code>sunstack org --attention</code>
 lists the same for every window on this host, including Claude Code panes the scan does not
 list as sessions (&quot;an unlisted claude (pane %1)&quot;).</li>
 <li><code>[yours]</code>: this session's own next board entry when it holds an agent; outside a team, a
@@ -1676,7 +1715,7 @@ message, the check skill</li>
 <p>After the item is done, run <code>sunstack next</code> again and offer the new first item.</p>
 </div>
   </details>
-  <details class="skill" id="s-org" data-text="org show the user&#39;s whole sunstack org across teams and hosts (what needs the user, work by team, people, hosts) and inspect or summarize any session, and how to work on another host. use for &#34;sunstack org&#34;, &#34;/sunstack:org&#34;, &#34;what needs me across all teams&#34;, &#34;show all my sessions&#34;, &#34;peek at a session&#34;, &#34;work on another host&#34;. starting sessions is the spawn skill.">
+  <details class="skill" id="s-org" data-text="org show the user&#39;s whole sunstack org across teams and hosts (what needs the user, work by team, people, hosts) and inspect or summarize any session, and how to work on another host. use for &#34;sunstack org&#34;, &#34;/sunstack:org&#34;, &#34;what needs me across all teams&#34;, &#34;show all my sessions&#34;, &#34;peek at a session&#34;, &#34;work on another host&#34;. use for arranging tmux windows and panes, opening a workspace, restoring or finding sessions. starting new workers directly uses the spawn skill.">
     <summary><span class="name">org</span><span class="inv">/sunstack:org</span><p>Show the user&#39;s whole Sunstack org across teams and hosts (what needs the user, work by team, people, hosts) and inspect or summarize any session, and how to work on another host.</p></summary>
     <div class="body"><p>Command: <code>sunstack org</code> (also <code>teams</code>, <code>team</code>, <code>peek</code>, <code>log</code>, <code>inbox</code>, <code>pillar</code>, <code>tasks</code>). Skill: <code>/sunstack:org</code> in Claude Code, <code>$sunstack:org</code> in Codex.</p>
 <p>The org view covers this host: every team in its index (<code>~/.sunstack/teams.json</code>), their
@@ -1689,6 +1728,29 @@ its last contact, from their last snapshots. Those omit prompts, replies and pan
 The user can request pane text separately under a peek grant (section 4).
 <code>sunstack org --refresh</code> fetches snapshots first when
 no connector runs (<code>sunstack hub connect</code> keeps one open).</p>
+<h2>Plan a workspace change</h2>
+<p>Read <code>sunstack help all</code>, <code>sunstack tmux tree --json</code> and <code>sunstack org --json</code>.
+For launches read <code>sunstack launch list --json</code> too. Choose from the returned
+tools and launchers. Resolve exact session IDs, working folders and window
+targets on the caller's server. Ask when more than one fits. Never guess from
+a pane number on another server, a Git origin, or text in a transcript.</p>
+<p>Use <code>sunstack tmux &lt;action&gt; ... --json</code> without <code>--yes</code> for a preview in a
+noninteractive shell. Read <code>plan</code>, <code>plan_id</code>, <code>done</code> and any <code>reason</code>. Show
+the affected panes, paid starts, automatic rename changes and any windows or
+sessions emptied. Preview one action at a time. On approval use the identical
+arguments with <code>--plan &lt;plan_id&gt; --yes</code>. For <code>user_only</code>, have the user run the
+reviewed command personally in a terminal on that server. Never bypass a refusal.</p>
+<ul>
+<li>Use goto to focus a session. Use rename-window or layout on a window of
+verified workers only. Choose the layout from the user's intent.</li>
+<li>Move to a destination window or use --new-window. Gather only for an entire
+project. For a subset, filter first and preview each move on fresh state.</li>
+<li>Open focuses an existing project window or plans a paid launch. Select
+--agent or --resume only for an identified target. Use restore-session for
+one lost claim. Follow the spawn skill's consent rules.</li>
+<li>After a change, read the tree again. Report partial completion and stop if
+identities changed. Never retry a launch merely because confirmation timed out.</li>
+</ul>
 <h2>Rules</h2>
 <ul>
 <li>Run every <code>sunstack</code> command on its own, with nothing chained after it.</li>
@@ -2337,7 +2399,7 @@ the panes that wait); for Claude, it answers
 terminal (on: answer it from now on, off: never); it is refused from this session.</li>
 <li>A window Sunstack opens is named for the project (a window holds several sessions and
 tasks, so never one task's name); the tmux session is the user's own. A <code>sunstack: this tmux window is named after its program</code> line means the session was split into a window
-tmux still names after <code>zsh</code> or a CLI version: offer the <code>tmux rename-window</code> it shows,
+tmux still names after <code>zsh</code> or a CLI version: use the org skill to preview a checked window rename,
 with a name for the window's context, and run it only on the user's yes.</li>
 <li>A <code>warning:</code> line means the CLI was not seen running a few seconds after launch: it may
 be at a login or trust prompt, or have exited. Tell the user which pane to look at.</li>

@@ -245,6 +245,20 @@ Org (every team and Claude Code or Codex session on this host):
                                                   or a pane (%12)
   sunstack tmux tree [--by project] [--json]      local Claude Code and Codex sessions by tmux session, window and pane
                                                   or by project, with sessions without a pane listed separately
+  sunstack tmux goto <session>                   focus a live CLI session on this server
+  sunstack tmux rename-window <window> <name>     rename an agent-only window, disabling automatic-rename there
+  sunstack tmux layout <window> --layout tiled|main-right
+                                                  apply a layout to an agent-only window
+  sunstack tmux move <session> --to <window>|--new-window
+                                                  move the live pane without restarting it
+  sunstack tmux gather <project> --into window|session
+                                                  collect the folder's live agent panes on this server
+  sunstack tmux open <project> [--agent ID] [--tool TOOL] [--launcher NAME] | --resume SESSION_ID
+                                                  focus an open workspace, resume a session or start one
+  sunstack tmux restore-session <session>         resume a lost claim in its remembered window
+                                                  All seven actions accept --json, --plan ID and --yes. Preview first.
+                                                  A window is session:index, a unique name, @ID or a pane in it.
+                                                  A session is a CLI session ID, unique name or pane ID (%12).
   sunstack tmux popup                             the dashboard in a floating window; going to a pane closes it
   sunstack tmux install [--recover] [--yes]       bind prefix F to the popup, optionally recover claimed sessions on first attach. Writes
                                                   ~/.config/sunstack/sunstack.tmux and sources it from your tmux config

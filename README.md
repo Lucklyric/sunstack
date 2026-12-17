@@ -78,6 +78,27 @@ The project view groups sessions by team root or, outside a team, by working fol
 
 The existing local session records keep these links without copying prompts or messages. Recent history normally lists up to 20 closed sessions from the last seven days with a transcript and prompt history. The org history scan prunes unclaimed records older than the requested history period, with a minimum of seven days since the last record update. The tree never prunes records. Only claimed sessions qualify for automatic recovery.
 
+### Arrange, open and find
+
+Run these commands inside tmux. Use an exact working folder, a session ID or unique name, and a window target from `tmux tree` (session:index, @ID, an exact name or a pane in it).
+
+```sh
+sunstack tmux goto <session>
+sunstack tmux rename-window <window> <name>
+sunstack tmux layout <window> --layout main-right
+sunstack tmux move <session> --to <window>
+sunstack tmux move <session> --new-window
+sunstack tmux gather <folder> --into window
+sunstack tmux open <folder>
+sunstack tmux restore-session <session>
+```
+
+Every action previews in a noninteractive shell and asks on a terminal. With `--json`, inspect `plan`, `plan_id`, `done` and the refusal `reason` if any. Apply a reviewed plan with the same arguments and `--plan <plan_id> --yes`. Paid launches, emptied windows or sessions and cross-team moves or renames require the user to run the command personally. A changed target invalidates the plan. Multi-pane operations stop on a failure and report completed steps.
+
+The other layout is `tiled`. Rename disables automatic naming only on the target window. Gather reuses a project-only window or creates one, then tiles joined panes. Use `--into session` for a dedicated tmux session. Existing workers keep their pane IDs. Open focuses a single open window, restores a unique lost claim or plans one new worker. Choose `--agent ID`, `--tool TOOL`, `--launcher NAME` or `--resume SESSION_ID` explicitly when needed. Use the tree again between actions.
+
+### Automatic recovery
+
 To enable automatic recovery, preview `sunstack tmux install --recover`, then apply with `--yes`. On first attach after the server restarts, Sunstack tries to resume claimed agent sessions once. Unknown launchers, missing transcripts and incomplete scans require attention. Release a claim before intentionally closing its pane. No layout plugin is required.
 
 Reusing an existing pane requires a recognized empty shell prompt. A custom prompt can prevent reuse. Leave that pane alone and use `reopen <session-id> --place here` for a fresh pane.
