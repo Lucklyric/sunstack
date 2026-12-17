@@ -133,6 +133,10 @@ func main() {
 		}
 		return
 	case "ps":
+		if rows := os.Getenv("SUNSTACK_TEST_CODEX_WINDOWS"); rows != "" && len(args) == 2 && args[0] == "-axo" && args[1] == "pid=,tty=,lstart=,comm=" {
+			fmt.Print(rows)
+			return
+		}
 		// The process list for a pane's child check: read-only, so the real ps.
 		if len(args) == 3 && args[0] == "-A" && args[1] == "-o" && args[2] == "pid=,ppid=,stat=,comm=" {
 			run(os.Getenv("SUNSTACK_TEST_REAL_PS"), args...)
@@ -217,6 +221,13 @@ func main() {
 		}
 		os.Exit(1)
 	case "lsof":
+		if rows := os.Getenv("SUNSTACK_TEST_CODEX_WINDOWS"); rows != "" && len(args) == 3 && args[0] == "-p" {
+			fmt.Printf("fcwd\nn%s\n", os.Getenv("SUNSTACK_TEST_SHARED_DIR"))
+			if args[1] == os.Getenv("SUNSTACK_TEST_WRITER") {
+				fmt.Print(os.Getenv("SUNSTACK_TEST_SHARED_FILES"))
+			}
+			return
+		}
 		if os.Getenv("SUNSTACK_TEST_LSOF_FAIL") != "" {
 			os.Exit(1)
 		}

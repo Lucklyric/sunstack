@@ -116,7 +116,7 @@ func scanSessionsFrom(dirs []string, homes ...string) ([]*HostSession, []string)
 		notes = append(notes, "Claude Code sessions not listed: "+err.Error())
 	}
 	out = append(out, cl...)
-	cx, err := codexSessionsIn(homes...)
+	cx, err := codexSessionsIn(panes, homes...)
 	if err != nil {
 		notes = append(notes, "Codex sessions not listed: "+err.Error())
 	}
@@ -319,9 +319,9 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 // codexSessions finds codex processes with a terminal and the thread each
 // holds open, or, for Codex 0.172 and later, the thread the shared
 // background process writes for it.
-func codexSessions() ([]*HostSession, error) { return codexSessionsIn(codexHome()) }
+func codexSessions() ([]*HostSession, error) { return codexSessionsIn(tmuxPanes(), codexHome()) }
 
-func codexSessionsIn(homes ...string) ([]*HostSession, error) {
+func codexSessionsIn(panes map[string]paneInfo, homes ...string) ([]*HostSession, error) {
 	if runtime.GOOS == "windows" || os.Getenv("SUNSTACK_CODEX_SCAN") == "off" {
 		return nil, nil
 	}
@@ -330,6 +330,7 @@ func codexSessionsIn(homes ...string) ([]*HostSession, error) {
 		return nil, err
 	}
 	pool.homes = homes
+	pool.matchRecorded(panes)
 	var list []*HostSession
 	for _, w := range pool.windows {
 		rollout := w.rollout
@@ -360,7 +361,8 @@ func codexSessionsIn(homes ...string) ([]*HostSession, error) {
 type codexWindow struct {
 	pid      int
 	tty, cwd string
-	rollout  string // the thread it holds open itself (Codex before 0.172)
+	rollout  string // held directly or verified against a recorded session
+	conflict bool
 	started  time.Time
 }
 
@@ -423,6 +425,12 @@ func (pool *codexPool) threadFor(w codexWindow) string {
 
 // pair distinguishes a window without a thread from an ambiguous match.
 func (pool *codexPool) pair(w codexWindow) (path string, ambiguous bool) {
+	if w.conflict {
+		return "", true
+	}
+	if w.rollout != "" {
+		return w.rollout, false
+	}
 	if w.cwd == "" {
 		return "", false
 	}
@@ -560,7 +568,13 @@ func sharedCodexRollout(pid int, cwd string, started time.Time) string {
 	if err != nil {
 		return ""
 	}
-	return pool.threadFor(codexWindow{pid: pid, cwd: cwd, started: started})
+	pool.matchRecorded(tmuxPanes())
+	for _, w := range pool.windows {
+		if w.pid == pid && SamePath(w.cwd, cwd) {
+			return pool.threadFor(w)
+		}
+	}
+	return ""
 }
 
 // pickSharedRollout picks the window's thread among the files a shared
@@ -868,6 +882,7 @@ func oneLine(s string) string {
 
 type paneInfo struct {
 	id, where, socket, label, cmd, window, starter string
+	server, resume                                 string
 	launcher                                       string // @sunstack_launcher: "<name> <pid>"
 	order                                          int    // its place in tmux's list
 }
@@ -909,7 +924,7 @@ func tmuxPanes() map[string]paneInfo {
 		sockets = append(sockets, strings.SplitN(t, ",", 2)[0])
 	}
 	for _, sock := range sockets {
-		cmd, done := quick("tmux", TmuxArgs(sock, "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}\t#{@sunstack_label}\t#{pane_current_command}\t#{@sunstack_launcher}\t#{@sunstack_started_by}\t#{window_name}")...)
+		cmd, done := quick("tmux", TmuxArgs(sock, "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}\t#{@sunstack_label}\t#{pane_current_command}\t#{@sunstack_launcher}\t#{@sunstack_started_by}\t#{window_name}\t#{pid}\t#{@sunstack_resume}")...)
 		defer done()
 		if sock == "" {
 			// The default server: inside another server, $TMUX would
@@ -938,11 +953,11 @@ func tmuxPanes() map[string]paneInfo {
 			}
 		}
 		for _, l := range strings.Split(string(b), "\n") {
-			f := strings.SplitN(l, "\t", 8)
-			if len(f) == 8 {
+			f := strings.Split(l, "\t")
+			if len(f) == 10 {
 				tty := strings.TrimPrefix(f[0], "/dev/")
 				if _, seen := out[tty]; !seen {
-					out[tty] = paneInfo{id: f[1], where: f[2], socket: sock, label: f[3], cmd: f[4], launcher: f[5], starter: f[6], window: f[7], order: len(out)}
+					out[tty] = paneInfo{id: f[1], where: f[2], socket: sock, label: f[3], cmd: f[4], launcher: f[5], starter: f[6], window: f[7], server: f[8], resume: f[9], order: len(out)}
 				}
 			}
 		}

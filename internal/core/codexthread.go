@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 )
 
 // Codex 0.172 and later write the threads of every window from one shared
@@ -71,4 +74,78 @@ func threadByPrompt(socket, pane string, tr *transcript) *transcript {
 		bindThread(socket, pane, pid, found.path)
 	}
 	return found
+}
+
+// A shared writer can keep a thread open after its window has closed.
+// Resolve positive matches first, then let pair consider only unclaimed
+// threads. A stale binding can exclude a path but never identify a new CLI.
+func (pool *codexPool) matchRecorded(panes map[string]paneInfo) {
+	if len(pool.shared) == 0 {
+		return
+	}
+	reserved := map[string]bool{}
+	entries, _ := os.ReadDir(driveDir())
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), "thread-") || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		var b threadBinding
+		data, err := os.ReadFile(filepath.Join(driveDir(), e.Name()))
+		if err == nil && json.Unmarshal(data, &b) == nil && b.PID > 0 {
+			reserved[b.Path] = true
+		}
+	}
+	for i := range pool.windows {
+		w := &pool.windows[i]
+		if w.rollout != "" {
+			reserved[w.rollout] = true
+			continue
+		}
+		p, ok := panes[w.tty]
+		if !ok || w.cwd == "" {
+			continue
+		}
+		bound := boundThread(p.socket, p.id, w.pid)
+		process := strconv.Itoa(w.pid)
+		resume, pid, _ := strings.Cut(p.resume, " ")
+		_, launcherPID, _ := strings.Cut(p.launcher, " ")
+		paths, _ := sharedThreads(pool.shared, w.cwd, w.started, pool.homes...)
+		for _, path := range paths {
+			id := transcriptID("codex", path)
+			if !IsSessionID(id) {
+				continue
+			}
+			match := bound == path || resume == id && pid == process
+			r := readRan(id)
+			if loc := r.Place; loc != nil && r.Pane != "" && loc.Tool == "codex" &&
+				SamePath(loc.Dir, w.cwd) && loc.sameServer(p.socket, p.server) {
+				reserved[path] = true
+				seen, err := time.Parse(time.RFC3339, loc.Seen)
+				// A manually started CLI has no launcher mark. Its process
+				// must predate the observation on this very pane and server.
+				current := seen.After(w.started) && launcherPID == "" ||
+					!seen.Before(w.started) && launcherPID == process
+				if !loc.Missing && r.Pane == p.id && err == nil && !w.started.IsZero() && current {
+					match = true
+				}
+			}
+			if match {
+				reserved[path] = true
+				if w.rollout != "" {
+					w.conflict = true
+				}
+				w.rollout = path
+			}
+		}
+		if w.conflict {
+			w.rollout = ""
+		}
+	}
+	free := pool.shared[:0]
+	for _, path := range pool.shared {
+		if !reserved[path] {
+			free = append(free, path)
+		}
+	}
+	pool.shared = free
 }

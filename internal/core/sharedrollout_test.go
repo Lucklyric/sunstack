@@ -53,6 +53,43 @@ func TestPickSharedRollout(t *testing.T) {
 	}
 }
 
+// A named worker may have been started by hand. Its location is evidence
+// only while the observed process still occupies the recorded pane.
+func TestSharedRecordedIdentity(t *testing.T) {
+	home, dir := t.TempDir(), t.TempDir()
+	t.Setenv("SUNSTACK_HOME", home)
+	t.Setenv("CODEX_HOME", home)
+	start := time.Date(2026, 11, 30, 5, 45, 12, 0, time.UTC)
+	w := codexWindow{pid: 11, tty: "tty1", cwd: dir, started: start}
+	p := paneInfo{id: "%1", socket: "demo", server: "7", label: "kite"}
+	thread := filepath.Join(home, "rollout-demo.jsonl")
+	id := "00000000-0000-4000-8000-000000000011"
+	writeLines(t, thread, `{"type":"session_meta","payload":{"id":"`+id+`","cwd":`+strconv.Quote(dir)+`,"source":"cli"}}`)
+	record := func(pane string, when time.Time) {
+		RecordRan(id, Ran{Pane: pane, Name: "kite", Place: &lastPlace{
+			Socket: p.socket, Server: p.server, Tool: "codex", Dir: dir, Seen: when.Format(time.RFC3339),
+		}})
+	}
+	check := func(want string) {
+		t.Helper()
+		pool := codexPool{windows: []codexWindow{w}, shared: []string{thread}}
+		pool.matchRecorded(map[string]paneInfo{w.tty: p})
+		if got := pool.threadFor(pool.windows[0]); got != want {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+	record("%2", start.Add(time.Minute))
+	check("") // the other pane closed
+	record(p.id, start.Add(time.Minute))
+	check(thread)
+	w.started = start.Add(2 * time.Minute)
+	check("") // pane reused
+	p.resume = id + " 12"
+	check("")
+	p.resume = id + " 11"
+	check(thread)
+}
+
 // Two windows without their own thread in one folder: neither is guessed,
 // though the shared process holds a thread there that one window alone gets.
 func TestCodexPoolTwoWindowsOneFolder(t *testing.T) {

@@ -1,0 +1,106 @@
+//go:build !windows
+
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// The test process holds the files like a shared writer, even after a CLI
+// exits. Linux inspects its descriptors directly. macOS uses the lsof stub.
+type sharedWorker struct {
+	pane, tty, pid, path, sid string
+}
+
+func startShared(t *testing.T, s *tmuxFixture, dir, name string) sharedWorker {
+	t.Helper()
+	r := sh(t, dir, s.env, "spawn", "--free", "--tool", "codex", "--name", name, "--note", "demo")
+	expect(t, r, 0, "spawn")
+	pane := field(paneRe, r.out)
+	mark := strings.Fields(s.tmux(t, "show-options", "-pqv", "-t", pane, "@sunstack_launcher"))
+	if len(mark) != 2 {
+		t.Fatal("missing launcher PID")
+	}
+	pid, err := strconv.Atoi(mark[1])
+	must(t, err)
+	tty := s.tmux(t, "display-message", "-p", "-t", pane, "#{pane_tty}")
+	path := filepath.Join(envValue(s.env, "SUNSTACK_TEST_EVENTS"), "rollout-"+name+".jsonl")
+	sid := standInSID(pid)
+	file, err := os.Create(path)
+	must(t, err)
+	t.Cleanup(func() { file.Close() })
+	must(t, json.NewEncoder(file).Encode(map[string]any{"type": "session_meta", "payload": map[string]string{
+		"id": sid, "cwd": dir, "source": "cli", "timestamp": "2026-12-07T11:02:00Z",
+	}}))
+	return sharedWorker{pane, tty, mark[1], path, sid}
+}
+
+func sharedScan(s *tmuxFixture, dir string, files, live []sharedWorker) {
+	writer := strconv.Itoa(os.Getpid())
+	const start = " Mon Dec 7 11:01:01 2026 codex\n"
+	rows := writer + " ?" + start
+	var handles string
+	for _, w := range live {
+		rows += w.pid + " " + w.tty + start
+	}
+	for i, w := range files {
+		handles += fmt.Sprintf("f%d\nn%s\n", i+3, w.path)
+	}
+	s.env = append(s.env, "SUNSTACK_CODEX_SCAN=on", "CODEX_HOME="+envValue(s.env, "SUNSTACK_TEST_EVENTS"),
+		"SUNSTACK_TEST_CODEX_WINDOWS="+rows, "SUNSTACK_TEST_SHARED_DIR="+dir,
+		"SUNSTACK_TEST_WRITER="+writer, "SUNSTACK_TEST_SHARED_FILES="+handles)
+}
+
+func TestSharedClosedWorker(t *testing.T) {
+	t.Parallel()
+	dir := fixture(t)
+	s := privateTmux(t, dir, isolatedEnv(t))
+	a := startShared(t, s, dir, "billing")
+	b := startShared(t, s, dir, "kite")
+	both := []sharedWorker{a, b}
+	sharedScan(s, dir, both, both)
+	// A first prompt identified the second worker by pane and PID.
+	drive := filepath.Join(envValue(s.env, "SUNSTACK_HOME"), "drive")
+	must(t, os.MkdirAll(drive, 0700))
+	path := filepath.Join(drive, "thread-"+filepath.Base(s.socket)+"-"+strings.TrimPrefix(b.pane, "%")+".json")
+	must(t, os.WriteFile(path, []byte(fmt.Sprintf(`{"pid":%s,"path":%q}`, b.pid, b.path)), 0600))
+	check := func(workers ...sharedWorker) {
+		t.Helper()
+		r := sh(t, dir, s.env, "tmux", "tree", "--json")
+		expect(t, r, 0, "tree")
+		var tree sessionTree
+		must(t, json.Unmarshal([]byte(r.out), &tree))
+		found := map[string]treeRow{}
+		for _, sess := range tree.Sessions {
+			for _, win := range sess.Windows {
+				for _, p := range win.Panes {
+					found[p.Pane] = p
+				}
+			}
+		}
+		if len(tree.Notes) != 0 || len(found) != len(workers) || found[a.pane].Name != "billing" {
+			t.Fatalf("unexpected tree: %s", r.out)
+		}
+		for _, w := range workers {
+			if found[w.pane].SessionID != w.sid {
+				t.Fatalf("wrong identity: %s", r.out)
+			}
+		}
+	}
+	check(a, b)
+	expect(t, sh(t, dir, s.env, "kill", "kite", "--yes"), 0, "kill")
+	eventually(t, "second worker exits", func() bool { pid, _ := strconv.Atoi(b.pid); return !processAlive(pid) })
+	sharedScan(s, dir, both, []sharedWorker{a})
+	check(a)
+	moved := workspaceCall(t, s, dir, 0, "move", "billing", "--new-window", "--yes")
+	if len(moved.Done) != 1 || moved.Plan.Panes[0].ID != a.sid {
+		t.Fatal(moved)
+	}
+	check(a)
+}
