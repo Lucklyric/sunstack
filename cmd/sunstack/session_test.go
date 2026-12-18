@@ -84,7 +84,7 @@ func privateTmux(t *testing.T, cwd string, env []string) *tmuxFixture {
 	if runtime.GOOS == "windows" || realTmux == "" {
 		t.Skip("private tmux tests require tmux on Unix")
 	}
-	name := fmt.Sprintf("sunstack-test-%d-%d", os.Getpid(), time.Now().UnixNano())
+	name := fmt.Sprintf("sunstack-test-%d-%s", os.Getpid(), core.NewToken())
 	cmd := exec.Command("tmux", "-L", name, "-f", os.DevNull, "new-session", "-d", "-s", "tests", "-x", "200", "-y", "60", "-c", cwd, "/bin/sh")
 	// Hub tests supply their own host homes for CLI calls, but their
 	// server still needs an independent home before the host exists.

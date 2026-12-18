@@ -21,6 +21,8 @@ type WorkspacePane struct {
 	Team       string `json:"team_root,omitempty"`
 	Name       string `json:"name,omitempty"`
 	Suggestion string `json:"suggestion,omitempty"`
+	Layout     string `json:"-"`
+	LastMove   string `json:"-"`
 	scanIssue  string
 }
 
@@ -54,7 +56,7 @@ func InspectWorkspace(socket string) (*Workspace, error) {
 			byPane[s.Pane] = s
 		}
 	}
-	out, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pid}\t#{session_name}\t#{window_id}\t#{window_index}\t#{pane_id}\t#{pane_index}\t#{automatic-rename}\t#{window_name}\t#{pane_tty}\t#{@sunstack_label}")
+	out, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pid}\t#{session_name}\t#{window_id}\t#{window_index}\t#{pane_id}\t#{pane_index}\t#{automatic-rename}\t#{window_name}\t#{pane_tty}\t#{@sunstack_label}\t#{window_layout}\t#{@sunstack_move}")
 	if err != nil {
 		return nil, fail(ExitFail, "tmux", "cannot read the tmux layout")
 	}
@@ -62,11 +64,11 @@ func InspectWorkspace(socket string) (*Workspace, error) {
 	seen := map[string]bool{}
 	for _, row := range paneRows(out) {
 		f := strings.Split(row, "\t")
-		if len(f) != 10 || f[0] != pid || seen[f[4]] {
+		if len(f) != 12 || f[0] != pid || seen[f[4]] {
 			return nil, fail(ExitFail, "changed", "server changed or window is linked in several sessions")
 		}
 		seen[f[4]] = true
-		p := WorkspacePane{Pane: f[4], Window: f[2], WindowName: f[7], Session: f[1], Where: f[1] + ":" + f[3] + "." + f[5], Auto: f[6] == "1"}
+		p := WorkspacePane{Layout: f[10], LastMove: f[11], Pane: f[4], Window: f[2], WindowName: f[7], Session: f[1], Where: f[1] + ":" + f[3] + "." + f[5], Auto: f[6] == "1"}
 		if reason := blocked[strings.TrimPrefix(f[8], "/dev/")]; reason != "" {
 			p.scanIssue, p.Name = reason, f[9]
 		} else if s := byPane[p.Pane]; s != nil && IsSessionID(s.SessionID) && s.Where == p.Where && s.PID > 0 {

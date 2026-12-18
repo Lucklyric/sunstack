@@ -134,6 +134,11 @@ func TestWorkspaceMixedJoin(t *testing.T) {
 			second := *s
 			second.pane = worker
 			second.start(t, "claude", "idle")
+			s.tmux(t, "resize-pane", "-t", worker, "-y", "17")
+			size := func() string {
+				return s.tmux(t, "list-panes", "-t", shell, "-F", "#{pane_id} #{pane_width} #{pane_height}")
+			}
+			original := size()
 			before := state()
 			win := s.tmux(t, "display-message", "-p", "-t", shell, "#{window_id}")
 			workspaceCall(t, s, dir, 0, "move", worker, "--new-window", "--yes")
@@ -142,7 +147,18 @@ func TestWorkspaceMixedJoin(t *testing.T) {
 				s.tmux(t, "split-window", "-d", "-t", worker, "/bin/sh")
 				args = []string{"gather", dir, "--into", "window"}
 			}
+			if action == "move" {
+				extra := s.tmux(t, "split-window", "-d", "-t", s.pane, "-P", "-F", "#{pane_id}", "/bin/sh")
+				changed := workspaceCall(t, s, dir, 0, args...)
+				if changed.Plan.Moves[0].Restore != nil || !strings.Contains(changed.Plan.Steps[0], "default tmux layout") {
+					t.Fatalf("changed pane set: %+v", changed.Plan)
+				}
+				s.tmux(t, "kill-pane", "-t", extra)
+			}
 			plan := workspaceCall(t, s, dir, 0, args...)
+			if len(plan.Plan.Moves) != 1 || plan.Plan.Moves[0].Restore == nil {
+				t.Fatalf("missing layout: %+v", plan.Plan)
+			}
 			if !plan.Plan.UserOnly || len(plan.Plan.OtherPanes) != 1 || plan.Plan.OtherPanes[0] != shell || !strings.Contains(plan.Plan.Steps[0], shell) {
 				t.Fatalf("unexpected mixed plan: %+v", plan.Plan)
 			}
@@ -165,6 +181,9 @@ func TestWorkspaceMixedJoin(t *testing.T) {
 			s.tmux(t, "send-keys", "-t", control, "y", "Enter")
 			var got workReport
 			eventually(t, "join report", func() bool { return json.Unmarshal([]byte(readFileOr(out)), &got) == nil })
+			if size() != original {
+				t.Fatalf("sizes before %q after %q, result %+v", original, size(), got)
+			}
 			if len(got.Done) != 1 || s.tmux(t, "display-message", "-p", "-t", worker, "#{window_id}") != win || state() != before {
 				t.Fatalf("join: %+v, shell before %q after %q", got, before, state())
 			}

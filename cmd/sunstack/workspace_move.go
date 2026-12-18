@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,11 +11,44 @@ import (
 )
 
 type paneMove struct {
-	Source        string `json:"source"`
-	Destination   string `json:"destination,omitempty"`
-	NewSession    string `json:"new_session,omitempty"`
-	ClosesWindow  bool   `json:"closes_window,omitempty"`
-	ClosesSession bool   `json:"closes_session,omitempty"`
+	Restore       *moveLayout `json:"restore_layout,omitempty"`
+	Source        string      `json:"source"`
+	Destination   string      `json:"destination,omitempty"`
+	NewSession    string      `json:"new_session,omitempty"`
+	ClosesWindow  bool        `json:"closes_window,omitempty"`
+	ClosesSession bool        `json:"closes_session,omitempty"`
+}
+
+// tmux applies a layout by slot, even when it includes pane IDs. Keep the
+// original order on the moving pane, whose lifetime is local to this server.
+type moveLayout struct {
+	Window string   `json:"window"`
+	Panes  []string `json:"panes"`
+	Layout string   `json:"layout"`
+}
+
+func windowPanes(w *core.Workspace, window string) []string {
+	var ids []string
+	for _, x := range w.Panes {
+		if x.Window == window {
+			ids = append(ids, x.Pane)
+		}
+	}
+	return ids
+}
+
+func returningLayout(x core.WorkspacePane, window string, ids []string) *moveLayout {
+	var saved moveLayout
+	if json.Unmarshal([]byte(x.LastMove), &saved) != nil || saved.Window != window ||
+		saved.Layout == "" || strings.ContainsAny(saved.Layout, ";\r\n") || len(saved.Panes) != len(ids)+1 {
+		return nil
+	}
+	for _, id := range append(ids, x.Pane) {
+		if !slices.Contains(saved.Panes, id) {
+			return nil
+		}
+	}
+	return &saved
 }
 
 func projectFolder(w *core.Workspace, target string) (string, error) {
@@ -73,14 +107,26 @@ func planMoves(w *core.Workspace, p *workPlan, a *args) (*workPlan, error) {
 		if to != "" {
 			if dst, err := w.Target(to); err == nil {
 				sessions[dst.Session]++
+				if !a.has("new-window") {
+					ids := windowPanes(w, dst.Window)
+					for _, prev := range p.Moves {
+						ids = append(ids, prev.Source)
+					}
+					m.Restore = returningLayout(x, dst.Window, ids)
+				}
 			}
 		} else if newSession == "" {
 			sessions[x.Session]++
 		}
 		m.ClosesSession = sessions[x.Session] == 0
 		step := "move " + x.Pane + " to " + dest
-		if p.Action == "gather" && to != "" {
+		switch {
+		case m.Restore != nil:
+			step += " and restore the saved layout"
+		case p.Action == "gather" && to != "":
 			step += " and tile the window"
+		default:
+			step += " with the default tmux layout"
 		}
 		if m.ClosesWindow {
 			step += " (empties " + x.Window + ")"
@@ -292,7 +338,24 @@ func applyMoves(w *core.Workspace, p *workPlan, r *workReport) error {
 			if members[0].Session != src.Session && sessionCount == 1 && !m.ClosesSession {
 				return workError("changed", "source session would close")
 			}
-			if p.Action == "gather" {
+			if saved := m.Restore; saved != nil {
+				ids := windowPanes(w, members[0].Window)
+				if src.LastMove != expected[src.Pane].LastMove || returningLayout(src, members[0].Window, ids) == nil {
+					return workError("changed", "saved layout no longer matches")
+				}
+				if p.Action == "move" {
+					if _, err := w.SplitDirection(m.Destination); err != nil {
+						return err
+					}
+				}
+				// Split the full window. The anchor determines insertion order only.
+				slot := slices.Index(saved.Panes, src.Pane)
+				args = []string{"join-pane", "-d", "-f", "-v", "-s", src.Pane}
+				if slot == 0 {
+					args = append(args, "-b")
+				}
+				args = append(args, "-t", ids[max(0, slot-1)], ";", "select-layout", "-t", src.Pane, saved.Layout)
+			} else if p.Action == "gather" {
 				args = []string{"join-pane", "-d", "-f", "-v", "-s", src.Pane, "-t", m.Destination, ";", "select-layout", "-t", m.Destination, "tiled"}
 			} else {
 				direction, err := w.SplitDirection(m.Destination)
@@ -316,6 +379,8 @@ func applyMoves(w *core.Workspace, p *workPlan, r *workReport) error {
 		if err := w.Verify(append(members, src)); err != nil {
 			return err
 		}
+		record, _ := json.Marshal(moveLayout{src.Window, windowPanes(w, src.Window), src.Layout})
+		args = append(args, ";", "set-option", "-p", "-t", src.Pane, "@sunstack_move", string(record))
 		if err := w.Run(args...); err != nil {
 			return err
 		}
