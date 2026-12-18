@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // A held prompt is one a block (a menu, an approval prompt, a trust screen)
@@ -119,13 +118,11 @@ func exactLine(tool, screen, line string) bool {
 	if tool == "codex" {
 		mark = codexMark(rows[start])
 	}
+	// capture-pane -J preserves right-side padding, even on the final
+	// row. A repaint may clear only part of the row. The recorded line
+	// cannot end in space, and the pre-typing draft check is separate.
 	for i := start; i < end; i++ {
-		row := rows[i]
-		// Claude sometimes paints the remainder of a wrapped row to
-		// the right border. Never trim a short row or the last row.
-		if tool == "claude" && i+1 < end && utf8.RuneCountInString(row) == utf8.RuneCountInString(rows[start-1]) {
-			row = strings.TrimRight(row, " ")
-		}
+		row := strings.TrimRight(rows[i], " ")
 		if i == start {
 			row = strings.TrimLeft(row, " ")
 			if tool == "claude" && strings.HasPrefix(row, mark+"\u00a0") {

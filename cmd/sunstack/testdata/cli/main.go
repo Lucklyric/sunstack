@@ -575,7 +575,7 @@ func interactive(tool string, args []string) {
 	}
 	wrapped := func(text string) string {
 		r := []rune(text)
-		if wrap <= 0 || len(r) <= wrap {
+		if wrap <= 0 || len(r) == 0 {
 			return text
 		}
 		var parts []string
@@ -597,13 +597,17 @@ func interactive(tool string, args []string) {
 					break
 				}
 			}
-			row := string(r[:end])
-			if tool == "claude" && columns > 0 && end < wrap {
-				row += strings.Repeat(" ", columns-2-end)
-			}
-			parts, r = append(parts, row), r[next:]
+			parts, r = append(parts, string(r[:end])), r[next:]
 		}
-		return strings.Join(append(parts, string(r)), "\r\n  ")
+		parts = append(parts, string(r))
+		// Both composers can paint through the right edge, even on the
+		// last row. tmux capture-pane -J preserves those spaces.
+		if columns > 0 {
+			for i, part := range parts {
+				parts[i] = part + strings.Repeat(" ", columns-2-len([]rune(part)))
+			}
+		}
+		return strings.Join(parts, "\r\n  ")
 	}
 	// Adversarial screens for §37: a changed answer label, a conversation
 	// that quotes the screen above the input box, and a menu that turns into
@@ -704,7 +708,7 @@ func interactive(tool string, args []string) {
 			return
 		}
 		if tool == "codex" && drv.twist == "rules" {
-			border := "\x1b[38;2;128;128;128m" + strings.Repeat("─", 60) + "\x1b[0m"
+			border := "\x1b[38;2;128;128;128m" + strings.Repeat("─", max(60, columns)) + "\x1b[0m"
 			fmt.Printf("Test Codex\r\n%s\r\n› %s\x1b7\r\n%s\r\n  demo persistent · ~/billing · Read and follow\r\n  file instructions\r\n                 ∞ Persistent · ⚠ 3 warnings · f2 to view\x1b8", border, wrapped(string(draft)), border)
 			return
 		}

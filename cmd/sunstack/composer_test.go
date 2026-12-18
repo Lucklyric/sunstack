@@ -26,27 +26,29 @@ func TestDriveRuledComposer(t *testing.T) {
 
 func TestDriveWrappedFile(t *testing.T) {
 	for _, tool := range []string{"codex", "claude"} {
-		t.Run(tool, func(t *testing.T) {
-			t.Parallel()
-			p := fixture(t)
-			env := isolatedEnv(t)
-			home := filepath.Join(envValue(env, "HOME"), strings.Repeat("k", 72))
-			s := privateTmux(t, p, append(env, "SUNSTACK_HOME="+home))
-			s.tmux(t, "resize-window", "-t", s.pane, "-x", "60", "-y", "48")
-			w := s.worker(t, tool, "SUNSTACK_TEST_WRAP=pane SUNSTACK_TEST_DRIVE=rules")
-			eventually(t, "narrow composer", func() bool { return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "Test ") })
-			if width := s.tmux(t, "display-message", "-p", "-t", w, "#{pane_width}"); width != "60" {
-				t.Fatalf("pane width %s", width)
-			}
-			path := filepath.Join(p, "review.md")
-			must(t, os.WriteFile(path, []byte("Review billing.\nReport back."), 0600))
-			r := sh(t, p, s.env, "drive", w, "--file", path)
-			expect(t, r, 0, "wrapped prompt file")
-			requireContains(t, r.out, "reply: Review billing.", "Report back.")
-			if got := submitted(t, s.env); len(got) != 1 || !strings.Contains(got[0], home) {
-				t.Fatalf("submissions %q", got)
-			}
-		})
+		for _, columns := range []string{"60", "80", "100"} {
+			t.Run(tool+"-"+columns, func(t *testing.T) {
+				t.Parallel()
+				p := fixture(t)
+				env := isolatedEnv(t)
+				home := filepath.Join(envValue(env, "HOME"), strings.Repeat("k", 72))
+				s := privateTmux(t, p, append(env, "SUNSTACK_HOME="+home))
+				s.tmux(t, "resize-window", "-t", s.pane, "-x", columns, "-y", "48")
+				w := s.worker(t, tool, "SUNSTACK_TEST_WRAP=pane SUNSTACK_TEST_DRIVE=rules")
+				eventually(t, "narrow composer", func() bool { return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "Test ") })
+				if width := s.tmux(t, "display-message", "-p", "-t", w, "#{pane_width}"); width != columns {
+					t.Fatalf("pane width %s", width)
+				}
+				path := filepath.Join(p, "review.md")
+				must(t, os.WriteFile(path, []byte("Review billing.\nReport back."), 0600))
+				r := sh(t, p, s.env, "drive", w, "--file", path)
+				expect(t, r, 0, "wrapped prompt file")
+				requireContains(t, r.out, "reply: Review billing.", "Report back.")
+				if got := submitted(t, s.env); len(got) != 1 || !strings.Contains(got[0], home) {
+					t.Fatalf("submissions %q", got)
+				}
+			})
+		}
 	}
 }
 

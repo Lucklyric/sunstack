@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -38,7 +39,7 @@ func TestExactWrappedLine(t *testing.T) {
 			strings.Replace(screen, "Review the", " Review the", 1),
 			strings.Replace(screen, "checks", "check", 1),
 			strings.Replace(screen, "checks", "checksx", 1),
-			strings.Replace(screen, "window.", "window. ", 1),
+			strings.Replace(screen, "window.", "window.\t", 1),
 			strings.Replace(screen, "  checks", "   checks", 1),
 			strings.Replace(screen, "  checks", "  \n  checks", 1),
 		} {
@@ -70,8 +71,8 @@ func TestPendingLineExact(t *testing.T) {
 		body string
 		want bool
 	}{
-		{"review billing", true}, {"review billin", false}, {"review  billing", false}, {"review billing ", false},
-		{"reviewbilling", false}, {"review billingx", false}, {"review bill\n  ing", true}, {"review billing\n  x", false},
+		{"review billing", true}, {"review billin", false}, {"review  billing", false}, {"review billing ", true},
+		{"review billing\t", false}, {"reviewbilling", false}, {"review billingx", false}, {"review bill\n  ing", true}, {"review billing\n  x", false},
 	} {
 		screen := "──────\n› " + tc.body + "\n──────\n  demo persistent · ~/billing\n  file instructions"
 		if unchangedBox("codex", screen, &h) != tc.want {
@@ -87,5 +88,41 @@ func TestHeldWriteFailure(t *testing.T) {
 	}
 	if err := saveHeld("test", "%1", held{Stage: "held", Text: "draft"}); err == nil {
 		t.Fatal("ignored hold file failure")
+	}
+}
+
+func TestPaddedComposer(t *testing.T) {
+	for _, width := range []int{60, 80, 100} {
+		border := strings.Repeat("─", width)
+		for _, tool := range []string{"codex", "claude"} {
+			mark := "› "
+			if tool == "claude" {
+				mark = "❯\u00a0"
+			}
+			for _, sep := range []string{" ", ""} {
+				part := strings.Repeat("k", width-3)
+				last := "billing.md"
+				line := part + sep + last
+				box := mark + part + " \n" + fmt.Sprintf("%-*s", width, "  "+last)
+				screen := border + "\n" + box + "\n" + border + "\n  demo · billing"
+				if !exactLine(tool, screen, line) || tool == "codex" && !exactLine(tool, box+"\n\n  demo · billing", line) {
+					t.Errorf("%s width %d, separator %q: padded prompt refused", tool, width, sep)
+				}
+				partial := strings.Replace(screen, fmt.Sprintf("%-*s", width, "  "+last), "  "+last+"     ", 1)
+				if !exactLine(tool, partial, line) || exactLine(tool, partial, line+" ") {
+					t.Errorf("%s width %d: partial repaint or trailing space in recorded line", tool, width)
+				}
+				for _, edit := range []string{
+					strings.Replace(screen, "billing", "billinx", 1),
+					strings.Replace(screen, "billing", "bi lling", 1),
+					strings.Replace(screen, ".md ", ".mdx", 1),
+					strings.Replace(screen, ".md ", ".md\t", 1),
+				} {
+					if exactLine(tool, edit, line) {
+						t.Errorf("%s width %d: accepted changed input", tool, width)
+					}
+				}
+			}
+		}
 	}
 }
