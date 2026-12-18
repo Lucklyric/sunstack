@@ -108,7 +108,7 @@ func (p *Project) SendWait(id, session, msgID, msgType string, timeout time.Dura
 		return nil, fail(ExitClaim, "busy", "another sunstack command is typing into pane %s", pane)
 	}
 	markNudged(p.nudgedPath(id, c.Token))
-	tr, note, stage, err := sendPrompt(socket, pane, tool, prompt, label)
+	tr, note, stage, err := sendPrompt(socket, pane, tool, prompt, label, true)
 	dunlock()
 	unlock()
 	res.Note = note
@@ -116,10 +116,8 @@ func (p *Project) SendWait(id, session, msgID, msgType string, timeout time.Dura
 		if stage != "sent" {
 			os.Remove(p.nudgedPath(id, c.Token))
 		}
-		holdOnBlock(err, socket, pane, tool, label, held{Stage: stage, Text: prompt, Line: prompt})
 		return res, err
 	}
-	clearHeld(socket, pane)
 	p.LogEvent("nudge", label, "wait")
 	r, err := finish(res, tr, socket, pane, label, timeout)
 	holdOnBlock(err, socket, pane, tool, label, held{Stage: "sent", Text: prompt, Line: prompt})

@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -656,13 +655,6 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 		return r, err
 	}
 
-	line, err := driveLine(tool, o.Text)
-	if checkNudge(o.Text) && o.AllowAgent {
-		line, err = o.Text, nil // the check command send --wait held, typed as a nudge is
-	}
-	if err != nil {
-		return nil, err
-	}
 	if err := os.MkdirAll(filepath.Join(Home(), "locks"), 0o700); err != nil {
 		return nil, fail(ExitFail, "fs", "%v", err)
 	}
@@ -671,18 +663,16 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 	if err != nil {
 		return nil, fail(ExitClaim, "busy", "another sunstack drive is sending a prompt to pane %s", pane)
 	}
-	tr, note, stage, err := sendPrompt(socket, pane, tool, line, o.Target)
+	tr, note, _, err := sendPrompt(socket, pane, tool, o.Text, o.Target, o.AllowAgent && checkNudge(o.Text))
 	unlock()
 	res.Note = note
 	if err != nil {
-		holdOnBlock(err, socket, pane, tool, o.Target, held{Stage: stage, Text: o.Text, Line: line})
 		return res, err
 	}
 	if !o.AllowAgent {
 		hostEvent("drive")
 		o.Driver.drove(tr, socket, pane)
 	}
-	clearHeld(socket, pane)
 	if o.NoWait {
 		res.Status = "sent"
 		return res, nil
@@ -737,18 +727,38 @@ func lineStart(path string, off int64) int64 {
 	return off + int64(len(skipped))
 }
 
-// sendPrompt waits for the session's empty input box, types line, presses
-// Enter and confirms from the transcript that a turn began. It never
-// reports a prompt as sent that the session did not take.
-func sendPrompt(socket, pane, tool, line, target string) (tr *transcript, note, stage string, err error) {
-	tr, note, err = typePrompt(socket, pane, tool, line, target)
-	if err != nil {
-		if e, ok := err.(*Error); ok && e.Reason == "blocked" && e.stage != "" {
-			return nil, note, e.stage, err
+// The caller holds the pane's drive lock. Recover the original line before
+// generating a new prompt file, whose random name would never match it.
+func sendPrompt(socket, pane, tool, text, target string, nudge bool) (tr *transcript, note, stage string, err error) {
+	h := held{Target: target, Tool: tool, Text: text, Line: text, Stage: "held"}
+	if prev := loadHeld(socket, pane); prev != nil && prev.Tool == tool {
+		if prev.Stage == "sent" && exactLine(tool, paneScreen(socket, pane), prev.Line) {
+			return nil, "", prev.Stage, uncertainEnter(pane)
 		}
-		return nil, note, "held", err
+		if (prev.Stage == "pending" || prev.Stage == "typed") && prev.Text == text {
+			tr, note, err = enterHeld(socket, pane, target, prev)
+			return tr, note, prev.Stage, err
+		}
+		if (prev.Stage == "pending" || prev.Stage == "typed") && exactLine(tool, paneScreen(socket, pane), prev.Line) {
+			return nil, "", prev.Stage, fail(ExitClaim, "held_prompt", "pane %s holds a different prompt typed by drive. Nothing changed. Use sunstack drive %s --resume for that prompt", pane, target)
+		}
 	}
-	return tr, note, "", nil
+	if !nudge {
+		h.Line, err = driveLine(tool, text)
+		if err != nil {
+			return nil, "", "", err
+		}
+	}
+	tr, note, err = typePrompt(socket, pane, &h)
+	if err == nil {
+		clearHeld(socket, pane)
+	} else if e, ok := err.(*Error); ok && e.Reason == "blocked" {
+		if e.stage != "" {
+			h.Stage = e.stage
+		}
+		holdOnBlock(err, socket, pane, tool, target, h)
+	}
+	return tr, note, h.Stage, err
 }
 
 func paneInTeam(socket, pane string) bool {
@@ -760,7 +770,8 @@ func paneInTeam(socket, pane string) bool {
 	return notTeam == nil
 }
 
-func typePrompt(socket, pane, tool, line, target string) (*transcript, string, error) {
+func typePrompt(socket, pane string, h *held) (*transcript, string, error) {
+	tool, line, target := h.Tool, h.Line, h.Target
 	note := ""
 	begin := time.Now()
 	var menu, ready time.Time // since when a menu, or the bare input box, shows
@@ -823,37 +834,36 @@ func typePrompt(socket, pane, tool, line, target string) (*transcript, string, e
 			return nil, note, fail(ExitClaim, "busy", "the session in pane %s is in a turn; wait for it (sunstack drive %s --wait) or stop it (--cancel)", pane, target)
 		}
 	}
-	// Only into an empty box: a draft is the user's (§47).
+	// Pin the foreground CLI before checking the empty box. Without a
+	// durable record we would have no way to recover a failed read-back.
+	pid, started, ok := paneToolProc(socket, pane, tool)
+	if !ok {
+		return nil, note, fail(ExitFail, "changed", "cannot verify the process in pane %s. Nothing typed", pane)
+	}
 	if err := checkBox(socket, pane, tool); err != nil {
 		return nil, note, err
 	}
-	// The line is typed, read back, and only then sent (as a nudge is).
-	want := squash(line)
-	if _, err := quickTmux(socket, "send-keys", "-t", pane, "-l", line); err != nil {
-		return nil, note, fail(ExitFail, "tmux", "could not type into pane %s: %v", pane, err)
+	h.PID, h.Started, h.Socket, h.Since, h.Stage = pid, started, socket, time.Now().UTC(), "pending"
+	if err := saveHeld(socket, pane, *h); err != nil {
+		return nil, note, fail(ExitFail, "fs", "cannot save prompt recovery state. Nothing typed: %v", err)
 	}
-	typed := false
+	if _, err := quickTmux(socket, "send-keys", "-t", pane, "-l", line); err != nil {
+		// A timed-out tmux client may have delivered the literal keys.
+		return nil, note, fail(ExitFail, "tmux", "could not confirm typing in pane %s. Enter was not pressed. Check the box before using --resume: %v", pane, err)
+	}
 	var screen string
-	for i := 0; i < 10 && !typed; i++ {
+	for i := 0; i < 10; i++ {
 		time.Sleep(300 * time.Millisecond)
 		screen = paneScreen(socket, pane)
-		got, ok := inputText(tool, screen)
-		typed = ok && got == want && !leadingSpace(tool, screen)
+		if exactLine(tool, screen, line) {
+			break
+		}
 	}
-	if !typed {
-		got, ok := inputText(tool, screen)
-		if ok && got == want && boxReady(tool, screen) {
-			// Blank space was there before the line: the line is taken back.
-			evidence := captureBox(socket, pane, tool).save()
-			quickTmux(socket, "send-keys", "-t", pane, "-N", fmt.Sprint(len([]rune(line))), "BSpace")
-			return nil, note, fail(ExitClaim, "draft", "the input box of pane %s held blank space, which may be a draft; it was left as it was and nothing was sent%s", pane, evidence)
+	if !exactLine(tool, screen, line) {
+		if leadingSpace(tool, screen) && boxReady(tool, screen) {
+			return nil, note, fail(ExitClaim, "draft", "pane %s contains additional whitespace. Left the draft untouched and did not press Enter", pane)
 		}
-		// The box was empty, so a part of the line in it is ours to take back.
-		if ok && got != "" && strings.HasPrefix(want, got) && boxReady(tool, screen) {
-			quickTmux(socket, "send-keys", "-t", pane, "-N", fmt.Sprint(len([]rune(line))), "BSpace")
-			return nil, note, fail(ExitFail, "not_accepted", "not all of the prompt arrived in the input box of pane %s; it was taken back and nothing was sent", pane)
-		}
-		return nil, note, fail(ExitFail, "not_accepted", "the input box of pane %s does not hold the prompt as typed (a menu or popup opened, or the user typed too); nothing was sent and the box was left as it is: sunstack peek %s shows the pane", pane, pane)
+		return nil, note, unverifiedLine(pane, target)
 	}
 	// A menu that opened while typing would take the Enter.
 	last := paneScreen(socket, pane)
@@ -864,8 +874,11 @@ func typePrompt(socket, pane, tool, line, target string) (*transcript, string, e
 		e.typedBox = composerText(tool, screen)
 		return nil, note, e
 	}
-	if leadingSpace(tool, last) || composerText(tool, last) != composerText(tool, screen) {
-		return nil, note, fail(ExitClaim, "draft", "the input box of pane %s changed before Enter; nothing was sent%s", pane, captureBox(socket, pane, tool).save())
+	if !exactLine(tool, last, line) || composerText(tool, last) != composerText(tool, screen) {
+		return nil, note, changedLine(pane, target, last, h)
+	}
+	if err := markEntering(socket, pane, h, last); err != nil {
+		return nil, note, err
 	}
 	return pressEnter(socket, pane, tool, line, target, inTeam, note, tr)
 }

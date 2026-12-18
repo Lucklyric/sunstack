@@ -229,10 +229,11 @@ Org (every team and Claude Code or Codex session on this host):
                                                   label (titled <project>/<name>, or --title as given); the pane title follows
   sunstack drive <session> "<prompt>" | --file F  give a session that works as no agent a prompt, wait for its turn to end and
                                                   print the reply (from its transcript); --file - reads the prompt from stdin
-      [--no-wait] [--timeout SECONDS]             --no-wait returns once the session took the prompt; the wait is 600 s by default
+      [--no-wait] [--timeout SECONDS] [--json]    --no-wait returns once the session took the prompt; the wait is 600 s by default
   sunstack drive <session> --wait|--reply|--cancel  wait for the running turn and print its reply; print the last reply again;
                                                   stop the running turn. Exit 5: the turn has not ended (timeout, blocked at a
                                                   menu, interrupted); exit 4: the session is in a turn, or holds a draft
+                                                  After not_accepted, retry the same prompt or use --resume to submit only an exact match.
   sunstack drive <session> --resume [--timeout S]  after exit 5 blocked: wait (300 s by default) until the user has answered,
                                                   then send the held prompt, press Enter on it, or follow its turn, and print
                                                   the reply; exit 5 still_blocked when it still waits, so remind the user
@@ -1848,7 +1849,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "drive":
-		a, err := parse(rest, "root file timeout", "no-wait wait reply cancel resume")
+		a, err := parse(rest, "root file timeout", "no-wait wait reply cancel resume json")
 		if err != nil {
 			return err
 		}
@@ -1901,6 +1902,25 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			o.Driver = sessionLink()
 		}
 		r, err := core.Drive(p, o)
+		if a.has("json") {
+			result := map[string]any{"schema": 1}
+			if r != nil {
+				result["pane"], result["tool"], result["status"], result["reply"], result["note"] = r.Pane, r.Tool, r.Status, r.Reply, r.Note
+			}
+			if err != nil {
+				var ce *core.Error
+				if errors.As(err, &ce) {
+					result["reason"], result["message"] = ce.Reason, ce.Msg
+					ce.Stdout = "" // keep diagnostics out of the JSON stream
+				} else {
+					result["reason"], result["message"] = "error", err.Error()
+				}
+			}
+			if e := json.NewEncoder(stdout).Encode(result); e != nil {
+				return e
+			}
+			return err
+		}
 		if r != nil && r.Note != "" {
 			fmt.Fprintf(stderr, "sunstack: %s\n", r.Note)
 		}

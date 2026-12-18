@@ -88,7 +88,8 @@ Write the prompt as a brief the other session can act on alone: the goal, the fi
 - **4 `busy`**: the session is in a turn. Wait for it (`--wait`) or, if the user wants it stopped, `sunstack drive <name> --cancel`.
 - **4 `draft`**: the user has text (or blank space) in that session's input box. Nothing was sent and their text is as it was. Tell them.
 - **5 `unconfirmed`**: Sunstack could not confirm that the session took the prompt. Never send it again. Look with `sunstack peek <name> --lines 80`: if it is still in the input box, tell the user (they press Enter there, or clear it); if it is running, `sunstack drive <name> --wait`.
-- **1 `not_accepted`**: the session did not take the prompt, and nothing was sent. Look with `sunstack peek <name>`, then try once more.
+- **1 `not_accepted`** means Enter was not pressed. Check `sunstack peek <name>`. If drive recorded the line, use `sunstack drive <name> --resume` once the box is visible, or retry the identical prompt once. Drive requires an exact match. Never clear the box or press Enter yourself.
+- **4 `held_prompt`** means the pane holds another prompt from drive. Leave it in place and tell the user. Only resume when the user wants that original prompt.
 - **1 `exited`**: the CLI in that pane has exited. Start a new co-worker (step 1).
 - **1 `no_transcript`** (with `--wait`, `--reply`, `--cancel`): the session has had no prompt yet, or Sunstack cannot find its transcript. Read the pane with `sunstack peek <name> --lines 80`.
 - **2 `agent_session`**: the session works as an agent; use the send skill.

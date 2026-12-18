@@ -445,6 +445,12 @@ func TestDriveLostEnter(t *testing.T) {
 	if screen := s.tmux(t, "capture-pane", "-p", "-t", w); !strings.Contains(screen, "› hello") {
 		t.Errorf("the prompt left the box: %q", screen)
 	}
+	noKeys := s.noKeys(t)
+	retry := sh(t, p, s.env, "drive", w, "hello")
+	expect(t, retry, 5, "uncertain Enter is never repeated")
+	requireContains(t, retry.stderr, "unconfirmed", "already attempted")
+	expect(t, sh(t, p, s.env, "drive", w, "--resume"), 5, "resume must not repeat an uncertain Enter")
+	noKeys()
 }
 
 // A draft of a few letters that the prompt starts with is not erased, and a
@@ -456,7 +462,10 @@ func TestDriveKeepsShortDraft(t *testing.T) {
 	w := s.worker(t, "codex", "SUNSTACK_TEST_DRIVE=1")
 	eventually(t, "the worker", func() bool { return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "· ~/x") })
 	s.tmux(t, "send-keys", "-t", w, "-l", "   ")
+	eventually(t, "blank draft visible", func() bool { return strings.Contains(s.tmux(t, "capture-pane", "-p", "-J", "-t", w), "›    \n") })
+	noKeys := s.noKeys(t)
 	r := sh(t, p, s.env, "drive", w, "hello")
+	noKeys()
 	expect(t, r, 4, "a blank draft")
 	requireContains(t, r.stderr, "draft")
 	if b, _ := filepath.Glob(filepath.Join(envValue(s.env, "SUNSTACK_TEST_EVENTS"), "rollout-*.jsonl")); len(b) == 1 {

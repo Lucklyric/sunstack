@@ -69,8 +69,6 @@ func TestDriveLastCapture(t *testing.T) {
 	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
-	w := s.worker(t, "codex", "SUNSTACK_TEST_DRIVE=1")
-	eventually(t, "worker", func() bool { return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "Test Codex") })
 	dir := t.TempDir()
 	// The first read sees the line. The second sees the user's addition.
 	script := `#!/bin/sh
@@ -86,14 +84,15 @@ case "$*" in
 esac
 `
 	must(t, os.WriteFile(filepath.Join(dir, "tmux"), []byte(script), 0700))
-	for i, changed := range []string{"hello extra", " hello", "he llo"} {
-		if i > 0 {
-			s.tmux(t, "send-keys", "-t", w, "-N", "5", "BSpace")
-		}
+	for _, changed := range []string{"hello extra", " hello", "he llo"} {
+		// Each edit must reach the last capture with no prior recovery record.
+		w := s.worker(t, "codex", "SUNSTACK_TEST_DRIVE=1")
+		eventually(t, "worker", func() bool { return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "Test Codex") })
 		env := append(append([]string{}, s.env...), "PATH="+dir+":"+os.Getenv("PATH"), "REAL="+filepath.Join(testTools, "tmux"), "FIRST="+filepath.Join(dir, changed), "CHANGED="+changed)
 		r := sh(t, p, env, "drive", w, "hello", "--no-wait")
 		expect(t, r, 4, "line changed before Enter")
 		requireContains(t, r.stderr, "draft")
+		s.tmux(t, "kill-pane", "-t", w)
 		if got := submitted(t, s.env); len(got) > 0 {
 			t.Fatalf("pressed Enter: %q", got)
 		}

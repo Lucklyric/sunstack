@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -22,7 +23,24 @@ func checkBox(socket, pane, tool string) *Error {
 		return fail(ExitFail, "not_accepted", "could not read the input box of pane %s; nothing was sent", pane)
 	}
 	if b.empty {
-		return nil
+		// The styled capture trims trailing spaces. When the cursor is
+		// elsewhere, check the space-preserving capture before typing.
+		if b.X == 2 && b.Y == b.Start {
+			return nil
+		}
+		switch strings.TrimSpace(sgrRe.ReplaceAllString(b.Rows, "")) {
+		case "›", "»", "❯":
+		default:
+			return nil // styled placeholder
+		}
+		screen := paneScreen(socket, pane)
+		text, ok := inputText(tool, screen)
+		if !ok {
+			return fail(ExitFail, "not_accepted", "could not recheck the input box of pane %s. Nothing typed", pane)
+		}
+		if text == "" && !leadingSpace(tool, screen) {
+			return nil
+		}
 	}
 	return fail(ExitClaim, "draft", "the input box of pane %s holds a draft; it was left as it was and nothing was sent%s", pane, b.save())
 }
