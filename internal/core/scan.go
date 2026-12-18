@@ -338,12 +338,17 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 	pool.homes = homes
 	pool.matchRecorded(panes)
 	var list []*HostSession
+	var ambiguousPane bool
 	for _, w := range pool.windows {
 		rollout, ambiguous := pool.pair(w)
 		if ambiguous || w.unreadable {
 			reason := strconv.Itoa(w.pid)
 			if ambiguous {
 				reason += " (ambiguous thread)"
+				if p, ok := panes[w.tty]; ok {
+					reason += " in pane " + p.id
+					ambiguousPane = true
+				}
 			}
 			if blocked != nil && w.tty != "" {
 				blocked[w.tty] = reason
@@ -363,7 +368,11 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 		list = append(list, s)
 	}
 	if len(pool.failed) > 0 {
-		return list, fmt.Errorf("could not inspect codex process(es) %s", strings.Join(pool.failed, ", "))
+		note := strings.Join(pool.failed, ", ")
+		if ambiguousPane {
+			note += ". To label each affected pane, run sunstack name <label> in that pane or sunstack name <pane> <label> from its tmux server. A label alone cannot verify a thread."
+		}
+		return list, fmt.Errorf("could not inspect codex process(es) %s", note)
 	}
 	return list, nil
 }

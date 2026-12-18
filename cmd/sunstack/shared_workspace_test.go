@@ -124,7 +124,8 @@ func TestSharedWorkspaceGuards(t *testing.T) {
 	expect(t, r, 0, "tree")
 	var tree sessionTree
 	must(t, json.Unmarshal([]byte(r.out), &tree))
-	requireContains(t, strings.Join(tree.Notes, " "), a.pid+" (ambiguous thread)", b.pid+" (ambiguous thread)")
+	requireContains(t, strings.Join(tree.Notes, " "), a.pid+" (ambiguous thread) in pane "+a.pane,
+		b.pid+" (ambiguous thread) in pane "+b.pane, "sunstack name <label> in that pane")
 	for _, session := range tree.Sessions {
 		for _, win := range session.Windows {
 			for _, row := range win.Panes {
