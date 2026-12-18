@@ -223,6 +223,9 @@ func (s *tmuxFixture) start(t *testing.T, tool, mode string) {
 	})
 }
 
+// standInSID is the session ID the stand-in CLI gives itself.
+func standInSID(pid int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", pid) }
+
 type launchEvent struct {
 	Server string
 	PID    int

@@ -21,9 +21,6 @@ import (
 	"github.com/Lucklyric/sunstack/internal/core"
 )
 
-// standInSID is the session ID the stand-in CLI gives itself.
-func standInSID(pid int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", pid) }
-
 // withTTYs tells the stand-in ps the terminal of each stand-in CLI started
 // so far, read with the real ps.
 func withTTYs(t *testing.T, env []string) []string {
