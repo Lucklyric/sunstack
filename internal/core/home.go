@@ -202,12 +202,7 @@ func sessionPanes(socket, session string) ([]splitCandidate, error) {
 
 // openNear never switches clients or rearranges the rest of the window.
 func openNear(socket, caller, place, cwd, name string) (string, string, error) {
-	if caller == "" {
-		if pane, sock := PaneOfSession(os.Getenv("CODEX_THREAD_ID")); pane != "" && sameSocket(socket, sock) {
-			caller = pane
-		}
-	}
-	if caller == "" {
+	if socket == "" || !strings.HasPrefix(caller, "%") {
 		return "", "", fail(ExitFail, "no_pane", "cannot identify the caller's tmux pane")
 	}
 	info, err := quickTmux(socket, "display-message", "-p", "-t", caller, "#{session_id} #{window_id} #{pane_id}")

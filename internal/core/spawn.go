@@ -46,12 +46,13 @@ type SpawnOptions struct {
 // SpawnResult is a started session. Running is false when the CLI was not
 // seen running in the pane a few seconds after launch.
 type SpawnResult struct {
-	ID, Name, Pane, Token, Tool string
-	Place                       string // team, here, sibling, existing or window
-	Home                        string // the team's home and window, for place team: ss-alpha-a1b2:pm.lead
-	Running, Window             bool
-	Prompt                      string // a trust screen answered, or waiting (§37)
-	Launch                      *LaunchChoice
+	LaunchLocation
+	ID, Name, Token, Tool string
+	Place                 string // team, here, sibling, existing or window
+	Home                  string // the team's home and window, for place team: ss-alpha-a1b2:pm.lead
+	Running, Window       bool
+	Prompt                string // a trust screen answered, or waiting (§37)
+	Launch                *LaunchChoice
 }
 
 // Spawn opens a pane beside the caller's (or, with Window or outside a known
@@ -114,10 +115,8 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	case place != "team" && place != "here" && place != "window":
 		return nil, fail(ExitUsage, "usage", "--place must be team, here or window")
 	}
-	if o.Socket == "" {
-		// Outside tmux there is no pane to split or window to join.
-		place = "team"
-	}
+	target := placement(o.Socket, o.Server, o.Caller, place)
+	place, o.Socket, o.Server = target.place, target.Socket, target.Server
 	if _, err := exec.LookPath("tmux"); err != nil {
 		return nil, fail(ExitFail, "no_tmux", "spawn opens a tmux pane, and tmux is not on PATH; start %s yourself and take on the agent there", o.Tool)
 	}
@@ -160,7 +159,7 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 		o.Socket, o.Server = h.socket, h.server
 	default:
 		var err error
-		if pane, place, err = openNear(o.Socket, o.Caller, place, p.Root, p.Slug()); err != nil {
+		if pane, place, err = target.open(p.Root, p.Slug()); err != nil {
 			return nil, err
 		}
 		if n := windowNote(o.Socket, pane, p.Slug()); place != "window" && n != "" {
@@ -273,7 +272,7 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 			unlock()
 		}
 	}
-	return &SpawnResult{ID: id, Name: name, Pane: pane, Token: l.Token, Tool: o.Tool, Place: place, Home: homeAt, Running: running, Window: window, Prompt: prompt, Launch: launch}, nil
+	return &SpawnResult{ID: id, Name: name, LaunchLocation: launchLocation(o.Socket, pane, target.reason), Token: l.Token, Tool: o.Tool, Place: place, Home: homeAt, Running: running, Window: window, Prompt: prompt, Launch: launch}, nil
 }
 
 // noteOK says whether a note can be typed into the pane's shell inside

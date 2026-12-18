@@ -33,9 +33,10 @@ type ReopenOptions struct {
 
 // ReopenResult says where the session was reopened.
 type ReopenResult struct {
-	Tool, Cwd, Pane, Command, Prompt string
-	Launch                           *LaunchChoice
-	claim                            *resumeClaim
+	LaunchLocation
+	Tool, Cwd, Command, Prompt string
+	Launch                     *LaunchChoice
+	claim                      *resumeClaim
 }
 
 // sessionOrigin finds a session's tool and folder from its transcript.
@@ -204,35 +205,46 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 		}
 		return reopenInPane(o, res, tool, cmd)
 	}
-	if o.Place == "" && !o.Window && last.Place != nil && o.Socket != "" {
-		if _, err := exec.LookPath(launch.Launcher.Program()); err != nil {
-			return nil, fail(ExitFail, "no_cli", "%s is not on PATH", launch.Launcher.Program())
+	place := o.Place
+	if o.Window {
+		place = "window"
+	}
+	if place != "" && place != "team" && place != "here" && place != "window" {
+		return nil, fail(ExitUsage, "usage", "--place must be team, here or window")
+	}
+	if _, err := exec.LookPath(launch.Launcher.Program()); err != nil {
+		return nil, fail(ExitFail, "no_cli", "launcher %s is not on PATH (launcher %s)", launch.Name, launch.Launcher.Program())
+	}
+	target := placement(o.Socket, o.Server, o.Caller, place)
+	if o.expected == "" {
+		place, res.Reason = target.place, target.reason
+		if target.Socket != "" {
+			o.Socket, o.Server = target.Socket, target.Server
 		}
+	}
+	if o.Place == "" && !o.Window && last.Place != nil && o.Socket != "" && (o.expected != "" || target.Pane != "") {
 		if pane, err := previousPane(o.Socket, o.Server, last.Place, cwd); err != nil {
 			return nil, err
 		} else if pane != "" {
 			return finishReopen(o, res, tool, cmd, pane)
 		}
 	}
-	place := o.Place
-	switch {
-	case o.Window:
-		place = "window"
-	case place == "" && terr == nil && o.Socket == "":
-		place = "team"
-	case place == "":
-		place = "here"
-	case place != "team" && place != "here" && place != "window":
-		return nil, fail(ExitUsage, "usage", "--place must be team, here or window")
-	}
 	if place == "team" && terr != nil {
-		return nil, fail(ExitUsage, "usage", "%s is in no team, so it has no home; use --place here or window", cwd)
-	}
-	if place != "team" && o.Socket == "" {
-		return res, fail(ExitFail, "no_tmux", "reopen opens a tmux pane, so run it inside tmux; or start tmux and run: cd %q && %s", cwd, cmd)
-	}
-	if _, err := exec.LookPath(launch.Launcher.Program()); err != nil {
-		return nil, fail(ExitFail, "no_cli", "%s is not on PATH (launcher %s)", launch.Launcher.Program(), launch.Name)
+		if res.Reason == "" {
+			return nil, fail(ExitUsage, "usage", "%s is in no team, so it has no home; use --place here or window", cwd)
+		}
+		sock, _ := DefaultSocket()
+		if _, ok := serverPID(sock); !ok {
+			return res, fail(ExitFail, "no_tmux", "no tmux server for this folder, start it first or run: cd %q && %s", cwd, cmd)
+		}
+		scope := GroupScope(cwd)
+		group := strings.TrimPrefix(scope, "group:")
+		h, err := openHome(HomeName(freeName(cwd, group), "", group), scope, cwd, "free")
+		if err != nil {
+			return nil, err
+		}
+		o.Socket, o.Server = h.socket, h.server
+		return finishReopen(o, res, tool, cmd, h.pane)
 	}
 	if place == "team" {
 		// The agent's window when the session holds a claim, else free.
@@ -264,7 +276,7 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 		}
 		slug = Slug(freeName(cwd, g))
 	}
-	pane, _, err := openNear(o.Socket, o.Caller, place, cwd, slug)
+	pane, _, err := target.open(cwd, slug)
 	if err != nil {
 		return nil, err
 	}

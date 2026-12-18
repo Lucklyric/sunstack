@@ -28,6 +28,8 @@ type workPlan struct {
 	UserOnly   bool                  `json:"user_only"`
 }
 type workReport struct {
+	Pane        string              `json:"pane,omitempty"`
+	Where       string              `json:"where,omitempty"`
 	NextCommand string              `json:"next_command,omitempty"`
 	Matches     []core.RestoreMatch `json:"matches,omitempty"`
 	Plan        *workPlan           `json:"plan"`
@@ -64,6 +66,9 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 		if asJSON {
 			_ = json.NewEncoder(out).Encode(report)
 		} else {
+			if err == nil && report.Message != "" {
+				fmt.Fprintln(out, report.Message)
+			}
 			for _, done := range report.Done {
 				fmt.Fprintln(out, "done:", core.VisibleControls(done))
 			}
@@ -111,6 +116,9 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 		return err
 	}
 	report.Plan, report.Key = plan, planID(plan)
+	if plan.Launch != nil {
+		report.Reason = plan.Launch.Reason
+	}
 	if a.has("plan") && a.flags["plan"] != report.Key {
 		return workError("changed", "the reviewed plan changed, preview again")
 	}
@@ -230,11 +238,13 @@ func otherTeam(panes []core.WorkspacePane) bool {
 
 func applyWork(w *core.Workspace, p *workPlan, r *workReport) error {
 	if p.Launch != nil {
-		pane, err := p.Launch.Start(w, tmuxPane(), sessionLink())
+		loc, err := p.Launch.Start(w, tmuxPane(), sessionLink())
 		if err != nil {
 			return err
 		}
-		r.Done = append(r.Done, p.Steps[0]+" in "+pane)
+		r.Pane, r.Where, r.Reason = loc.Pane, loc.Where, loc.Reason
+		r.Message = fallbackMessage(loc, loc.Pane)
+		r.Done = append(r.Done, p.Steps[0]+" in "+loc.Pane+" at "+orDefault(loc.Where, "an unverified location"))
 		return nil
 	}
 	if p.Action == "move" || p.Action == "gather" {

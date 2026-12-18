@@ -180,6 +180,7 @@ func finishVerified(o ReopenOptions, res *ReopenResult, deadline time.Time) (*Re
 	RecordRan(o.SessionID, Ran{Pane: res.Pane, Launcher: res.Launch.Name, Place: panePlace(o.Socket, res.Pane, res.Tool)})
 	_, notTeam := FindProject(res.Cwd)
 	res.Prompt = StartPrompt(o.Socket, res.Pane, res.Tool, notTeam == nil, true)
+	res.LaunchLocation = launchLocation(o.Socket, res.Pane, res.Reason)
 	return res, nil
 }
 

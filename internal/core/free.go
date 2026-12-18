@@ -43,16 +43,17 @@ type FreeOptions struct {
 	// Where, as for spawn: team (the scope's home), here (beside Caller,
 	// else a new window) or window; empty is here inside tmux. Outside
 	// tmux (no Socket) and for another host, always the home.
-	Place, Socket, Caller string
+	Place, Socket, Server, Caller string
 }
 
 // FreeResult is a started free session.
 type FreeResult struct {
-	Label, Title, Tool, Pane, Home, Cwd string // Home: the home it opened in, if any
-	Running, Window                     bool
-	Place                               string
-	Prompt                              string // a trust screen answered, or waiting (§37)
-	Launch                              *LaunchChoice
+	LaunchLocation
+	Label, Title, Tool, Home, Cwd string // Home: the home it opened in, if any
+	Running, Window               bool
+	Place                         string
+	Prompt                        string // a trust screen answered, or waiting (§37)
+	Launch                        *LaunchChoice
 }
 
 var labelRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,19}$`)
@@ -121,7 +122,12 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 		return nil, fail(ExitUsage, "usage", "--place must be team, here or window")
 	}
 	// Free sessions are found and counted on the default server only.
-	if o.Socket == "" || o.Remote || !onDefaultServer(o.Socket) {
+	if o.Remote {
+		place = "team"
+	}
+	target := placement(o.Socket, o.Server, o.Caller, place)
+	place, o.Socket = target.place, target.Socket
+	if place != "team" && !onDefaultServer(o.Socket) {
 		place = "team"
 	}
 	if o.Beside != "" && o.Dir != "" {
@@ -230,7 +236,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 			return nil, err
 		}
 	} else {
-		pane, dest, err := openNear(o.Socket, o.Caller, place, cwd, slug)
+		pane, dest, err := target.open(cwd, slug)
 		if err != nil {
 			return nil, err
 		}
@@ -285,7 +291,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	if running && o.Tool == "codex" && o.Note == "" {
 		renameCodex(h.socket, h.pane, title)
 	}
-	return &FreeResult{Label: label, Title: title, Tool: o.Tool, Pane: h.pane, Home: h.at, Cwd: cwd, Place: place, Running: running, Window: window, Prompt: prompt, Launch: launch}, nil
+	return &FreeResult{Label: label, Title: title, Tool: o.Tool, LaunchLocation: launchLocation(h.socket, h.pane, target.reason), Home: h.at, Cwd: cwd, Place: place, Running: running, Window: window, Prompt: prompt, Launch: launch}, nil
 }
 
 // freeFolder resolves where a free session opens: beside a session, a

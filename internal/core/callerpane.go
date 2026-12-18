@@ -2,6 +2,7 @@ package core
 
 import (
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -62,6 +63,14 @@ func CallerPane() (pane, socket, server string) {
 				return p.id, p.socket, server
 			}
 			return "", "", "" // a terminal outside tmux
+		}
+		// A detached Codex app server can serve unrelated terminals.
+		// Its own parent is not evidence about the requesting client.
+		cmd, done = quick("ps", "-o", "comm=", "-p", strconv.Itoa(pid))
+		program, err := cmd.Output()
+		done()
+		if err != nil || filepath.Base(strings.TrimSpace(string(program))) == "codex" {
+			break
 		}
 		pid, _ = strconv.Atoi(f[0])
 	}

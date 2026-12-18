@@ -7,7 +7,7 @@ description: Hand a prompt to a free CLI co-worker in tmux, wait for the turn an
 
 Command: `sunstack drive` (with `spawn --free`, `name`, `peek`, `kill`). Skill: `/sunstack:drive` in Claude Code, `$sunstack:drive` in Codex.
 
-The other session is a co-worker in a pane beside this one: the user sees it work, and it keeps its conversation from one prompt to the next. You hand it a prompt, wait, and read its reply.
+The other session is a co-worker in a tmux pane. The user sees it work, and it keeps its conversation from one prompt to the next. You hand it a prompt, wait, and read its reply.
 
 ## Rules
 
@@ -29,7 +29,7 @@ sunstack name <old name> <new name>
 
 The pane title follows (`<project>/<new name>`). If it prints that the CLI title is unchanged, the session was busy or held a draft: go on, it is only the title. Keep the name when the new work is a follow-up of the same task.
 
-If there is none, read `sunstack launch list --json`. Match the requested tool to `versions[].tool` and any requested launcher to `launchers[].name`. Check version warnings and the launcher's model settings. Tell the user in one line where it will open.
+If there is none, read `sunstack launch list --json`. Match the requested tool to `versions[].tool` and any requested launcher to `launchers[].name`. Check version warnings and the launcher's model settings. Tell the user which folder it will work in.
 
 ```sh
 sunstack spawn --free --tool <tool> --name <name> --dir "$PWD" [--read-only | --full-auto] [--model <model>] [--effort <effort>] [--launcher <name>]
@@ -54,7 +54,9 @@ Which account or launcher: when the user names one ("on account 2", "with my wor
 
 Access, model, effort and launcher are fixed for the life of that session: for other ones, start another co-worker.
 
-It opens a pane beside this one, working in this folder. Pick a short name for the work (`review`, `fix-auth`; lowercase letters, digits and `-`, up to 20 characters), not the tool's name: other sessions have co-workers too. The name is how every later command finds it, and the tmux pane title is `<project>/<name>`. Codex `/rename` is best effort. Pass `--title "<title>"` only when the user asked for a title of their own.
+Report the actual `session:window.pane` and pane ID from the spawn result. Say plainly when it opened outside the current window. On `caller_unknown`, explain the fallback and show the suggested move command. Never assume it opened beside you or move it automatically. If the location could not be verified, say so.
+
+Pick a short name for the work (`review`, `fix-auth`; lowercase letters, digits and `-`, up to 20 characters), not the tool's name: other sessions have co-workers too. The name is how every later command finds it, and the tmux pane title is `<project>/<name>`. Codex `/rename` is best effort. Pass `--title "<title>"` only when the user asked for a title of their own.
 
 - **4, "a session called ... is already open here"**: the name is taken. If you started that session, reuse it. If not, pick another name.
 - A `sunstack: answered ...` line: a trust screen was answered as the user chose. Say so in one line.

@@ -1,26 +1,48 @@
 package main
 
 import (
-	"strings"
+	"encoding/json"
+	"fmt"
+	"io"
 
 	"github.com/Lucklyric/sunstack/internal/core"
 )
 
-func spawnLocation(place, pane string) string {
-	if place == "team" {
+func spawnLocation(place string, loc core.LaunchLocation) string {
+	if loc.Where == "" {
+		return "a tmux location that could not be verified"
+	}
+	where := map[string]string{
+		"here":     "a pane beside this one",
+		"window":   "a new tmux window",
+		"existing": "an existing project window",
+		"sibling":  "another pane in this window",
+		"team":     "the tmux home " + loc.Window,
+	}
+	return where[place] + " at " + loc.Where
+}
+
+func fallbackMessage(loc core.LaunchLocation, name string) string {
+	if loc.Reason != "caller_unknown" {
 		return ""
 	}
-	where := "a pane beside this one"
-	switch place {
-	case "window":
-		where = "a new tmux window"
-	case "existing":
-		where = "an existing project window"
-	case "sibling":
-		where = "another pane in this window"
+	where := loc.Where
+	if where == "" {
+		where = "pane " + loc.Pane + " (location unavailable)"
 	}
-	if at, err := tmuxOut(core.TmuxArgs(tmuxSocket(), "display-message", "-p", "-t", pane, "#{session_name}:#{window_index}.#{pane_index} (#{window_name})")...); err == nil && at != "" {
-		where += " at " + core.VisibleControls(strings.TrimSpace(at))
-	}
-	return where
+	return fmt.Sprintf("Could not identify the caller's pane. Opened at %s instead. To bring it over, use sunstack tmux move %s --to <window>.", where, name)
+}
+
+// Never serialize a claim token, a resume command or launcher credentials.
+func launchJSON(out io.Writer, loc core.LaunchLocation, name, tool, place, prompt string, running bool, launch *core.LaunchChoice) error {
+	return json.NewEncoder(out).Encode(struct {
+		core.LaunchLocation
+		Name     string `json:"name"`
+		Tool     string `json:"tool"`
+		Place    string `json:"place,omitempty"`
+		Launcher string `json:"launcher"`
+		Running  bool   `json:"running"`
+		Prompt   string `json:"prompt,omitempty"`
+		Message  string `json:"message,omitempty"`
+	}{loc, name, tool, place, launch.Name, running, prompt, fallbackMessage(loc, name)})
 }

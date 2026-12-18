@@ -60,7 +60,7 @@ func spawnHandler(from, id string, raw json.RawMessage) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		return SpawnResult{Label: r.Label, Place: r.Home, Pane: r.Pane, Running: r.Running}, nil
+		return SpawnResult{Label: r.Label, Place: r.Where, Pane: r.Pane, Running: r.Running}, nil
 	}
 	if !teamRe.MatchString(a.Team) || a.Agent == "" {
 		return nil, errors.New("name a team and an agent")
@@ -78,7 +78,7 @@ func spawnHandler(from, id string, raw json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return SpawnResult{Label: r.Name, Place: r.Home, Pane: r.Pane, Running: r.Running}, nil
+	return SpawnResult{Label: r.Name, Place: r.Where, Pane: r.Pane, Running: r.Running}, nil
 }
 
 // Spawn asks another host to start a session.

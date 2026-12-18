@@ -22,8 +22,9 @@ Command: `sunstack spawn` (also `team --sessions`, `name`, `dismiss`, `kill`). C
   free co-worker for the drive skill when the user named the tool ("ask codex ..."), and
   starting work on another host over SSH when the user's request or your board calls for it
   (the org skill, section 4).
-- `spawn` needs tmux installed. Inside tmux it opens beside this pane by default; outside tmux
-  it always uses the team's home. Without tmux
+- `spawn` needs tmux installed. Prefer a verified caller pane. If the caller's pane is
+  unknown, Sunstack opens a new window in its verified tmux session or uses the team
+  or folder home. Without tmux
   (`no_tmux`), give the user the steps to start it themselves: open a terminal in the project,
   run `claude` or `codex`, then `/sunstack:as <id>` (Codex: `$sunstack:as <id>`).
 
@@ -115,11 +116,15 @@ hire another agent of the same role just to use another launcher or model.
 
    Add `--place window` or `--place team` for another place the user chose in the plan, and then
    add `--yes`, which says the user asked for that place: without it the CLI refuses another
-   place from an agent session. Add `--brief "<brief file>"` for a task brief. It opens a pane beside this one (or the place asked for) in the project root,
-   prints where, claims the agent for the new session, and starts the CLI
+   place from an agent session. Add `--brief "<brief file>"` for a task brief. It opens a pane
+   in the project root, reports its location, claims the agent and starts the CLI
    with a first prompt that takes on the identity. The new session may stop at its first-run
    prompts (sign-in, Codex's hook review, Claude Code's folder trust check); tell the user which
    pane to look at.
+   - For every start, including free sessions, tell the user the actual `session:window.pane`
+     and pane ID from the result. Say plainly when it opened outside the current window.
+     On `caller_unknown`, explain the fallback and show the suggested move command.
+     If the location could not be verified, say so. Never promise adjacency or move it automatically.
    - A `sunstack: answered ...` line: a trust screen was answered as the user chose
      (`sunstack prompts`); tell the user in one line. A `sunstack: waiting at ...` line names
      the pane and the screen; tell the user right away to answer it there
@@ -171,8 +176,7 @@ For a free Codex session, `--read-only` passes `-s read-only` without enabling n
 requesting workspace writes and network access. Both inherit the approval policy.
 Support for each effort level depends on the model. Agent sessions inherit the user's permissions.
 
-It opens where an agent session would (beside this pane by default; `--place window` or
-`--place team` as above), working in the team root, in `--dir` (relative to the team root),
+It follows the same placement and reporting rules as an agent session, working in the team root, in `--dir` (relative to the team root),
 or in the folder of the session named by `--beside`. Started from a tmux server other than the
 default one, it always opens in the team's home, where free sessions are found and counted. Its label (`--name`, else `<tool>-<n>`)
 names it in the org view, in `sunstack attach` and in `sunstack kill`. It counts toward

@@ -129,10 +129,12 @@ Sessions and messages:
   sunstack ack <id> <msg> --token T               archive a handled message
   sunstack check|take|ack --session [<msg>]       the same for a session that works as no agent (its host inbox)
   sunstack whoami [--root DIR]
-  sunstack spawn <id|title> [--tool claude|codex] [--task LABEL] [--note "..."] [--brief FILE] [--place team|here|window [--yes]] [--over-cap] [--root DIR]
+  sunstack spawn <id|title> [--json] [--tool claude|codex] [--task LABEL] [--note "..."] [--brief FILE] [--place team|here|window [--yes]] [--over-cap] [--root DIR]
         [--launcher NAME] [--model M] [--effort LEVEL]  the launcher (limited to the agent's launchers: in role.md, if any); --model and
                                                   --effort go to the CLI through it (no --model when the launcher runs its own model)
                                                   try this pane, its window, then a matching project window before a new one.
+                                                  With an unknown caller pane, use a new window in its verified session or the home.
+                                                  Both spawn forms report session:window.pane (--json: where, reason caller_unknown on fallback).
                                                   A different project prefers its own window. Use window and team only for a requested
                                                   place (window: always a new window; team: the team's tmux session
                                                   ss-<team>-<id>, out of sight, also used outside tmux; from an agent session
@@ -212,7 +214,7 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack prompts sweep                          answer Codex's hook review in every tmux pane that shows it now, whoever
                                                   started the session (only with --codex-hooks on; else it lists the panes);
                                                   the hub connector does this every few seconds
-  sunstack spawn --free [--tool claude|codex] [--name LABEL] [--title T] [--note "..."] [--dir DIR | --beside SESSION] [--place P] [--over-cap]
+  sunstack spawn --free [--json] [--tool claude|codex] [--name LABEL] [--title T] [--note "..."] [--dir DIR | --beside SESSION] [--place P] [--over-cap]
         [--read-only | --full-auto] [--model M] [--effort low|medium|high|xhigh|max|ultra] [--launcher NAME]
                                                   start a plain session that holds no agent, placed as spawn is, working in the team
                                                   root, in DIR, or in the folder of another session; sunstack kill LABEL closes it.
@@ -237,7 +239,7 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack wait <session> [--timeout S]           wait until a session (an agent session too) no longer waits at a menu,
                                                   approval prompt or trust screen. Sends no work prompt. Honors prior trust settings.
   sunstack reopen --lost [--yes]                 preview lost agent sessions on this server, or resume them with --yes
-  sunstack reopen <session-id> [--place P | --pane %N] [--launcher NAME]
+  sunstack reopen <session-id> [--place P | --pane %N] [--launcher NAME] [--json]
                                                   resume at its recorded tmux location when possible (else near this pane;
                                                   outside tmux its team's tmux session), so messages wake it at once (exit it where it ran first);
                                                   --pane: in that pane of this host's tmux, when it is at its shell with nothing else running;
@@ -1489,7 +1491,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "spawn":
-		a, err := parse(rest, "root tool task note brief place name title beside dir team model effort launcher", "window over-cap free yes read-only full-auto")
+		a, err := parse(rest, "root tool task note brief place name title beside dir team model effort launcher", "window over-cap free yes read-only full-auto json")
 		if err == nil {
 			err = a.atMost(1, "spawn")
 		}
@@ -1503,7 +1505,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if a.has("launcher") {
 				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--launcher names a launcher of this host; another host uses its own (the agent's or project's launcher, else its default)"}
 			}
-			return spawnOnHost(host, sa, a.has("yes"), stdin, stdout)
+			return spawnOnHost(host, sa, a.has("yes"), a.has("json"), stdin, stdout)
 		}
 		// Beside this pane is the default. From an agent session, another
 		// place needs --yes: it says the user asked for that place (§34.16).
@@ -1534,15 +1536,18 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			callerTool, _ := detectTool()
 			r, err := core.SpawnFree(core.FreeOptions{Starter: sessionLink(), Tool: a.flags["tool"], DefaultTool: callerTool, Name: a.flags["name"], Title: a.flags["title"], Note: a.flags["note"],
 				Beside: a.flags["beside"], Dir: a.flags["dir"], Root: root, OverCap: a.has("over-cap"), Access: access, Model: a.flags["model"], Effort: a.flags["effort"],
-				Place: place, Socket: tmuxSocket(), Caller: tmuxPane(), Launcher: a.flags["launcher"]})
+				Place: place, Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Launcher: a.flags["launcher"]})
 			if err != nil {
 				return err
 			}
-			where := spawnLocation(r.Place, r.Pane)
-			if r.Home != "" {
-				where = "tmux session " + r.Home
+			if a.has("json") {
+				return launchJSON(stdout, r.LaunchLocation, r.Label, r.Tool, r.Place, r.Prompt, r.Running, r.Launch)
 			}
+			where := spawnLocation(r.Place, r.LaunchLocation)
 			fmt.Fprintf(stdout, "sunstack: started free session %s (%s), titled %s, in %s, in %s, pane %s (sunstack attach %s)\n", r.Label, r.Tool, r.Title, r.Cwd, where, r.Pane, r.Label)
+			if msg := fallbackMessage(r.LaunchLocation, r.Label); msg != "" {
+				fmt.Fprintln(stdout, msg)
+			}
 			printLaunch(stdout, r.Launch)
 			printPrompt(stdout, r.Prompt)
 			if !r.Running {
@@ -1581,11 +1586,17 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return err
 		}
 		_ = p.Register()
-		where := spawnLocation(r.Place, r.Pane)
+		if a.has("json") {
+			return launchJSON(stdout, r.LaunchLocation, r.Name, r.Tool, r.Place, r.Prompt, r.Running, r.Launch)
+		}
+		where := spawnLocation(r.Place, r.LaunchLocation)
 		if r.Place == "team" {
-			where = "the team's tmux session " + r.Home + " (sunstack attach " + r.Name + ")"
+			where += " (sunstack attach " + r.Name + ")"
 		}
 		fmt.Fprintf(stdout, "sunstack: started %s (%s) in %s, pane %s\n", r.Name, r.Tool, where, r.Pane)
+		if msg := fallbackMessage(r.LaunchLocation, r.Name); msg != "" {
+			fmt.Fprintln(stdout, msg)
+		}
 		printLaunch(stdout, r.Launch)
 		printPrompt(stdout, r.Prompt)
 		if !r.Running {
@@ -2123,9 +2134,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "reopen":
-		a, err := parse(rest, "place launcher pane", "window lost yes")
+		a, err := parse(rest, "place launcher pane", "window lost yes json")
 		if err == nil && a.has("lost") {
-			if len(a.pos) != 0 || a.has("place") || a.has("pane") || a.has("launcher") || a.has("window") {
+			if len(a.pos) != 0 || a.has("json") || a.has("place") || a.has("pane") || a.has("launcher") || a.has("window") {
 				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "use reopen --lost [--yes] alone"}
 			}
 			return core.RecoverLost(tmuxSocket(), a.has("yes"), false, stdout)
@@ -2149,7 +2160,13 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "sunstack: reopened %s session %s in tmux pane %s (%s)\n", r.Tool, a.pos[0], r.Pane, r.Cwd)
+		if a.has("json") {
+			return launchJSON(stdout, r.LaunchLocation, a.pos[0], r.Tool, "", r.Prompt, true, r.Launch)
+		}
+		fmt.Fprintf(stdout, "sunstack: reopened %s session %s in tmux pane %s at %s (%s)\n", r.Tool, a.pos[0], r.Pane, orDefault(r.Where, "an unverified location"), r.Cwd)
+		if msg := fallbackMessage(r.LaunchLocation, a.pos[0]); msg != "" {
+			fmt.Fprintln(stdout, msg)
+		}
 		printLaunch(stdout, r.Launch)
 		printPrompt(stdout, r.Prompt)
 		return nil
@@ -3229,7 +3246,7 @@ func remoteSpawn(a *args) (string, hub.SpawnArgs, bool, error) {
 
 // spawnOnHost asks another host to start a session, after the user's yes:
 // it starts a paid session.
-func spawnOnHost(host string, sa hub.SpawnArgs, yes bool, stdin io.Reader, stdout io.Writer) error {
+func spawnOnHost(host string, sa hub.SpawnArgs, yes, asJSON bool, stdin io.Reader, stdout io.Writer) error {
 	if err := core.UserOnly("sunstack spawn <host>:"); err != nil {
 		return err
 	}
@@ -3254,6 +3271,9 @@ func spawnOnHost(host string, sa hub.SpawnArgs, yes bool, stdin io.Reader, stdou
 	r, err := hub.Spawn(host, sa)
 	if err != nil {
 		return err
+	}
+	if asJSON {
+		return json.NewEncoder(stdout).Encode(r)
 	}
 	fmt.Fprintf(stdout, "sunstack: started %s on %s in %s, pane %s\n", r.Label, host, r.Place, r.Pane)
 	if !r.Running {

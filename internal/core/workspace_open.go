@@ -16,6 +16,7 @@ type WorkspaceLaunch struct {
 	Tool      string `json:"tool"`
 	Launcher  string `json:"launcher"`
 	Place     string `json:"place"`
+	Reason    string `json:"reason,omitempty"`
 	expected  string
 }
 
@@ -217,13 +218,21 @@ func (w *Workspace) OpenPlan(dir, agent, resume, tool, launcher string) (*Worksp
 		return nil, fail(ExitFail, "no_cli", "launcher %s is unavailable", choice.Name)
 	}
 	l.Tool, l.Launcher = tool, choice.Name
-	return l, w.checkSplit(dir, p)
+	target := placement(w.Socket, w.Server, selfPane(), "here")
+	if target.reason != "" {
+		l.Reason = target.reason
+		l.Place = "caller unknown, use the project home"
+		if target.session != "" {
+			l.Place = "caller pane unknown, open a new window in session " + target.session
+		}
+		return l, nil
+	}
+	return l, w.checkSplit(dir, p, target.Pane)
 }
 
 // A new launch can split the caller's window or a matching project window.
 // Check the same destination openNear would choose, including on revalidation.
-func (w *Workspace) checkSplit(dir string, project *Project) error {
-	caller := selfPane()
+func (w *Workspace) checkSplit(dir string, project *Project, caller string) error {
 	var current WorkspacePane
 	hasIssue := false
 	for _, p := range w.Panes {
@@ -255,35 +264,35 @@ func (w *Workspace) checkSplit(dir string, project *Project) error {
 	return nil
 }
 
-func (l *WorkspaceLaunch) Start(w *Workspace, caller string, starter *SessionLink) (string, error) {
+func (l *WorkspaceLaunch) Start(w *Workspace, caller string, starter *SessionLink) (LaunchLocation, error) {
 	switch l.Operation {
 	case "restore", "reopen":
 		r, err := Reopen(ReopenOptions{SessionID: l.Target, Socket: w.Socket, Server: w.Server, Caller: caller, Launcher: l.Launcher, expected: l.expected, workspace: l.Dir})
 		if err != nil {
-			return "", err
+			return LaunchLocation{}, err
 		}
-		return r.Pane, nil
+		return r.LaunchLocation, nil
 	case "spawn-agent":
 		p, err := FindProject(l.Dir)
 		if err != nil {
-			return "", err
+			return LaunchLocation{}, err
 		}
 		r, err := p.Spawn(SpawnOptions{Arg: l.Target, Tool: l.Tool, Launcher: l.Launcher, Caller: caller, Socket: w.Socket, Server: w.Server, Starter: starter})
 		if err != nil {
-			return "", err
+			return LaunchLocation{}, err
 		}
 		if !r.Running {
-			return "", fail(ExitFail, "not_running", "check pane %s before retrying", r.Pane)
+			return LaunchLocation{}, fail(ExitFail, "not_running", "check pane %s before retrying", r.Pane)
 		}
-		return r.Pane, nil
+		return r.LaunchLocation, nil
 	default:
-		r, err := SpawnFree(FreeOptions{Dir: filepath.Clean(l.Dir), Tool: l.Tool, Launcher: l.Launcher, Caller: caller, Socket: w.Socket, Starter: starter})
+		r, err := SpawnFree(FreeOptions{Dir: filepath.Clean(l.Dir), Tool: l.Tool, Launcher: l.Launcher, Caller: caller, Socket: w.Socket, Server: w.Server, Starter: starter})
 		if err != nil {
-			return "", err
+			return LaunchLocation{}, err
 		}
 		if !r.Running {
-			return "", fail(ExitFail, "not_running", "check pane %s before retrying", r.Pane)
+			return LaunchLocation{}, fail(ExitFail, "not_running", "check pane %s before retrying", r.Pane)
 		}
-		return r.Pane, nil
+		return r.LaunchLocation, nil
 	}
 }
