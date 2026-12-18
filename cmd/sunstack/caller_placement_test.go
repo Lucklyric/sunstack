@@ -68,6 +68,42 @@ func TestUnknownPlacementPaths(t *testing.T) {
 	}
 }
 
+func TestSpawnPairedCaller(t *testing.T) {
+	t.Parallel()
+	dir := fixture(t)
+	s := privateTmux(t, dir, isolatedEnv(t))
+	a := startShared(t, s, dir, "billing")
+	sharedScan(s, dir, []sharedWorker{a}, []sharedWorker{a})
+	other := s.tmux(t, "new-session", "-d", "-s", "kite", "-P", "-F", "#{pane_id}", "-c", t.TempDir(), "/bin/sh")
+	// A daemon can leave an old location without a tool. Only the
+	// shared writer's live pairing identifies the requesting thread.
+	record, err := json.Marshal(map[string]any{"name": "billing", "pane": other, "place": map[string]string{
+		"Socket": s.socket, "Server": s.pid, "Session": "kite", "WindowID": s.tmux(t, "display-message", "-p", "-t", other, "#{window_id}"),
+	}})
+	must(t, err)
+	path := filepath.Join(envValue(s.env, "SUNSTACK_HOME"), "ran", a.sid+".json")
+	must(t, os.MkdirAll(filepath.Dir(path), 0700))
+	must(t, os.WriteFile(path, record, 0600))
+	var env []string
+	for _, e := range s.env {
+		if !strings.HasPrefix(e, "TMUX=") && !strings.HasPrefix(e, "TMUX_PANE=") {
+			env = append(env, e)
+		}
+	}
+	env = append(env, "CODEX_THREAD_ID="+a.sid, "CODEX_SESSION_ID="+a.sid)
+	tree := sh(t, dir, env, "tmux", "tree", "--json")
+	expect(t, tree, 0, "paired tree")
+	requireContains(t, tree.out, a.sid, a.pane, "billing")
+	r := sh(t, dir, env, "spawn", "--free", "--tool", "claude", "--name", "demo", "--dir", dir, "--json")
+	expect(t, r, 0, "paired caller")
+	var got core.LaunchLocation
+	must(t, json.Unmarshal([]byte(r.out), &got))
+	window := func(pane string) string { return s.tmux(t, "display-message", "-p", "-t", pane, "#{window_id}") }
+	if got.Reason != "" || got.Pane == "" || window(got.Pane) != window(a.pane) || window(got.Pane) == window(other) {
+		t.Fatalf("wrong caller placement: %+v", got)
+	}
+}
+
 func TestSpawnCallerTerminal(t *testing.T) {
 	t.Parallel()
 	dir := fixture(t)

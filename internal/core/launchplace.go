@@ -96,8 +96,8 @@ func codexOrigin(id, socket, server string) launchTarget {
 		}
 	}
 	panes := tmuxPanes()
-	// Only direct rollouts and recorded matches count. Folder pairing and
-	// thread creation times cannot establish the caller's identity.
+	// Use the same pairing as the session tree. The rollout must name
+	// the caller's exact thread, with only one matching foreground CLI.
 	confirmed := map[string]int{}
 	conflicting := map[string]bool{}
 	if codexScanned() {
@@ -115,10 +115,15 @@ func codexOrigin(id, socket, server string) launchTarget {
 			if w.conflict || w.unreadable {
 				conflicting[w.tty] = true
 			}
-			if w.rollout == "" {
+			// An unreadable shared writer could hide a second candidate.
+			if w.rollout == "" && len(pool.failed) != 0 {
 				continue
 			}
-			if !inCodexHomes(w.rollout, pool.homes) || transcriptID("codex", w.rollout) != id {
+			path, ambiguous := pool.pair(w)
+			if ambiguous || path == "" {
+				continue
+			}
+			if !inCodexHomes(path, pool.homes) || transcriptID("codex", path) != id {
 				conflicting[w.tty] = true
 				continue
 			}
