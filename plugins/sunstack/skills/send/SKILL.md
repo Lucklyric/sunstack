@@ -1,6 +1,6 @@
 ---
 name: send
-description: Send a Sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any Claude Code or Codex session, here, in another team or on another host, nudging it through tmux. Use for "sunstack send", "/sunstack:send", "message an agent", "hand this to the reviewer". Incoming messages use the check skill.
+description: Send a Sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any supported CLI session, here, in another team or on another host, nudging it through tmux. Use for "sunstack send", "/sunstack:send", "message an agent", "hand this to the reviewer". Incoming messages use the check skill.
 ---
 
 # Sunstack: send
@@ -8,7 +8,7 @@ description: Send a Sunstack message (task with a brief, question, handoff, fyi,
 Command: `sunstack send`. Skill: `/sunstack:send` in Claude Code, `$sunstack:send` in Codex.
 
 Messages are files in the recipient's inbox (`sunstack/_local/inbox/<id>/`). Sending also
-types a one-line nudge into a live Claude Code or Codex pane of that agent, when there is one
+types a one-line nudge into a live CLI pane of that agent, when there is one
 in tmux; otherwise the message waits and shows at that session's next prompt. An `fyi` from an
 agent does not nudge: it waits for the recipient's next check. Add `--nudge`, within this
 host, only when it must be read now.
@@ -32,8 +32,8 @@ host, only when it must be read now.
   If it is unclear who should get it, rank by role against the request and ask the user.
   - **Another team on this machine**: `<team>/<id>` or `<team>/<id>_<task>` (`sunstack teams`
     lists team names).
-  - **Any Claude Code or Codex session, with or without an agent**: its tmux pane (`%12`) or
-    its session ID, from `sunstack org --by host`. A session without an agent gets it in its
+  - **Any live CLI session, with or without an agent**. Read its tool, tmux pane and session ID
+    from `sunstack org --by host`. Address it by pane or session ID. A session without an agent gets it in its
     host inbox; one working as an agent gets it in that agent's inbox. `shutdown` is not
     allowed for a session without an agent.
   - **Another host of the org**: `<host>:<team>/<id>[_task]` or `<host>:<session ID>`

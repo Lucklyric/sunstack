@@ -1,6 +1,6 @@
 ---
 name: drive
-description: Hand a prompt to a free Claude Code or Codex co-worker in tmux, wait for the turn and read the reply. Use when the user names Codex to do work with any verb, including "use codex", "using codex", "ask codex", "run codex", "call codex", "have codex review this", "let codex fix it", "tell codex", "get codex to", "delegate this to codex", "with codex", "via codex", "codex cli", "codex review my changes", "continue with codex", or "resume the codex session". Also for "have GPT review this", "ask the high-reasoning model", "spawn a claude pane", "a second claude", "another claude", "drive claude in a pane", "sunstack drive", "/sunstack:drive", parallel co-workers or checking if a driven session is idle, busy or blocked. With or without a team. Exclude mentions only about a tool or this session. Use send for Sunstack agents. For requests addressed to Sunstack first, let the ask skill route them.
+description: Hand a prompt to a free CLI co-worker in tmux, wait for the turn and read the reply. Use when the user names Codex to do work with any verb, including "use codex", "using codex", "ask codex", "run codex", "call codex", "have codex review this", "let codex fix it", "tell codex", "get codex to", "delegate this to codex", "with codex", "via codex", "codex cli", "codex review my changes", "continue with codex", or "resume the codex session". Also for "have GPT review this", "ask the high-reasoning model", "spawn a claude pane", "a second claude", "another claude", "drive claude in a pane", "sunstack drive", "/sunstack:drive", parallel co-workers or checking if a driven session is idle, busy or blocked. With or without a team. Exclude mentions only about a tool or this session. Use send for Sunstack agents. For requests addressed to Sunstack first, let the ask skill route them.
 ---
 
 # Sunstack: drive
@@ -29,10 +29,10 @@ sunstack name <old name> <new name>
 
 The pane title follows (`<project>/<new name>`). If it prints that the CLI title is unchanged, the session was busy or held a draft: go on, it is only the title. Keep the name when the new work is a follow-up of the same task.
 
-If there is none, tell the user in one line where it will open, then:
+If there is none, read `sunstack launch list --json`. Match the requested tool to `versions[].tool` and any requested launcher to `launchers[].name`. Check version warnings and the launcher's model settings. Tell the user in one line where it will open.
 
 ```sh
-sunstack spawn --free --tool <codex|claude> --name <name> --dir "$PWD" [--read-only | --full-auto] [--model <model>] [--effort <low|medium|high|xhigh|max, Codex also ultra>] [--launcher <name>]
+sunstack spawn --free --tool <tool> --name <name> --dir "$PWD" [--read-only | --full-auto] [--model <model>] [--effort <effort>] [--launcher <name>]
 ```
 
 Choose the co-worker's sandbox. Codex inherits the approval policy in both modes.
@@ -45,9 +45,9 @@ Which model, and how hard it thinks:
 
 - The user named a model or an effort ("with opus", "codex on high"): pass it as they said it.
 - Otherwise judge from the task, and say your choice in the line that announces the co-worker:
-  - Mechanical or narrow work (run the tests, rename, collect facts, a first-pass scan): leave the model, `--effort low`. For Claude Code a smaller model fits too (`--model sonnet` or `haiku`).
+  - Mechanical or narrow work (run the tests, rename, collect facts, a first-pass scan): leave the model, `--effort low`. For Claude Code a smaller model from the selected launcher also fits.
   - Ordinary coding and a routine review: pass neither. The user's own setting is their choice for daily work.
-  - Hard work where a miss is costly (a design, a subtle bug, a security or concurrency review, a second opinion on a decision): `--effort high`, and for Claude Code the strongest model the user has (`--model opus`).
+  - Hard work where a miss is costly (a design, a subtle bug, a security or concurrency review, a second opinion on a decision): `--effort high`, and for Claude Code the strongest model available through the selected launcher.
 - Pass a Codex model name only when the user gave it or it is one you saw in this session: do not guess names. Support for each effort level depends on the model.
 
 Which account or launcher: when the user names one ("on account 2", "with my work launcher"), add `--launcher <name>` as the spawn skill's "Launchers" section says; otherwise leave it out, and the project's or this host's default applies. Spawn prints the launcher it used: say it in the line that announces the co-worker.

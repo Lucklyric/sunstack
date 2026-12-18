@@ -2887,9 +2887,16 @@ func killIdle(a *args, stdin io.Reader, stdout io.Writer) error {
 		return err
 	}
 	idle := list()
+	preview := func(items []string, plan string) error {
+		return json.NewEncoder(stdout).Encode(map[string]any{
+			"schema": 1, "items": items, "plan": plan,
+			"idle_after_seconds":     int(core.IdleAfter.Seconds()),
+			"released_after_seconds": int(core.ReleasedAfter.Seconds()),
+		})
+	}
 	if len(idle) == 0 {
 		if a.has("json") {
-			return json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "items": []string{}, "plan": ""})
+			return preview([]string{}, "")
 		}
 		fmt.Fprintln(stdout, nothing)
 		return nil
@@ -2908,7 +2915,7 @@ func killIdle(a *args, stdin io.Reader, stdout io.Writer) error {
 	plan := "close " + strconv.Itoa(len(idle)) + " idle session(s), exited pane(s) or stale claim(s): " + strings.Join(names, ", ")
 	code := idlePlanCode(where, idle)
 	if a.has("json") {
-		return json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "items": names, "plan": code})
+		return preview(names, code)
 	}
 	rerun := "sunstack clean" + rootFlag + " --yes --plan " + code
 	if want := a.flags["plan"]; want != "" && want != code {

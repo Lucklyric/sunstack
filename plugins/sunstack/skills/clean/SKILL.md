@@ -1,6 +1,6 @@
 ---
 name: clean
-description: Close the Sunstack team's unused sessions and leftover panes in one go (agent and free sessions at their prompt over 24h with nothing unfinished, spawned sessions that released their agent, panes whose Claude or Codex exited, and claims whose pane is closed), after one confirmation. Use for "sunstack clean", "/sunstack:clean", "clean up", "clean up sessions", "clean up panes", "close idle sessions", "close unused sessions", "close finished sessions", "close exited panes", "too many sessions", "sunstack kill --idle". Closing one named session is the spawn skill. Outside a team, it closes this folder's idle or exited free sessions.
+description: Close the Sunstack team's unused sessions and leftover panes in one go (agent and free sessions idle at their prompt with nothing unfinished, spawned sessions that released their agent, panes whose Claude or Codex exited, and claims whose pane is closed), after one confirmation. Use for "sunstack clean", "/sunstack:clean", "clean up", "clean up sessions", "clean up panes", "close idle sessions", "close unused sessions", "close finished sessions", "close exited panes", "too many sessions", "sunstack kill --idle". Closing one named session is the spawn skill. Outside a team, it closes this folder's idle or exited free sessions.
 ---
 
 # Sunstack: clean
@@ -16,22 +16,21 @@ Command: `sunstack clean` (also `kill --idle`). Skill: `/sunstack:clean` in Clau
 
 ## What it closes
 
-`sunstack next --team` shows one `[user]` line when there is something to close, for example
-`2 agent session(s) idle over 24h: builder.alice_csv (3d), reviewer_ui (1d); 1 pane(s) whose CLI
-exited: scratch (free, claude exited)`. `sunstack clean` closes five kinds, all checked by the CLI,
-not by you:
+`sunstack next --team` shows a `[user]` line when there is something to close.
+Read `sunstack clean --json` for the current thresholds in seconds. The CLI checks
+all five kinds and decides which items qualify.
 
-- **Idle agent sessions:** in a tmux pane, at their prompt, nothing for 24 hours (no claim,
+- **Idle agent sessions:** in a tmux pane, at their prompt, nothing for the `idle_after_seconds` period (no claim,
   save, `doing` line or transcript change), no taken message and no staged save.
 - **Idle free sessions** of this team: in a tmux pane, at their prompt, no transcript change
-  for 24 hours, no taken message in their session inbox. A free session that took an agent
+  for the same idle period, no taken message in their session inbox. A free session that took an agent
   is checked as that agent's session instead.
 - **Exited panes:** panes sunstack opened for this team (a spawn or a free session) where
   Claude or Codex has exited and the pane is back at its shell with nothing running (no
   background job). An agent's
   claim on such a pane is dropped too. A window or tmux home closes with its last pane.
 - **Released sessions:** panes sunstack spawned for an agent whose session released it (after
-  a shutdown or a finished task) and still runs, at its prompt for 10 minutes, with no taken
+  a shutdown or a finished task) and still runs, at its prompt for the `released_after_seconds` period, with no taken
   message in its session inbox. Only the session that released runs there counts: a CLI
   started in that pane later is not closed.
 - **Stale claims:** claims whose tmux pane is confirmed closed, as `sunstack release
@@ -65,6 +64,6 @@ team it covers this team only.
 ## Outside a team
 
 In a folder with no team, `sunstack clean` closes the free sessions started for this folder's
-group (its git remote, else the folder itself): those idle at their prompt over 24 hours with no
+group (its git remote, else the folder itself): those idle at their prompt for the same idle period with no
 taken message, and those whose Claude or Codex exited. Steps 1 to 3 are the same. Free sessions
 elsewhere: list them with `sunstack org --by host` and close one with `sunstack kill <label>`.

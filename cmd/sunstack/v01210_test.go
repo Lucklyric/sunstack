@@ -12,12 +12,27 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Lucklyric/sunstack/internal/core"
 )
 
 func TestKillIdleFreeAndExited(t *testing.T) {
 	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
+	checkLimits := func(r result) {
+		t.Helper()
+		expect(t, r, 0, "cleanup limits")
+		var limits struct {
+			Idle     int `json:"idle_after_seconds"`
+			Released int `json:"released_after_seconds"`
+		}
+		must(t, json.Unmarshal([]byte(r.out), &limits))
+		if limits.Idle != int(core.IdleAfter.Seconds()) || limits.Released != int(core.ReleasedAfter.Seconds()) {
+			t.Fatalf("incorrect cleanup limits: %s", r.out)
+		}
+	}
+	checkLimits(sh(t, p, s.env, "clean", "--json"))
 	spawn := func(args ...string) string {
 		r := sh(t, p, s.env, append([]string{"spawn"}, args...)...)
 		expect(t, r, 0, "spawn "+strings.Join(args, " "))
@@ -91,7 +106,7 @@ func TestKillIdleFreeAndExited(t *testing.T) {
 
 	expect(t, sh(t, p, s.env, "clean", "reviewer"), 2, "clean takes no session name")
 	r = sh(t, p, s.env, "clean", "--json")
-	expect(t, r, 0, "structured preview")
+	checkLimits(r)
 	var preview struct {
 		Schema int
 		Plan   string

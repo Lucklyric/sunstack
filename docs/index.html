@@ -915,8 +915,8 @@ agent sender is told.</p>
 <p>Tell the user in a line or two what came in and what you did or queued.</p>
 </div>
   </details>
-  <details class="skill" id="s-clean" data-text="clean close the sunstack team&#39;s unused sessions and leftover panes in one go (agent and free sessions at their prompt over 24h with nothing unfinished, spawned sessions that released their agent, panes whose claude or codex exited, and claims whose pane is closed), after one confirmation. use for &#34;sunstack clean&#34;, &#34;/sunstack:clean&#34;, &#34;clean up&#34;, &#34;clean up sessions&#34;, &#34;clean up panes&#34;, &#34;close idle sessions&#34;, &#34;close unused sessions&#34;, &#34;close finished sessions&#34;, &#34;close exited panes&#34;, &#34;too many sessions&#34;, &#34;sunstack kill --idle&#34;. closing one named session is the spawn skill. outside a team, it closes this folder&#39;s idle or exited free sessions.">
-    <summary><span class="name">clean</span><span class="inv">/sunstack:clean</span><p>Close the Sunstack team&#39;s unused sessions and leftover panes in one go (agent and free sessions at their prompt over 24h with nothing unfinished, spawned sessions that released their agent, panes whose Claude or Codex exited, and claims whose pane is closed), after one confirmation.</p></summary>
+  <details class="skill" id="s-clean" data-text="clean close the sunstack team&#39;s unused sessions and leftover panes in one go (agent and free sessions idle at their prompt with nothing unfinished, spawned sessions that released their agent, panes whose claude or codex exited, and claims whose pane is closed), after one confirmation. use for &#34;sunstack clean&#34;, &#34;/sunstack:clean&#34;, &#34;clean up&#34;, &#34;clean up sessions&#34;, &#34;clean up panes&#34;, &#34;close idle sessions&#34;, &#34;close unused sessions&#34;, &#34;close finished sessions&#34;, &#34;close exited panes&#34;, &#34;too many sessions&#34;, &#34;sunstack kill --idle&#34;. closing one named session is the spawn skill. outside a team, it closes this folder&#39;s idle or exited free sessions.">
+    <summary><span class="name">clean</span><span class="inv">/sunstack:clean</span><p>Close the Sunstack team&#39;s unused sessions and leftover panes in one go (agent and free sessions idle at their prompt with nothing unfinished, spawned sessions that released their agent, panes whose Claude or Codex exited, and claims whose pane is closed), after one confirmation.</p></summary>
     <div class="body"><p>Command: <code>sunstack clean</code> (also <code>kill --idle</code>). Skill: <code>/sunstack:clean</code> in Claude Code, <code>$sunstack:clean</code> in Codex.</p>
 <h2>Rules</h2>
 <ul>
@@ -926,21 +926,21 @@ covers only this folder's free sessions (&quot;Outside a team&quot; below).</li>
 <li>Closing sessions needs the user's yes, once for the whole list.</li>
 </ul>
 <h2>What it closes</h2>
-<p><code>sunstack next --team</code> shows one <code>[user]</code> line when there is something to close, for example
-<code>2 agent session(s) idle over 24h: builder.alice_csv (3d), reviewer_ui (1d); 1 pane(s) whose CLI exited: scratch (free, claude exited)</code>. <code>sunstack clean</code> closes five kinds, all checked by the CLI,
-not by you:</p>
+<p><code>sunstack next --team</code> shows a <code>[user]</code> line when there is something to close.
+Read <code>sunstack clean --json</code> for the current thresholds in seconds. The CLI checks
+all five kinds and decides which items qualify.</p>
 <ul>
-<li><strong>Idle agent sessions:</strong> in a tmux pane, at their prompt, nothing for 24 hours (no claim,
+<li><strong>Idle agent sessions:</strong> in a tmux pane, at their prompt, nothing for the <code>idle_after_seconds</code> period (no claim,
 save, <code>doing</code> line or transcript change), no taken message and no staged save.</li>
 <li><strong>Idle free sessions</strong> of this team: in a tmux pane, at their prompt, no transcript change
-for 24 hours, no taken message in their session inbox. A free session that took an agent
+for the same idle period, no taken message in their session inbox. A free session that took an agent
 is checked as that agent's session instead.</li>
 <li><strong>Exited panes:</strong> panes sunstack opened for this team (a spawn or a free session) where
 Claude or Codex has exited and the pane is back at its shell with nothing running (no
 background job). An agent's
 claim on such a pane is dropped too. A window or tmux home closes with its last pane.</li>
 <li><strong>Released sessions:</strong> panes sunstack spawned for an agent whose session released it (after
-a shutdown or a finished task) and still runs, at its prompt for 10 minutes, with no taken
+a shutdown or a finished task) and still runs, at its prompt for the <code>released_after_seconds</code> period, with no taken
 message in its session inbox. Only the session that released runs there counts: a CLI
 started in that pane later is not closed.</li>
 <li><strong>Stale claims:</strong> claims whose tmux pane is confirmed closed, as <code>sunstack release &lt;id_task&gt; --stale</code> drops them. Nothing is closed; the claim goes and its taken messages go
@@ -972,7 +972,7 @@ new list it prints and ask again. Never run the new command without a new yes.</
 team it covers this team only.</p>
 <h2>Outside a team</h2>
 <p>In a folder with no team, <code>sunstack clean</code> closes the free sessions started for this folder's
-group (its git remote, else the folder itself): those idle at their prompt over 24 hours with no
+group (its git remote, else the folder itself): those idle at their prompt for the same idle period with no
 taken message, and those whose Claude or Codex exited. Steps 1 to 3 are the same. Free sessions
 elsewhere: list them with <code>sunstack org --by host</code> and close one with <code>sunstack kill &lt;label&gt;</code>.</p>
 </div>
@@ -1028,8 +1028,8 @@ confirm the reason with them, then run:</p>
 user ends it with <code>sunstack halt --off</code>. Only the user decides to halt or to end a halt.</p>
 </div>
   </details>
-  <details class="skill" id="s-drive" data-text="drive hand a prompt to a free claude code or codex co-worker in tmux, wait for the turn and read the reply. use when the user names codex to do work with any verb, including &#34;use codex&#34;, &#34;using codex&#34;, &#34;ask codex&#34;, &#34;run codex&#34;, &#34;call codex&#34;, &#34;have codex review this&#34;, &#34;let codex fix it&#34;, &#34;tell codex&#34;, &#34;get codex to&#34;, &#34;delegate this to codex&#34;, &#34;with codex&#34;, &#34;via codex&#34;, &#34;codex cli&#34;, &#34;codex review my changes&#34;, &#34;continue with codex&#34;, or &#34;resume the codex session&#34;. also for &#34;have gpt review this&#34;, &#34;ask the high-reasoning model&#34;, &#34;spawn a claude pane&#34;, &#34;a second claude&#34;, &#34;another claude&#34;, &#34;drive claude in a pane&#34;, &#34;sunstack drive&#34;, &#34;/sunstack:drive&#34;, parallel co-workers or checking if a driven session is idle, busy or blocked. with or without a team. exclude mentions only about a tool or this session. use send for sunstack agents. for requests addressed to sunstack first, let the ask skill route them.">
-    <summary><span class="name">drive</span><span class="inv">/sunstack:drive</span><p>Hand a prompt to a free Claude Code or Codex co-worker in tmux, wait for the turn and read the reply.</p></summary>
+  <details class="skill" id="s-drive" data-text="drive hand a prompt to a free cli co-worker in tmux, wait for the turn and read the reply. use when the user names codex to do work with any verb, including &#34;use codex&#34;, &#34;using codex&#34;, &#34;ask codex&#34;, &#34;run codex&#34;, &#34;call codex&#34;, &#34;have codex review this&#34;, &#34;let codex fix it&#34;, &#34;tell codex&#34;, &#34;get codex to&#34;, &#34;delegate this to codex&#34;, &#34;with codex&#34;, &#34;via codex&#34;, &#34;codex cli&#34;, &#34;codex review my changes&#34;, &#34;continue with codex&#34;, or &#34;resume the codex session&#34;. also for &#34;have gpt review this&#34;, &#34;ask the high-reasoning model&#34;, &#34;spawn a claude pane&#34;, &#34;a second claude&#34;, &#34;another claude&#34;, &#34;drive claude in a pane&#34;, &#34;sunstack drive&#34;, &#34;/sunstack:drive&#34;, parallel co-workers or checking if a driven session is idle, busy or blocked. with or without a team. exclude mentions only about a tool or this session. use send for sunstack agents. for requests addressed to sunstack first, let the ask skill route them.">
+    <summary><span class="name">drive</span><span class="inv">/sunstack:drive</span><p>Hand a prompt to a free CLI co-worker in tmux, wait for the turn and read the reply.</p></summary>
     <div class="body"><p>Command: <code>sunstack drive</code> (with <code>spawn --free</code>, <code>name</code>, <code>peek</code>, <code>kill</code>). Skill: <code>/sunstack:drive</code> in Claude Code, <code>$sunstack:drive</code> in Codex.</p>
 <p>The other session is a co-worker in a pane beside this one: the user sees it work, and it keeps its conversation from one prompt to the next. You hand it a prompt, wait, and read its reply.</p>
 <h2>Rules</h2>
@@ -1047,8 +1047,8 @@ user ends it with <code>sunstack halt --off</code>. Only the user decides to hal
 <pre><code class="language-sh">sunstack name &lt;old name&gt; &lt;new name&gt;
 </code></pre>
 <p>The pane title follows (<code>&lt;project&gt;/&lt;new name&gt;</code>). If it prints that the CLI title is unchanged, the session was busy or held a draft: go on, it is only the title. Keep the name when the new work is a follow-up of the same task.</p>
-<p>If there is none, tell the user in one line where it will open, then:</p>
-<pre><code class="language-sh">sunstack spawn --free --tool &lt;codex|claude&gt; --name &lt;name&gt; --dir &quot;$PWD&quot; [--read-only | --full-auto] [--model &lt;model&gt;] [--effort &lt;low|medium|high|xhigh|max, Codex also ultra&gt;] [--launcher &lt;name&gt;]
+<p>If there is none, read <code>sunstack launch list --json</code>. Match the requested tool to <code>versions[].tool</code> and any requested launcher to <code>launchers[].name</code>. Check version warnings and the launcher's model settings. Tell the user in one line where it will open.</p>
+<pre><code class="language-sh">sunstack spawn --free --tool &lt;tool&gt; --name &lt;name&gt; --dir &quot;$PWD&quot; [--read-only | --full-auto] [--model &lt;model&gt;] [--effort &lt;effort&gt;] [--launcher &lt;name&gt;]
 </code></pre>
 <p>Choose the co-worker's sandbox. Codex inherits the approval policy in both modes.</p>
 <ul>
@@ -1061,9 +1061,9 @@ user ends it with <code>sunstack halt --off</code>. Only the user decides to hal
 <li>The user named a model or an effort (&quot;with opus&quot;, &quot;codex on high&quot;): pass it as they said it.</li>
 <li>Otherwise judge from the task, and say your choice in the line that announces the co-worker:
 <ul>
-<li>Mechanical or narrow work (run the tests, rename, collect facts, a first-pass scan): leave the model, <code>--effort low</code>. For Claude Code a smaller model fits too (<code>--model sonnet</code> or <code>haiku</code>).</li>
+<li>Mechanical or narrow work (run the tests, rename, collect facts, a first-pass scan): leave the model, <code>--effort low</code>. For Claude Code a smaller model from the selected launcher also fits.</li>
 <li>Ordinary coding and a routine review: pass neither. The user's own setting is their choice for daily work.</li>
-<li>Hard work where a miss is costly (a design, a subtle bug, a security or concurrency review, a second opinion on a decision): <code>--effort high</code>, and for Claude Code the strongest model the user has (<code>--model opus</code>).</li>
+<li>Hard work where a miss is costly (a design, a subtle bug, a security or concurrency review, a second opinion on a decision): <code>--effort high</code>, and for Claude Code the strongest model available through the selected launcher.</li>
 </ul>
 </li>
 <li>Pass a Codex model name only when the user gave it or it is one you saw in this session: do not guess names. Support for each effort level depends on the model.</li>
@@ -1405,8 +1405,8 @@ Take what the user already said; ask only for what is missing or too vague to wr
 <li>Ask at most three questions per round, each with 2 to 4 concrete suggestions drawn from the
 project and the team (the user can always type their own). Suggest names that say what sets
 this agent apart (<code>macro</code>, <code>equities</code>, <code>swing</code>), not people's names unless the user wants.
-Never suggest a CLI, launcher or model name (<code>codex</code>, <code>claude</code>, <code>opus</code>, <code>kimi</code>, an account):
-any agent runs on any of them. If the user picks one, say so once and offer a name for its
+Never suggest a CLI, launcher, account or model name. Check <code>sunstack launch list --json</code>
+for tool names, launcher names and configured models. If the user picks one, say so once and offer a name for its
 work instead. <code>sunstack hire</code> notes a CLI name, and refuses a name that repeats one of this
 host's launchers or models (<code>launcher_name</code>).</li>
 <li>If the description is one vague line (&quot;a researcher&quot;), start with the role and its focus.</li>
@@ -1472,14 +1472,15 @@ Code, <code>$sunstack:as &lt;id&gt;</code> in Codex).</li>
 <h2>6. Optional follow-ups</h2>
 <ul>
 <li>
-<p>For a reviewer, suggest the CLI opposite to the builders' (<code>tool: codex</code> when they work in
-Claude Code, and the other way round), so reviews come from a different model. On yes, the
-line goes into the new <code>role.md</code> frontmatter before step 5 creates it, or through the save
-skill's approval step afterwards. <code>spawn</code> then starts that agent on its own tool.
+<p>For a reviewer, check the builders' tools with <code>sunstack team --sessions</code>. Prefer a different
+available tool from <code>versions[].tool</code> in <code>sunstack launch list --json</code>, checking warnings
+and team restrictions. On yes, the <code>tool: &lt;tool&gt;</code> line goes into the new
+<code>role.md</code> frontmatter before step 5 creates it, or through the save skill's approval step afterwards. <code>spawn</code> then starts that agent on its own tool.
 The same way, <code>launcher: &lt;name&gt;</code> names how its sessions start by default (a launcher of the
 spawn skill), when the user wants this agent on a particular account or launcher. Only when
 the user wants to limit it, <code>launchers: [&lt;name&gt;, ...]</code> lists the only launchers its sessions
-may use (<code>claude</code> and <code>codex</code> are the plain CLIs); without it, every launcher is allowed.</p>
+may use. Read plain CLI names from <code>versions[].tool</code> and configured names from <code>launchers[].name</code>.
+Without this restriction, every launcher is allowed.</p>
 </li>
 <li>
 <p>Suggest one to three first key results for the new agent, each tagged with a team objective
@@ -2182,11 +2183,11 @@ commit. Never commit without that yes, and record the answer in the Now entry.</
 <code>sunstack doing --root &quot;&lt;root&gt;&quot; &quot;&lt;id&gt;&quot; &quot;&lt;one line&gt;&quot; --token &quot;&lt;token&gt;&quot;</code> (<code>&quot;&quot;</code> clears it).</p>
 </div>
   </details>
-  <details class="skill" id="s-send" data-text="send send a sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any claude code or codex session, here, in another team or on another host, nudging it through tmux. use for &#34;sunstack send&#34;, &#34;/sunstack:send&#34;, &#34;message an agent&#34;, &#34;hand this to the reviewer&#34;. incoming messages use the check skill.">
-    <summary><span class="name">send</span><span class="inv">/sunstack:send</span><p>Send a Sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any Claude Code or Codex session, here, in another team or on another host, nudging it through tmux.</p></summary>
+  <details class="skill" id="s-send" data-text="send send a sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any supported cli session, here, in another team or on another host, nudging it through tmux. use for &#34;sunstack send&#34;, &#34;/sunstack:send&#34;, &#34;message an agent&#34;, &#34;hand this to the reviewer&#34;. incoming messages use the check skill.">
+    <summary><span class="name">send</span><span class="inv">/sunstack:send</span><p>Send a Sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any supported CLI session, here, in another team or on another host, nudging it through tmux.</p></summary>
     <div class="body"><p>Command: <code>sunstack send</code>. Skill: <code>/sunstack:send</code> in Claude Code, <code>$sunstack:send</code> in Codex.</p>
 <p>Messages are files in the recipient's inbox (<code>sunstack/_local/inbox/&lt;id&gt;/</code>). Sending also
-types a one-line nudge into a live Claude Code or Codex pane of that agent, when there is one
+types a one-line nudge into a live CLI pane of that agent, when there is one
 in tmux; otherwise the message waits and shows at that session's next prompt. An <code>fyi</code> from an
 agent does not nudge: it waits for the recipient's next check. Add <code>--nudge</code>, within this
 host, only when it must be read now.</p>
@@ -2211,8 +2212,8 @@ If it is unclear who should get it, rank by role against the request and ask the
 <ul>
 <li><strong>Another team on this machine</strong>: <code>&lt;team&gt;/&lt;id&gt;</code> or <code>&lt;team&gt;/&lt;id&gt;_&lt;task&gt;</code> (<code>sunstack teams</code>
 lists team names).</li>
-<li><strong>Any Claude Code or Codex session, with or without an agent</strong>: its tmux pane (<code>%12</code>) or
-its session ID, from <code>sunstack org --by host</code>. A session without an agent gets it in its
+<li><strong>Any live CLI session, with or without an agent</strong>. Read its tool, tmux pane and session ID
+from <code>sunstack org --by host</code>. Address it by pane or session ID. A session without an agent gets it in its
 host inbox; one working as an agent gets it in that agent's inbox. <code>shutdown</code> is not
 allowed for a session without an agent.</li>
 <li><strong>Another host of the org</strong>: <code>&lt;host&gt;:&lt;team&gt;/&lt;id&gt;[_task]</code> or <code>&lt;host&gt;:&lt;session ID&gt;</code>
@@ -2544,8 +2545,8 @@ scenarios), checking a delivery (steps 1 to 6). A check with no document writes 
 acting in it yourself needs the user's explicit yes (<code>sunstack/PROTOCOL.md</code>, &quot;Work only in
 your own team&quot;).</li>
 <li>Run every <code>sunstack</code> command on its own, with nothing chained after it.</li>
-<li>The verifier is never the task's owner. Prefer one on the other CLI: Codex for work done in
-Claude Code, and the other way round.</li>
+<li>The verifier is never the task's owner. Prefer a verifier on a different CLI
+from the task owner. Check live tools with <code>sunstack team --sessions</code>.</li>
 <li>Requirements are quoted accurately, with their source and who said it. Never invent one, and
 never turn your own reading into a requirement.</li>
 <li>Authority follows the protocol: pillars, then directives, then the agent's role, then boards
@@ -2655,8 +2656,9 @@ checkable.</p>
 <code>qa</code>), then the other CLI from the work's, then idle (<code>sunstack org --by agent</code>). When none
 fits, check whether an agent's role could take it with a small <code>role.md</code> change (offer that
 first, as the hire skill does it); otherwise offer to hire one with the hire skill
-(<code>sunstack hire verifier &lt;name&gt;</code>); the hire skill shows the template it will use. When the verifier needs a new session, plan it on the other CLI
-(<code>--tool codex</code> or <code>--tool claude</code>) if that CLI is installed; if not, say so. A new session
+(<code>sunstack hire verifier &lt;name&gt;</code>); the hire skill shows the template it will use. When the verifier needs a new session, read
+<code>sunstack launch list --json</code>. Prefer an installed alternative from <code>versions[].tool</code>
+with <code>--tool &lt;tool&gt;</code>, respecting launcher restrictions and warnings. If none is installed, say so. A new session
 counts against the team's <code>max_sessions</code> (<code>sunstack team --sessions</code>); when the team is full, put the
 choice (finish an idle session, or <code>--over-cap</code>) into the step 5 question.</p>
 <h3>Is the verifier up to date?</h3>

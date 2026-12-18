@@ -79,8 +79,8 @@ Take what the user already said; ask only for what is missing or too vague to wr
 - Ask at most three questions per round, each with 2 to 4 concrete suggestions drawn from the
   project and the team (the user can always type their own). Suggest names that say what sets
   this agent apart (`macro`, `equities`, `swing`), not people's names unless the user wants.
-  Never suggest a CLI, launcher or model name (`codex`, `claude`, `opus`, `kimi`, an account):
-  any agent runs on any of them. If the user picks one, say so once and offer a name for its
+  Never suggest a CLI, launcher, account or model name. Check `sunstack launch list --json`
+  for tool names, launcher names and configured models. If the user picks one, say so once and offer a name for its
   work instead. `sunstack hire` notes a CLI name, and refuses a name that repeats one of this
   host's launchers or models (`launcher_name`).
 - If the description is one vague line ("a researcher"), start with the role and its focus.
@@ -155,14 +155,15 @@ approval of the command itself; that prompt is expected.
 
 ## 6. Optional follow-ups
 
-- For a reviewer, suggest the CLI opposite to the builders' (`tool: codex` when they work in
-  Claude Code, and the other way round), so reviews come from a different model. On yes, the
-  line goes into the new `role.md` frontmatter before step 5 creates it, or through the save
-  skill's approval step afterwards. `spawn` then starts that agent on its own tool.
+- For a reviewer, check the builders' tools with `sunstack team --sessions`. Prefer a different
+  available tool from `versions[].tool` in `sunstack launch list --json`, checking warnings
+  and team restrictions. On yes, the `tool: <tool>` line goes into the new
+  `role.md` frontmatter before step 5 creates it, or through the save skill's approval step afterwards. `spawn` then starts that agent on its own tool.
   The same way, `launcher: <name>` names how its sessions start by default (a launcher of the
   spawn skill), when the user wants this agent on a particular account or launcher. Only when
   the user wants to limit it, `launchers: [<name>, ...]` lists the only launchers its sessions
-  may use (`claude` and `codex` are the plain CLIs); without it, every launcher is allowed.
+  may use. Read plain CLI names from `versions[].tool` and configured names from `launchers[].name`.
+  Without this restriction, every launcher is allowed.
 
 - Suggest one to three first key results for the new agent, each tagged with a team objective
   from `sunstack board`. They are written by the agent's first session (`/sunstack:as <id>` in Claude Code, `$sunstack:as <id>` in Codex,

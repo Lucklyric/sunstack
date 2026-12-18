@@ -31,8 +31,8 @@ scenarios), checking a delivery (steps 1 to 6). A check with no document writes 
   acting in it yourself needs the user's explicit yes (`sunstack/PROTOCOL.md`, "Work only in
   your own team").
 - Run every `sunstack` command on its own, with nothing chained after it.
-- The verifier is never the task's owner. Prefer one on the other CLI: Codex for work done in
-  Claude Code, and the other way round.
+- The verifier is never the task's owner. Prefer a verifier on a different CLI
+  from the task owner. Check live tools with `sunstack team --sessions`.
 - Requirements are quoted accurately, with their source and who said it. Never invent one, and
   never turn your own reading into a requirement.
 - Authority follows the protocol: pillars, then directives, then the agent's role, then boards
@@ -158,8 +158,9 @@ Leave out the task's owner and agents of its role (the same title). Rank the res
 `qa`), then the other CLI from the work's, then idle (`sunstack org --by agent`). When none
 fits, check whether an agent's role could take it with a small `role.md` change (offer that
 first, as the hire skill does it); otherwise offer to hire one with the hire skill
-(`sunstack hire verifier <name>`); the hire skill shows the template it will use. When the verifier needs a new session, plan it on the other CLI
-(`--tool codex` or `--tool claude`) if that CLI is installed; if not, say so. A new session
+(`sunstack hire verifier <name>`); the hire skill shows the template it will use. When the verifier needs a new session, read
+`sunstack launch list --json`. Prefer an installed alternative from `versions[].tool`
+with `--tool <tool>`, respecting launcher restrictions and warnings. If none is installed, say so. A new session
 counts against the team's `max_sessions` (`sunstack team --sessions`); when the team is full, put the
 choice (finish an idle session, or `--over-cap`) into the step 5 question.
 
