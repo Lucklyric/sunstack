@@ -151,9 +151,8 @@ func composerText(tool, screen string) string {
 
 // composerRows finds the CLI's input box on a screen of plain text: from its
 // prompt mark to its end, as each CLI draws it, never by a blank row, which
-// a draft may hold. Claude Code: between two rules. Codex: down to the blank
-// row above its model footer; with no footer (a custom status line), down to
-// the first blank row.
+// a draft may hold. Both CLIs can frame the box with rules. Unframed
+// Codex boxes end above the model footer or a custom status line.
 func composerRows(tool string, lines []string) (start, end int, ok bool) {
 	rule := func(l string) bool {
 		t := strings.TrimSpace(l)
@@ -175,6 +174,25 @@ func composerRows(tool string, lines []string) (start, end int, ok bool) {
 		case "codex":
 			if codexMark(t) == "" {
 				continue
+			}
+			// A framed Codex composer ends at its lower border, before
+			// the model footer (which can wrap) and the status row.
+			if i > 0 {
+				top := strings.TrimSpace(lines[i-1])
+				if strings.HasPrefix(top, "───") && strings.Trim(top, "─") == "" {
+					for j := len(lines) - 1; j > i; j-- {
+						if strings.TrimSpace(lines[j]) != top {
+							continue
+						}
+						k := j + 1
+						for k < len(lines) && strings.TrimSpace(lines[k]) == "" {
+							k++
+						}
+						if k == len(lines) || codexFooter.MatchString(lines[k]) {
+							return i, j, true
+						}
+					}
+				}
 			}
 			// The first footer-like row below the box: the hint row under
 			// the model footer carries " · " too.

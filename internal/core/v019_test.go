@@ -177,6 +177,12 @@ func TestUndimmed(t *testing.T) {
 // The input box's edges come from what the CLI draws, not from a blank row a
 // draft may hold, and a dim hint stays dim on the rows it wraps onto.
 func TestComposerRows(t *testing.T) {
+	for _, mark := range []string{"›", "»"} {
+		rows := []string{"──────", mark + " first", "  draft · text", "──────", "  keep me", "──────", "  demo persistent · ~/billing · Review", "  the file", "  ∞ Persistent · 3 warnings"}
+		if start, end, ok := composerRows("codex", rows); !ok || start != 1 || end != 5 {
+			t.Errorf("framed composer: %d..%d %v", start, end, ok)
+		}
+	}
 	codexDraft := []string{"Test Codex", "› ", "", "secret draft", "", "  test-model high · ~/x", "  ← for agents · ? for shortcuts"}
 	if s, e, ok := composerRows("codex", codexDraft); !ok || s != 1 || e != 4 {
 		t.Errorf("codex box %d..%d %v", s, e, ok)

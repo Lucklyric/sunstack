@@ -667,6 +667,15 @@ func interactive(tool string, args []string) {
 		if drv.busy {
 			fmt.Print("Working (esc to interrupt)\r\n")
 		}
+		if drv.twist == "obscured" && len(draft) > 0 {
+			fmt.Print("Refreshing input ...")
+			return
+		}
+		if tool == "codex" && drv.twist == "rules" {
+			border := "\x1b[38;2;128;128;128m" + strings.Repeat("─", 60) + "\x1b[0m"
+			fmt.Printf("Test Codex\r\n%s\r\n› %s\x1b7\r\n%s\r\n  demo persistent · ~/billing · Read and follow\r\n  file instructions\r\n                 ∞ Persistent · ⚠ 3 warnings · f2 to view\x1b8", border, wrapped(string(draft)), border)
+			return
+		}
 		if tool == "claude" {
 			fmt.Printf("Test Claude\r\n──────────────────────────────\r\n❯ %s\r\n──────────────────────────────\r\n  -- INSERT --", wrapped(string(draft)))
 		} else if wrap > 0 || drv.tool != "" {
@@ -741,6 +750,12 @@ func interactive(tool string, args []string) {
 			continue
 		}
 		drv.mu.Lock()
+		if drv.twist == "obscured" && ch == '\x0c' {
+			drv.twist = "rules"
+			draw()
+			drv.mu.Unlock()
+			continue
+		}
 		if drv.approval && ch == 'y' {
 			// The user answers the approval prompt; the turn goes on.
 			drv.approval = false
