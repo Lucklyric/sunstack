@@ -53,6 +53,9 @@ func TestWorkspaceWindow(t *testing.T) {
 	other := workspaceFixture(t, t.TempDir())
 	s.env = append(s.env, "SUNSTACK_TMUX_SOCKET="+other.socket)
 	w := s.tmux(t, "display-message", "-p", "-t", s.pane, "#{window_id}")
+	// Keep the automatic name stable between preview and revalidation.
+	// The command must still turn automatic renaming off.
+	s.tmux(t, "set-window-option", "-t", w, "automatic-rename-format", "work")
 	s.tmux(t, "set-window-option", "-t", w, "automatic-rename", "on")
 	before := workspaceCall(t, s, dir, 0, "rename-window", w, "reviews")
 	if len(before.Done) != 0 || !before.Plan.Panes[0].Auto || before.Plan.Socket != s.socket {
