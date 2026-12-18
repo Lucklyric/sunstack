@@ -24,9 +24,35 @@ func TestDriveRuledComposer(t *testing.T) {
 	}
 }
 
+func TestDriveWrappedFile(t *testing.T) {
+	for _, tool := range []string{"codex", "claude"} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			p := fixture(t)
+			env := isolatedEnv(t)
+			home := filepath.Join(envValue(env, "HOME"), strings.Repeat("k", 72))
+			s := privateTmux(t, p, append(env, "SUNSTACK_HOME="+home))
+			s.tmux(t, "resize-window", "-t", s.pane, "-x", "60", "-y", "48")
+			w := s.worker(t, tool, "SUNSTACK_TEST_WRAP=pane SUNSTACK_TEST_DRIVE=rules")
+			eventually(t, "narrow composer", func() bool { return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "Test ") })
+			if width := s.tmux(t, "display-message", "-p", "-t", w, "#{pane_width}"); width != "60" {
+				t.Fatalf("pane width %s", width)
+			}
+			path := filepath.Join(p, "review.md")
+			must(t, os.WriteFile(path, []byte("Review billing.\nReport back."), 0600))
+			r := sh(t, p, s.env, "drive", w, "--file", path)
+			expect(t, r, 0, "wrapped prompt file")
+			requireContains(t, r.out, "reply: Review billing.", "Report back.")
+			if got := submitted(t, s.env); len(got) != 1 || !strings.Contains(got[0], home) {
+				t.Fatalf("submissions %q", got)
+			}
+		})
+	}
+}
+
 func TestDriveReadbackRecovery(t *testing.T) {
 	for _, tc := range []struct{ tool, action string }{
-		{"codex", "retry"}, {"claude", "resume"}, {"codex", "edited"}, {"claude", "edited"}, {"codex", "nudge"},
+		{"codex", "retry"}, {"codex", "resume"}, {"claude", "resume"}, {"codex", "edited"}, {"claude", "edited"}, {"codex", "nudge"},
 	} {
 		t.Run(tc.tool+"-"+tc.action, func(t *testing.T) {
 			t.Parallel()
@@ -38,7 +64,13 @@ func TestDriveReadbackRecovery(t *testing.T) {
 				env = agentPane(t, dir, s, tc.tool, "obscured")
 				args = []string{"send", "reviewer", "review billing", "--type", "question", "--wait"}
 			} else {
-				w = s.worker(t, tc.tool, "SUNSTACK_TEST_DRIVE=obscured")
+				mode := "SUNSTACK_TEST_DRIVE=obscured"
+				if tc.action == "resume" || tc.action == "edited" {
+					s.tmux(t, "resize-window", "-t", s.pane, "-x", "60", "-y", "48")
+					mode += " SUNSTACK_TEST_WRAP=pane"
+					args[2] = "Review the billing workflow and list every scenario that checks the final transaction."
+				}
+				w = s.worker(t, tc.tool, mode)
 				args[1] = w
 				eventually(t, "worker composer", func() bool { return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "Test ") })
 				if tc.action == "retry" {
@@ -63,12 +95,16 @@ func TestDriveReadbackRecovery(t *testing.T) {
 			}
 			// Refresh only the rendering. The CLI still holds the original input.
 			s.tmux(t, "send-keys", "-t", w, "C-l")
-			screen := func() string { return s.tmux(t, "capture-pane", "-p", "-t", w) }
-			eventually(t, "original line visible", func() bool { return strings.Contains(screen(), rec.Line) })
+			screen := func() string { return s.tmux(t, "capture-pane", "-p", "-J", "-t", w) }
+			visible := rec.Line
+			if tc.action == "resume" || tc.action == "edited" {
+				visible = "\n  checks the final transaction."
+			}
+			eventually(t, "original line visible", func() bool { return strings.Contains(screen(), visible) })
 			switch tc.action {
 			case "edited":
 				s.tmux(t, "send-keys", "-t", w, "-l", "x")
-				eventually(t, "one character added", func() bool { return strings.Contains(screen(), rec.Line+"x") })
+				eventually(t, "one character added", func() bool { return strings.Contains(screen(), visible+"x") })
 				noKeys := s.noKeys(t)
 				for _, retry := range [][]string{args, {"drive", w, "--resume"}} {
 					r = sh(t, dir, env, retry...)
@@ -76,7 +112,7 @@ func TestDriveReadbackRecovery(t *testing.T) {
 					requireContains(t, r.stderr, "draft", "differs")
 				}
 				noKeys()
-				if len(submitted(t, env)) != 0 || !strings.Contains(screen(), rec.Line+"x") {
+				if len(submitted(t, env)) != 0 || !strings.Contains(screen(), visible+"x") {
 					t.Fatal("edited input changed")
 				}
 				return

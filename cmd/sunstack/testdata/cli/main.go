@@ -562,6 +562,17 @@ func interactive(tool string, args []string) {
 		return time.Now().Before(ready)
 	}
 	wrap, _ := strconv.Atoi(os.Getenv("SUNSTACK_TEST_WRAP"))
+	columns := 0
+	if os.Getenv("SUNSTACK_TEST_WRAP") == "pane" {
+		columns, _, err = term.GetSize(int(os.Stdin.Fd()))
+		if err != nil || columns < 8 {
+			panic("missing test terminal size")
+		}
+		wrap = columns - 3
+		if tool == "claude" {
+			wrap--
+		}
+	}
 	wrapped := func(text string) string {
 		r := []rune(text)
 		if wrap <= 0 || len(r) <= wrap {
@@ -569,7 +580,28 @@ func interactive(tool string, args []string) {
 		}
 		var parts []string
 		for len(r) > wrap {
-			parts, r = append(parts, string(r[:wrap])), r[wrap:]
+			// Both composers consume the separator at a word wrap. Codex
+			// also breaks after slashes. Claude splits an oversized token
+			// in the space remaining on the row.
+			end, next := wrap, wrap
+			for i := wrap; i > 0; i-- {
+				if r[i] == ' ' {
+					word, _, _ := strings.Cut(string(r[i+1:]), " ")
+					if tool != "claude" || len([]rune(word)) <= wrap {
+						end, next = i, i+1
+					}
+					break
+				}
+				if tool == "codex" && r[i-1] == '/' {
+					end, next = i, i
+					break
+				}
+			}
+			row := string(r[:end])
+			if tool == "claude" && columns > 0 && end < wrap {
+				row += strings.Repeat(" ", columns-2-end)
+			}
+			parts, r = append(parts, row), r[next:]
 		}
 		return strings.Join(append(parts, string(r)), "\r\n  ")
 	}
@@ -676,7 +708,10 @@ func interactive(tool string, args []string) {
 			fmt.Printf("Test Codex\r\n%s\r\n› %s\x1b7\r\n%s\r\n  demo persistent · ~/billing · Read and follow\r\n  file instructions\r\n                 ∞ Persistent · ⚠ 3 warnings · f2 to view\x1b8", border, wrapped(string(draft)), border)
 			return
 		}
-		if tool == "claude" {
+		if tool == "claude" && columns > 0 {
+			border := strings.Repeat("─", columns)
+			fmt.Printf("Test Claude\r\n%s\r\n❯\u00a0%s\r\n%s\r\n  -- INSERT --", border, wrapped(string(draft)), border)
+		} else if tool == "claude" {
 			fmt.Printf("Test Claude\r\n──────────────────────────────\r\n❯ %s\r\n──────────────────────────────\r\n  -- INSERT --", wrapped(string(draft)))
 		} else if wrap > 0 || drv.tool != "" {
 			// As Codex draws it: the model footer only once it is done starting.

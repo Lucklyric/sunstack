@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // A held prompt is one a block (a menu, an approval prompt, a trust screen)
@@ -106,28 +107,47 @@ func saveHeld(socket, pane string, h held) error {
 	return publishFile(heldPath(socket, pane), b, 0600, true)
 }
 
-// Keep all payload whitespace. Only the prompt mark and the two cells
-// used to indent CLI-wrapped continuation rows are presentation.
+// Compare against the recorded line one row at a time. A wrap can hide
+// one word separator or split a token. Never collapse spaces inside a row.
 func exactLine(tool, screen, line string) bool {
-	rows := strings.Split(composerText(tool, screen), "\n")
-	mark := "❯"
-	if tool == "codex" {
-		mark = codexMark(rows[0])
-	}
-	first, ok := strings.CutPrefix(strings.TrimLeft(rows[0], " "), mark+" ")
-	if !ok || mark == "" || line == "" {
+	rows := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
+	start, end, ok := composerRows(tool, rows)
+	if !ok || line == "" || line != strings.TrimSpace(line) {
 		return false
 	}
-	var text strings.Builder
-	text.WriteString(first)
-	for _, row := range rows[1:] {
-		part, ok := strings.CutPrefix(row, "  ")
-		if !ok || part == "" {
+	mark := "❯"
+	if tool == "codex" {
+		mark = codexMark(rows[start])
+	}
+	for i := start; i < end; i++ {
+		row := rows[i]
+		// Claude sometimes paints the remainder of a wrapped row to
+		// the right border. Never trim a short row or the last row.
+		if tool == "claude" && i+1 < end && utf8.RuneCountInString(row) == utf8.RuneCountInString(rows[start-1]) {
+			row = strings.TrimRight(row, " ")
+		}
+		if i == start {
+			row = strings.TrimLeft(row, " ")
+			if tool == "claude" && strings.HasPrefix(row, mark+"\u00a0") {
+				row = strings.TrimPrefix(row, mark+"\u00a0")
+			} else {
+				row, ok = strings.CutPrefix(row, mark+" ")
+			}
+		} else {
+			row, ok = strings.CutPrefix(row, "  ")
+		}
+		if !ok || strings.TrimSpace(row) == "" {
 			return false
 		}
-		text.WriteString(part)
+		line, ok = strings.CutPrefix(line, row)
+		if !ok {
+			return false
+		}
+		if i+1 < end && !strings.HasSuffix(row, " ") && !strings.HasPrefix(line, "  ") {
+			line = strings.TrimPrefix(line, " ")
+		}
 	}
-	return text.String() == line
+	return line == ""
 }
 
 func unchangedBox(tool, screen string, h *held) bool {
