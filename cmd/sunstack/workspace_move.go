@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Lucklyric/sunstack/internal/core"
@@ -110,10 +111,11 @@ func planMoves(w *core.Workspace, p *workPlan, a *args) (*workPlan, error) {
 			}
 			add(x, "", "")
 		} else {
-			members, err := w.Window(a.flags["to"])
+			members, others, err := w.WindowMembers(a.flags["to"])
 			if err != nil {
 				return nil, err
 			}
+			p.OtherPanes = others
 			dest := members[0]
 			if dest.Window == x.Window {
 				return nil, workError("same_window", "already in that window")
@@ -197,7 +199,20 @@ func planMoves(w *core.Workspace, p *workPlan, a *args) (*workPlan, error) {
 					}
 				}
 				if counts[first.Window] != windows[first.Window] {
-					return nil, workError("mixed_window", "no project-only destination, use --into window --new-window to separate the workers")
+					// A shell may share the destination. Never tile another project's workers.
+					for _, x := range p.Panes {
+						members, others, err := w.WindowMembers(x.Window)
+						if err != nil {
+							return nil, err
+						}
+						if len(members) == counts[x.Window] {
+							first, p.OtherPanes = x, others
+							break
+						}
+					}
+					if len(p.OtherPanes) == 0 {
+						return nil, workError("mixed_window", "no destination without other projects, use --into window --new-window")
+					}
 				}
 			}
 			for _, x := range p.Panes {
@@ -209,6 +224,11 @@ func planMoves(w *core.Workspace, p *workPlan, a *args) (*workPlan, error) {
 	}
 	if len(p.Moves) == 0 {
 		p.Steps = []string{"already gathered"}
+	}
+	if len(p.OtherPanes) > 0 {
+		p.UserOnly = true
+		slices.Sort(p.OtherPanes)
+		p.Steps[0] += " (may resize non-agent panes " + strings.Join(p.OtherPanes, ", ") + ")"
 	}
 	p.UserOnly = p.UserOnly || otherTeam(p.Panes)
 	return p, nil
@@ -255,9 +275,14 @@ func applyMoves(w *core.Workspace, p *workPlan, r *workReport) error {
 		var members []core.WorkspacePane
 		var args []string
 		if m.Destination != "" {
-			members, err = w.Window(m.Destination)
+			var others []string
+			members, others, err = w.WindowMembers(m.Destination)
 			if err != nil {
 				return err
+			}
+			slices.Sort(others)
+			if !slices.Equal(others, p.OtherPanes) {
+				return workError("changed", "non-agent panes changed, preview again")
 			}
 			for _, x := range members {
 				if old := expected[x.Pane]; old.ID != x.ID || old.PID != x.PID {

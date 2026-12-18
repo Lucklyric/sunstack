@@ -119,6 +119,59 @@ func TestWorkspaceWindow(t *testing.T) {
 	}
 }
 
+func TestWorkspaceMixedJoin(t *testing.T) {
+	for _, action := range []string{"move", "gather"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			s := workspaceFixture(t, dir)
+			shell := s.tmux(t, "split-window", "-h", "-d", "-t", s.pane, "-l", "40", "-P", "-F", "#{pane_id}", "printf 'keep-me\\n'; exec /bin/sh")
+			state := func() string {
+				return s.tmux(t, "display-message", "-p", "-t", shell, "#{pane_pid} #{window_id}") + " " + s.tmux(t, "capture-pane", "-p", "-t", shell)
+			}
+			eventually(t, "shell prompt", func() bool { return strings.Contains(state(), "keep-me") })
+			worker := s.tmux(t, "split-window", "-d", "-t", s.pane, "-c", dir, "-P", "-F", "#{pane_id}", "/bin/sh")
+			second := *s
+			second.pane = worker
+			second.start(t, "claude", "idle")
+			before := state()
+			win := s.tmux(t, "display-message", "-p", "-t", shell, "#{window_id}")
+			workspaceCall(t, s, dir, 0, "move", worker, "--new-window", "--yes")
+			args := []string{"move", worker, "--to", win}
+			if action == "gather" {
+				s.tmux(t, "split-window", "-d", "-t", worker, "/bin/sh")
+				args = []string{"gather", dir, "--into", "window"}
+			}
+			plan := workspaceCall(t, s, dir, 0, args...)
+			if !plan.Plan.UserOnly || len(plan.Plan.OtherPanes) != 1 || plan.Plan.OtherPanes[0] != shell || !strings.Contains(plan.Plan.Steps[0], shell) {
+				t.Fatalf("unexpected mixed plan: %+v", plan.Plan)
+			}
+			if got := workspaceCall(t, s, dir, 2, append(args, "--yes")...); got.Reason != "user_only" {
+				t.Fatal(got)
+			}
+			// Confirm in a separate terminal. The shell in the destination receives no keys.
+			control := s.tmux(t, "new-window", "-d", "-P", "-F", "#{pane_id}", "/bin/sh")
+			out := filepath.Join(dir, "join.json")
+			line := "SUNSTACK_TEST_PROCESS_TTYS=" + core.ShellQuote(envValue(withTTYs(t, s.env), "SUNSTACK_TEST_PROCESS_TTYS")) + " " + core.ShellQuote(bin) + " tmux"
+			for _, arg := range args {
+				line += " " + core.ShellQuote(arg)
+			}
+			line += " --plan " + plan.Key + " --json > " + core.ShellQuote(out)
+			s.tmux(t, "send-keys", "-t", control, "-l", line)
+			s.tmux(t, "send-keys", "-t", control, "Enter")
+			eventually(t, "join approval", func() bool {
+				return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", control), "Apply this plan?")
+			})
+			s.tmux(t, "send-keys", "-t", control, "y", "Enter")
+			var got workReport
+			eventually(t, "join report", func() bool { return json.Unmarshal([]byte(readFileOr(out)), &got) == nil })
+			if len(got.Done) != 1 || s.tmux(t, "display-message", "-p", "-t", worker, "#{window_id}") != win || state() != before {
+				t.Fatalf("join: %+v, shell before %q after %q", got, before, state())
+			}
+		})
+	}
+}
+
 func TestWorkspaceRestoreOlderClaims(t *testing.T) {
 	t.Parallel()
 	env := isolatedEnv(t)

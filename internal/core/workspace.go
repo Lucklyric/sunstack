@@ -161,18 +161,6 @@ func (w *Workspace) WindowMembers(target string) ([]WorkspacePane, []string, err
 	return members, unknown, nil
 }
 
-// Window requires an agent-only destination for moves and joins.
-func (w *Workspace) Window(target string) ([]WorkspacePane, error) {
-	members, unknown, err := w.WindowMembers(target)
-	if err != nil {
-		return nil, err
-	}
-	if len(unknown) > 0 {
-		return nil, fail(ExitFail, "mixed_window", "%s contains unverified or non-agent panes %s", target, strings.Join(unknown, ", "))
-	}
-	return members, nil
-}
-
 func (w *Workspace) Verify(panes []WorkspacePane) error {
 	for _, p := range panes {
 		if pid, _, ok := paneToolProc(w.Socket, p.Pane, p.Tool); !ok || pid != p.PID || p.ID == "" {

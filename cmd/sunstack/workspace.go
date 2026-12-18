@@ -144,8 +144,8 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 		}
 	}
 	if plan.UserOnly {
-		if sub == "layout" && len(plan.OtherPanes) > 0 && !setup.IsTerminal(os.Stdin) {
-			return workError("user_only", "confirm this mixed-window layout in your own terminal")
+		if len(plan.OtherPanes) > 0 && !setup.IsTerminal(os.Stdin) {
+			return workError("user_only", "confirm this mixed-window change in your own terminal")
 		}
 		if os.Getenv("CODEX_SESSION_ID") != "" {
 			return workError("user_only", "run this reviewed plan in your own terminal")
