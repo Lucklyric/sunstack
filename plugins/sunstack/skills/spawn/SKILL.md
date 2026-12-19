@@ -195,7 +195,8 @@ so the name is its task label (up to 20 characters) and only that session change
 other session takes a label of up to 20 characters. Lowercase letters, digits and `-`. The
 org view, `sunstack attach` and `sunstack kill` use the new name. The title (tmux pane,
 Claude Code, Codex) says the project: `<project>/<id>:<task>` for an agent session,
-`<project>/<label>` for any other session. Only when the user asks for a title of their own,
+`<project>/<label>` for any other session, where the project is that session's own folder (its
+team, else the folder as `spawn --free` names it), never the caller's. Only when the user asks for a title of their own,
 pass it with `--title "<title>"` (on `spawn --free` or `sunstack name`); it is kept as given. The
 title Claude Code or Codex shows is the user's: when the command prints a `do:` line
 (`/rename <title>`), pass it on. Codex `/rename` is best effort. Sunstack tries it for a free Codex session started without a first prompt.

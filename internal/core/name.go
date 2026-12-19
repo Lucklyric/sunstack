@@ -107,7 +107,7 @@ func NameSession(p *Project, o NameOptions) (*NameResult, error) {
 		return nil, err
 	}
 	defer unlock()
-	out, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pane_id}\t#{@sunstack}\t#{@sunstack_scope}\t#{@sunstack_label}\t#{pane_current_path}\t#{@sunstack_launch}\t#{@sunstack_tool}")
+	out, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pane_id}\t#{@sunstack}\t#{@sunstack_scope}\t#{@sunstack_label}\t#{pane_current_path}\t#{@sunstack_launch}\t#{@sunstack_tool}\t#{@sunstack_root}")
 	if err != nil {
 		return nil, fail(ExitFail, "tmux", "could not read the tmux panes: %v", err)
 	}
@@ -115,13 +115,16 @@ func NameSession(p *Project, o NameOptions) (*NameResult, error) {
 	found := false
 	rows := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
 	for _, l := range rows {
-		if f := strings.Split(l, "\t"); len(f) == 7 && f[0] == pane {
+		if f := strings.Split(l, "\t"); len(f) == 8 && f[0] == pane {
 			if f[1] != "" {
 				// The pane is marked for an agent whose claim is not in this
 				// team (or is gone): its name is not ours to change here.
 				return nil, fail(ExitUsage, "agent_session", "pane %s belongs to an agent session (%s); run sunstack name in its team", pane, f[1])
 			}
 			scope, old, dir, launch, tool, found = f[2], f[3], f[4], f[5], f[6], true
+			if f[7] != "" {
+				dir = f[7] // the folder the session was started in
+			}
 		}
 	}
 	if !found {
@@ -130,7 +133,7 @@ func NameSession(p *Project, o NameOptions) (*NameResult, error) {
 	// Names are unique where one can be mistaken for another: among the
 	// sessions of one scope, and against every session that has no scope.
 	for _, l := range rows {
-		if f := strings.Split(l, "\t"); len(f) == 7 && f[0] != pane && f[3] == o.Name && (f[2] == scope || f[2] == "" || scope == "") {
+		if f := strings.Split(l, "\t"); len(f) == 8 && f[0] != pane && f[3] == o.Name && (f[2] == scope || f[2] == "" || scope == "") {
 			return nil, fail(ExitClaim, "name_taken", "the session in pane %s is already called %s; pick another name", f[0], o.Name)
 		}
 	}
@@ -140,7 +143,7 @@ func NameSession(p *Project, o NameOptions) (*NameResult, error) {
 	// The title says the project (§48), unless the user gave one.
 	title := o.Title
 	if title == "" {
-		title = Title(nameSlug(p, scope, dir), o.Name, "")
+		title = Title(folderSlug(dir), o.Name, "")
 	}
 	quickTmux(socket, "set-option", "-p", "-t", pane, "@sunstack_title", title)
 	quickTmux(socket, "select-pane", "-t", pane, "-T", title)
@@ -158,16 +161,19 @@ func NameSession(p *Project, o NameOptions) (*NameResult, error) {
 	return res, nil
 }
 
-// nameSlug is the project part of a named session's title: the caller's
-// team, else the free session's group, else the pane's folder.
-func nameSlug(p *Project, scope, dir string) string {
-	switch {
-	case p != nil:
-		return p.Slug()
-	case strings.HasPrefix(scope, "group:"):
-		return Slug(strings.TrimSuffix(filepath.Base(strings.TrimPrefix(scope, "group:")), ".git"))
+// folderSlug is the project part of the title of a session that works as
+// no agent, from the session's own folder: its team's name, else the name
+// spawn --free shows there (freeName). Spawn and name both use it, so a
+// rename keeps the project the first title had.
+func folderSlug(dir string) string {
+	if team, err := FindProject(dir); err == nil {
+		return team.Slug()
 	}
-	return Slug(filepath.Base(dir))
+	g := gitRemote(dir)
+	if g == "" {
+		g = dir
+	}
+	return Slug(freeName(dir, g))
 }
 
 // retask changes the task label of one claim on id, and so the session's

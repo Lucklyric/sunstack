@@ -93,3 +93,26 @@ func TestReopenWindowName(t *testing.T) {
 		}
 	}
 }
+
+// A rename keeps the project of the session's own folder, whoever runs it:
+// a caller in no team, or a caller in another team.
+func TestNameKeepsSubfolderProject(t *testing.T) {
+	t.Parallel()
+	repo, sub := freeRepo(t)
+	s := privateTmux(t, repo, isolatedEnv(t))
+	r := sh(t, sub, s.env, "spawn", "--free", "--tool", "claude", "--dir", sub, "--place", "window", "--name", "demo")
+	expect(t, r, 0, "spawn in the subfolder")
+	pane := field(paneRe, r.out)
+	title := func() string { return s.tmux(t, "display-message", "-p", "-t", pane, "#{pane_title}") }
+	if title() != "lab/demo" {
+		t.Fatalf("first title %q, want lab/demo", title())
+	}
+	expect(t, sh(t, repo, s.env, "name", "demo", "kite"), 0, "rename from the repository's top folder")
+	if title() != "lab/kite" {
+		t.Errorf("after a rename: title %q, want lab/kite", title())
+	}
+	expect(t, sh(t, fixture(t), s.env, "name", "kite", "billing"), 0, "rename from another team")
+	if title() != "lab/billing" {
+		t.Errorf("after a rename from another team: title %q, want lab/billing", title())
+	}
+}

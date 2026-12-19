@@ -221,10 +221,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 		}
 	}
 	// The title says the project (§48), unless the user gave one.
-	slug := Slug(project)
-	if terr == nil {
-		slug = team.Slug()
-	}
+	slug := folderSlug(cwd)
 	title := o.Title
 	if title == "" {
 		title = Title(slug, label, "")
