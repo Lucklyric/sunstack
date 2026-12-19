@@ -129,11 +129,17 @@ Sessions and messages:
   sunstack ack <id> <msg> --token T               archive a handled message
   sunstack check|take|ack --session [<msg>]       the same for a session that works as no agent (its host inbox)
   sunstack whoami [--root DIR]
-  sunstack spawn <id|title> [--json] [--tool claude|codex] [--task LABEL] [--note "..."] [--brief FILE] [--place team|here|window [--yes]] [--over-cap] [--root DIR]
+  sunstack spawn <id|title> [--json] [--tool claude|codex] [--task LABEL] [--note "..."] [--brief FILE] [--place team|here|window | --near SESSION [--yes]] [--over-cap] [--root DIR]
         [--launcher NAME] [--model M] [--effort LEVEL]  the launcher (limited to the agent's launchers: in role.md, if any); --model and
                                                   --effort go to the CLI through it (no --model when the launcher runs its own model)
                                                   try this pane, its window, then a matching project window before a new one.
                                                   With an unknown caller pane, use a new window in its verified session or the home.
+                                                  --near SESSION splits that session's own pane instead (a label, a name or a
+                                                  session ID), for agent and free sessions, to the right when the pane is
+                                                  wide enough, else below. Exit 1 not_found or no_pane: no such session,
+                                                  or it has no live pane; other_server: it runs on another tmux server;
+                                                  no_room: its pane is too small to split or its window is zoomed.
+                                                  Nothing opens then.
                                                   Both spawn forms report session:window.pane (--json: where, reason caller_unknown on fallback).
                                                   A different project prefers its own window. Use window and team only for a requested
                                                   place (window: always a new window; team: the team's tmux session
@@ -214,10 +220,11 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack prompts sweep                          answer Codex's hook review in every tmux pane that shows it now, whoever
                                                   started the session (only with --codex-hooks on; else it lists the panes);
                                                   the hub connector does this every few seconds
-  sunstack spawn --free [--json] [--tool claude|codex] [--name LABEL] [--title T] [--note "..."] [--dir DIR | --beside SESSION] [--place P] [--over-cap]
+  sunstack spawn --free [--json] [--tool claude|codex] [--name LABEL] [--title T] [--note "..."] [--dir DIR | --beside SESSION] [--place P | --near SESSION] [--over-cap]
         [--read-only | --full-auto] [--model M] [--effort low|medium|high|xhigh|max|ultra] [--launcher NAME]
                                                   start a plain session that holds no agent, placed as spawn is, working in the team
                                                   root, in DIR, or in the folder of another session; sunstack kill LABEL closes it.
+                                                  --beside takes only the folder of that session; --near places the pane.
                                                   --read-only passes -s read-only to Codex without enabling network access.
                                                   --full-auto passes -s workspace-write -c sandbox_workspace_write.network_access=true
                                                   to Codex, or acceptEdits to Claude Code. Codex inherits the approval policy.
@@ -1500,7 +1507,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "spawn":
-		a, err := parse(rest, "root tool task note brief place name title beside dir team model effort launcher", "window over-cap free yes read-only full-auto json")
+		a, err := parse(rest, "root tool task note brief place name title beside near dir team model effort launcher", "window over-cap free yes read-only full-auto json")
 		if err == nil {
 			err = a.atMost(1, "spawn")
 		}
@@ -1511,6 +1518,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if err != nil {
 				return err
 			}
+			if a.has("near") {
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--near names a session of this host; another host places its own sessions"}
+			}
 			if a.has("launcher") {
 				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--launcher names a launcher of this host; another host uses its own (the agent's or project's launcher, else its default)"}
 			}
@@ -1518,8 +1528,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		// Beside this pane is the default. From an agent session, another
 		// place needs --yes: it says the user asked for that place (§34.16).
-		if place := a.flags["place"]; (place == "team" || place == "window" || a.has("window")) && !a.has("yes") && agentSession() {
-			return &core.Error{Code: core.ExitUsage, Reason: "confirm", Msg: "spawn opens beside this pane by default; use --place team or window only when the user asked for that place, then add --yes (spawn skill)"}
+		if place := a.flags["place"]; (place == "team" || place == "window" || a.has("window") || a.has("near")) && !a.has("yes") && agentSession() {
+			return &core.Error{Code: core.ExitUsage, Reason: "confirm", Msg: "spawn opens beside this pane by default; use --place team or window, or --near, only when the user asked for that place, then add --yes (spawn skill)"}
 		}
 		if a.has("free") {
 			if len(a.pos) > 0 || a.has("task") || a.has("brief") {
@@ -1538,13 +1548,16 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if a.has("window") {
 				place = "window"
 			}
+			if a.has("near") && place != "" {
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "use --near or --place, not both"}
+			}
 			root := ""
 			if p, err := core.FindProject(a.flags["root"]); err == nil {
 				root = p.Root
 			}
 			callerTool, _ := detectTool()
 			r, err := core.SpawnFree(core.FreeOptions{Starter: sessionLink(), Tool: a.flags["tool"], DefaultTool: callerTool, Name: a.flags["name"], Title: a.flags["title"], Note: a.flags["note"],
-				Beside: a.flags["beside"], Dir: a.flags["dir"], Root: root, OverCap: a.has("over-cap"), Access: access, Model: a.flags["model"], Effort: a.flags["effort"],
+				Beside: a.flags["beside"], Near: a.flags["near"], Dir: a.flags["dir"], Root: root, OverCap: a.has("over-cap"), Access: access, Model: a.flags["model"], Effort: a.flags["effort"],
 				Place: place, Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Launcher: a.flags["launcher"]})
 			if err != nil {
 				return err
@@ -1590,7 +1603,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		callerTool, callerSession := detectTool()
 		r, err := p.Spawn(core.SpawnOptions{Starter: sessionLink(), Arg: a.pos[0], Tool: a.flags["tool"], DefaultTool: callerTool,
 			FromSession: callerSession, Via: p.CallerLabel(callerTool, callerSession, tmuxPane(), tmuxSocket()), Task: a.flags["task"], Socket: tmuxSocket(), Server: tmuxServer(), Note: a.flags["note"],
-			Place: a.flags["place"], Window: a.has("window"), Caller: tmuxPane(), Brief: brief, OverCap: a.has("over-cap"), Launcher: a.flags["launcher"], Model: a.flags["model"], Effort: a.flags["effort"]})
+			Place: a.flags["place"], Near: a.flags["near"], Window: a.has("window"), Caller: tmuxPane(), Brief: brief, OverCap: a.has("over-cap"), Launcher: a.flags["launcher"], Model: a.flags["model"], Effort: a.flags["effort"]})
 		if err != nil {
 			return err
 		}

@@ -99,6 +99,13 @@ hire another agent of the same role just to use another launcher or model.
    - `--place window`, a new window in this tmux session, when the user asked for one;
    - `--place team`, the team's home (a tmux session `ss-<team>-<id>` with one window per
      agent), when the user wants it out of sight; `sunstack attach <session>` finds it later.
+   - `--near <session>` (a label, a name or a session ID), when the user wants the new pane
+     next to another session's pane. It splits that session's own pane (to the right when the
+     pane is wide enough, else below) and never falls back to another place: `not_found` or
+     `no_pane` (no such session, or it has no live pane), `other_server` (it runs on another
+     tmux server) and `no_room` (its pane is too small to split, or its window is zoomed) open
+     nothing. Tell the user the reason and offer the default place. It does not go with
+     `--place`, and it takes a session, not a tmux pane ID.
    If the new session is for a piece of work with a result, write a task brief (the send
    skill's template: Goal, Scope, Done when, Verify, Report) to a file and pass it with
    `--brief`; the session finds it in its inbox as its first task.
@@ -114,7 +121,7 @@ hire another agent of the same role just to use another launcher or model.
    sunstack spawn "<id>" --tool <tool> --task "<task>" --note "<first instruction>"
    ```
 
-   Add `--place window` or `--place team` for another place the user chose in the plan, and then
+   Add `--place window`, `--place team` or `--near <session>` for another place the user chose in the plan, and then
    add `--yes`, which says the user asked for that place: without it the CLI refuses another
    place from an agent session. Add `--brief "<brief file>"` for a task brief. It opens a pane
    in the project root, reports its location, claims the agent and starts the CLI
@@ -168,7 +175,7 @@ To give it work, send a message (send skill) to the new session name.
 A plain Claude or Codex session that holds no agent, for work outside the team's roles:
 
 ```sh
-sunstack spawn --free --tool <tool> [--name <label>] [--title "<title>"] [--note "<first prompt>"] [--dir <folder> | --beside <session>] [--read-only | --full-auto]
+sunstack spawn --free --tool <tool> [--name <label>] [--title "<title>"] [--note "<first prompt>"] [--dir <folder> | --beside <session>] [--near <session>] [--read-only | --full-auto]
 ```
 
 For a free Codex session, `--read-only` passes `-s read-only` without enabling network access.
@@ -177,7 +184,7 @@ requesting workspace writes and network access. Both inherit the approval policy
 Support for each effort level depends on the model. Agent sessions inherit the user's permissions.
 
 It follows the same placement and reporting rules as an agent session, working in the team root, in `--dir` (relative to the team root),
-or in the folder of the session named by `--beside`. Started from a tmux server other than the
+or in the folder of the session named by `--beside`. `--beside` takes only that session's folder; `--near <session>` puts the pane next to it. Started from a tmux server other than the
 default one, it always opens in the team's home, where free sessions are found and counted. Its label (`--name`, else `<tool>-<n>`)
 names it in the org view, in `sunstack attach` and in `sunstack kill`. It counts toward
 `max_sessions` like any session. Confirm with the user first: it starts a paid session.

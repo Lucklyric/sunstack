@@ -27,6 +27,7 @@ type FreeOptions struct {
 	Title       string // the user's own title; empty: <project>/<label> (§48)
 	Note        string // the first prompt
 	Beside      string // a session (ID, label or name) whose folder to use
+	Near        string // a session (ID, label or name) whose pane to split; not with Place
 	Dir         string // a folder; relative to the team root in a team, else to the working directory
 	Root        string // the caller's team root, if any
 	OverCap     bool
@@ -125,7 +126,22 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	if o.Remote {
 		place = "team"
 	}
-	target := placement(o.Socket, o.Server, o.Caller, place)
+	var target launchTarget
+	if o.Near != "" {
+		if o.Place != "" || o.Remote {
+			return nil, fail(ExitUsage, "usage", "use --near or --place, not both; --near names a session on this host")
+		}
+		var team *Project
+		if o.Root != "" {
+			team, _ = FindProject(o.Root)
+		}
+		var err error
+		if target, err = nearTarget(team, o.Near, o.Socket, true); err != nil {
+			return nil, err
+		}
+	} else {
+		target = placement(o.Socket, o.Server, o.Caller, place)
+	}
 	place, o.Socket = target.place, target.Socket
 	if place != "team" && !onDefaultServer(o.Socket) {
 		place = "team"

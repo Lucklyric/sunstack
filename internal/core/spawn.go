@@ -24,6 +24,7 @@ type SpawnOptions struct {
 	Server      string       // that server's PID
 	Note        string       // what the new session should do first, in words
 	Place       string       // team (default), here or window (§20.1)
+	Near        string       // a session (ID, label or name) whose pane to split; not with Place
 	Window      bool         // open a new tmux window instead of a pane beside the caller (--window: place window)
 	Caller      string       // the caller's pane, from $TMUX_PANE
 	Brief       string       // a task brief, put in the new session's inbox (checked by the caller)
@@ -115,7 +116,18 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	case place != "team" && place != "here" && place != "window":
 		return nil, fail(ExitUsage, "usage", "--place must be team, here or window")
 	}
-	target := placement(o.Socket, o.Server, o.Caller, place)
+	var target launchTarget
+	if o.Near != "" {
+		if o.Place != "" || o.Window {
+			return nil, fail(ExitUsage, "usage", "use --near or --place, not both")
+		}
+		var err error
+		if target, err = nearTarget(p, o.Near, o.Socket, false); err != nil {
+			return nil, err
+		}
+	} else {
+		target = placement(o.Socket, o.Server, o.Caller, place)
+	}
 	place, o.Socket, o.Server = target.place, target.Socket, target.Server
 	if _, err := exec.LookPath("tmux"); err != nil {
 		return nil, fail(ExitFail, "no_tmux", "spawn opens a tmux pane, and tmux is not on PATH; start %s yourself and take on the agent there", o.Tool)

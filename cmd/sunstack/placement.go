@@ -17,6 +17,7 @@ func spawnLocation(place string, loc core.LaunchLocation) string {
 		"window":   "a new tmux window",
 		"existing": "an existing project window",
 		"sibling":  "another pane in this window",
+		"near":     "a pane beside the named session",
 		"team":     "the tmux home " + loc.Window,
 	}
 	return where[place] + " at " + loc.Where

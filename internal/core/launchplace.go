@@ -169,7 +169,75 @@ func codexOrigin(id, socket, server string) launchTarget {
 	return target
 }
 
+// nearTarget resolves spawn --near: the live pane of the named session, on
+// the tmux server the new session may open on. It refuses when the session
+// has no live pane, runs on another tmux server, or its pane is too small
+// to split. The split itself happens in open, after every other check.
+func nearTarget(p *Project, near, callerSocket string, defaultOnly bool) (launchTarget, error) {
+	if strings.HasPrefix(near, "%") {
+		return launchTarget{}, fail(ExitUsage, "usage", "--near takes a session (its label, name or session ID), not a tmux pane ID")
+	}
+	at, err := FindAttach(p, near)
+	if err != nil {
+		return launchTarget{}, err
+	}
+	if callerSocket != "" && !sameSocket(callerSocket, at.Socket) || defaultOnly && !onDefaultServer(at.Socket) {
+		return launchTarget{}, fail(ExitFail, "other_server", "%s runs on another tmux server; --near opens a pane only on this one", near)
+	}
+	t := launchTarget{TmuxPlace: TmuxPlace{Pane: at.Pane, Socket: at.Socket}, place: "near"}
+	c, server, err := nearPane(at.Socket, at.Pane, near)
+	if err != nil {
+		return launchTarget{}, err
+	}
+	t.Server = server
+	if c.direction() == "" {
+		return launchTarget{}, nearRoom(near, c)
+	}
+	return t, nil
+}
+
+func nearPane(socket, pane, near string) (splitCandidate, string, error) {
+	out, err := quickTmux(socket, "display-message", "-p", "-t", pane, "#{pid} #{pane_id} #{pane_dead} #{pane_width} #{pane_height} #{window_zoomed_flag}")
+	f := strings.Fields(string(out))
+	if err != nil || len(f) != 6 || f[1] != pane || f[2] != "0" {
+		return splitCandidate{}, "", fail(ExitFail, "no_pane", "%s has no live tmux pane to open beside", near)
+	}
+	c := splitCandidate{id: pane, zoomed: f[5] != "0"}
+	c.w, _ = strconv.Atoi(f[3])
+	c.h, _ = strconv.Atoi(f[4])
+	return c, f[0], nil
+}
+
+func nearRoom(near string, c splitCandidate) *Error {
+	if c.zoomed {
+		return fail(ExitFail, "no_room", "the window of %s is zoomed; unzoom it, or leave out --near", near)
+	}
+	return fail(ExitFail, "no_room", "the pane of %s is %dx%d, too small to split (it needs %d columns, or %d rows); leave out --near, or make room there", near, c.w, c.h, 2*minPaneCols+1, 2*minPaneRows+1)
+}
+
+// splitNear splits the named session's own pane, never another one.
+func (t launchTarget) splitNear(cwd string) (string, string, error) {
+	c, server, err := nearPane(t.Socket, t.Pane, t.Pane)
+	if err != nil {
+		return "", "", err
+	}
+	if server != t.Server {
+		return "", "", fail(ExitFail, "changed", "the tmux server changed while placing the session")
+	}
+	if c.direction() == "" {
+		return "", "", nearRoom(t.Pane, c)
+	}
+	out, err := quickTmux(t.Socket, "split-window", c.direction(), "-t", t.Pane, "-d", "-P", "-F", "#{pane_id}", "-c", cwd, "-e", "PATH="+os.Getenv("PATH"))
+	if pane := strings.TrimSpace(string(out)); err == nil && strings.HasPrefix(pane, "%") {
+		return pane, "near", nil
+	}
+	return "", "", fail(ExitFail, "tmux", "could not split pane %s", t.Pane)
+}
+
 func (t launchTarget) open(cwd, slug string) (string, string, error) {
+	if t.place == "near" {
+		return t.splitNear(cwd)
+	}
 	if t.Pane != "" {
 		return openNear(t.Socket, t.Pane, t.place, cwd, slug)
 	}
