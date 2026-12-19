@@ -101,21 +101,48 @@ func scanWithDirs(dirs []string) ([]*HostSession, []string) {
 // Only workspace actions can localize a failed inspection to the terminal
 // it affects. Inventory and recovery still need the complete list of notes.
 func scanWithFailures(dirs []string, blocked map[string]string) ([]*HostSession, []string) {
+	ss, notes, _ := scanWithIssues(dirs, blocked)
+	return ss, notes
+}
+
+func scanWithIssues(dirs []string, blocked map[string]string) ([]*HostSession, []string, []ScanIssue) {
 	cfg, err := LoadLaunch()
 	if err != nil {
-		ss, notes := scanSessionsFrom(dirs, blocked, codexHome())
-		return ss, append(notes, "Codex sessions not listed: "+err.Error())
+		ss, notes, issues := scanSessionsIssues(dirs, blocked, codexHome())
+		return ss, append(notes, "Codex sessions not listed: "+err.Error()), issues
 	}
-	return scanSessionsFrom(dirs, blocked, cfg.codexHomes()...)
+	return scanSessionsIssues(dirs, blocked, cfg.codexHomes()...)
 }
+
+// ScanIssue is a Codex window the scan left unlisted, with the reason code.
+// ambiguous_thread: several windows in one folder share a writer and no
+// evidence ties this window's process to one thread.
+type ScanIssue struct {
+	Pane   string `json:"pane,omitempty"`
+	PID    int    `json:"pid"`
+	Reason string `json:"reason"`
+}
+
+type codexScanError struct {
+	msg    string
+	issues []ScanIssue
+}
+
+func (e *codexScanError) Error() string { return e.msg }
 
 func scanSessionsIn(homes ...string) ([]*HostSession, []string) {
 	return scanSessionsFrom(nil, nil, homes...)
 }
 
 func scanSessionsFrom(dirs []string, blocked map[string]string, homes ...string) ([]*HostSession, []string) {
+	ss, notes, _ := scanSessionsIssues(dirs, blocked, homes...)
+	return ss, notes
+}
+
+func scanSessionsIssues(dirs []string, blocked map[string]string, homes ...string) ([]*HostSession, []string, []ScanIssue) {
 	var out []*HostSession
 	var notes []string
+	var issues []ScanIssue
 	panes := tmuxPanes()
 	cl, err := claudeSessionsFrom(dirs)
 	if err != nil {
@@ -125,6 +152,9 @@ func scanSessionsFrom(dirs []string, blocked map[string]string, homes ...string)
 	cx, err := codexSessionsIn(panes, blocked, homes...)
 	if err != nil {
 		notes = append(notes, "Codex sessions not listed: "+err.Error())
+		if e, ok := err.(*codexScanError); ok {
+			issues = e.issues
+		}
 	}
 	out = append(out, cx...)
 	for _, s := range out {
@@ -168,7 +198,7 @@ func scanSessionsFrom(dirs []string, blocked map[string]string, homes ...string)
 		}
 		return out[i].PID < out[j].PID
 	})
-	return out, notes
+	return out, notes, issues
 }
 
 // paneWaits reports a menu or an approval prompt where the input box would
@@ -338,15 +368,19 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 	pool.homes = homes
 	pool.matchRecorded(panes)
 	var list []*HostSession
+	var issues []ScanIssue
 	var ambiguousPane bool
 	for _, w := range pool.windows {
 		rollout, ambiguous := pool.pair(w)
 		if ambiguous || w.unreadable {
 			reason := strconv.Itoa(w.pid)
+			issue := ScanIssue{PID: w.pid, Reason: "unreadable"}
 			if ambiguous {
 				reason += " (ambiguous thread)"
+				issue.Reason = "ambiguous_thread"
 				if p, ok := panes[w.tty]; ok {
 					reason += " in pane " + p.id
+					issue.Pane = p.id
 					ambiguousPane = true
 				}
 			}
@@ -354,6 +388,7 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 				blocked[w.tty] = reason
 			} else {
 				pool.failed = append(pool.failed, reason)
+				issues = append(issues, issue)
 			}
 			continue
 		}
@@ -370,9 +405,9 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 	if len(pool.failed) > 0 {
 		note := strings.Join(pool.failed, ", ")
 		if ambiguousPane {
-			note += ". To label each affected pane, run sunstack name <label> in that pane or sunstack name <pane> <label> from its tmux server. A label alone cannot verify a thread."
+			note += ". Several Codex windows in one folder share one writer, and nothing ties a window's process to its thread. To label each affected pane, run sunstack name <label> in that pane or sunstack name <pane> <label> from its tmux server. A label alone cannot verify a thread. A prompt sent with sunstack drive <pane> ties that pane to the thread that records it."
 		}
-		return list, fmt.Errorf("could not inspect codex process(es) %s", note)
+		return list, &codexScanError{msg: fmt.Sprintf("could not inspect codex process(es) %s", note), issues: issues}
 	}
 	return list, nil
 }

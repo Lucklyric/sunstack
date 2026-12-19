@@ -143,7 +143,7 @@ func (w *Workspace) OpenPlan(dir, agent, resume, tool, launcher string) (*Worksp
 		if !IsSessionID(resume) {
 			return nil, fail(ExitUsage, "usage", "--resume takes a session ID")
 		}
-		rows, notes := TreeSessions(w.Socket)
+		rows, notes, _ := TreeSessions(w.Socket)
 		if len(notes) > 0 {
 			return nil, fail(ExitFail, "scan_failed", "%s", strings.Join(notes, ", "))
 		}

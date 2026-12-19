@@ -165,9 +165,9 @@ func (s *HostSession) setTeam(teams []*Project) {
 
 // TreeSessions reads the same session sources as org, without registering
 // teams, updating caches, pruning history or scanning unrelated boards.
-func TreeSessions(socket string) ([]*HostSession, []string) {
+func TreeSessions(socket string) ([]*HostSession, []string, []ScanIssue) {
 	dirs := claudeConfigDirs(false)
-	live, notes := scanWithDirs(dirs)
+	live, notes, issues := scanWithIssues(dirs, nil)
 	teams := discoverTeams(live, false)
 	claims := classify(live, teams)
 	o := &Org{Notes: notes, Closed: recentClosed(live, notes, dirs)}
@@ -208,7 +208,7 @@ func TreeSessions(socket string) ([]*HostSession, []string) {
 		}
 		s.Group = remote
 	}
-	return all, o.Notes
+	return all, o.Notes, issues
 }
 
 // LocalSessions adds local-only metadata after finding lost claims. The

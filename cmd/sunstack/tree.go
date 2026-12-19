@@ -64,6 +64,8 @@ type sessionTree struct {
 	Projects []treeProject `json:"projects,omitempty"`
 	NoPane   []treeRow     `json:"no_pane"`
 	Notes    []string      `json:"notes,omitempty"`
+	// Codex windows left out, each with its pane and a reason code.
+	Unlisted []core.ScanIssue `json:"unlisted,omitempty"`
 }
 
 func tmuxTree(rest []string, out io.Writer) error {
@@ -81,9 +83,9 @@ func tmuxTree(rest []string, out io.Writer) error {
 	if socket == "" {
 		socket, _ = core.DefaultSocket()
 	}
-	rows, notes := core.TreeSessions(socket)
+	rows, notes, issues := core.TreeSessions(socket)
 	tree := makeTree(rows, a.has("by"))
-	tree.Notes = notes
+	tree.Notes, tree.Unlisted = notes, issues
 	if a.has("json") {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")

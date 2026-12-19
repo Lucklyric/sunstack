@@ -126,6 +126,14 @@ func TestSharedWorkspaceGuards(t *testing.T) {
 	must(t, json.Unmarshal([]byte(r.out), &tree))
 	requireContains(t, strings.Join(tree.Notes, " "), a.pid+" (ambiguous thread) in pane "+a.pane,
 		b.pid+" (ambiguous thread) in pane "+b.pane, "sunstack name <label> in that pane")
+	// Both panes are named with a reason code, and neither is listed.
+	unlisted := map[string]string{}
+	for _, u := range tree.Unlisted {
+		unlisted[u.Pane] = strconv.Itoa(u.PID) + " " + u.Reason
+	}
+	if len(unlisted) != 2 || unlisted[a.pane] != a.pid+" ambiguous_thread" || unlisted[b.pane] != b.pid+" ambiguous_thread" {
+		t.Fatalf("unlisted: %+v", tree.Unlisted)
+	}
 	for _, session := range tree.Sessions {
 		for _, win := range session.Windows {
 			for _, row := range win.Panes {
