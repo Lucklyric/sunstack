@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Lucklyric/sunstack/internal/core"
@@ -44,16 +45,16 @@ func decodeSnap(t *testing.T, b []byte) *core.Org {
 
 func TestSnapshotTrimsDoneToFit(t *testing.T) {
 	t.Setenv("SUNSTACK_HOME", t.TempDir()) // a trim is recorded in the issue log
-	b, err := snapshotOf(bigOrg(300, 10))
+	b, err := snapshotOf(bigOrg(400, 10))
 	if err != nil {
 		t.Fatal(err)
 	}
 	o := decodeSnap(t, b)
 	a := o.Teams[0].Agents[0]
-	if len(a.Done) == 0 || len(a.Done) >= 1200 || len(a.Sessions) != 1 || len(o.Teams[0].Objectives[0].KRs) != 40 {
+	if len(a.Done) == 0 || len(a.Done) >= 1600 || len(a.Sessions) != 1 || len(o.Teams[0].Objectives[0].KRs) != 40 {
 		t.Fatalf("want some done entries, sessions and key results kept, got %d done", len(a.Done))
 	}
-	if !strings.Contains(o.Trimmed, fmt.Sprintf("%d done entries", 1200-len(a.Done))) || strings.Contains(o.Trimmed, "key result") {
+	if !strings.Contains(o.Trimmed, fmt.Sprintf("%d done entries", 1600-len(a.Done))) || strings.Contains(o.Trimmed, "key result") {
 		t.Fatalf("trimmed note: %q", o.Trimmed)
 	}
 	a.Done = append(a.Done, a.Done[0])
@@ -93,11 +94,11 @@ func TestSnapshotUnderLimitUnchanged(t *testing.T) {
 // The other hosts' view says what a trimmed snapshot left out.
 func TestTrimmedSnapshotShown(t *testing.T) {
 	t.Setenv("SUNSTACK_HOME", t.TempDir()) // a trim is recorded in the issue log
-	b, _ := snapshotOf(bigOrg(300, 10))
+	b, _ := snapshotOf(bigOrg(400, 10))
 	o := decodeSnap(t, b)
 	v := &OrgView{OrgName: "personal", HubName: "server", Hosts: []*HostView{{ID: "x1", Name: "server", State: "live", Org: o, HasSnap: true}}}
 	kept := len(o.Teams[0].Agents[0].Done)
-	if kept == 0 || !strings.Contains(v.Text("", nil), fmt.Sprintf("snapshot cut to fit 256 KB: %d done entries not shown", 1200-kept)) {
+	if kept == 0 || !strings.Contains(v.Text("", nil), fmt.Sprintf("snapshot cut to fit 256 KB: %d done entries not shown", 1600-kept)) {
 		t.Errorf("missing or incorrect trim note for %d kept entries", kept)
 	}
 }
@@ -171,4 +172,126 @@ func TestSnapshotNewestDone(t *testing.T) {
 		t.Error("did not keep the newest entries across agents or leaked date metadata")
 	}
 	t.Logf("kept %d of 1201, %d bytes", len(got[0].Done)+len(got[1].Done), len(data))
+}
+
+// manyTeams is a host with many teams: per agent, current work, done entries
+// with dates (the newest first), a live session and key results; and items
+// that wait on the user. Every board line is longer than another host shows.
+func manyTeams(teams, agents, done int) *core.Org {
+	o := &core.Org{Schema: core.OrgSchema}
+	text := func(kind string, n int) string {
+		return fmt.Sprintf("%s %d %s", kind, n, strings.Repeat("the billing export and its checks ", 16))
+	}
+	for t := 0; t < teams; t++ {
+		team := &core.OrgTeam{ID: fmt.Sprintf("team-%02d", t), Name: fmt.Sprintf("demo-%02d", t), Root: fmt.Sprintf("/work/demo-%02d", t)}
+		ob := core.OrgObjective{Key: "O1", Text: "ship the export"}
+		for a := 0; a < agents; a++ {
+			agent := &core.OrgAgent{ID: fmt.Sprintf("builder.kite%d", a), Duty: "builds", Now: []string{text("KR now", a)},
+				Sessions: []*core.HostSession{{Tool: "claude", SessionID: fmt.Sprintf("s-%d-%d", t, a), Status: "busy"}}}
+			for d := 0; d < done; d++ {
+				agent.Done = append(agent.Done, text("KR done", d))
+				agent.DoneDates = append(agent.DoneDates, fmt.Sprintf("2026-%02d-%02d", 12-d/28, 28-d%28))
+			}
+			team.Agents = append(team.Agents, agent)
+			ob.KRs = append(ob.KRs, text("KR open", a))
+		}
+		team.Objectives = []core.OrgObjective{ob}
+		team.Issues = []string{"Q1 waits on the user"}
+		o.Teams = append(o.Teams, team)
+		o.Attention = append(o.Attention, fmt.Sprintf("demo-%02d: Q1 waits on the user", t))
+	}
+	return o
+}
+
+func boardCounts(o *core.Org) (sessions, now, done, krs, issues int) {
+	for _, t := range o.Teams {
+		issues += len(t.Issues)
+		for _, ob := range t.Objectives {
+			krs += len(ob.KRs)
+		}
+		for _, a := range t.Agents {
+			sessions, now, done = sessions+len(a.Sessions), now+len(a.Now), done+len(a.Done)
+		}
+	}
+	return
+}
+
+// A host with many teams sends every done entry, shortened, instead of
+// leaving some out: nothing is cut and no issue is written.
+func TestSnapshotManyTeamsKeepsEveryDoneEntry(t *testing.T) {
+	t.Setenv("SUNSTACK_HOME", t.TempDir())
+	raw, _ := json.Marshal(manyTeams(16, 3, 12))
+	lines := manyTeams(16, 3, 12)
+	for _, team := range lines.Teams {
+		for _, a := range team.Agents {
+			for i := range a.Done {
+				a.Done[i] = cutLine(a.Done[i])
+			}
+			a.Now[0] = cutLine(a.Now[0])
+		}
+		for i := range team.Objectives[0].KRs {
+			team.Objectives[0].KRs[i] = cutLine(team.Objectives[0].KRs[i])
+		}
+	}
+	cut, _ := json.Marshal(lines)
+	b, err := snapshotOf(manyTeams(16, 3, 12))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("16 teams, 48 agents, 576 done entries: %d bytes as built, %d with lines cut to %d characters, %d sent (limit %d)", len(raw), len(cut), lineCut, len(b), MaxFrame)
+	if len(cut) <= MaxFrame {
+		t.Fatal("the fixture fits without shortening done entries")
+	}
+	o := decodeSnap(t, b)
+	sessions, now, done, krs, issues := boardCounts(o)
+	if o.Trimmed != "" || sessions != 48 || now != 48 || done != 576 || krs != 48 || issues != 16 || len(o.Attention) != 16 {
+		t.Fatalf("trimmed %q; %d sessions, %d now, %d done, %d key results, %d issues", o.Trimmed, sessions, now, done, krs, issues)
+	}
+	for _, d := range o.Teams[0].Agents[0].Done {
+		if utf8.RuneCountInString(d) > doneCut || !strings.HasPrefix(d, "KR done ") {
+			t.Fatalf("done entry not shortened to its start: %q", d)
+		}
+	}
+	if got := core.ReadIssues(time.Time{}); len(got) != 0 {
+		t.Fatalf("an issue for a snapshot that left nothing out: %+v", got)
+	}
+}
+
+// Still over the limit, the oldest done entries go first. Live sessions,
+// current work, open key results and what waits on the user all stay, and
+// the reader is told how many entries are not shown.
+func TestSnapshotTrimsOldestDoneOnly(t *testing.T) {
+	t.Setenv("SUNSTACK_HOME", t.TempDir())
+	b, err := snapshotOf(manyTeams(16, 3, 40))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := decodeSnap(t, b)
+	sessions, now, done, krs, issues := boardCounts(o)
+	if sessions != 48 || now != 48 || krs != 48 || issues != 16 || len(o.Attention) != 16 {
+		t.Fatalf("%d sessions, %d now, %d key results, %d issues, %d attention", sessions, now, krs, issues, len(o.Attention))
+	}
+	if done == 0 || done >= 1920 || o.Trimmed != fmt.Sprintf("snapshot cut to fit 256 KB: %d done entries not shown", 1920-done) {
+		t.Fatalf("%d done entries kept, note %q", done, o.Trimmed)
+	}
+	// Each agent keeps a newest-first prefix of its entries, and no agent
+	// keeps an entry older than one another agent lost.
+	short, long := 40, 0
+	for _, team := range o.Teams {
+		for _, a := range team.Agents {
+			for i, d := range a.Done {
+				if !strings.HasPrefix(d, fmt.Sprintf("KR done %d ", i)) {
+					t.Fatalf("entry %d of %s is not its %d newest: %q", i, a.ID, i+1, d)
+				}
+			}
+			short, long = min(short, len(a.Done)), max(long, len(a.Done))
+		}
+	}
+	if long-short > 1 {
+		t.Errorf("agents keep %d to %d entries: older entries outlived newer ones", short, long)
+	}
+	v := &OrgView{OrgName: "personal", HubName: "server", Hosts: []*HostView{{ID: "x1", Name: "server", State: "live", Org: o, HasSnap: true}}}
+	if !strings.Contains(v.Text("", nil), o.Trimmed) {
+		t.Error("the other hosts' view does not say how many entries are not shown")
+	}
 }

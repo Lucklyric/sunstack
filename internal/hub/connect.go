@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -350,11 +351,35 @@ func connIssue(code, msg string) {
 }
 
 // The same trim can last through thousands of scans and connector
-// restarts. Remember it across processes, clearing it when a snapshot fits.
-// A changed count is a new issue even inside the usual ten-minute window.
+// restarts, and its count moves by a few entries with every scan. One issue
+// entry is written per change of the cut: when a snapshot is first cut, when
+// another kind of entry is cut, or when the count has at least doubled since
+// the entry last written. The state is kept across processes. A snapshot
+// that fits clears it only after trimQuiet, so a host at the edge of the
+// limit does not write an entry each time it crosses it.
+const trimQuiet = 24 * time.Hour
+
+var trimCount = regexp.MustCompile(`[0-9]+`)
+
+// trimChanged reports whether msg is another cut than the one last logged.
+func trimChanged(logged, msg string) bool {
+	if trimCount.ReplaceAllString(logged, "N") != trimCount.ReplaceAllString(msg, "N") {
+		return true // "" (nothing logged), or another kind of entry is cut
+	}
+	// The first number is the limit; the entries cut follow it.
+	count := func(s string) (n int) {
+		if m := trimCount.FindAllString(s, 2); len(m) == 2 {
+			n, _ = strconv.Atoi(m[1])
+		}
+		return n
+	}
+	return count(msg) >= 2*count(logged) && count(msg) > count(logged)
+}
+
 func snapshotTrimIssue(msg string) {
 	path := filepath.Join(core.Home(), "log", "snapshot-trimmed")
-	if old, _ := os.ReadFile(path); string(old) == msg {
+	old, rerr := os.ReadFile(path)
+	if rerr != nil && msg == "" || rerr == nil && msg != "" && !trimChanged(string(old), msg) {
 		return
 	}
 	unlock, err := core.LockDir(path+".lock", "snapshot trim")
@@ -362,11 +387,14 @@ func snapshotTrimIssue(msg string) {
 		return
 	}
 	defer unlock()
-	if old, _ := os.ReadFile(path); string(old) == msg {
+	old, rerr = os.ReadFile(path)
+	if msg == "" {
+		if st, err := os.Stat(path); err == nil && time.Since(st.ModTime()) > trimQuiet {
+			_ = os.Remove(path)
+		}
 		return
 	}
-	if msg == "" {
-		_ = os.Remove(path)
+	if rerr == nil && !trimChanged(string(old), msg) {
 		return
 	}
 	core.RecordIssue(core.IssueEntry{Source: "connector", Cmd: "hub connect", Code: "snapshot_trimmed", Msg: msg})

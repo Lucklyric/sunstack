@@ -133,16 +133,24 @@ func Snapshot() ([]byte, error) {
 const lineCut = 400
 
 // cutLine shortens s to lineCut characters, the last one "…".
-func cutLine(s string) string {
-	if utf8.RuneCountInString(s) <= lineCut {
+func cutLine(s string) string { return cutTo(s, lineCut) }
+
+func cutTo(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
-	return string([]rune(s)[:lineCut-1]) + "…"
+	return string([]rune(s)[:n-1]) + "…"
 }
 
-// snapshotOf encodes o. Over MaxFrame it cuts long board lines, then drops
-// the agents' done entries, then the objectives' key results, and says so in
-// Trimmed; sessions always stay.
+// doneCut is the longest done entry another host gets from a snapshot that
+// is still too large after lineCut. A done entry is history that the other
+// hosts' views show as one line, so it is shortened before any is dropped.
+const doneCut = 200
+
+// snapshotOf encodes o. Over MaxFrame it cuts long board lines, shortens
+// the agents' done entries, then drops the oldest of them, then the
+// objectives' key results, and says what it dropped in Trimmed; sessions,
+// current work and what waits on the user always stay.
 func snapshotOf(o *core.Org) ([]byte, error) {
 	b, err := encodeSnapshot(o)
 	if err == nil {
@@ -168,6 +176,16 @@ func encodeSnapshot(o *core.Org) ([]byte, error) {
 		}
 		for i := range t.Objectives {
 			cut(t.Objectives[i].KRs)
+		}
+	}
+	if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {
+		return b, err
+	}
+	for _, t := range o.Teams {
+		for _, a := range t.Agents {
+			for i := range a.Done {
+				a.Done[i] = cutTo(a.Done[i], doneCut)
+			}
 		}
 	}
 	if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {

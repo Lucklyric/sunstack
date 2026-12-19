@@ -24,7 +24,7 @@ func TestConnectorRecordsIssues(t *testing.T) {
 		t.Fatalf("entries: %+v", got)
 	}
 
-	snapshotOf(bigOrg(300, 10))
+	snapshotOf(bigOrg(400, 10))
 	got = core.ReadIssues(time.Time{})
 	if len(got) != 2 || got[1].Code != "snapshot_trimmed" {
 		t.Fatalf("entries: %+v", got)
@@ -57,6 +57,10 @@ func TestRotateConnectLog(t *testing.T) {
 	}
 }
 
+// One snapshot_trimmed entry per change of the cut: a run of sends with the
+// same cut, or a count that moves a little, writes nothing new. Another kind
+// of cut, or a count that has doubled, does. A snapshot that fits in between
+// does not start the run again.
 func TestSnapshotTrimChanges(t *testing.T) {
 	t.Setenv("SUNSTACK_HOME", t.TempDir())
 	connIssues = core.IssueLimiter{}
@@ -68,23 +72,39 @@ func TestSnapshotTrimChanges(t *testing.T) {
 		}
 		return decodeSnap(t, b).Trimmed
 	}
-	first := snap(300, 10)
-	snap(300, 10)
-	connIssues.Flush(time.Now().Add(time.Hour))
+	first := snap(400, 10)
+	for i := 0; i < 5; i++ {
+		snap(400, 10)
+	}
 	connIssues = core.IssueLimiter{} // a new connector on this host
-	snap(300, 10)
-	changed := snap(100, 300)
-	snap(100, 300)
-	snap(1, 1) // fits again
+	if moved := snap(401, 10); moved == first {
+		t.Fatal("the fixture's count did not move")
+	}
+	snap(1, 1) // fits for a moment
+	snap(400, 10)
+	doubled := snap(700, 10)
+	snap(700, 10)
+	kind := snap(100, 300)
 	snap(100, 300)
 	connIssues.Flush(time.Now().Add(time.Hour))
 	got := core.ReadIssues(time.Time{})
 	if len(got) != 3 {
-		t.Fatalf("want first trim, changed trim and recurrence: %+v", got)
+		t.Fatalf("want the first trim, the doubled count and the other kind: %+v", got)
 	}
-	for i, msg := range []string{first, changed, changed} {
+	for i, msg := range []string{first, doubled, kind} {
 		if got[i].Code != "snapshot_trimmed" || got[i].Msg != msg || got[i].N > 1 {
 			t.Errorf("entry %d: %+v, want one %q", i, got[i], msg)
 		}
+	}
+	// A long quiet time after the last trim: the next one is new again.
+	path := filepath.Join(core.Home(), "log", "snapshot-trimmed")
+	old := time.Now().Add(-2 * trimQuiet)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	snap(1, 1)
+	snap(100, 300)
+	if got := core.ReadIssues(time.Time{}); len(got) != 4 {
+		t.Fatalf("want a new entry after a quiet day: %+v", got)
 	}
 }

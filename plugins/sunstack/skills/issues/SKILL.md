@@ -42,7 +42,8 @@ commands and the newest message.
 - **Environment**: nothing in Sunstack to fix, such as `connect` from a machine that slept or
   lost its network. Say so once.
 - **Expected**: the checks working as meant (`mismatch` and `taken` from sessions racing,
-  `snapshot_trimmed` when the cut is real). No action. A code that stopped after a release is
+  `snapshot_trimmed` when the cut is real: one entry when a snapshot is first cut, when another
+  kind of entry is cut or when the count has doubled, not one per send). No action. A code that stopped after a release is
   marked fixed, with the version.
 
 When one code mixes causes, read its messages and split it. Label each sort measured (the

@@ -1621,7 +1621,8 @@ then a fix with a test that fails first. In the Sunstack repo, that is a <code>t
 <li><strong>Environment</strong>: nothing in Sunstack to fix, such as <code>connect</code> from a machine that slept or
 lost its network. Say so once.</li>
 <li><strong>Expected</strong>: the checks working as meant (<code>mismatch</code> and <code>taken</code> from sessions racing,
-<code>snapshot_trimmed</code> when the cut is real). No action. A code that stopped after a release is
+<code>snapshot_trimmed</code> when the cut is real: one entry when a snapshot is first cut, when another
+kind of entry is cut or when the count has doubled, not one per send). No action. A code that stopped after a release is
 marked fixed, with the version.</li>
 </ul>
 <p>When one code mixes causes, read its messages and split it. Label each sort measured (the
