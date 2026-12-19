@@ -29,6 +29,9 @@ type held struct {
 	PID     int       `json:"pid"`
 	Started time.Time `json:"started,omitempty"`
 	Socket  string    `json:"socket,omitempty"`
+	// Command: the line is a slash command sent with drive --command, which
+	// starts no turn to wait for.
+	Command bool `json:"command,omitempty"`
 }
 
 var (
@@ -259,6 +262,22 @@ func resumeDrive(p *Project, o DriveOptions, res *DriveResult, socket, pane, too
 	next := o
 	next.Resume, next.Timeout = false, 0
 	switch {
+	case h != nil && h.Command:
+		if h.Stage == "sent" && exactLine(tool, paneScreen(socket, pane), h.Line) {
+			return nil, uncertainEnter(pane)
+		}
+		res.Status, res.Command = "sent", true
+		if h.Stage == "sent" {
+			clearHeld(socket, pane)
+			return res, nil
+		}
+		unlock, err := LockDirOnce(filepath.Join(Home(), "locks", "drive-"+paneKey(socket, pane)))
+		if err != nil {
+			return nil, err
+		}
+		res.Status, res.Note, err = sendCommand(socket, pane, tool, h.Text, o.Target)
+		unlock()
+		return res, err
 	case h == nil || h.Stage == "sent" || h.Line == "":
 		if h != nil && h.Stage == "sent" && exactLine(tool, paneScreen(socket, pane), h.Line) {
 			return nil, uncertainEnter(pane)

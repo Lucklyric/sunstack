@@ -29,6 +29,9 @@ type DriveOptions struct {
 	Reply  bool         // send nothing: the last finished turn's reply
 	Cancel bool         // interrupt the running turn
 	Resume bool         // go on from a prompt a block held: wait for the answer, then send or follow it
+	// Command: Text is one built-in slash command line. It is typed as it
+	// is, and no reply is waited for (command.go).
+	Command bool
 	// AllowAgent lets sunstack wait look at an agent session; drive never types into one.
 	AllowAgent bool
 	// Timeout bounds the wait for the turn's end; 0 is driveTimeout.
@@ -42,6 +45,7 @@ type DriveOptions struct {
 type DriveResult struct {
 	Pane, Tool, Status, Reply string
 	Note                      string // a trust screen sunstack answered on the way
+	Command                   bool   // a slash command line was sent: no turn to wait for
 }
 
 var (
@@ -663,6 +667,15 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 	if err != nil {
 		return nil, fail(ExitClaim, "busy", "another sunstack drive is sending a prompt to pane %s", pane)
 	}
+	if o.Command {
+		res.Command = true
+		res.Status, res.Note, err = sendCommand(socket, pane, tool, o.Text, o.Target)
+		unlock()
+		if res.Status != "" {
+			hostEvent("drive")
+		}
+		return res, err
+	}
 	tr, note, _, err := sendPrompt(socket, pane, tool, o.Text, o.Target, o.AllowAgent && checkNudge(o.Text))
 	unlock()
 	res.Note = note
@@ -735,7 +748,7 @@ func sendPrompt(socket, pane, tool, text, target string, nudge bool) (tr *transc
 		if prev.Stage == "sent" && exactLine(tool, paneScreen(socket, pane), prev.Line) {
 			return nil, "", prev.Stage, uncertainEnter(pane)
 		}
-		if (prev.Stage == "pending" || prev.Stage == "typed") && prev.Text == text {
+		if (prev.Stage == "pending" || prev.Stage == "typed") && prev.Text == text && !prev.Command {
 			tr, note, err = enterHeld(socket, pane, target, prev)
 			return tr, note, prev.Stage, err
 		}
@@ -770,20 +783,19 @@ func paneInTeam(socket, pane string) bool {
 	return notTeam == nil
 }
 
-func typePrompt(socket, pane string, h *held) (*transcript, string, error) {
-	tool, line, target := h.Tool, h.Line, h.Target
-	note := ""
+// waitBox waits until the CLI shows its input box, answering a trust screen
+// as the user chose. It presses no other key.
+func waitBox(socket, pane, tool string, inTeam bool) (note string, err error) {
 	begin := time.Now()
 	var menu, ready time.Time // since when a menu, or the bare input box, shows
-	inTeam := paneInTeam(socket, pane)
 	for {
 		screen := paneScreen(socket, pane)
 		runs, known := paneTool(socket, pane, tool)
 		switch {
 		case screen == "":
-			return nil, note, fail(ExitFail, "no_pane", "could not read tmux pane %s", pane)
+			return note, fail(ExitFail, "no_pane", "could not read tmux pane %s", pane)
 		case known && !runs && time.Since(begin) > 5*time.Second:
-			return nil, note, exitedErr(pane, tool)
+			return note, exitedErr(pane, tool)
 		case runs && CLIReady(tool, screen):
 		case runs && ReadyForInput(tool, screen) && !ready.IsZero() && time.Since(ready) > driveFooter:
 			// A status line set up without the model footer: go on.
@@ -803,7 +815,7 @@ func typePrompt(socket, pane string, h *held) (*transcript, string, error) {
 					note = got
 					continue
 				case got != "":
-					return nil, note, fail(ExitWait, "blocked", "the session in pane %s is %s", pane, got)
+					return note, fail(ExitWait, "blocked", "the session in pane %s is %s", pane, got)
 				}
 			}
 			switch {
@@ -815,12 +827,22 @@ func typePrompt(socket, pane string, h *held) (*transcript, string, error) {
 			if time.Since(begin) > driveReady || (!menu.IsZero() && time.Since(menu) > driveMenu) {
 				e := fail(ExitWait, "blocked", "the session in pane %s shows no empty input box (a menu, an approval prompt, or it is still starting); nothing was sent", pane)
 				e.Stdout = maskTokens(strings.Join(screenTail(screen, 15), "\n")) + "\n"
-				return nil, note, e
+				return note, e
 			}
 			time.Sleep(drivePoll)
 			continue
 		}
 		break
+	}
+	return note, nil
+}
+
+func typePrompt(socket, pane string, h *held) (*transcript, string, error) {
+	tool, line, target := h.Tool, h.Line, h.Target
+	inTeam := paneInTeam(socket, pane)
+	note, err := waitBox(socket, pane, tool, inTeam)
+	if err != nil {
+		return nil, note, err
 	}
 	// A turn already running would queue the prompt behind it.
 	path := paneTranscript(socket, pane, tool)

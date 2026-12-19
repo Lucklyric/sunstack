@@ -158,3 +158,56 @@ func TestSharedWorkspaceGuards(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// A command may change a Codex window's thread, so drive --command drops
+// the thread a prompt proved for the pane, except after /rename. Without that
+// record a window is listed only on other evidence, else refused.
+func TestSharedCommandThread(t *testing.T) {
+	t.Parallel()
+	dir := fixture(t)
+	s := privateTmux(t, dir, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1"))
+	a := startShared(t, s, dir, "billing")
+	b := startShared(t, s, dir, "kite")
+	both := []sharedWorker{a, b}
+	sharedScan(s, dir, both, both)
+	drive := filepath.Join(envValue(s.env, "SUNSTACK_HOME"), "drive")
+	must(t, os.MkdirAll(drive, 0700))
+	bind := filepath.Join(drive, "thread-"+filepath.Base(s.socket)+"-"+strings.TrimPrefix(b.pane, "%")+".json")
+	must(t, os.WriteFile(bind, []byte(fmt.Sprintf(`{"pid":%s,"path":%q}`, b.pid, b.path)), 0600))
+	tree := func() (found map[string]string, unlisted map[string]string) {
+		t.Helper()
+		r := sh(t, dir, s.env, "tmux", "tree", "--json")
+		expect(t, r, 0, "tree")
+		var tree sessionTree
+		must(t, json.Unmarshal([]byte(r.out), &tree))
+		found, unlisted = map[string]string{}, map[string]string{}
+		for _, sess := range tree.Sessions {
+			for _, win := range sess.Windows {
+				for _, p := range win.Panes {
+					found[p.Pane] = p.SessionID
+				}
+			}
+		}
+		for _, u := range tree.Unlisted {
+			unlisted[u.Pane] = u.Reason
+		}
+		return found, unlisted
+	}
+	expect(t, sh(t, dir, s.env, "drive", "kite", "--command", "/rename demo"), 0, "rename the bound pane")
+	if found, unlisted := tree(); found[a.pane] != a.sid || found[b.pane] != b.sid || len(unlisted) != 0 {
+		t.Fatalf("after /rename: listed %v, unlisted %v", found, unlisted)
+	}
+	expect(t, sh(t, dir, s.env, "drive", "kite", "--command", "/status"), 0, "another command")
+	if _, err := os.Stat(bind); err == nil {
+		t.Error("the recorded thread outlived a command that may have changed it")
+	}
+	// Each pane is now listed by other evidence or refused with the reason
+	// code, never listed under another thread. Which one depends on what the
+	// platform's process inspection still sees.
+	found, unlisted := tree()
+	for _, w := range both {
+		if found[w.pane] != w.sid && (found[w.pane] != "" || unlisted[w.pane] != "ambiguous_thread") {
+			t.Fatalf("after another command: listed %v, unlisted %v", found, unlisted)
+		}
+	}
+}

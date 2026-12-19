@@ -643,8 +643,54 @@ func interactive(tool string, args []string) {
 		draft = []rune("would you like to explain this code? Enter to confirm")
 	}
 	sel := 0
+	// Built-in slash commands, as both CLIs complete them: a bare command
+	// word opens a popup above the input box, Enter runs its highlighted
+	// (first) row, and /new opens a dialog instead of a turn.
+	commands := []struct{ name, alias, about string }{
+		{"/status", "", "show the session"}, {"/statusline", "", "set up the status line"},
+		{"/remote-control", "rc", "connect remote control"}, {"/new", "", "start a new conversation"},
+	}
+	dialog := false
+	popup := func() (rows []string) {
+		d := string(draft)
+		if drv.tool == "" || !strings.HasPrefix(d, "/") || strings.Contains(d, " ") {
+			return nil
+		}
+		for _, c := range commands {
+			if strings.HasPrefix(c.name, d) || "/"+c.alias == d {
+				rows = append(rows, c.name)
+			}
+		}
+		return rows
+	}
+	popupText := func() string {
+		var b strings.Builder
+		for i, name := range popup() {
+			mark, alias := "  ", ""
+			if i == 0 {
+				mark = map[bool]string{true: "❯ ", false: "› "}[tool == "claude"]
+			}
+			for _, c := range commands {
+				if c.name == name && c.alias != "" {
+					alias = " (" + c.alias + ")"
+				}
+			}
+			if tool == "claude" {
+				mark = "  " + mark
+			}
+			fmt.Fprintf(&b, "%s%s%s    about this command\r\n", mark, name, alias)
+		}
+		if b.Len() > 0 && tool != "claude" {
+			b.WriteString(strings.Repeat("─", 30) + "\r\n")
+		}
+		return b.String()
+	}
 	draw := func() {
 		fmt.Print("\x1b[2J\x1b[H")
+		if dialog {
+			fmt.Print("Where should the new conversation run?\r\n› 1. Use the current folder\r\n  2. Create a new folder\r\nenter select · esc back\r\n")
+			return
+		}
 		if trust != nil {
 			if mode == "codexhooks" {
 				fmt.Print("Hooks need review\r\n2 hooks are new or changed.\r\nHooks can run outside the sandbox after you trust them.\r\n\r\n")
@@ -716,14 +762,14 @@ func interactive(tool string, args []string) {
 			border := strings.Repeat("─", columns)
 			fmt.Printf("Test Claude\r\n%s\r\n❯\u00a0%s\r\n%s\r\n  -- INSERT --", border, wrapped(string(draft)), border)
 		} else if tool == "claude" {
-			fmt.Printf("Test Claude\r\n──────────────────────────────\r\n❯ %s\r\n──────────────────────────────\r\n  -- INSERT --", wrapped(string(draft)))
+			fmt.Printf("Test Claude\r\n\r\n%s──────────────────────────────\r\n❯ %s\r\n──────────────────────────────\r\n  -- INSERT --", popupText(), wrapped(string(draft)))
 		} else if wrap > 0 || drv.tool != "" {
 			// As Codex draws it: the model footer only once it is done starting.
 			footer := "\r\n\r\n  test-model high · ~/x" + drv.title + "\r\n  ← for agents · ? for shortcuts"
 			if drv.starting {
 				footer = ""
 			}
-			fmt.Printf("Test Codex\r\n› %s%s", wrapped(string(draft)), footer)
+			fmt.Printf("Test Codex\r\n\r\n%s› %s%s", popupText(), wrapped(string(draft)), footer)
 		} else {
 			if twist == "unsafeinput" {
 				fmt.Print("Hooks need review\r\n  2. Trust all and continue\r\n")
@@ -811,6 +857,20 @@ func interactive(tool string, args []string) {
 		if drv.tool != "" && (ch == '\r' || ch == '\n') && trust == nil {
 			if drv.twist == "dropenter" && !drv.dropped {
 				drv.dropped = true
+				drv.mu.Unlock()
+				continue
+			}
+			if dialog {
+				json.NewEncoder(log).Encode(struct{ Line string }{"choice:dialog"})
+				dialog = false
+				draw()
+				drv.mu.Unlock()
+				continue
+			}
+			if rows := popup(); len(rows) > 0 && !drv.busy {
+				json.NewEncoder(log).Encode(struct{ Line string }{rows[0]})
+				dialog, draft = rows[0] == "/new", nil
+				draw()
 				drv.mu.Unlock()
 				continue
 			}

@@ -79,6 +79,24 @@ Write the prompt as a brief the other session can act on alone: the goal, the fi
 - A long task: add `--no-wait`. The command returns once the session took the prompt. Carry on with other work, then collect the reply with `sunstack drive <name> --wait`.
 - The wait is 600 seconds by default; `--timeout <seconds>` changes it.
 
+### A built-in slash command
+
+```sh
+sunstack drive <name> --command "/rename demo"
+```
+
+A prompt that starts with `/` goes into a file, so the session would read a file instead of running the command. `--command` types one slash command line as it is and presses Enter once. A command starts no turn, so nothing is waited for and no reply is printed. Give the command by its full name or its alias, with single spaces and none of `@ $ \`.
+
+- **0**: the line left the input box and the box is back.
+- **5 `blocked`** has two cases, and the message says which:
+  - "the command was sent": it ran, and a menu or dialog (or no input box) shows now. The screen's last lines are on stdout, and `--json` has `"status":"blocked"`. Tell the user to answer it there. Never send the command again, and there is nothing to `--resume`.
+  - "nothing was sent": a menu, an approval prompt or a trust screen was in the way before Enter. `--json` has an empty status. Send the command again once the user has answered. When the message names `--resume`, the line waits in the input box: use `sunstack drive <name> --resume`, never type it again.
+- **4 `not_exact`**: the completion menu would run another command. Enter was not pressed and the line stays in the input box. Tell the user to clear it, then send the full command name.
+- **5 `unconfirmed`**: the line still shows in the input box after Enter. Never send it again; look with `sunstack peek <name>`.
+- `draft`, `busy`, `held_prompt`, `not_accepted` and `agent_session` mean the same as for a prompt.
+
+A command may change a Codex window's thread (`/new`, `/resume`). After any command but `/rename`, Sunstack drops the thread it had tied to that pane by a prompt. Where several Codex windows share a folder, `sunstack tmux tree` may then leave them unlisted (`ambiguous_thread`) until the next prompt sent with `sunstack drive`.
+
 ## 3. Results
 
 - **0**: the reply is on stdout. `sunstack drive <name> --reply` prints the last reply again.

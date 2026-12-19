@@ -234,6 +234,14 @@ Org (every team and Claude Code or Codex session on this host):
                                                   stop the running turn. Exit 5: the turn has not ended (timeout, blocked at a
                                                   menu, interrupted); exit 4: the session is in a turn, or holds a draft
                                                   After not_accepted, retry the same prompt or use --resume to submit only an exact match.
+  sunstack drive <session> --command "/<line>"    type one built-in slash command line (such as /rename demo) as it is and
+                                                  press Enter once; no reply is waited for. Prints sent once the line left
+                                                  the input box; exit 5 blocked "the command was sent", with the screen's
+                                                  last lines and status blocked in --json, when a menu or dialog shows
+                                                  afterwards (blocked "nothing was sent": a block was in the way before
+                                                  Enter); exit 4 not_exact when the completion menu would run another
+                                                  command (Enter is not pressed). After a command other than /rename, a
+                                                  Codex pane's thread recorded by a prompt is dropped
   sunstack drive <session> --resume [--timeout S]  after exit 5 blocked: wait (300 s by default) until the user has answered,
                                                   then send the held prompt, press Enter on it, or follow its turn, and print
                                                   the reply; exit 5 still_blocked when it still waits, so remind the user
@@ -1849,7 +1857,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "drive":
-		a, err := parse(rest, "root file timeout", "no-wait wait reply cancel resume json")
+		a, err := parse(rest, "root file timeout", "no-wait wait reply cancel resume command json")
 		if err != nil {
 			return err
 		}
@@ -1857,10 +1865,13 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return missing("the session (a label, a session ID or a tmux pane)")
 		}
 		o := core.DriveOptions{Target: a.pos[0], NoWait: a.has("no-wait"), Wait: a.has("wait"), Reply: a.has("reply"), Cancel: a.has("cancel"),
-			Resume: a.has("resume"), Pane: tmuxPane(), Socket: tmuxSocket()}
+			Resume: a.has("resume"), Command: a.has("command"), Pane: tmuxPane(), Socket: tmuxSocket()}
 		usage := func(msg string) error { return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: msg} }
 		o.Text = strings.Join(a.pos[1:], " ")
 		if f, ok := a.flags["file"]; ok {
+			if o.Command {
+				return usage("--command takes the command line as text, not --file")
+			}
 			if o.Text != "" {
 				return usage("give the prompt as text or with --file, not both")
 			}
@@ -1887,6 +1898,10 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return usage("--wait, --reply, --cancel and --resume are one at a time")
 		case modes == 1 && (o.Text != "" || o.NoWait):
 			return usage("--wait, --reply, --cancel and --resume take no prompt")
+		case modes == 1 && o.Command:
+			return usage("--command sends a line; it does not go with --wait, --reply, --cancel or --resume")
+		case modes == 0 && o.Text == "" && o.Command:
+			return missing("the command line, such as /rename demo")
 		case modes == 0 && o.Text == "":
 			return missing("the prompt (text, or --file F)")
 		}
@@ -1926,6 +1941,11 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		if err != nil {
 			return err
+		}
+		switch {
+		case r.Status == "sent" && r.Command:
+			fmt.Fprintf(stdout, "sunstack: the session in pane %s took the command; it starts no turn to wait for: sunstack peek %s shows the pane\n", r.Pane, o.Target)
+			return nil
 		}
 		switch r.Status {
 		case "sent":
