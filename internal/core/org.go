@@ -105,7 +105,11 @@ type FreeGroup struct {
 // not indexed yet are registered on the way.
 func BuildOrg() *Org {
 	o := &Org{Schema: OrgSchema, Host: ThisHost(), At: now()}
+	began := time.Now()
 	sessions, notes, issues := scanWithIssues(nil, nil)
+	if KeepLiveLook {
+		saveLiveLook(began, sessions, notes, issues)
+	}
 	o.Notes, o.Unlisted = notes, issues
 	for _, s := range sessions {
 		if s.Kind == "background" && s.ConfigDir != "" && s.SessionID != "" {

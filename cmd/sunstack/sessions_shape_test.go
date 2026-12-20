@@ -219,6 +219,38 @@ func TestRemoteSessionsShape(t *testing.T) {
 	if a := ask("--host", "hub-host", "--folder", work, "--folder-only"); len(a.Sessions) != 1 || a.Matched != 1 {
 		t.Errorf("the exact folder on another host: %+v", a)
 	}
+	// A read may use the connector's last look at the processes, and says
+	// so, on this host and in another host's answer. --fresh looks itself.
+	type looked struct {
+		LiveAsOf string `json:"live_as_of"`
+		Hosts    []struct {
+			LiveAsOf string `json:"live_as_of"`
+		}
+	}
+	look := func(args ...string) (l looked) {
+		t.Helper()
+		r := laptop.run(t, append([]string{"sessions", "--json", "--limit", "1"}, args...)...)
+		expect(t, r, 0, "sessions "+strings.Join(args, " "))
+		must(t, json.Unmarshal([]byte(r.out), &l))
+		return l
+	}
+	soon(t, "a read uses the connector's look", func() bool {
+		l := look("--host", "all")
+		return l.LiveAsOf != "" && l.Hosts[0].LiveAsOf != ""
+	})
+	if l := look("--fresh"); l.LiveAsOf != "" {
+		t.Errorf("--fresh used the kept look: %+v", l)
+	}
+	var d struct {
+		LiveAsOf string `json:"live_as_of"`
+	}
+	soon(t, "a read of one session uses it", func() bool {
+		must(t, json.Unmarshal([]byte(laptop.run(t, "session", fmt.Sprintf("00000000-0000-4000-8000-%012d", 901), "--json").out), &d))
+		return d.LiveAsOf != ""
+	})
+	if r := laptop.run(t, "session", fmt.Sprintf("00000000-0000-4000-8000-%012d", 901), "--json", "--fresh"); strings.Contains(r.out, "live_as_of") {
+		t.Errorf("session --fresh used the kept look: %s", r.out)
+	}
 	if a := ask("--host", "all", "--match", "BILLING/api", "--limit", "3"); len(a.Sessions) != 3 || a.Matched != 310 || a.Sessions[0].Matched != "folder" || a.Sessions[0].Host != "hub-host" || len(a.Hosts[0].Missing) != 0 {
 		t.Errorf("a match on every host: %+v", a)
 	}

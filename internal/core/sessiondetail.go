@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // One session on request (sunstack session <id>): its full facts, then its
@@ -43,6 +44,9 @@ type SessionDetail struct {
 	Prompts *int `json:"prompts,omitempty"`
 	// Subagent threads of this session: no rows of the list.
 	Subagents []Subagent `json:"subagents"`
+	// LiveAsOf: the state and pane are from the connector's look at this
+	// time, not from a look by this call (--fresh makes one).
+	LiveAsOf string `json:"live_as_of,omitempty"`
 }
 
 // Subagent is one subagent thread of a session.
@@ -55,12 +59,23 @@ type Subagent struct {
 // findSession resolves ref among this host's sessions: a session ID, the
 // start of one (8 characters or more) or a session's name, when exactly one
 // session fits.
+// It serves the reads of a record's text, which show no live state, so it
+// may use the connector's look.
 func findSession(ref string) (*Session, error) {
-	s, _, err := resolveSession(ref)
+	s, _, _, err := resolveSession(ref, true)
 	return s, err
 }
 
-func resolveSession(ref string) (*Session, []ScanIssue, error) {
+// resolveSession looks at the processes itself, unless cached is set and
+// the connector's look may be used: asOf is then that look's time.
+func resolveSession(ref string, cached bool) (found *Session, issues []ScanIssue, asOf time.Time, err error) {
+	defer saveRecords()
+	s, issues, asOf, err := resolveIn(ref, cached)
+	return s, issues, asOf, err
+}
+
+func resolveIn(ref string, cached bool) (*Session, []ScanIssue, time.Time, error) {
+	look, lookNotes, lookIssues, asOf, useLook := cachedLookFor(cached)
 	pick := func(rows []*Session) ([]*Session, *Session) {
 		var found []*Session
 		for _, s := range rows {
@@ -86,7 +101,11 @@ func resolveSession(ref string) (*Session, []ScanIssue, error) {
 		want := map[string]bool{exact.Tool: true}
 		var live []*HostSession
 		var notes []string
-		if !exact.Archived {
+		switch {
+		case exact.Archived:
+		case useLook:
+			live, notes, issues, want = look, lookNotes, lookIssues, nil
+		default:
 			live, notes, issues = scanTools(dirs, nil, want["claude"], want["codex"])
 		}
 		all = joinRecords(records, live, notes, want)
@@ -95,32 +114,44 @@ func resolveSession(ref string) (*Session, []ScanIssue, error) {
 		dirs = claudeConfigDirs(false)
 		var live []*HostSession
 		var notes []string
-		live, notes, issues = scanWithIssues(dirs, nil)
+		if useLook {
+			live, notes, issues = look, lookNotes, lookIssues
+		} else {
+			live, notes, issues = scanWithIssues(dirs, nil)
+		}
 		records, _ = sessionRecords(dirs, true)
 		all = joinRecords(records, live, notes, nil)
 	}
 	found, exact := pick(all)
 	switch {
 	case exact != nil:
-		return exact, issues, nil
+		return exact, issues, asOf, nil
 	case len(found) == 0:
-		return nil, nil, fail(ExitFail, "not_found", "no session %s in this host's records (sunstack sessions lists them)", ref)
+		return nil, nil, asOf, fail(ExitFail, "not_found", "no session %s in this host's records (sunstack sessions lists them)", ref)
 	case len(found) == 1:
-		return found[0], issues, nil
+		return found[0], issues, asOf, nil
 	}
 	e := fail(ExitFail, "ambiguous", "%d sessions fit %s; use a full session ID", len(found), ref)
 	e.Candidates = found
-	return nil, nil, e
+	return nil, nil, asOf, e
 }
 
-// SessionFacts is sunstack session <id>.
+// SessionFacts is one session's facts from a look at the processes by this
+// call: what every action decides by.
 func SessionFacts(ref string, countPrompts bool) (*SessionDetail, error) {
-	s, issues, err := resolveSession(ref)
+	return SessionRead(ref, countPrompts, true)
+}
+
+// SessionRead is sunstack session <id>, a read: unless fresh is set it may
+// use the connector's look, and then says so in live_as_of.
+func SessionRead(ref string, countPrompts, fresh bool) (*SessionDetail, error) {
+	s, issues, asOf, err := resolveSession(ref, !fresh)
 	if err != nil {
 		return nil, err
 	}
+	defer saveRecords()
 	s.setReach()
-	d := &SessionDetail{Schema: 1, Session: *s, Origin: s.origin, Record: s.path, Subagents: []Subagent{}}
+	d := &SessionDetail{Schema: 1, Session: *s, Origin: s.origin, Record: s.path, Subagents: []Subagent{}, LiveAsOf: liveStamp(asOf)}
 	hs := s.live
 	if hs == nil {
 		hs = &HostSession{Tool: s.Tool, SessionID: s.ID, Cwd: s.Folder, Status: "closed"}
@@ -162,27 +193,22 @@ func SessionFacts(ref string, countPrompts bool) (*SessionDetail, error) {
 			d.Resume += " --launcher " + d.Launcher
 		}
 	}
-	if s.path != "" {
-		if st, err := os.Stat(s.path); err == nil {
-			d.Bytes = st.Size()
-		}
+	if st, err := os.Stat(s.path); s.path != "" && err == nil {
+		d.Bytes = st.Size()
 		if !s.Archived { // an archived thread is stored compressed
-			var a Activity
-			if s.Tool == "claude" {
-				a = claudeActivity(s.path)
-			} else {
-				_, _, a = codexRollout(s.path)
-			}
-			d.Title = maskTokens(a.Title)
-			d.Model = recordModel(s.path, s.Tool)
+			d.Title = maskTokens(recordActivity(s).Title)
+			d.Model = recordFact(s.path, st, func(r *recordFacts) **string { return &r.Model }, func() string { return recordModel(s.path, s.Tool) })
 		}
 		if countPrompts && !s.Archived {
-			d.Prompts = new(int)
-			eachTurn(s.path, s.Tool, func(t ChatTurn) {
-				if t.Role == "user" {
-					*d.Prompts++
-				}
+			n := recordFact(s.path, st, func(r *recordFacts) **int { return &r.Prompts }, func() (n int) {
+				eachTurn(s.path, s.Tool, func(t ChatTurn) {
+					if t.Role == "user" {
+						n++
+					}
+				})
+				return n
 			})
+			d.Prompts = &n
 		}
 	}
 	running := s.State == "active" || s.State == "idle" || s.State == "pending"

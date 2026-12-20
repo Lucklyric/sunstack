@@ -260,7 +260,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 		}
 	}
 	tm := func(args ...string) error {
-		return exec.Command("tmux", append([]string{"-S", h.socket}, args...)...).Run()
+		return exec.Command("tmux", TmuxArgs(h.socket, args...)...).Run()
 	}
 	launchID := make([]byte, 8)
 	rand.Read(launchID)
@@ -409,7 +409,7 @@ func KillFree(pane, socket, label string) (string, error) {
 	if selfPane() == pane {
 		return "", fail(ExitUsage, "self", "%s is this pane; close it yourself", label)
 	}
-	if err := exec.Command("tmux", "-S", socket, "kill-pane", "-t", pane).Run(); err != nil {
+	if err := exec.Command("tmux", TmuxArgs(socket, "kill-pane", "-t", pane)...).Run(); err != nil {
 		return "", fail(ExitFail, "tmux", "could not close pane %s: %v", pane, err)
 	}
 	return "closed " + label + " (pane " + pane + ")", nil

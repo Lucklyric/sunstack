@@ -641,6 +641,9 @@ type AgentStatus struct {
 func TmuxArgs(socket string, args ...string) []string {
 	// -u: without a UTF-8 locale (a connector under launchd) tmux prints
 	// the tabs in formats as "_".
+	if len(args) > 0 && tmuxChanges[args[0]] {
+		liveChanged() // a kept look at the processes is older than this
+	}
 	if socket != "" {
 		return append([]string{"-u", "-S", socket}, args...)
 	}

@@ -139,6 +139,9 @@ type SessionFilter struct {
 	// activity is before it, and counts them.
 	Group      []string  `json:"group,omitempty"`
 	GroupSince time.Time `json:"group_since,omitzero"`
+	// Cached: a read may use the connector's last look at the processes
+	// (cache.go). Set by the read commands only, never sent.
+	Cached bool `json:"-"`
 }
 
 // SessionList is the answer of sunstack sessions.
@@ -156,7 +159,10 @@ type SessionList struct {
 	GroupBy []string        `json:"group_by,omitempty"`
 	Groups  []*SessionGroup `json:"groups,omitempty"`
 	Older   int             `json:"older_groups,omitempty"`
-	Notes   []string        `json:"notes,omitempty"`
+	// LiveAsOf: the states are from the connector's look at this time, not
+	// from a look by this call (--fresh makes one).
+	LiveAsOf string   `json:"live_as_of,omitempty"`
+	Notes    []string `json:"notes,omitempty"`
 	// Hosts: with --host, where each host's rows come from.
 	Hosts []HostSource `json:"hosts,omitempty"`
 	// Honors: the newer options this answer applied (detail, reach, below,
@@ -182,6 +188,8 @@ type HostSource struct {
 	// (only the exact folder), "match" and "group" (done on this host, on
 	// the rows and fields it sent).
 	Missing []string `json:"missing,omitempty"`
+	// LiveAsOf: this host answered from its connector's look at this time.
+	LiveAsOf string `json:"live_as_of,omitempty"`
 	// CountsReason: no_counts (the snapshot carries none) or folder_not_named
 	// (it counts the newest folders one by one, and --folder is not one).
 	CountsReason string `json:"counts_reason,omitempty"`
@@ -369,8 +377,14 @@ func ListSessions(f SessionFilter) (*SessionList, error) {
 	}
 	var live []*HostSession
 	if want["claude"] || want["codex"] {
-		live, out.Notes, _ = scanTools(dirs, nil, want["claude"], want["codex"])
+		if l, notes, _, at, ok := cachedLookFor(f.Cached); ok {
+			// The connector's look covers both tools.
+			live, out.Notes, out.LiveAsOf, want = l, notes, liveStamp(at), map[string]bool{"claude": true, "codex": true}
+		} else {
+			live, out.Notes, _ = scanTools(dirs, nil, want["claude"], want["codex"])
+		}
 	}
+	defer saveRecords()
 	all := joinRecords(records, live, out.Notes, want)
 	out.Total = len(all)
 	for _, s := range all {
@@ -455,12 +469,19 @@ func FillDetail(rows []*Session) {
 }
 
 // recordActivity reads what a session's record says of its conversation.
-func recordActivity(s *Session) (a Activity) {
-	if s.Tool == "claude" {
-		return claudeActivity(s.path)
+func recordActivity(s *Session) Activity {
+	read := func() (a Activity) {
+		if s.Tool == "claude" {
+			return claudeActivity(s.path)
+		}
+		_, _, a = codexRollout(s.path)
+		return a
 	}
-	_, _, a = codexRollout(s.path)
-	return a
+	st, err := os.Stat(s.path)
+	if err != nil {
+		return read()
+	}
+	return recordFact(s.path, st, func(r *recordFacts) **Activity { return &r.Activity }, read)
 }
 
 // joinSessions is the list itself: every record on this host, with the
@@ -569,7 +590,11 @@ func sessionRecords(dirs []string, withArchived bool) (rows []*Session, archived
 			}
 			seen["claude "+id] = true
 			s := &Session{ID: id, Tool: "claude", path: f, at: st.ModTime(), origin: "cli"}
-			s.Folder, s.Name, s.origin = claudeHead(f)
+			head := recordFact(f, st, func(r *recordFacts) **recordHead { return &r.Head }, func() (h recordHead) {
+				h.Folder, h.Name, h.Origin = claudeHead(f)
+				return h
+			})
+			s.Folder, s.Name, s.origin = head.Folder, head.Name, head.Origin
 			rows = append(rows, s)
 		}
 	}
@@ -591,12 +616,18 @@ func sessionRecords(dirs []string, withArchived bool) (rows []*Session, archived
 				Payload struct {
 					ID         string          `json:"id"`
 					Cwd        string          `json:"cwd"`
-					Source     json.RawMessage `json:"source"`
+					Source     json.RawMessage `json:"source,omitempty"`
 					Originator string          `json:"originator"`
 					Parent     string          `json:"parent_thread_id"`
 				} `json:"payload"`
 			}
-			_ = json.Unmarshal(firstLine(f), &m)
+			// Only what the list needs of the first line is kept.
+			meta := recordFact(f, st, func(r *recordFacts) **json.RawMessage { return &r.Codex }, func() json.RawMessage {
+				_ = json.Unmarshal(firstLine(f), &m)
+				raw, _ := json.Marshal(m)
+				return raw
+			})
+			_ = json.Unmarshal(meta, &m)
 			id := m.Payload.ID
 			if id == "" {
 				id = m.ID
@@ -829,6 +860,9 @@ func (l *SessionList) Footer() string {
 		case "none":
 			b.WriteString(fmt.Sprintf("host %s did not answer (%s) and this host holds no snapshot of it\n", h.Host, h.Reason))
 		}
+	}
+	if t, err := time.Parse("2006-01-02T15:04:05Z", l.LiveAsOf); err == nil && time.Since(t) > time.Second {
+		b.WriteString(fmt.Sprintf("states as of %s, %ds ago, from the connector's look (--fresh looks now)\n", l.LiveAsOf, int(time.Since(t).Seconds())))
 	}
 	for _, n := range l.Notes {
 		b.WriteString("note: " + n + "\n")

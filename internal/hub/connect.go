@@ -56,7 +56,8 @@ func Connect(logw io.Writer) error {
 		return &core.Error{Code: core.ExitClaim, Reason: "busy", Msg: "a connector already runs on this host"}
 	}
 	defer unlock()
-	rotateConnectLog() // only the connector that runs
+	core.KeepLiveLook = true // its look at the processes serves the read commands
+	rotateConnectLog()       // only the connector that runs
 	if c.IsHub() {
 		sv, err := NewServer()
 		if err != nil {

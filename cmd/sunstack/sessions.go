@@ -47,7 +47,7 @@ func refusal(out io.Writer, err error, asJSON bool) {
 // the CLIs' records hold on this host, as minimal rows, read only.
 func sessionsCommand(rest []string, out io.Writer) (err error) {
 	defer func() { refusal(out, err, slices.Contains(rest, "--json")) }()
-	a, err := parse(rest, "state since days host folder tool origin team limit group fields match", "json no-team archived detail reach folder-only all")
+	a, err := parse(rest, "state since days host folder tool origin team limit group fields match", "json no-team archived detail reach folder-only all fresh")
 	if err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 	bad := func(format string, v ...any) error {
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: fmt.Sprintf(format, v...)}
 	}
-	f := core.SessionFilter{Host: a.flags["host"], Folder: a.flags["folder"], Tool: a.flags["tool"], Origin: a.flags["origin"], Team: a.flags["team"], NoTeam: a.has("no-team"), Archived: a.has("archived"), Detail: a.has("detail"), Reach: a.has("reach"), Limit: sessionsLimit, Below: a.has("folder") && !a.has("folder-only"), Match: a.flags["match"]}
+	f := core.SessionFilter{Host: a.flags["host"], Folder: a.flags["folder"], Tool: a.flags["tool"], Origin: a.flags["origin"], Team: a.flags["team"], NoTeam: a.has("no-team"), Archived: a.has("archived"), Detail: a.has("detail"), Reach: a.has("reach"), Limit: sessionsLimit, Below: a.has("folder") && !a.has("folder-only"), Match: a.flags["match"], Cached: !a.has("fresh")}
 	list := func(flag string, valid []string) ([]string, error) {
 		var out []string
 		for _, v := range strings.Split(a.flags[flag], ",") {
@@ -188,7 +188,7 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 		// host granted.
 		answer, err := hub.Sessions(name, f)
 		if err == nil {
-			src := core.HostSource{Host: name, Source: "answer"}
+			src := core.HostSource{Host: name, Source: "answer", LiveAsOf: answer.LiveAsOf}
 			if f.Detail && !slices.Contains(answer.Honors, "detail") {
 				src.Missing = append(src.Missing, "detail")
 			}
@@ -339,7 +339,7 @@ func printFields(out io.Writer, l *core.SessionList, fields []string, asJSON boo
 // them. Read only.
 func sessionCommand(rest []string, out io.Writer) (err error) {
 	defer func() { refusal(out, err, slices.Contains(rest, "--json")) }()
-	a, err := parse(rest, "turns from to", "json chat transcript prompts")
+	a, err := parse(rest, "turns from to", "json chat transcript prompts fresh")
 	if err != nil {
 		return err
 	}
@@ -449,7 +449,7 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 			d.Host = remote
 		}
 	} else {
-		d, err = core.SessionFacts(ref, a.has("prompts"))
+		d, err = core.SessionRead(ref, a.has("prompts"), a.has("fresh"))
 	}
 	if err != nil {
 		return err
@@ -473,6 +473,9 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 	row("folder", d.Folder)
 	row("state", state)
 	row("last active", d.LastActive)
+	if d.LiveAsOf != "" {
+		row("state as of", d.LiveAsOf+", from the connector's look (--fresh looks now)")
+	}
 	reach := d.Reach
 	if d.ReachReason != "" && d.Reach != "resume" {
 		reach += " (" + d.ReachReason + ")"

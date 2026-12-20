@@ -218,7 +218,7 @@ Team (run these yourself):
 Org (every team and Claude Code or Codex session on this host):
   sunstack sessions [--state S[,S]] [--since DATE|--days N] [--folder DIR [--folder-only]] [--tool claude|codex]
                     [--origin cli|app|exec] [--team NAME|--no-team] [--match TEXT] [--host NAME] [--limit N] [--archived]
-                    [--reach] [--detail] [--fields A,B] [--group KEY[,KEY] [--all]] [--json]
+                    [--reach] [--detail] [--fields A,B] [--group KEY[,KEY] [--all]] [--fresh] [--json]
                                                   every Claude Code and Codex session the CLIs' own records hold on this
                                                   host, running or not, with or without a tmux pane or a team, read only.
                                                   A row is id, tool, host, folder, state, last_active (the record's last
@@ -287,12 +287,26 @@ Org (every team and Claude Code or Codex session on this host):
                                                   before one of the newer options is named under hosts with missing:
                                                   below (its rows are of the exact folder only), match (this host
                                                   searched the rows it sent, in the fields they carry) or group (this
-                                                  host counted the rows it sent, at most its newest 300)
-  sunstack session <id> [--prompts] [--json]      one session's facts, on request: its row, origin (cli, app, exec), team,
+                                                  host counted the rows it sent, at most its newest 300).
+                                                  Speed: while a connector runs (sunstack hub connect), sessions and
+                                                  session take the states from its last look at the processes in place
+                                                  of a look of their own, and say so: live_as_of in --json (under hosts
+                                                  for another host's answer) and a line in text. The look is used only
+                                                  when it began at most 15 seconds ago and after Sunstack last typed
+                                                  into, opened or closed a pane, by a connector that still runs on this
+                                                  version; --fresh always looks. Only these reads use it: send, drive,
+                                                  reopen, resume, spawn, kill and the grant check always look themselves.
+                                                  What a record file gave (folder, name, title, last lines, model,
+                                                  prompt count) is kept by its path and read again only when the file's
+                                                  size or modification time changed. Both are in ~/.sunstack/cache, for
+                                                  this user only; a file that cannot be used is ignored and rebuilt
+  sunstack session <id> [--prompts] [--fresh] [--json]
+                                                  one session's facts, on request: its row, origin (cli, app, exec), team,
                                                   agent, tmux pane with how it is proven, or pane_reason (not_running,
                                                   no_pane, ambiguous_thread), launcher, model, title, resume command,
                                                   record file with its size, and its subagent threads. --prompts adds the
-                                                  prompt count, which reads the whole record. <id> is a session ID, the
+                                                  prompt count, which reads the whole record. --fresh looks at the
+                                                  processes itself (see sessions: live_as_of). <id> is a session ID, the
                                                   start of one (8 characters or more) or a session's name; refused
                                                   not_found, or ambiguous with the sessions that fit as rows (candidates). Read only. <host>:<id> reads a session on another
                                                   host of the org (also with --chat and --transcript), through the hub.

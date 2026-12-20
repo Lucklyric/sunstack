@@ -75,12 +75,13 @@ func sessionsHandler(from string, a peekArgs) (res any, err error) {
 			f = *ask.Filter
 		}
 		f.Host = ""
+		f.Cached = true // a read: this host's last look serves it, and the answer says so
 		if f.Limit <= 0 || f.Limit > remoteRows {
 			f.Limit = remoteRows
 		}
 		return core.ListSessions(f)
 	case "session":
-		d, err := core.SessionFacts(ask.Ref, ask.Count)
+		d, err := core.SessionRead(ask.Ref, ask.Count, false)
 		if err != nil {
 			return nil, err
 		}

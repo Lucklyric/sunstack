@@ -72,7 +72,8 @@ A host on a version before an option is named under `hosts` with `missing` (`det
 `reach`, `below`, `match`, `group`): its part of the answer is narrower, so say that. When a
 host does not answer, its rows come from its last snapshot (`source_reason`, `as_of`): say
 how old they are. A session with no pane is a normal row, and these reads work for every
-session. The states and their reasons, what a snapshot holds, who may read and the read log
+session. An answer with `live_as_of` took its states from the connector's last look at the
+processes, at most 15 seconds old: add `--fresh` when a state must be of this moment. The states and their reasons, what a snapshot holds, who may read and the read log
 are in `references/sessions.md`.
 
 ## Before you act on another host
