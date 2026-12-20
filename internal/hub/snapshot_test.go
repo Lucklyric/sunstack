@@ -63,18 +63,53 @@ func TestSnapshotTrimsDoneToFit(t *testing.T) {
 	}
 }
 
-func TestSnapshotTrimsKeyResultsWhenDoneIsNotEnough(t *testing.T) {
+// Over the limit with no done entry left, key results are shortened and
+// every one of them stays.
+func TestSnapshotShortensKeyResultsBeforeDroppingAny(t *testing.T) {
 	t.Setenv("SUNSTACK_HOME", t.TempDir()) // a trim is recorded in the issue log
 	b, err := snapshotOf(bigOrg(100, 300))
 	if err != nil {
 		t.Fatal(err)
 	}
 	o := decodeSnap(t, b)
-	if len(o.Teams[0].Objectives[0].KRs) != 0 || len(o.Teams[0].Agents[0].Now) != 1 {
-		t.Fatalf("want key results cleared, now kept: %+v", o.Teams[0])
+	krs := o.Teams[0].Objectives[0].KRs
+	if len(krs) != 1200 || len(o.Teams[0].Agents[0].Now) != 1 || len([]rune(krs[0])) != doneCut {
+		t.Fatalf("want all 1200 key results at %d characters, now kept: %d key results", doneCut, len(krs))
 	}
-	if !strings.Contains(o.Trimmed, "400 done entries and 1200 key results") {
+	if o.Trimmed != "snapshot cut to fit 256 KB: 400 done entries not shown" {
 		t.Fatalf("trimmed note: %q", o.Trimmed)
+	}
+}
+
+// A board that cannot fit even then loses the key results listed last in
+// each objective, not all of them, and says how many.
+func TestSnapshotDropsLastKeyResultsOnly(t *testing.T) {
+	t.Setenv("SUNSTACK_HOME", t.TempDir())
+	big := bigOrg(100, 500)
+	small := core.OrgObjective{Key: "O2", Text: "keep", KRs: []string{"KR1 first", "KR2 second"}}
+	big.Teams[0].Objectives = append(big.Teams[0].Objectives, small)
+	for i := range big.Teams[0].Objectives[0].KRs {
+		big.Teams[0].Objectives[0].KRs[i] = fmt.Sprintf("KR%04d %s", i, strings.Repeat("x", 250))
+	}
+	b, err := snapshotOf(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := decodeSnap(t, b)
+	krs := o.Teams[0].Objectives[0].KRs
+	if len(krs) < 1000 || len(krs) >= 2000 || len(b) < MaxFrame-512 {
+		t.Fatalf("kept %d of 2000 key results in %d bytes", len(krs), len(b))
+	}
+	for i, kr := range krs {
+		if !strings.HasPrefix(kr, fmt.Sprintf("KR%04d ", i)) {
+			t.Fatalf("key result %d is %q: not the first ones in board order", i, kr[:8])
+		}
+	}
+	if len(o.Teams[0].Objectives[1].KRs) != 2 || len(o.Teams[0].Agents[0].Now) != 1 {
+		t.Fatalf("the short objective or current work was cut: %+v", o.Teams[0].Objectives[1])
+	}
+	if want := fmt.Sprintf("400 done entries and %d key results not shown", 2000-len(krs)); !strings.Contains(o.Trimmed, want) {
+		t.Fatalf("trimmed note %q, want %q", o.Trimmed, want)
 	}
 }
 

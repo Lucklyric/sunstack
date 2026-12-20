@@ -84,8 +84,8 @@ func TestSnapshotTrimChanges(t *testing.T) {
 	snap(400, 10)
 	doubled := snap(700, 10)
 	snap(700, 10)
-	kind := snap(100, 300)
-	snap(100, 300)
+	kind := snap(100, 500)
+	snap(100, 500)
 	connIssues.Flush(time.Now().Add(time.Hour))
 	got := core.ReadIssues(time.Time{})
 	if len(got) != 3 {
@@ -103,7 +103,7 @@ func TestSnapshotTrimChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap(1, 1)
-	snap(100, 300)
+	snap(100, 500)
 	if got := core.ReadIssues(time.Time{}); len(got) != 4 {
 		t.Fatalf("want a new entry after a quiet day: %+v", got)
 	}

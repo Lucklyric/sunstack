@@ -148,9 +148,10 @@ func cutTo(s string, n int) string {
 const doneCut = 200
 
 // snapshotOf encodes o. Over MaxFrame it cuts long board lines, shortens
-// the agents' done entries, then drops the oldest of them, then the
-// objectives' key results, and says what it dropped in Trimmed; sessions,
-// current work and what waits on the user always stay.
+// the agents' done entries, then drops the oldest of them. Still over, it
+// shortens current work and key results, then drops the key results listed
+// last in each objective. Trimmed says what it dropped; sessions, current
+// work and what waits on the user always stay.
 func snapshotOf(o *core.Org) ([]byte, error) {
 	b, err := encodeSnapshot(o)
 	if err == nil {
@@ -211,7 +212,7 @@ func encodeSnapshot(o *core.Org) ([]byte, error) {
 		}
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].date > entries[j].date })
-	done, krs := len(entries), 0
+	done := len(entries)
 	const note = "snapshot cut to fit 256 KB: %d done entries not shown"
 	o.Trimmed = fmt.Sprintf(note, done)
 	if b, err = json.Marshal(o); err != nil {
@@ -235,14 +236,59 @@ func encodeSnapshot(o *core.Org) ([]byte, error) {
 		}
 		return json.Marshal(o)
 	}
+	// Still over with no done entry left: current work and key results are
+	// shortened like done entries before any key result goes.
 	for _, t := range o.Teams {
+		for _, a := range t.Agents {
+			for i := range a.Now {
+				a.Now[i] = cutTo(a.Now[i], doneCut)
+			}
+		}
 		for i := range t.Objectives {
-			krs += len(t.Objectives[i].KRs)
-			t.Objectives[i].KRs = []string{}
+			for j := range t.Objectives[i].KRs {
+				t.Objectives[i].KRs[j] = cutTo(t.Objectives[i].KRs[j], doneCut)
+			}
 		}
 	}
-	o.Trimmed = fmt.Sprintf("snapshot cut to fit 256 KB: %d done entries and %d key results not shown", done, krs)
 	if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {
+		return b, err
+	}
+	// Every objective keeps its first key results, as many as fit: the ones
+	// listed last on a board go first.
+	var full [][]string
+	longest := 0
+	for _, t := range o.Teams {
+		for i := range t.Objectives {
+			full = append(full, t.Objectives[i].KRs)
+			longest = max(longest, len(t.Objectives[i].KRs))
+		}
+	}
+	keep := func(k int) ([]byte, error) {
+		krs, n := 0, 0
+		for _, t := range o.Teams {
+			for i := range t.Objectives {
+				all := full[n]
+				n++
+				t.Objectives[i].KRs = all[:min(k, len(all))]
+				krs += len(all) - len(t.Objectives[i].KRs)
+			}
+		}
+		o.Trimmed = fmt.Sprintf("snapshot cut to fit 256 KB: %d done entries and %d key results not shown", done, krs)
+		return json.Marshal(o)
+	}
+	lo, hi := 0, longest-1 // the largest k that fits, by halving
+	for lo < hi {
+		mid := (lo + hi + 1) / 2
+		if b, err = keep(mid); err != nil {
+			return nil, err
+		}
+		if len(b) <= MaxFrame {
+			lo = mid
+		} else {
+			hi = mid - 1
+		}
+	}
+	if b, err = keep(max(lo, 0)); err != nil || len(b) <= MaxFrame {
 		return b, err
 	}
 	return nil, errors.New("this host's snapshot is larger than 256 KB, even without done entries and key results")
