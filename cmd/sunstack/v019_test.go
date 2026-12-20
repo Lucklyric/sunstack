@@ -488,3 +488,47 @@ func TestSpawnFreeRenameKeepsDraft(t *testing.T) {
 		t.Errorf("the draft changed or the rename was typed into it: %q", screen)
 	}
 }
+
+// An input box with vim keys: the first Esc only leaves insert mode, so
+// --cancel presses it again to stop the turn, and puts the box back into
+// insert mode, where the next prompt is typed. A turn that no Esc stops is
+// reported as running, with the box left as it was found.
+func TestDriveCancelVim(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"codex", "claude"} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			p := fixture(t)
+			s := privateTmux(t, p, isolatedEnv(t))
+			hold := envValue(s.env, "SUNSTACK_TEST_EVENTS")
+			w := s.worker(t, tool, "SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_HOLD="+hold+" SUNSTACK_TEST_DRIVE=1 SUNSTACK_TEST_VIM=1")
+			expect(t, sh(t, p, s.env, "drive", w, "first", "--no-wait"), 0, "first")
+			r := sh(t, p, s.env, "drive", w, "--cancel")
+			expect(t, r, 0, "cancel with vim keys")
+			requireContains(t, r.out, "stopped the turn")
+			if !strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "INSERT") {
+				t.Error("the box was not put back into insert mode")
+			}
+			must(t, os.WriteFile(filepath.Join(hold, "release-2"), nil, 0o600))
+			r = sh(t, p, s.env, "drive", w, "second")
+			expect(t, r, 0, "the next prompt")
+			if strings.TrimSpace(r.out) != "reply: second" {
+				t.Fatalf("the prompt after a cancel: %q", r.out)
+			}
+		})
+	}
+	t.Run("stuck", func(t *testing.T) {
+		t.Parallel()
+		p := fixture(t)
+		s := privateTmux(t, p, isolatedEnv(t))
+		hold := envValue(s.env, "SUNSTACK_TEST_EVENTS")
+		w := s.worker(t, "claude", "SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_HOLD="+hold+" SUNSTACK_TEST_DRIVE=1 SUNSTACK_TEST_VIM=stuck")
+		expect(t, sh(t, p, s.env, "drive", w, "first", "--no-wait"), 0, "first")
+		r := sh(t, p, s.env, "drive", w, "--cancel")
+		expect(t, r, 5, "a turn that does not stop")
+		requireContains(t, r.stderr, "running", "has not stopped", "sunstack attach", "--wait")
+		if !strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "-- INSERT --") {
+			t.Error("the box was not left in insert mode")
+		}
+	})
+}

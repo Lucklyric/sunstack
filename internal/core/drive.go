@@ -639,11 +639,38 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 				e.Stdout = maskTokens(strings.Join(screenTail(screen, 15), "\n")) + "\n"
 				return nil, e
 			}
-			if _, err := quickTmux(socket, "send-keys", "-t", pane, "Escape"); err != nil {
-				return nil, fail(ExitFail, "tmux", "could not reach pane %s: %v", pane, err)
+			esc := func() error {
+				if _, err := quickTmux(socket, "send-keys", "-t", pane, "Escape"); err != nil {
+					return fail(ExitFail, "tmux", "could not reach pane %s: %v", pane, err)
+				}
+				return nil
 			}
-			if err := follow(tr, socket, pane, 15*time.Second); err != nil && tr.how != "interrupted" {
-				return nil, fail(ExitWait, "running", "Esc was pressed in pane %s, but the turn has not stopped; sunstack peek %s shows the pane", pane, pane)
+			insert := insertMode(tool, paneScreen(socket, pane))
+			if err := esc(); err != nil {
+				return nil, err
+			}
+			if insert {
+				// An input box with vim keys: the first Esc only leaves insert
+				// mode, in both CLIs, and Esc in normal mode stops the turn.
+				for end := time.Now().Add(3 * time.Second); time.Now().Before(end); time.Sleep(drivePoll) {
+					if tr.poll(); tr.ended {
+						break
+					}
+					if !insertMode(tool, paneScreen(socket, pane)) {
+						if err := esc(); err != nil {
+							return nil, err
+						}
+						break
+					}
+				}
+			}
+			err := follow(tr, socket, pane, 15*time.Second)
+			driveTrace("%s: cancel: insert mode before Esc %v, turn ended %v (%s)", pane, insert, tr.ended, tr.how)
+			if insert {
+				restoreInsert(socket, pane, tool) // the input mode as it was found
+			}
+			if err != nil && tr.how != "interrupted" {
+				return nil, fail(ExitWait, "running", "Esc was pressed in pane %s, but the turn has not stopped: stop it in its pane (sunstack attach %s), or wait for it (sunstack drive %s --wait)", pane, o.Target, o.Target)
 			}
 			clearHeld(socket, pane) // the turn a held prompt waited on is gone
 			res.Status = "cancelled"
@@ -1139,4 +1166,35 @@ func PromptNudge(prompt string) string {
 		return ""
 	}
 	return " [sunstack] This prompt names " + who + ". If it asks " + who + " to do something, load the Sunstack drive skill first: the co-worker runs in a tmux pane beside this one (sunstack spawn --free, sunstack drive), never headless. Skip this when the skill is already loaded, or " + who + " is only the topic."
+}
+
+// vimInsert matches the mode word Codex shows on its status line with vim keys.
+var vimInsert = regexp.MustCompile(`(^|\s)INSERT(\s|$)`)
+
+// insertMode reports whether the CLI's input box has vim keys and shows
+// insert mode: "-- INSERT --" under Claude Code's box, INSERT on Codex's
+// status line. Without vim keys neither shows.
+func insertMode(tool, screen string) bool {
+	for _, l := range screenTail(screen, 2) {
+		if tool == "claude" && strings.Contains(l, "-- INSERT --") || tool == "codex" && vimInsert.MatchString(l) {
+			return true
+		}
+	}
+	return false
+}
+
+// restoreInsert puts an input box that left insert mode back into it: i, as
+// in vim. Only at the input box, never at a menu or an approval prompt.
+func restoreInsert(socket, pane, tool string) {
+	if screen := paneScreen(socket, pane); insertMode(tool, screen) || !ReadyForInput(tool, screen) {
+		driveTrace("%s: insert mode not restored: insert %v, ready %v, tail %q", pane, insertMode(tool, screen), ReadyForInput(tool, screen), screenTail(screen, 6))
+		return
+	}
+	if _, err := quickTmux(socket, "send-keys", "-t", pane, "i"); err != nil {
+		return
+	}
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && !insertMode(tool, paneScreen(socket, pane)); {
+		time.Sleep(drivePoll)
+	}
+	driveTrace("%s: i pressed to return to insert mode, shown: %v", pane, insertMode(tool, paneScreen(socket, pane)))
 }

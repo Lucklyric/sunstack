@@ -664,6 +664,19 @@ func interactive(tool string, args []string) {
 		mode = ""
 	}
 	draft := []rune{}
+	// SUNSTACK_TEST_VIM: the input box has vim keys, as both CLIs can. Esc in
+	// insert mode only leaves it, Esc in normal mode stops a turn ("stuck":
+	// nothing stops it), i returns to insert mode, and normal mode takes no text.
+	vim, normal := os.Getenv("SUNSTACK_TEST_VIM"), false
+	label := func(insert, other string) string {
+		switch {
+		case vim == "":
+			return insert
+		case normal:
+			return other
+		}
+		return insert
+	}
 	if mode == "draft" {
 		draft = []rune("my unsent draft")
 	}
@@ -800,12 +813,15 @@ func interactive(tool string, args []string) {
 		}
 		if tool == "claude" && columns > 0 {
 			border := strings.Repeat("─", columns)
-			fmt.Printf("Test Claude\r\n%s\r\n❯\u00a0%s\r\n%s\r\n  -- INSERT --", border, wrapped(string(draft)), border)
+			fmt.Printf("Test Claude\r\n%s\r\n❯\u00a0%s\r\n%s\r\n  %s", border, wrapped(string(draft)), border, label("-- INSERT --", "⏵⏵ auto mode on"))
 		} else if tool == "claude" {
-			fmt.Printf("Test Claude\r\n\r\n%s──────────────────────────────\r\n❯ %s\r\n──────────────────────────────\r\n  -- INSERT --", popupText(), wrapped(string(draft)))
+			fmt.Printf("Test Claude\r\n\r\n%s──────────────────────────────\r\n❯ %s\r\n──────────────────────────────\r\n  %s", popupText(), wrapped(string(draft)), label("-- INSERT --", "⏵⏵ auto mode on"))
 		} else if wrap > 0 || drv.tool != "" {
 			// As Codex draws it: the model footer only once it is done starting.
 			footer := "\r\n\r\n  test-model high · ~/x" + drv.title + "\r\n  ← for agents · ? for shortcuts"
+			if vim != "" {
+				footer += "          " + label("INSERT", "NORMAL") + " · f2 to view"
+			}
 			if drv.starting {
 				footer = ""
 			}
@@ -888,6 +904,23 @@ func interactive(tool string, args []string) {
 			draw()
 			drv.mu.Unlock()
 			continue
+		}
+		if vim != "" && drv.tool != "" && !drv.approval {
+			switch {
+			case ch == '\x1b' && !normal:
+				normal = true
+				draw()
+				drv.mu.Unlock()
+				continue
+			case ch == 'i' && normal:
+				normal = false
+				draw()
+				drv.mu.Unlock()
+				continue
+			case normal && (ch != '\x1b' || vim == "stuck"):
+				drv.mu.Unlock()
+				continue
+			}
 		}
 		if drv.busy && ch == '\x1b' && drv.tool != "" {
 			close(drv.abort)
