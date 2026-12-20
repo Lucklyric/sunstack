@@ -489,6 +489,9 @@ func TestRemoteSessions(t *testing.T) {
 		out.Cannot[0].Fix != "on hub-host, in a terminal: sunstack org trust laptop" || here.Cannot[1].Fix != "on laptop, in a terminal: sunstack org trust hub-host" {
 		t.Errorf("the laptop's view of the hub-host: can %+v, here %+v", out, here)
 	}
+	// The summary names the hosts the rows are from.
+	requireContains(t, laptop.run(t, "sessions", "--host", "hub-host").out, "2 of 2 sessions on hub-host\n")
+	requireContains(t, laptop.run(t, "sessions", "--host", "all").out, "3 of 3 sessions on laptop, hub-host\n")
 	requireContains(t, text, "you can here -> hub-host: sessions, session, chat, peek, send", "no spawn (untrusted): on hub-host, in a terminal: sunstack org trust laptop",
 		"hub-host can -> here: sessions, session, chat, peek, send")
 

@@ -123,7 +123,7 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 			f.Folder = abs
 		}
 	}
-	list := &core.SessionList{Schema: 1, Host: core.LocalHostName(), At: time.Now().UTC().Format("2006-01-02T15:04:05Z"), Sessions: []*core.Session{}}
+	list := &core.SessionList{Schema: 1, Host: core.LocalHostName(), At: time.Now().UTC().Format("2006-01-02T15:04:05Z"), Sessions: []*core.Session{}, OthersOnly: !local}
 	if local {
 		if len(others) > 0 {
 			f.Limit = 0 // cut once, after the hosts are merged

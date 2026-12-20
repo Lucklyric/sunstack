@@ -120,6 +120,8 @@ type SessionList struct {
 	Notes    []string   `json:"notes,omitempty"`
 	// Hosts: with --host, where each host's rows come from.
 	Hosts []HostSource `json:"hosts,omitempty"`
+	// OthersOnly: --host named another host, so no row is this host's.
+	OthersOnly bool `json:"-"`
 }
 
 // HostSource says where one host's rows come from: its own answer now, or
@@ -602,7 +604,15 @@ func (l *SessionList) Text() string {
 			b.WriteString(line + "\n")
 		}
 	}
-	b.WriteString(strconv.Itoa(len(l.Sessions)) + " of " + strconv.Itoa(l.Total) + " sessions on " + l.Host)
+	// The hosts the rows are from, not the host the command ran on.
+	var from []string
+	if !l.OthersOnly {
+		from = append(from, l.Host)
+	}
+	for _, h := range l.Hosts {
+		from = append(from, h.Host)
+	}
+	b.WriteString(strconv.Itoa(len(l.Sessions)) + " of " + strconv.Itoa(l.Total) + " sessions on " + strings.Join(from, ", "))
 	if l.Cut > 0 {
 		b.WriteString("; " + strconv.Itoa(l.Cut) + " more match and were cut by --limit (newest activity first)")
 	}
