@@ -95,7 +95,11 @@ an unclear result, or a step that can run twice), add `--op "<short id>"`: the s
 return the earlier message instead of a second one. `--op` works within this host only; it is
 refused for a recipient on another host.
 
-- **0**: tell the user the message id and whether a session was nudged or it waits. If it
+- **0**: the last line (`delivery:`, also in `--json`) says how it arrives: `now` (typed into the
+  session's pane), `next_prompt` (stored; the session sees it when someone next types there),
+  `no_session` (no session of that agent runs), `stored` (it waits for the next check), and for
+  another host `queued` or `at_hub` (`sunstack tasks` follows it). Tell the user the message id
+  and that fact; never say "it will pick it up" for `next_prompt` or `no_session`. If it
   waits because the session is outside tmux, give the options in one line: it sees the message
   at its next prompt, or the user exits it and runs `sunstack reopen <session id>` to move it
   into tmux.
@@ -108,7 +112,9 @@ refused for a recipient on another host.
 ## Wait for the reply
 
 When the user wants the answer now (a quick question, a relayed decision, the user waiting on
-it), add `--wait` to the send, for an agent on this host. Instead of the nudge, Sunstack types
+it), add `--wait` to the send, for an agent on this host or for a session without an agent
+that runs in a tmux pane here. If the answer is already in that session's record, read it
+instead (`sunstack session <id> --chat`). Instead of the nudge, Sunstack types
 the check command into the agent's live session as drive types a prompt, waits for the turn it
 starts (after any turn already running), and prints that turn's reply. The message, its take
 and the agent's `done` reply still go through the inbox, so the reply printed is a preview and

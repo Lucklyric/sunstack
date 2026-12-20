@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -578,4 +579,48 @@ func TestDriveCancelRestoredPrompt(t *testing.T) {
 			requireContains(t, r.stderr, "draft")
 		})
 	}
+}
+
+// send says how and when its message arrives, and --wait works for a
+// session that holds no agent when it runs in a pane: the check line is
+// typed as drive types a prompt and the turn's reply comes back.
+func TestSendDelivery(t *testing.T) {
+	t.Parallel()
+	p := fixture(t)
+	s := privateTmux(t, p, isolatedEnv(t))
+	hold := envValue(s.env, "SUNSTACK_TEST_EVENTS")
+	release := func(n int) { must(t, os.WriteFile(filepath.Join(hold, "release-"+strconv.Itoa(n)), nil, 0o600)) }
+	w := s.worker(t, "claude", "SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_HOLD="+hold+" SUNSTACK_TEST_DRIVE=1")
+	release(1)
+	expect(t, sh(t, p, s.env, "drive", w, "first"), 0, "a first prompt, so the session has an ID")
+	// Claude Code lists the session by its process, as the scan reads it.
+	kid, err := exec.Command("pgrep", "-P", strings.TrimSpace(s.tmux(t, "display-message", "-p", "-t", w, "#{pane_pid}"))).Output()
+	must(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(kid)))
+	must(t, err)
+	tty := strings.TrimPrefix(strings.TrimSpace(s.tmux(t, "display-message", "-p", "-t", w, "#{pane_tty}")), "/dev/")
+	s.env = append(s.env, fmt.Sprintf(`SUNSTACK_TEST_PROCESS_TTYS={"%d":"%s"}`, pid, tty))
+	claudeList(t, s.env, map[string]any{"pid": pid, "sessionId": fmt.Sprintf("00000000-0000-4000-8000-%012d", pid), "cwd": p, "kind": "interactive", "status": "idle"})
+
+	r := sh(t, p, s.env, "send", w, "where does the export stand?", "--type", "question", "--json")
+	expect(t, r, 0, "send to a free session in a pane")
+	var got struct{ ID, To, Delivery, Nudged, Note string }
+	must(t, json.Unmarshal([]byte(r.out), &got))
+	if got.Delivery != "now" || got.Nudged == "" || got.ID == "" {
+		t.Fatalf("send --json: %s", r.out)
+	}
+	release(2)
+	expect(t, sh(t, p, s.env, "drive", w, "--wait"), 0, "the nudge's turn")
+
+	release(3)
+	r = sh(t, p, s.env, "send", w, "and the totals?", "--type", "question", "--wait")
+	expect(t, r, 0, "send --wait to a free session in a pane")
+	requireContains(t, r.out, "sunstack: sent ", "reply: /sunstack:check a new question message is waiting")
+	if strings.Contains(r.out, "not waited for") {
+		t.Errorf("send --wait did not wait: %s", r.out)
+	}
+	// The plain form names the delivery too.
+	r = sh(t, p, s.env, "send", w, "noted", "--no-nudge")
+	expect(t, r, 0, "send --no-nudge")
+	requireContains(t, r.out, "delivery: stored")
 }

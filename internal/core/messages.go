@@ -187,6 +187,23 @@ type SendResult struct {
 	Note            string // why nobody was nudged
 }
 
+// Delivery says how and when the message gets to its recipient, so no
+// caller guesses: now (the check line was typed into its pane), next_prompt
+// (it is stored and shows when someone next types in that session),
+// no_session (it waits in the inbox: no session of that agent runs), or
+// stored (it waits in the inbox for the recipient's next check).
+func (r *SendResult) Delivery() string {
+	switch {
+	case r.Nudged != "":
+		return "now"
+	case strings.Contains(r.Note, "next prompt"):
+		return "next_prompt"
+	case strings.Contains(r.Note, "no live session"):
+		return "no_session"
+	}
+	return "stored"
+}
+
 // resolveRecipient accepts an ID, a title with one agent, or a session name.
 func (p *Project) resolveRecipient(to string) (id, session string, err error) {
 	// The org view labels sessions <id>_<task>@<host>; this host's suffix is

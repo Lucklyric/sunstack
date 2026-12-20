@@ -462,7 +462,7 @@ func orgMembership(rest []string, stdin io.Reader, stdout io.Writer) error {
 
 // sendRemote queues a message for another host and, when no connector runs,
 // hands it to the hub at once (§18.8).
-func sendRemote(p *core.Project, o core.SendOptions, stdout io.Writer) error {
+func sendRemote(p *core.Project, o core.SendOptions, asJSON bool, stdout io.Writer) error {
 	from := "user"
 	if o.From != "" {
 		if p == nil {
@@ -483,6 +483,9 @@ func sendRemote(p *core.Project, o core.SendOptions, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// Another host says how it reached the session only in its own inbox:
+	// here the message is queued or at the hub, and sunstack tasks follows it.
+	delivery := "queued"
 	where := "queued; the connector takes it to the hub"
 	if hub.IsManagedHost() {
 		where = "queued; the hub collects it at its next pull"
@@ -490,10 +493,10 @@ func sendRemote(p *core.Project, o core.SendOptions, stdout io.Writer) error {
 		if err := hub.FlushOnce(); err != nil {
 			where = "queued; " + err.Error() + "; it goes at the next sunstack hub connect or send"
 		} else {
-			where = "at the hub"
+			where, delivery = "at the hub", "at_hub"
 			for _, x := range hub.SentMail() {
 				if x.Mail.ID == s.Mail.ID {
-					where = x.Status
+					where, delivery = x.Status, strings.ReplaceAll(x.Status, " ", "_")
 					if x.Reason != "" {
 						where += ": " + x.Reason
 					}
@@ -501,7 +504,11 @@ func sendRemote(p *core.Project, o core.SendOptions, stdout io.Writer) error {
 			}
 		}
 	}
+	if asJSON {
+		return json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "id": s.Mail.ID, "to": s.ToName + ":" + s.Letter.To, "delivery": delivery, "note": where})
+	}
 	fmt.Fprintf(stdout, "sunstack: sent %s to %s:%s (%s)\n", s.Mail.ID, s.ToName, s.Letter.To, where)
+	fmt.Fprintf(stdout, "delivery: %s (sunstack tasks shows when the other host has it)\n", delivery)
 	return nil
 }
 

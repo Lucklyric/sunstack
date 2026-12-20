@@ -599,6 +599,7 @@ func TestRemoteSessions(t *testing.T) {
 	requireContains(t, r.out, "no team in this folder", "nothing sent to another host is open")
 	r = laptop.run(t, "send", "hub-host:"+running, "where does the export stand?", "--type", "question")
 	expect(t, r, 0, "a question to a session on another host")
+	requireContains(t, r.out, "delivery: ", "sunstack tasks shows when the other host has it")
 	soon(t, "tasks shows the sent question with its state", func() bool {
 		out := laptop.run(t, "tasks").out
 		return strings.Contains(out, "Sent to other hosts") && strings.Contains(out, "question -> hub-host:"+running) && !strings.Contains(out, "queued")

@@ -116,14 +116,22 @@ Sessions and messages:
   sunstack team --sessions [--json]               the sessions that hold an agent of this team: name, tool, host, tmux place,
                                                   last contact, resume command. Free sessions are not in it (sunstack sessions)
   sunstack send <id|title|id_task|team/id|pane-id|session-id> "<text>"|--file F [--type task|question|handoff|fyi|done|shutdown]
-                [--reply-to MSG] [--from ID --token T] [--nudge|--no-nudge|--wait [--timeout S]] [--op ID] [--follows TASK] [--replaces TASK] [--root DIR]
+                [--reply-to MSG] [--from ID --token T] [--nudge|--no-nudge|--wait [--timeout S]] [--op ID] [--follows TASK] [--replaces TASK] [--root DIR] [--json]
                                                   a task carries a brief: Goal, Scope, Done when, Verify, Report
                                                   (Context, Timebox, Not optional); a brief missing one is refused;
                                                   --follows quotes an earlier task and its replies into the new one
                                                   --replaces names an open task of yours to the same agent that this one replaces
                                                   write a message to the agent's inbox, then type a one-line nudge
                                                   into a live Claude Code or Codex pane of that agent (tmux);
-                                                  --wait (this host): type the check command as drive types a prompt,
+                                                  the result says how the message arrives (delivery, also in --json):
+                                                  now (the check line was typed into its pane), next_prompt (stored;
+                                                  it shows when someone next types in that session), no_session (it
+                                                  waits in the inbox: no session of that agent runs), stored (it
+                                                  waits for the recipient's next check); to another host: queued,
+                                                  at_hub, and sunstack tasks follows it. A session that does not run
+                                                  is refused not_found
+                                                  --wait (this host, an agent session or a session without an agent
+                                                  in a pane): type the check command as drive types a prompt,
                                                   wait for that turn to end and print its reply (600 s by default);
                                                   exit 5 blocked: the session waits at a prompt, answer it there, then
                                                   sunstack drive <session> --resume; exit 5 not_reached: no live pane
@@ -1388,7 +1396,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "send":
-		a, err := parse(rest, "root type reply-to from token op file follows replaces timeout", "no-nudge nudge wait")
+		a, err := parse(rest, "root type reply-to from token op file follows replaces timeout", "no-nudge nudge wait json")
 		if err == nil {
 			err = a.atMost(2, "send")
 		}
@@ -1444,7 +1452,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if opts.Nudge || a.has("wait") {
 				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--nudge and --wait work within this host; a reply from another host comes as a message"}
 			}
-			return sendRemote(p, opts, stdout)
+			return sendRemote(p, opts, a.has("json"), stdout)
 		}
 		opts.Sender = sessionLink()
 		external := strings.HasPrefix(to, "%") || core.IsSessionID(to) || strings.Contains(to, "/")
@@ -1464,7 +1472,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		var r *core.SendResult
 		var err2 error
-		var dstTeam *core.Project // the team whose agent got it, for --wait
+		var dstTeam *core.Project  // the team whose agent got it, for --wait
+		var free *core.HostSession // the session without an agent that got it
 		switch {
 		case strings.HasPrefix(to, "%") || core.IsSessionID(to):
 			s, err := core.FindSession(to, tmuxSocket())
@@ -1487,6 +1496,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 				dstTeam = dst
 			} else {
 				r, err2 = core.SendToSession(s, opts)
+				free = s
 			}
 		case strings.Contains(to, "/"):
 			team, agent, _ := strings.Cut(to, "/")
@@ -1509,6 +1519,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 					return err
 				}
 				r, err2 = core.SendToSession(s, opts)
+				free = s
 				break
 			}
 			r, err2 = p.Send(opts)
@@ -1521,22 +1532,49 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if r.Session != "" {
 			shown = r.Session
 		}
-		fmt.Fprintf(stdout, "sunstack: sent %s to %s\n", r.ID, shown)
-		if a.has("wait") {
-			if dstTeam == nil {
-				fmt.Fprintf(stdout, "not waited for: --wait waits for an agent session; for a session that works as no agent, use sunstack drive\n")
-				return nil
+		// One result for every way: what was sent, how and when it arrives,
+		// and with --wait the reply.
+		result := map[string]any{"schema": 1, "id": r.ID, "to": shown, "delivery": r.Delivery()}
+		say := func(format string, v ...any) {
+			if !a.has("json") {
+				fmt.Fprintf(stdout, format, v...)
 			}
+		}
+		finish := func() error {
+			if a.has("json") {
+				return json.NewEncoder(stdout).Encode(result)
+			}
+			fmt.Fprintf(stdout, "delivery: %s\n", result["delivery"])
+			return nil
+		}
+		say("sunstack: sent %s to %s\n", r.ID, shown)
+		if a.has("wait") {
 			typ := opts.Type
 			if typ == "" {
 				typ = "fyi"
 			}
-			dr, err := dstTeam.SendWait(r.To, r.Session, r.ID, typ, waitFor, r.WaitSender)
+			var dr *core.DriveResult
+			var err error
+			switch {
+			case dstTeam != nil:
+				dr, err = dstTeam.SendWait(r.To, r.Session, r.ID, typ, waitFor, r.WaitSender)
+			case free != nil && free.Pane != "":
+				// A session without an agent, in a pane: the check line is
+				// typed as drive types a prompt, and its turn is followed.
+				dr, err = core.Drive(p, core.DriveOptions{Target: free.Pane, Text: core.NudgePrompt(free.Tool, &core.Message{Type: typ}),
+					Timeout: waitFor, Pane: tmuxPane(), Socket: tmuxSocket(), Driver: sessionLink()})
+			default:
+				return &core.Error{Code: core.ExitWait, Reason: "not_reached", Msg: "the message is stored and shows at that session's next prompt; it runs in no tmux pane, so there is no turn to wait for (sunstack session " + shown + " says how to reach it)"}
+			}
 			if dr != nil && dr.Note != "" {
 				fmt.Fprintf(stderr, "sunstack: %s\n", dr.Note)
 			}
 			if err != nil {
 				return err
+			}
+			result["delivery"], result["pane"], result["reply"] = "now", dr.Pane, dr.Reply
+			if a.has("json") {
+				return finish()
 			}
 			if dr.Reply == "" {
 				fmt.Fprintf(stderr, "sunstack: the turn in pane %s ended with no text reply\n", dr.Pane)
@@ -1546,11 +1584,13 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return nil
 		}
 		if r.Nudged != "" {
-			fmt.Fprintf(stdout, "nudged session %s\n", r.Nudged)
+			result["nudged"] = r.Nudged
+			say("nudged session %s\n", r.Nudged)
 		} else {
-			fmt.Fprintf(stdout, "%s\n", r.Note)
+			result["note"] = r.Note
+			say("%s\n", r.Note)
 		}
-		return nil
+		return finish()
 
 	case "check", "take", "ack":
 		a, err := parse(rest, "root token", "session")
