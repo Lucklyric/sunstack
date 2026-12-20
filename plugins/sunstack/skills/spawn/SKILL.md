@@ -151,6 +151,9 @@ sunstack spawn --free --tool <tool> [--name <label>] [--title "<title>"] [--note
 ```
 
 For a free Codex session, `--read-only` passes `-s read-only` without enabling network access.
+For a free Claude Code session it passes only the tools that read (`--tools "Read,Glob,Grep,WebFetch,WebSearch" --strict-mcp-config`):
+it cannot edit, write, run a shell command or use an MCP server. Claude Code has no read-only sandbox, so a
+read-only Claude co-worker reads files and cannot run `git` or tests; use Codex when the review needs commands.
 `--full-auto` passes `-s workspace-write -c sandbox_workspace_write.network_access=true`,
 requesting workspace writes and network access. Both inherit the approval policy.
 Support for each effort level depends on the model. Agent sessions inherit the user's permissions.

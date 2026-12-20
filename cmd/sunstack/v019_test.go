@@ -359,19 +359,21 @@ func TestSpawnFreeAccess(t *testing.T) {
 	expect(t, sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "codex", "--name", "ro", "--read-only"), 0, "read-only codex")
 	expect(t, sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "codex", "--name", "rw", "--full-auto"), 0, "full-auto codex")
 	expect(t, sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "claude", "--name", "cl", "--full-auto"), 0, "full-auto claude")
+	// Claude Code has no read-only sandbox: read-only gives it only the tools that read.
+	expect(t, sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "claude", "--name", "clro", "--read-only"), 0, "read-only claude")
 	expect(t, sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "codex", "--name", "plain", "--model", "gpt-test", "--effort", "high"), 0, "codex model")
 	expect(t, sh(t, p, s.env, "spawn", "--place", "here", "--free", "--tool", "claude", "--name", "m", "--model", "sonnet", "--effort", "low"), 0, "claude model")
 	expect(t, sh(t, p, s.env, "spawn", "--free", "--model", "a b; rm"), 2, "a bad model name")
 	expect(t, sh(t, p, s.env, "spawn", "--free", "--effort", "huge"), 2, "a bad effort")
 	expect(t, sh(t, p, s.env, "spawn", "--free", "--read-only", "--full-auto"), 2, "both")
 	expect(t, sh(t, p, s.env, "spawn", "reviewer", "--full-auto"), 2, "an agent session")
-	eventually(t, "five launches", func() bool { return len(launches(t, s.env)) == 5 })
+	eventually(t, "six launches", func() bool { return len(launches(t, s.env)) == 6 })
 	var got []string
 	for _, e := range launches(t, s.env) {
 		got = append(got, strings.Join(e.Args, " "))
 	}
 	sort.Strings(got)
-	want := []string{"--model sonnet --effort low", "--permission-mode acceptEdits", "-m gpt-test -c model_reasoning_effort=high", "-s read-only", "-s workspace-write -c sandbox_workspace_write.network_access=true"}
+	want := []string{"--model sonnet --effort low", "--permission-mode acceptEdits", "--tools Read,Glob,Grep,WebFetch,WebSearch --strict-mcp-config", "-m gpt-test -c model_reasoning_effort=high", "-s read-only", "-s workspace-write -c sandbox_workspace_write.network_access=true"}
 	if strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Errorf("launch arguments %q, want %q", got, want)
 	}

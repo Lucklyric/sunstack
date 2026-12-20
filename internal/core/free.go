@@ -430,13 +430,19 @@ func FreeByPane(pane string) (label, socket string, ok bool) {
 }
 
 // accessFlags are the CLI options for what a free session may do without
-// asking (§47). read-only: Codex cannot write files (Claude Code already
-// asks before each edit). full-auto: Codex writes inside its folder and
-// reaches the network, Claude Code accepts edits. Empty: the user's settings.
+// asking (§47). read-only: Codex runs in its read-only sandbox; Claude Code
+// has no such sandbox, and its permission modes do not hold (auto mode
+// writes, plan mode ends at a menu that leaves it), so it gets only the
+// tools that read and no MCP servers: no edit, no write and no shell, which
+// also stops a slash command that writes. full-auto: Codex writes inside
+// its folder and reaches the network, Claude Code accepts edits. Empty: the
+// user's settings.
 func accessFlags(tool, access string) string {
 	switch {
 	case access == "read-only" && tool == "codex":
 		return " -s read-only"
+	case access == "read-only" && tool == "claude":
+		return ` --tools "Read,Glob,Grep,WebFetch,WebSearch" --strict-mcp-config`
 	case access == "full-auto" && tool == "codex":
 		return " -s workspace-write -c sandbox_workspace_write.network_access=true"
 	case access == "full-auto" && tool == "claude":

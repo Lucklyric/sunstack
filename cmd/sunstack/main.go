@@ -349,6 +349,9 @@ Org (every team and Claude Code or Codex session on this host):
                                                   root, in DIR, or in the folder of another session; sunstack kill LABEL closes it.
                                                   --beside takes only the folder of that session; --near places the pane.
                                                   --read-only passes -s read-only to Codex without enabling network access.
+                                                  To Claude Code, which has no read-only sandbox, it passes only the tools
+                                                  that read (--tools "Read,Glob,Grep,WebFetch,WebSearch" --strict-mcp-config):
+                                                  no edit, no write, no shell and no MCP server, so it cannot run commands.
                                                   --full-auto passes -s workspace-write -c sandbox_workspace_write.network_access=true
                                                   to Codex, or acceptEdits to Claude Code. Codex inherits the approval policy.
                                                   --model selects the model. Support for --effort depends on the model.
