@@ -24,9 +24,13 @@ host, only when it must be read now.
   this session's `session state`). Without an identity, the message is from the user.
 - Keep a message short and self-contained: what you need, why, and by when. Point to files
   instead of pasting them.
-- Do not send a message to learn a session's state. Read it: `sunstack sessions --detail`,
-  then `sunstack session <id> --chat` (the org skill). A message is for work the other side
-  must do, or for an answer its record does not hold.
+- Read first. Do not send a message to learn a session's state: `sunstack sessions --match
+  <text>` or `--folder <dir> --detail`, then `sunstack session <id> --chat` (the org skill,
+  "Read first: start wide, then narrow"). A message is for work the other side must do, or
+  for an answer its record does not hold.
+- A session outside your own team and folder that you did not start needs the user's grant.
+  Ask for it once per task, in this conversation (`sunstack grant --ask`; the org skill's
+  `references/grant.md`), not once per message.
 - `sunstack tasks` shows what was sent and its state, also from a folder with no team (then
   only what this host sent to other hosts).
 

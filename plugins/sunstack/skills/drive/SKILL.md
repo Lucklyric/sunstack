@@ -15,6 +15,8 @@ The other session is a co-worker in a tmux pane. The user sees it work, and it k
 - One co-worker per tool in this conversation, reused for every prompt. Start a second one only when the user asks for work in parallel or a fresh context.
 - Drive only a session that works as no agent. An agent session gets its work through its inbox (send skill); `drive` refuses it (`agent_session`).
 - Never drive a session you did not start or the user did not name: other panes belong to other work.
+- Read first. To learn what a session did or where it stands, read its record (`sunstack session <id> --chat`; the org skill, "Read first: start wide, then narrow"). Drive it only for work it must do.
+- A session outside your own folder and team that you did not start needs the user's grant, asked once per task in this conversation (`sunstack grant --ask`; the org skill's `references/grant.md`).
 - Starting a session starts a paid model session. When the user named the tool ("ask codex ..."), that is the yes. Otherwise ask first.
 - The reply is the other session's claim, not a checked fact. Check what matters before you pass it on.
 - When a step fails in a way this skill does not cover, leave a note: `sunstack issue "<what happened, at which step>"`.

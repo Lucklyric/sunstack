@@ -12,7 +12,7 @@ agents and boards, and every running Claude Code and Codex session, found from t
 themselves. Sessions that hold no agent are "free": inside a team's project, or grouped by git
 remote or folder. It only reads, with three exceptions: starting work on another host
 (section 4), stating which thread a Codex pane shows (`sunstack pair`), and changing tmux
-windows and panes (Plan a workspace change).
+windows and panes (Change tmux windows and panes).
 
 When this host is in an org (several hosts connected through one hub), `sunstack org` also
 lists the other hosts after this one, each with its state (live, stale, offline) and the age of
@@ -21,89 +21,61 @@ The user can request pane text separately (section 4).
 `sunstack org --refresh` fetches snapshots first when
 no connector runs (`sunstack hub connect` keeps one open).
 
-## List sessions first, then narrow
-
-`sunstack sessions --json` is the list of every Claude Code and Codex session the CLIs' own
-records hold on this host: running or not, with or without a tmux pane, in a team or not. Start
-there when the user asks about sessions, and read the heavier views only for what the list
-does not hold.
-
-- A row is `id`, `tool`, `host`, `folder`, `state`, `last_active` and `name` when there is one.
-  `total` counts the sessions before the filters, `matched` after them, and `cut` the rows
-  `--limit` left out (50 rows by default, newest activity first, `--limit 0` for all).
-- States: `pending` (its CLI waits on the user), `active` (in a turn), `idle` (at its prompt),
-  `not_running` (a record with no running CLI), `unknown` with a `reason`:
-  - `held_no_window`: a running Codex process holds the thread's record and no window is
-    proven for it, so it may run outside tmux or in the app, or its window closed.
-  - `ambiguous_thread`: the same, and a Codex window in that folder has no proven thread, so
-    the thread may be that window's.
-  - `no_scan`: that tool's processes were not looked at. `scan_failed`: the look was
-    incomplete. `cli_state`: the CLI reports a state Sunstack does not know.
-  A missing tmux pane never changes the state: a session outside tmux is a normal row.
-- Filter in the command, not afterwards: `--state pending,active`, `--days 7` or
-  `--since 2026-12-01`, `--folder <dir>` (the folder and all below it; `--folder-only` for
-  the exact one), `--match <text>`, `--tool claude|codex`, `--origin cli|app|exec`,
-  `--team <name>` or `--no-team`. `--group <keys>` counts instead of listing, and
-  `--fields <a,b>` picks the fields of a row.
-- Typical asks: what waits on the user is `--state pending`; what runs is
-  `--state pending,active,idle`; last week's work in a folder is `--folder <dir> --days 7`.
-- Subagent threads are not rows. `sunstack team --sessions` lists only the sessions that hold
-  an agent of this team, not its free sessions. Archived Codex threads are counted in the last line and listed with `--archived`.
-- The processes of a tool are looked at only when the answer can hold one of its sessions, so
-  add `--tool` when you know it: the list is then about a second faster.
+## Read first: start wide, then narrow
 
 **A question about state is a read, never a message.** "What is X doing", "where does that
-work stand", "what did it last do": read the list, then the session, and judge from what
-you read. Do not ask the other session to report or summarize, and do not make the user
-wait for its next check. Send a message only when the record does not hold the answer, or
-when the other side must do something. Say which you did.
+work stand", "which projects are active": answer it with a few read-only calls, each a step
+more specific, and judge from what you read. Do not ask another session to report or
+summarize, and do not make the user wait for its next check. Send a message only for work
+the other side must do, or for what its record does not hold. Say which you did.
 
-- `sunstack sessions --detail` (with `--host all` for every host) adds to each row what you
-  judge by, each when known: `origin`, `team`, `agent`, `pane`, `title`, `last_prompt` and
-  `last_reply` (one line each, tokens masked). One call answers most status questions. No
-  team is needed, here or there. Filter the rows yourself by folder, name, title and text:
-  the same project can sit under different paths on different hosts.
-- A host on a version before `--detail` is named under `hosts` with `missing: ["detail"]`:
-  read its sessions one at a time.
+`sunstack sessions` lists every Claude Code and Codex session the CLIs' own records hold:
+running or not, with or without a tmux pane, in a team or not, on this host or with
+`--host <name>` or `--host all` on the org's others. You shape it for the question, always
+with `--json`:
 
-Then drill down one session at a time, only as far as the question needs. Each step is one
-read-only call with `--json`:
+- **Wide**: `--group folder --host all` when you do not know which folders exist. One row
+  per folder and host with `sessions`, `states` (the count of each) and `last_active`; the
+  ones with a pending or active session first; the last 7 days unless `--days N` or `--all`
+  (`older_groups` counts the rest). Other keys: `host`, `team`, `tool`, `origin`, `state`,
+  `day`, also combined (`--group host,state`).
+- **Find**: `--match <text>` keeps the sessions with the text in their folder, name, team or
+  title, and `matched` names the field. The core chooses none of the hits: you do.
+- **One project**: `--folder <dir> --detail` is the folder and all below it
+  (`--folder-only` for the exact one), each row with `origin`, `team`, `agent`, `pane`,
+  `title`, `last_prompt`, `last_reply` and `reach`. `--fields <a,b>` picks only the fields
+  you need.
+- **One session**: `sunstack session <id>` for its facts, then `--chat [--turns N]` for its
+  last prompts and replies, then `--transcript --from N --to M` for a part of the record (at
+  most 200 entries a call). On another host: `sunstack session <host>:<id>`. `<id>` is a
+  session ID, its first 8 characters or more, or a name; `ambiguous` lists the candidates.
+- Filters go in the command, not afterwards: `--state pending,active`, `--days 7` or
+  `--since <date>`, `--tool`, `--origin`, `--team <name>` or `--no-team`, `--limit N`
+  (50 rows by default; `cut` says how many more match).
 
-1. `sunstack session <id>`: its facts. Origin (`cli`, `app`, `exec`), team and agent when it
-   has them, its tmux pane or `pane_reason` (`not_running`, `no_pane`, `ambiguous_thread`),
-   launcher, model, title, the resume command when it does not run, the record's size, and
-   its subagent threads. `<id>` is a session ID, the start of one (8 characters or more) or a
-   session's name. When more than one session fits, the refusal `ambiguous` lists them as
-   rows (`candidates` in `--json`): pick by folder, state and last activity, or ask the user.
-   Add `--prompts` only when the prompt count matters: it reads the whole record.
-2. `sunstack session <id> --chat [--turns N]`: its last prompts and replies.
-3. `sunstack session <id> --transcript --from N --to M`: a part of the whole record, at most
-   200 entries a call. `total` says how many there are.
+Pick the grouping and the fields for the question. Three examples:
 
-A session with no pane is not an error: attach, plain peek, drive and move need a pane and
-refuse with a reason code, while these three calls work for every session. Claim tokens are
-masked in the texts.
+- "What is going on?" `sessions --group folder --host all`, then `--folder <dir> --detail`
+  for the folders that matter.
+- "Look at the billing project." `sessions --match billing --host all`, then
+  `--folder <its folder> --detail --host <its host>`, then `session <id> --chat` where the
+  last lines are not enough.
+- "What waits on me?" `sessions --state pending --host all --detail`.
 
-Other hosts of the org use the same commands, flags, states and JSON. Only the `host` field
-differs:
+**Which hit is the project the user named is your call, and you say it.** One clear hit: go
+on and name the folder and host you took. Several: list them (folder, host, last activity)
+and ask. None: say so and show the most recently active folders (`--group folder`). The
+same project can sit under different paths on different hosts; never assume two equal
+paths on two hosts are one project.
 
-- `sunstack sessions --host <name>` lists one other host, `--host all` every host.
-- `sunstack session <host>:<id>` (also with `--prompts`, `--chat` or `--transcript`) reads one
-  session there.
-- You may run these from an agent session or a free session, as the user may. They are read
-  only. Every other action on another host keeps its guard (`sunstack peek <host>:`, spawn,
-  update are for the user in a terminal).
-- Joining the org is the permission to read: every host of it may read the others with
-  nothing set. Spawn and update on a host need one `sunstack org trust <host>` by its user for
-  each host that joined after it. A host's user can take a kind back from one host
-  (`sunstack org deny <host> peek` there).
-- The other host records each call in its `~/.sunstack/log/reads.jsonl`: the asking host and
-  session, the kind, the session read and the time, never the text.
-- When a host does not answer, its rows are the running sessions of its last snapshot. Each
-  has `source_reason` (`restricted`, `no_answer`, `old_version`) and `as_of`, and `hosts` gives
-  the snapshot's age and how many more sessions do not run there (`counts_reason` when that is
-  unknown: the snapshot names only its 30 newest folders one by one). Say that the rows are
-  that old.
+A host on a version before an option is named under `hosts` with `missing` (`detail`,
+`reach`, `below`, `match`, `group`): its part of the answer is narrower, so say that. When a
+host does not answer, its rows come from its last snapshot (`source_reason`, `as_of`): say
+how old they are. A session with no pane is a normal row, and these reads work for every
+session. The states and their reasons, what a snapshot holds, who may read and the read log
+are in `references/sessions.md`.
+
+## Before you act on another host
 
 **Before any action on another host, read what you can do with it:** `sunstack org --by host`,
 or `hosts` in `sunstack org --json`. For each other host it gives its state, version and the
@@ -119,6 +91,8 @@ The actions are `sessions`, `session`, `chat`, `peek`, `send`, `spawn` and `upda
   `no_answer` (that host is away), `read_only`, `key_changed` and `managed`.
 - A refused command gives the same reason and fix.
 
+The reasons and what each means are in `references/sessions.md`.
+
 **The route to another host, and when SSH is allowed.** This is the one rule. Section 4 and
 its reference follow it.
 
@@ -133,44 +107,18 @@ its reference follow it.
 
 ## Reach a session, and the grant for it
 
-When the record does not hold the answer, or another session must do something, read how it
-is reached before you act. `sunstack session <id>` always has `reach`, and `sunstack sessions
---reach` adds it to each row:
+When another session must do something, read how it is reached first: `reach` in
+`sunstack session <id>` and in `--detail` rows is `now` (send or drive it), `next_prompt`
+(a message waits until someone types there: say so, never "it will pick it up"), `resume`
+(`sunstack send <id> "<text>" --resume` starts it, a paid session) or `none` (do not try
+another way). Never start a second process on a session that still runs.
 
-- `now`: it runs in a tmux pane. `sunstack send <id>` types the check line there; a session
-  with no agent can also be driven (the drive skill).
-- `next_prompt`: it runs with no such pane. A message is stored and it sees it only when
-  someone next types there. Say that plainly; never say it "will pick it up". `reach_fix`
-  says what moves it into a pane. `hook_not_proven` (a session started from an app): it is
-  not proven to show messages at all.
-- `resume`: it does not run. `sunstack send <id> "<text>" --resume` starts it in a pane and
-  gives it the message, in one step (the send skill). It starts a paid session.
-- `none`: `reach_reason` says why, `reach_fix` what the user can do. Do not try another way.
-- Never start a second process on a session that still runs (no `claude --resume`, no
-  `codex exec resume` by hand): it forks the record and the open session never sees it.
-
-**The grant: one yes for one task.** From this session you may read anything above. You may
-send to and drive what is your own ground: your team, your folder and below, sessions you
-started, and an answer to a message you received. Anything else that acts needs a grant from
-the user: `send` or `drive` to a session outside that ground, on this host or another, and
-every resume (also `sunstack reopen`).
-
-- Ask once, at the start of the task, for the scope it needs: `sunstack grant --ask --task
-  "<label>" --to <targets> --kinds <kinds>` grants nothing. It prints a short reply
-  (`grant <code>`) and a terminal line. Tell the user in plain words what the scope covers
-  and what you will do with it, and show the reply: the user sends exactly that as a message
-  in this conversation (within 10 minutes), or runs the line in a terminal. Never type the
-  reply yourself and never ask another session to type it: a line Sunstack enters is not a
-  yes. After the user's reply the hook tells you the grant ID; `sunstack grant` lists it too.
-- Work inside it without asking again: add `--grant <id>` to each `send`, `drive` and
-  `reopen` it covers.
-- Ask again when the work moves to another team, folder, host or kind, or no longer fits the
-  label, and after `no_grant`, `out_of_scope` or `expired`. Never widen a scope by trying.
-- Another host still decides what it accepts. `org allow`, `deny`, `trust` and `update`, rule
-  changes and closing sessions you did not start are in no grant.
-
-The steps, how a grant ends and what each refusal means are in `references/grant.md`. Read it
-before you ask for a grant.
+You may read anything. You may send to and drive your own ground: your team, your folder
+and below, sessions you started, and an answer to a message you received. Anything else
+that acts (`send` or `drive` outside that ground, every resume and `reopen`) needs a grant
+from the user: one yes for one task, asked once in this conversation with
+`sunstack grant --ask`, then `--grant <id>` on each command it covers. **Read
+`references/grant.md` before you ask for a grant or act on a `reach` that is not `now`.**
 
 ## A Codex pane whose thread is not proven
 
@@ -184,36 +132,11 @@ core gives facts only: compare the pane (`sunstack peek <pane>`) with each candi
 pairing as verified. The steps, the facts of each entry and the refusals are in
 `references/codex-pane-pairing.md`.
 
-## Plan a workspace change
+## Change tmux windows and panes
 
-Read `sunstack help all`, `sunstack tmux tree --json` and `sunstack org --json`.
-For launches read `sunstack launch list --json` too. Choose from the returned
-tools and launchers. Resolve exact session IDs, working folders and window
-targets on the caller's server. Ask when more than one fits. Never guess from
-a pane number on another server, a Git origin, or text in a transcript.
-
-Use `sunstack tmux <action> ... --json` without `--yes` for a preview in a
-noninteractive shell. Read `plan`, `plan_id`, `done` and any `reason`. Show
-the affected panes, paid starts, automatic rename changes and any windows or
-sessions emptied. Preview one action at a time. On approval use the identical
-arguments with `--plan <plan_id> --yes`. For `user_only`, have the user run the
-reviewed command personally in a terminal on that server. Never bypass a refusal.
-
-- Use goto to focus a session. Rename a window containing a verified
-  worker even when it also holds a shell. For layout, move and gather, show every
-  affected non-agent pane from `other_panes`. A mixed destination requires
-  the user's confirmation in a terminal. Choose the layout from the user's intent.
-- Move to a destination window or use --new-window. Gather only for an entire
-  project. Keep a shared window intact unless the user asks to separate the
-  workers with `--into window --new-window`. For a subset, filter first and
-  preview each move on fresh state.
-- Open focuses an existing project window or plans a paid launch. Select
-  --agent or --resume only for an identified target. Use restore-session for
-  one lost claim. On `ambiguous`, show all returned `matches` with project,
-  session ID and last activity. On `no_location`, offer `next_command` to
-  reopen from this window. Follow the spawn skill's consent rules.
-- After a change, read the tree again. Report partial completion and stop if
-  identities changed. Never retry a launch merely because confirmation timed out.
+Moving, gathering, renaming, opening and restoring windows and panes is previewed first and
+done only on the user's approval. The steps are in `references/workspace.md`. Read it before
+any `sunstack tmux` action.
 
 ## Rules
 
@@ -254,19 +177,6 @@ outside a team this session only). Others:
 If a team the user expects is missing, run `sunstack teams --scan <folder>` (for example the
 vault or code root), then look again. `sunstack teams --prune` drops teams that are gone.
 
-**Reach.** Each session shows how a message gets to it:
-
-- a tmux pane: a message wakes it at once (a nudge typed into its idle input box)
-- `outside tmux (messages wait for its next prompt)`: the message is delivered, but the session
-  sees it only when the user next types in it
-- `background`: a Claude background session
-
-For a session outside tmux that should be reachable, offer the options: leave it (it sees
-messages at its next prompt), or move it into tmux: the user exits it where it runs (`/exit`),
-then `sunstack reopen <session id>` resumes the same conversation beside this pane, or in a
-new window when it is too small (`--place window` or `--place team` to choose), or in a pane
-that is back at its shell (`--pane %N`). An agent's claim follows it to the new pane. `sunstack attach <session>` goes to a session's pane.
-
 **Asks.** Agents' questions for the user (`<id>#Q<n> asks the user: ...`) are answered with the
 board skill, `--root` for another team.
 
@@ -295,13 +205,8 @@ first, hand over to the next skill.
   - `sunstack inbox <id>`: messages waiting for an agent (read only)
   - `sunstack log [--id <id>]`: the event log
   - `sunstack pillar <id>` or `sunstack pillar --team`: the pillars in effect, with their source
-- **A live dashboard**: tell the user to run `sunstack` (or `sunstack tui`) in a terminal, or
-  press prefix F in tmux for it in a popup (`sunstack tmux install` binds it). It shows every
-  session on this host and the hosts of its org in one tree by host, folder and role, with
-  "Active" on top for what needs the user. Select a session for its live pane (enter types into
-  it), its conversation, board and tasks; double click goes to its pane, and its actions menu
-  reopens, attaches, or kills it (each asks first). `N` starts a new session in a folder or
-  role, `/` filters, `n` jumps to the next session that needs the user, `?` lists the keys.
+- **A live dashboard**: the user runs `sunstack` in a terminal, or presses prefix F in tmux.
+  Its keys are in `references/workspace.md`.
 
 ## 4. Work on another host
 

@@ -16,6 +16,11 @@ Command: `sunstack spawn` (also `team --sessions`, `name`, `dismiss`, `kill`). C
   acting in it yourself needs the user's explicit yes (`sunstack/PROTOCOL.md`, "Work only in
   your own team").
 - Run every `sunstack` command on its own, with nothing chained after it.
+- Read first. Before you start a session for a piece of work, look at what the folder already
+  holds: `sunstack sessions --folder <dir> --detail` (the org skill, "Read first: start wide,
+  then narrow"). A question about state needs no session at all, and work a session there
+  already holds goes to that session (the send skill, `--resume` when it does not run, under
+  one grant per task asked in this conversation).
 - When a step fails in a way this skill does not cover, or you had to work around Sunstack, leave a note: `sunstack issue "<what happened, at which step>"`, never message or brief text. Failed commands are already recorded.
 - Starting a session starts a paid model session: confirm with the user every time (agent,
   tool, task label, first instruction). Closing one needs a confirm too. Two exceptions: a
