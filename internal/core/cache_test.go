@@ -171,7 +171,7 @@ func TestReadCaches(t *testing.T) {
 	// What a look holds comes back whole: the panes and proofs, the record
 	// paths, the unlisted windows and the facts about held Codex threads.
 	in := []*HostSession{{Tool: "codex", SessionID: two, PID: 7, Status: "idle", Reach: "nudge", Pane: "%3", Where: "demo:1.2", PaneProof: "screen", Cwd: home,
-		socket: "/tmp/demo.sock", window: "@4", starter: &SessionLink{SessionID: one, Name: "kite"}, Dup: []string{"%3", "%5"}, Transcript: record(two), ConfigDir: "/x", SameAgent: 2}}
+		socket: "/run/demo.sock", window: "@4", starter: &SessionLink{SessionID: one, Name: "kite"}, Dup: []string{"%3", "%5"}, Transcript: record(two), ConfigDir: "/x", SameAgent: 2}}
 	issues := []ScanIssue{{Pane: "%9", PID: 8, Reason: "ambiguous_thread", Folder: home, Compare: "several_match", VisiblePrompts: 2, Candidates: []ThreadCandidate{{ID: two, Record: record(two), Matched: 1}}}}
 	facts := codexFacts{open: map[string]bool{record(two): true}, loose: map[string]bool{home: true}}
 	publishCodexFacts(facts)
