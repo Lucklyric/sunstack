@@ -149,8 +149,10 @@ func TestAgentGrants(t *testing.T) {
 	check("peek", "2222222222222222", 0, false)
 	must(DenyAgents("sender", "spawn"))
 	must(DenyAgents("sender", "peek"))
-	if len(loadGrants()) != 0 {
-		t.Error("empty grants were kept")
+	// The agent entries go once empty. The user's own emptied entry stays:
+	// without it the host would have what membership gives.
+	if gs := loadGrants(); len(gs) != 1 || gs[host] == nil || len(gs[host].Kinds) != 0 {
+		t.Errorf("entries after the denies: %v", gs)
 	}
 }
 

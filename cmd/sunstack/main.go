@@ -210,11 +210,12 @@ Org (every team and Claude Code or Codex session on this host):
                                                                  scan_failed or cli_state
                                                   --host NAME lists another host of the org with the same flags and rows,
                                                   --host all every host; host tells the rows apart. The other host answers
-                                                  through the hub under its peek grant (sunstack org allow <host> peek
-                                                  there), for the user only. When it does not answer, its running sessions
-                                                  come from its last snapshot: each row has source_reason (not_allowed,
-                                                  no_answer, old_version, user_only) and as_of, and hosts says how many
-                                                  more do not run there
+                                                  through the hub, to the user and to a Claude or Codex session alike:
+                                                  joining the org is the permission, unless its user took peek back
+                                                  from this host. When it does not answer, its running sessions come
+                                                  from its last snapshot: each row has source_reason (restricted,
+                                                  no_answer, old_version) and as_of, and hosts says how many more do
+                                                  not run there
   sunstack session <id> [--prompts] [--json]      one session's facts, on request: its row, origin (cli, app, exec), team,
                                                   agent, tmux pane with how it is proven, or pane_reason (not_running,
                                                   no_pane, ambiguous_thread), launcher, model, title, resume command,
@@ -222,8 +223,11 @@ Org (every team and Claude Code or Codex session on this host):
                                                   prompt count, which reads the whole record. <id> is a session ID, the
                                                   start of one (8 characters or more) or a session's name; refused
                                                   not_found, or ambiguous with the sessions that fit as rows (candidates). Read only. <host>:<id> reads a session on another
-                                                  host of the org (also with --chat and --transcript), through the hub
-                                                  under that host's peek grant, for the user only
+                                                  host of the org (also with --chat and --transcript), through the hub.
+                                                  A Claude or Codex session may ask too; that host records every such
+                                                  call, with no text, in ~/.sunstack/log/reads.jsonl. Refused
+                                                  restricted when its user took peek back, with the command that
+                                                  changes it, who runs it and where
   sunstack pair <pane> <thread id> [--json]        state that the Codex window in <pane> shows that thread, for a window
                                                   tmux tree lists as unlisted (ambiguous_thread). Checked: the pane runs
                                                   Codex, the thread is of the pane's folder, and no pane is proven to hold
@@ -242,7 +246,13 @@ Org (every team and Claude Code or Codex session on this host):
                                                   what waits on you in every team and host, ranked like next;
                                                   --by agent: people,
                                                   --by host: every session including free ones; other hosts
-                                                  of the org follow (--refresh fetches them from the hub first);
+                                                  of the org follow (--refresh fetches them from the hub first),
+                                                  each with what this caller can do with it and what it can do
+                                                  here (sessions, session, chat, peek, send, spawn, update), and
+                                                  for each no its reason (restricted, old_version, user_only,
+                                                  no_answer, read_only, key_changed, managed) and the command
+                                                  that changes it, who runs it and where; --json: hosts, with
+                                                  can, cannot (kind, reason, fix), here and understands;
                                                   --closed-days (1-90, default 7) and --closed-max (1-200,
                                                   default 20): how far back and how many rows --json lists as closed
                                                   --json includes project and window_name when known (last window for closed sessions)
@@ -364,10 +374,13 @@ Hosts (an org: several hosts connected through one hub, over Tailscale):
   sunstack org leave                              leave it; join, leave and trust are user-only
   sunstack org keys                               this host's key fingerprint and the ones it trusts
   sunstack org trust <host>                       accept a host's changed key, after comparing fingerprints
-  sunstack org allow [<host> peek|spawn|update…]   let a host peek, spawn or update here (none by default); no host: list
-                                                  peek also lets that host list this host's sessions and read their
-                                                  facts, prompts and replies (sunstack sessions --host, session <host>:<id>)
-  sunstack org deny <host> peek|spawn|update…      take that back
+  sunstack org allow [<host> peek|spawn|update…]   joining the org is the permission: every host of it may peek on the
+                                                  others with nothing set (a pane's end, the session list, a session's
+                                                  facts, prompts and replies), and send messages. spawn and update need
+                                                  allow on the host they act on. No host: what holds here, and the
+                                                  hosts set apart
+  sunstack org deny <host> peek|spawn|update…      take a kind back from one host. Its entry stays and holds exactly
+                                                  what is left; allow adds to it
   sunstack org deny <host> spawn|peek --agents    remove a stored agent grant listed by org allow. Agent grants are inactive.
                                                   Only the user can change host or agent grants.
   sunstack org update <host>|--all [--yes]        update sunstack on another host that allows it (org allow), or on every
@@ -1889,17 +1902,25 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			}
 			o.LocalSessions(socket)
 			// Add account folders here only. The hub marshals core.Org directly.
+			// And, in an org, what this caller can do with each other host
+			// and each of them here.
+			var hosts []hub.HostAbilities
+			if v := hub.LoadView(time.Now()); v != nil {
+				hosts = hub.HostsAbilities(v, core.UserOnly("") != nil)
+			}
 			b, _ := json.MarshalIndent(struct {
 				*core.Org
-				Configs  map[string]string `json:"background_configs,omitempty"`
-				Unlisted []core.ScanIssue  `json:"unlisted,omitempty"`
-			}{o, o.BackgroundConfigs, o.Unlisted}, "", "  ")
+				Configs  map[string]string   `json:"background_configs,omitempty"`
+				Unlisted []core.ScanIssue    `json:"unlisted,omitempty"`
+				Hosts    []hub.HostAbilities `json:"hosts,omitempty"`
+			}{o, o.BackgroundConfigs, o.Unlisted, hosts}, "", "  ")
 			fmt.Fprintln(stdout, string(b))
 			return nil
 		}
 		fmt.Fprint(stdout, o.Text(view))
 		if v := hub.LoadView(time.Now()); v != nil {
 			fmt.Fprint(stdout, v.Text(view, o))
+			fmt.Fprint(stdout, hub.MemberNote())
 		}
 		return nil
 
@@ -2139,7 +2160,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		if hostName, addr, ok := hub.SplitAddress(a.pos[0]); ok {
 			// Another host's session (§20.5): the user's request only.
-			if err := core.UserOnly("sunstack peek <host>:"); err != nil {
+			if err := hub.CanAsk("", "peek"); err != nil {
 				return err
 			}
 			if n > core.PeekLimit {
@@ -3364,7 +3385,7 @@ func remoteSpawn(a *args) (string, hub.SpawnArgs, bool, error) {
 // spawnOnHost asks another host to start a session, after the user's yes:
 // it starts a paid session.
 func spawnOnHost(host string, sa hub.SpawnArgs, yes, asJSON bool, stdin io.Reader, stdout io.Writer) error {
-	if err := core.UserOnly("sunstack spawn <host>:"); err != nil {
+	if err := hub.CanAsk(host, "spawn"); err != nil {
 		return err
 	}
 	what := "a free " + orDefault(sa.Tool, "claude") + " session"

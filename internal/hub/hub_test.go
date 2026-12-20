@@ -287,16 +287,17 @@ func TestGrants(t *testing.T) {
 	if Allowed("aaaaaaaaaaaaaaaa", "spawn") {
 		t.Error("trusting the new key restored the grant")
 	}
-	if err := Deny("laptop", []string{"peek"}); err == nil {
-		t.Error("deny by the name another host now has removed old-laptop's grant")
-	}
-	must(Deny("old-laptop", []string{"peek"}))
-	if txt := GrantsText(); !strings.Contains(txt, "old-laptop: spawn") || !strings.Contains(txt, "void") {
+	if txt := GrantsText(); !strings.Contains(txt, "old-laptop: peek, spawn") || !strings.Contains(txt, "void") {
 		t.Errorf("grants text: %s", txt)
 	}
+	if err := Deny("laptop", []string{"peek"}); err == nil {
+		t.Error("deny by the name another host now has changed an entry")
+	}
+	// A void entry had nothing: deny keeps it at nothing, and it stays, so
+	// the host does not get what membership gives.
 	must(Deny("old-laptop", []string{"spawn"}))
-	if !strings.Contains(GrantsText(), "No host may") {
-		t.Errorf("an empty grant was kept: %s", GrantsText())
+	if txt := GrantsText(); !strings.Contains(txt, "old-laptop: nothing") || strings.Contains(txt, "void") || Allowed("aaaaaaaaaaaaaaaa", "peek") {
+		t.Errorf("an emptied entry: %s", txt)
 	}
 }
 

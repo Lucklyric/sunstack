@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -380,6 +381,7 @@ func TestRemoteSessions(t *testing.T) {
 			body += line(map[string]any{"type": "user", "cwd": cwd, "message": map[string]any{"role": "user", "content": p}})
 			body += line(map[string]any{"type": "assistant", "message": map[string]any{"role": "assistant", "content": []map[string]any{{"type": "text", "text": "done: " + p}}}})
 		}
+		body += line(map[string]any{"type": "ai-title", "aiTitle": "Orders: " + prompts[0]})
 		must(t, os.WriteFile(path, []byte(body), 0o600))
 	}
 	write(hubHost, running, work, "count the orders")
@@ -391,33 +393,22 @@ func TestRemoteSessions(t *testing.T) {
 		t.Helper()
 		r := h.run(t, append([]string{"sessions", "--json"}, args...)...)
 		expect(t, r, 0, "sessions "+strings.Join(args, " "))
+		if strings.Contains(strings.ToLower(r.out), "orders") {
+			t.Errorf("a list holds text of a prompt: %s", r.out)
+		}
 		var l core.SessionList
 		must(t, json.Unmarshal([]byte(r.out), &l))
 		return l
 	}
-	// Not granted: the rows come from the hub-host's snapshot, which holds
-	// its running session as a row and the other as a count.
-	var snap core.SessionList
-	soon(t, "the laptop holds the hub-host's snapshot", func() bool {
-		snap = list(laptop, "--host", "hub-host")
-		return len(snap.Hosts) == 1 && snap.Hosts[0].Source == "snapshot" && len(snap.Sessions) == 1
+	// Joining is the permission: with nothing set on the hub-host, it answers
+	// the laptop with the same rows its own list gives.
+	var remote core.SessionList
+	soon(t, "the hub-host answers the laptop", func() bool {
+		remote = list(laptop, "--host", "hub-host")
+		return len(remote.Hosts) == 1 && remote.Hosts[0].Source == "answer"
 	})
-	row, src := snap.Sessions[0], snap.Hosts[0]
-	if row.ID != running || row.Host != "hub-host" || row.State != "active" || row.Folder != work || row.SourceReason != "not_allowed" || row.AsOf == "" ||
-		src.Reason != "not_allowed" || src.AsOf == "" || src.NotRunning == nil || *src.NotRunning != 1 || snap.Total != 2 {
-		t.Fatalf("rows from the snapshot: %+v, source %+v, total %d", row, src, snap.Total)
-	}
-	requireContains(t, laptop.run(t, "sessions", "--host", "hub-host").out, "on hub-host", "did not answer (not_allowed)", "1 more do not run there")
-	r := laptop.run(t, "session", "hub-host:"+ended, "--json")
-	if r.code == 0 || !strings.Contains(r.out, "not allowed") {
-		t.Errorf("facts without a grant: exit %d %s", r.code, r.out)
-	}
-	requireContains(t, hubHost.run(t, "org", "allow", "laptop", "peek").out, "the list of this host's sessions", "prompts and replies")
-
-	// Granted: the hub-host answers with the same rows its own list gives.
-	remote := list(laptop, "--host", "hub-host")
 	own := list(hubHost)
-	if len(remote.Hosts) != 1 || remote.Hosts[0].Source != "answer" || len(remote.Sessions) != 2 || remote.Total != own.Total {
+	if len(remote.Sessions) != 2 || remote.Total != own.Total {
 		t.Fatalf("the hub-host's answer: %+v", remote)
 	}
 	for i, s := range remote.Sessions {
@@ -437,10 +428,9 @@ func TestRemoteSessions(t *testing.T) {
 	if l := list(laptop); len(l.Sessions) != 1 || l.Sessions[0].ID != mine {
 		t.Errorf("the laptop's own list: %+v", l.Sessions)
 	}
-
 	// One session's facts, chat and range, by <host>:<id>, with the token masked.
 	var d core.SessionDetail
-	r = laptop.run(t, "session", "hub-host:"+ended, "--prompts", "--json")
+	r := laptop.run(t, "session", "hub-host:"+ended, "--prompts", "--json")
 	expect(t, r, 0, "facts on another host")
 	must(t, json.Unmarshal([]byte(r.out), &d))
 	if d.ID != ended || d.Host != "hub-host" || d.State != "not_running" || d.Prompts == nil || *d.Prompts != 2 || d.PaneReason != "not_running" || d.Resume == "" {
@@ -456,13 +446,116 @@ func TestRemoteSessions(t *testing.T) {
 	expect(t, r, 0, "a range on another host")
 	requireContains(t, r.out, "entries 1 to 2 of 4", "› export the orders")
 
-	// An agent session does not ask another host: it gets the snapshot rows
-	// with the reason, and no details.
-	agent := &orgHost{name: laptop.name, home: laptop.home, env: append(append([]string{}, laptop.env...), "CLAUDECODE=1")}
-	if l := list(agent, "--host", "hub-host"); len(l.Hosts) != 1 || l.Hosts[0].Source != "snapshot" || l.Hosts[0].Reason != "user_only" {
+	// What each side can do, in one place: every read and a message both
+	// ways, and spawn and update only once the other host's user allows them.
+	type abilities struct {
+		Can    []string
+		Cannot []struct{ Kind, Reason, Fix string }
+	}
+	view := func(h *orgHost, other string) (out abilities, here abilities, text string) {
+		t.Helper()
+		expect(t, h.run(t, "org", "--refresh"), 0, "refresh")
+		r := h.run(t, "org", "--json")
+		expect(t, r, 0, "org --json")
+		var v struct {
+			Hosts []struct {
+				Host, State string
+				Understands []string
+				abilities
+				Here abilities
+			}
+		}
+		must(t, json.Unmarshal([]byte(r.out), &v))
+		for _, x := range v.Hosts {
+			if x.Host == other {
+				out, here = x.abilities, x.Here
+				if x.State != "live" || len(x.Understands) != 7 {
+					t.Errorf("%s as %s sees it: state %s, understands %v", other, h.name, x.State, x.Understands)
+				}
+			}
+		}
+		return out, here, h.run(t, "org", "--by", "host").out
+	}
+	// A host says once that joining now is the permission to read.
+	if first, again := laptop.run(t, "org").out, laptop.run(t, "org").out; !strings.Contains(first, "note (shown once): every host of this org may now peek") || strings.Contains(again, "shown once") {
+		t.Errorf("the one-time note: first %q, again %q", first, again)
+	}
+	reads := []string{"sessions", "session", "chat", "peek", "send"}
+	out, here, text := view(laptop, "hub-host")
+	if !slices.Equal(out.Can, reads) || !slices.Equal(here.Can, reads) || len(out.Cannot) != 2 || out.Cannot[0].Kind != "spawn" || out.Cannot[0].Reason != "restricted" ||
+		out.Cannot[0].Fix != "on hub-host, in a terminal: sunstack org allow laptop spawn" || here.Cannot[1].Fix != "on laptop, in a terminal: sunstack org allow hub-host update" {
+		t.Errorf("the laptop's view of the hub-host: can %+v, here %+v", out, here)
+	}
+	requireContains(t, text, "you can here -> hub-host: sessions, session, chat, peek, send", "no spawn (restricted): on hub-host, in a terminal: sunstack org allow laptop spawn",
+		"hub-host can -> here: sessions, session, chat, peek, send")
+
+	// An agent session asks another host as the user does, read only. The
+	// view tells it so, and a pane peek there stays with the user.
+	const asker = "00000000-0000-4000-8000-0000000000e9"
+	agent := &orgHost{name: laptop.name, home: laptop.home, env: append(append([]string{}, laptop.env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+asker)}
+	if l := list(agent, "--host", "hub-host"); len(l.Hosts) != 1 || l.Hosts[0].Source != "answer" || len(l.Sessions) != 2 {
 		t.Errorf("an agent's list of another host: %+v", l.Hosts)
 	}
-	expect(t, agent.run(t, "session", "hub-host:"+ended), 2, "an agent asks another host for details")
+	r = agent.run(t, "session", "hub-host:"+ended, "--chat", "--turns", "1")
+	expect(t, r, 0, "an agent reads a chat on another host")
+	requireContains(t, r.out, "done: run sunstack check")
+	if r := agent.run(t, "peek", "hub-host:"+running); r.code != 2 || !strings.Contains(r.stderr, "user_only") {
+		t.Errorf("an agent's pane peek on another host: exit %d %s", r.code, r.stderr)
+	}
+	out, _, _ = view(agent, "hub-host")
+	if !slices.Equal(out.Can, []string{"sessions", "session", "chat", "send"}) || len(out.Cannot) != 3 || out.Cannot[0].Kind != "peek" || out.Cannot[0].Reason != "user_only" ||
+		!strings.Contains(out.Cannot[0].Fix, "the user runs it in a terminal on laptop") {
+		t.Errorf("an agent's view of the hub-host: %+v", out)
+	}
+
+	// Taken back from the laptop: the calls are refused with the reason and
+	// who changes it, where and how; the view says the same; and the list
+	// falls back to the snapshot, its running session as a row and the other
+	// as a count.
+	expect(t, hubHost.run(t, "org", "deny", "laptop", "peek"), 0, "deny peek")
+	r = laptop.run(t, "session", "hub-host:"+ended, "--chat", "--json")
+	if r.code == 0 || !strings.Contains(r.out, `"reason":"restricted"`) || !strings.Contains(r.out, "on hub-host, in a terminal: sunstack org allow laptop peek") {
+		t.Errorf("chat after the deny: exit %d %s", r.code, r.out)
+	}
+	var snap core.SessionList
+	soon(t, "the laptop holds the hub-host's snapshot", func() bool {
+		snap = list(laptop, "--host", "hub-host")
+		return len(snap.Hosts) == 1 && snap.Hosts[0].Source == "snapshot" && len(snap.Sessions) == 1
+	})
+	row, src := snap.Sessions[0], snap.Hosts[0]
+	if row.ID != running || row.Host != "hub-host" || row.State != "active" || row.Folder != work || row.SourceReason != "restricted" || row.AsOf == "" ||
+		src.Reason != "restricted" || src.AsOf == "" || src.NotRunning == nil || *src.NotRunning != 1 || snap.Total != 2 {
+		t.Fatalf("rows from the snapshot: %+v, source %+v, total %d", row, src, snap.Total)
+	}
+	requireContains(t, laptop.run(t, "sessions", "--host", "hub-host").out, "on hub-host", "did not answer (restricted)", "1 more do not run there")
+	soon(t, "the laptop's view shows the restriction", func() bool {
+		out, _, _ = view(laptop, "hub-host")
+		return slices.Equal(out.Can, []string{"send"})
+	})
+	if len(out.Cannot) != 6 || out.Cannot[0].Kind != "sessions" || out.Cannot[0].Reason != "restricted" || out.Cannot[0].Fix != "on hub-host, in a terminal: sunstack org allow laptop peek" {
+		t.Errorf("the view after the deny: %+v", out)
+	}
+	_, here, _ = view(hubHost, "laptop")
+	if !slices.Equal(here.Can, []string{"send"}) || here.Cannot[0].Fix != "on hub-host, in a terminal: sunstack org allow laptop peek" {
+		t.Errorf("the hub-host's own view of what the laptop can do there: %+v", here)
+	}
+	expect(t, hubHost.run(t, "org", "allow", "laptop", "peek"), 0, "allow peek again")
+	expect(t, laptop.run(t, "session", "hub-host:"+ended), 0, "facts after the allow")
+
+	// The answering host recorded each call: who asked, what kind, which
+	// session and the outcome, and no text.
+	raw, err := os.ReadFile(hubHost.file("log/reads.jsonl"))
+	must(t, err)
+	log := string(raw)
+	requireContains(t, log,
+		`"from":"laptop","kind":"sessions","result":"ok"`,
+		`"from":"laptop","by":"claude session `+asker+`","kind":"chat","session":"`+ended+`","result":"ok"`,
+		`"from":"laptop","by":"claude session `+asker+`","kind":"sessions","result":"ok"`,
+		`"kind":"transcript","session":"`+ended+`","result":"ok"`)
+	if strings.Contains(log, "orders") || strings.Contains(log, "abc123") {
+		t.Errorf("the read log holds text: %s", log)
+	}
+	requireContains(t, hubHost.run(t, "org", "allow").out, "Every host of the org may peek here", "laptop: peek, key", "reads.jsonl")
 	// The other host's own refusal keeps its reason code.
 	if r := laptop.run(t, "session", "hub-host:nobody-there", "--json"); r.code == 0 || !strings.Contains(r.out, `"reason":"not_found"`) {
 		t.Errorf("an unknown session on another host: exit %d %s", r.code, r.out)

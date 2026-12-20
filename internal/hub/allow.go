@@ -1,7 +1,9 @@
 package hub
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -12,12 +14,69 @@ import (
 )
 
 // Grants (§20.7): which hosts may ask this one to spawn, peek or update.
-// The receiving host decides; the hub cannot grant. A grant names the host
-// by its ID and the fingerprint of the key it had when granted, so a
-// renamed host or a changed key never inherits it.
+// Joining the org is the permission for the kinds in memberDefault: a member
+// host asks for them with nothing set here. The user sets a host apart with
+// sunstack org allow or deny; its entry then holds exactly the kinds it may
+// ask for, and membership adds nothing to it. An entry names the host by its
+// ID and the fingerprint of the key it had then, so a renamed host or a
+// changed key never inherits it.
 
 // GrantKinds are the requests a grant can allow.
 var GrantKinds = []string{"peek", "spawn", "update"}
+
+// memberDefault are the kinds a member host may ask for with no entry here.
+// peek reads: a pane's end, the session list, a session's facts, chat and
+// transcript. spawn and update act on this host and stay with an entry.
+var memberDefault = []string{"peek"}
+
+// member says whether the host with this ID is a host of this org that may
+// send: in the roster, with the key this host pinned for it. A read-only or
+// managed host gets nothing by membership.
+func member(hostID string) bool {
+	p := loadPins()[hostID]
+	if p == nil || p.Changed != nil || !p.Keys.valid() {
+		return false
+	}
+	r := cachedHosts()
+	if r == nil {
+		return false
+	}
+	h := r.byID(hostID)
+	return h != nil && h.CanSend && !h.Managed && h.Keys.equal(p.Keys)
+}
+
+// MemberNote says once, on a host of an org, that membership now is the
+// permission to read: a host that had granted nothing answers its org's
+// hosts from this version on. Empty after the first time.
+func MemberNote() string {
+	mark := filepath.Join(remoteDir(), "member-default.noted")
+	if _, err := os.Stat(mark); err == nil {
+		return ""
+	}
+	if writeFile(mark, []byte(stamp(time.Now())+"\n"), 0o600) != nil {
+		return ""
+	}
+	return fmt.Sprintf("\nnote (shown once): every host of this org may now %s on the others with nothing set: a pane's end, the session list, and a session's facts, prompts and replies. A host you set apart with sunstack org allow keeps exactly what it had. To take it back from one host: sunstack org deny <host> %s. sunstack org --by host shows what each host can do.\n",
+		strings.Join(memberDefault, ", "), strings.Join(memberDefault, " "))
+}
+
+// Permits is what the other hosts may ask this one for, for its snapshot.
+func Permits() *core.Permits {
+	p := &core.Permits{Default: slices.Clone(memberDefault)}
+	for key, g := range loadGrants() {
+		if key != g.HostID {
+			continue // an agent grant
+		}
+		if p.Hosts == nil {
+			p.Hosts = map[string][]string{}
+		}
+		p.Hosts[g.HostID] = []string{}
+		if validGrant(g.HostID, g) {
+			p.Hosts[g.HostID] = append(p.Hosts[g.HostID], g.Kinds...)
+		}
+	}
+	return p
+}
 
 // Grant is one host's grant. User grants are keyed by host ID in allow.json;
 // each agent grant has its own <host ID>:<kind>:agents entry.
@@ -110,28 +169,67 @@ func Allow(name string, kinds []string) (*Grant, error) {
 		return nil, err
 	}
 	gs := loadGrants()
-	g := gs[id]
-	fp := p.Keys.Fingerprint()
-	if g == nil || g.Fingerprint != fp || g.OrgID != orgID() {
-		g = &Grant{OrgID: orgID(), HostID: id, Fingerprint: fp}
-	}
+	g, stored := entryFor(gs, id, p)
 	g.Name, g.At = p.Name, time.Now().UTC().Format(time.RFC3339)
 	for _, k := range kinds {
 		if !slices.Contains(g.Kinds, k) {
 			g.Kinds = append(g.Kinds, k)
+			stored = true
 		}
 	}
 	sort.Strings(g.Kinds)
+	if !stored {
+		// Already what every member may ask for: no entry is made, so a
+		// later wider default is not held back by it.
+		return g, nil
+	}
 	gs[id] = g
 	return g, writeJSON(allowPath(), gs, 0o600)
 }
 
-// Deny removes kinds from the host called name; its grant goes once empty.
+// entryFor is the entry to change for a pinned host: its own when it holds
+// for the host's key (stored), else a new one. A new one starts from what
+// membership gives, unless a void entry stood there: that host had nothing.
+func entryFor(gs map[string]*Grant, id string, p *Pin) (g *Grant, stored bool) {
+	if g = gs[id]; validGrant(id, g) {
+		return g, true
+	}
+	n := &Grant{OrgID: orgID(), HostID: id, Fingerprint: p.Keys.Fingerprint()}
+	if g == nil && member(id) {
+		n.Kinds = slices.Clone(memberDefault)
+	}
+	return n, g != nil
+}
+
+// Deny removes kinds from the host called name. Its entry stays, also once
+// empty: without one the host would have what membership gives.
 func Deny(name string, kinds []string) error {
 	if err := checkKinds(kinds); err != nil {
 		return err
 	}
-	return deny(name, kinds, false)
+	unlock, err := lockGrants()
+	if err != nil {
+		return err
+	}
+	id, p, err := pinByName(name)
+	if err != nil {
+		unlock()
+		var e *core.Error
+		if errors.As(err, &e) && e.Reason == "not_found" {
+			return deny(name, kinds, false) // a host no longer pinned: by the name its entry has
+		}
+		return err
+	}
+	defer unlock()
+	gs := loadGrants()
+	g, _ := entryFor(gs, id, p)
+	g.Name, g.At = p.Name, time.Now().UTC().Format(time.RFC3339)
+	g.Kinds = slices.DeleteFunc(g.Kinds, func(k string) bool { return slices.Contains(kinds, k) })
+	if g.Kinds == nil {
+		g.Kinds = []string{}
+	}
+	gs[id] = g
+	return writeJSON(allowPath(), gs, 0o600)
 }
 
 func deny(name string, kinds []string, agents bool) error {
@@ -164,14 +262,17 @@ func deny(name string, kinds []string, agents bool) error {
 	return failErr("not_found", "%s has no grant here", name)
 }
 
-// Allowed says whether the host with this ID may ask for kind: granted in
-// this org, with the key it has now.
+// Allowed says whether the host with this ID may ask for kind. A host with
+// an entry here has exactly its kinds, with the key it has now; any other
+// member has the kinds of memberDefault.
 func Allowed(hostID, kind string) bool {
 	if !slices.Contains(GrantKinds, kind) {
 		return false
 	}
-	g := loadGrants()[hostID]
-	return validGrant(hostID, g) && slices.Contains(g.Kinds, kind)
+	if g, ok := loadGrants()[hostID]; ok {
+		return validGrant(hostID, g) && slices.Contains(g.Kinds, kind)
+	}
+	return member(hostID) && slices.Contains(memberDefault, kind)
 }
 
 func validGrant(hostID string, g *Grant) bool {
@@ -266,14 +367,16 @@ func AgentAllowed(hostID, kind, teamID string) (max int, ok bool) {
 	return g.Max, true
 }
 
-// GrantsText lists the grants, for sunstack org allow with no arguments.
+// GrantsText lists what other hosts may ask this one for, for sunstack org
+// allow with no arguments.
 func GrantsText() string {
 	gs := loadGrants()
-	if len(gs) == 0 {
-		return "No host may spawn, peek or update here (sunstack org allow <host> peek|spawn|update).\n"
-	}
 	var b strings.Builder
-	b.WriteString("Hosts that may ask this host:\n")
+	fmt.Fprintf(&b, "Every host of the org may %s here (joining is the permission). spawn and update need sunstack org allow <host> spawn|update.\n", strings.Join(memberDefault, ", "))
+	b.WriteString("Take a kind back from one host with sunstack org deny <host> peek|spawn|update.\n")
+	if len(gs) > 0 {
+		b.WriteString("Hosts set apart, each with exactly these:\n")
+	}
 	ids := make([]string, 0, len(gs))
 	for id := range gs {
 		ids = append(ids, id)
@@ -290,16 +393,21 @@ func GrantsText() string {
 				state = "  (void: its key changed since; grant again after sunstack org trust)"
 			}
 		}
+		kinds := strings.Join(g.Kinds, ", ")
+		if kinds == "" {
+			kinds = "nothing"
+		}
 		if len(g.Teams) > 0 {
 			hasAgents = true
-			fmt.Fprintf(&b, "  %s: %s, teams %s, max %d, key %s, age %s%s\n", name, strings.Join(g.Kinds, ", "), strings.Join(teamNames(g.Teams), ", "), g.Max, g.Fingerprint, core.SSHAge(g.At), state)
+			fmt.Fprintf(&b, "  %s: %s, teams %s, max %d, key %s, age %s%s\n", name, kinds, strings.Join(teamNames(g.Teams), ", "), g.Max, g.Fingerprint, core.SSHAge(g.At), state)
 		} else {
-			fmt.Fprintf(&b, "  %s: %s, key %s%s\n", name, strings.Join(g.Kinds, ", "), g.Fingerprint, state)
+			fmt.Fprintf(&b, "  %s: %s, key %s%s\n", name, kinds, g.Fingerprint, state)
 		}
 	}
 	if hasAgents {
 		b.WriteString("Agent requests are not built yet, so agent grants have no effect.\n")
 	}
+	b.WriteString("Session lists and reads other hosts made here are recorded in " + core.ReadLogPath() + "\n")
 	return b.String()
 }
 
@@ -328,9 +436,9 @@ func GrantWarning(kinds []string) string {
 	for _, k := range kinds {
 		switch k {
 		case "peek":
-			b.WriteString("  peek: shows up to 50 lines of a session's pane, which may include secrets printed there;\n")
-			b.WriteString("        and the list of this host's sessions, running or not, with each one's facts, prompts and replies\n")
-			b.WriteString("        (sunstack sessions --host, sunstack session <host>:<id>), which may include secrets typed there\n")
+			b.WriteString("  peek: shows up to 50 lines of a session's pane, the list of this host's sessions, running or not,\n")
+			b.WriteString("        and each one's facts, prompts and replies (sunstack sessions --host, sunstack session <host>:<id>),\n")
+			b.WriteString("        to that host's user and, for the session calls, its Claude and Codex sessions. May include secrets\n")
 		case "spawn":
 			b.WriteString("  spawn: starts Claude or Codex as you on this host, in a team folder\n")
 		case "update":

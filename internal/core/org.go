@@ -17,6 +17,15 @@ import (
 // OrgSchema versions the snapshot's JSON.
 const OrgSchema = 1
 
+// Permits is what a host lets the other hosts of its org ask for.
+type Permits struct {
+	// Default: the request kinds every member may ask for with nothing set.
+	Default []string `json:"default"`
+	// Hosts: by host ID, the kinds of a host the user set apart with
+	// sunstack org allow or deny. It holds exactly these.
+	Hosts map[string][]string `json:"hosts,omitempty"`
+}
+
 // Org is this host's snapshot.
 type Org struct {
 	// Only the local dashboard receives non-default Claude config folders.
@@ -25,6 +34,9 @@ type Org struct {
 	// folder. The snapshot another host gets carries these instead of a row
 	// for each (older readers ignore the field).
 	SessionCounts []FolderCount `json:"session_counts"`
+	// Permits: what the other hosts of the org may ask this host for. Set
+	// for the snapshot other hosts get; a host before it sends none.
+	Permits *Permits `json:"permits,omitempty"`
 	// Unlisted: the Codex windows the scan left out, with the reason code.
 	// Local views only: panes and process IDs stay out of the hub snapshot.
 	Unlisted []ScanIssue `json:"-"`

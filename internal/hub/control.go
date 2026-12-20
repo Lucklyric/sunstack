@@ -135,6 +135,14 @@ func Await(id string, timeout time.Duration) (*Control, error) {
 				return nil, failErr("bad_reply", "the reply from %s cannot be read", a.Host)
 			}
 			if c.Error != "" {
+				// The other host's restriction keeps its reason code; a host
+				// before the code said "not allowed".
+				if text, ok := strings.CutPrefix(c.Error, "restricted: "); ok {
+					return &c, failErr("restricted", "%s", text)
+				}
+				if strings.HasPrefix(c.Error, "not allowed: ") {
+					return &c, failErr("restricted", "%s: %s", a.Host, c.Error)
+				}
 				return &c, failErr("refused", "%s: %s", a.Host, c.Error)
 			}
 			return &c, nil
@@ -226,8 +234,11 @@ var handlers = map[string]func(from, id string, args json.RawMessage) (any, erro
 // requests use at most 10 minutes.
 const maxRequestTTL = 15 * time.Minute
 
+// notAllowed is the refusal of a kind this host does not let the host called
+// name ask for: the reason code, then who changes it, where and how.
 func notAllowed(name, kind string) error {
-	return errors.New("not allowed: the user on this host has not run sunstack org allow " + name + " " + kind)
+	here := core.LocalHostName()
+	return fmt.Errorf("restricted: %s does not let %s %s: on %s, in a terminal: sunstack org allow %s %s", here, name, kind, here, name, kind)
 }
 
 // takeRequest records a request, then queues it for the worker. A request
@@ -326,6 +337,13 @@ func runJob(jb job) (any, error) {
 	case h == nil:
 		return nil, errors.New(jb.kind + " is not available on this host")
 	}
+	if jb.kind == "peek" {
+		// A session request (sessions.go) records who asks.
+		var a peekArgs
+		if json.Unmarshal(jb.args, &a) == nil && a.Op != "" {
+			return sessionsHandler(jb.from.Name, a)
+		}
+	}
 	return h(jb.from.Name, jb.mail.ID, jb.args)
 }
 
@@ -391,8 +409,8 @@ func requeue(m *Mail, toName string) {
 type peekArgs struct {
 	Target string `json:"target,omitempty"`
 	Lines  int    `json:"lines,omitempty"`
-	// Op: a session request under the same grant (sessions.go), with its
-	// own arguments in Ask. Empty for a pane peek.
+	// Op: a session request (sessions.go), with its own arguments in Ask.
+	// Empty for a pane peek.
 	Op  string          `json:"op,omitempty"`
 	Ask json.RawMessage `json:"ask,omitempty"`
 }
@@ -408,9 +426,6 @@ func peekHandler(_, _ string, raw json.RawMessage) (any, error) {
 	var a peekArgs
 	if json.Unmarshal(raw, &a) != nil {
 		return nil, errors.New("bad peek request")
-	}
-	if a.Op != "" {
-		return sessionsHandler(a)
 	}
 	if a.Lines < 1 || a.Lines > core.PeekLimit {
 		return nil, errors.New("a peek is 1 to 50 lines")

@@ -292,7 +292,7 @@ func orgMembership(rest []string, stdin io.Reader, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := core.UserOnly("sunstack org update"); err != nil {
+		if err := hub.CanAsk("", "update"); err != nil {
 			return err
 		}
 		if err := hub.RefuseManaged("updates no other host"); err != nil {

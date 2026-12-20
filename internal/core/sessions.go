@@ -32,8 +32,8 @@ type Session struct {
 	LastActive string `json:"last_active"`      // the record file's last write, UTC
 	Name       string `json:"name,omitempty"`   // only when Sunstack or the CLI has one
 	// Only on a row that comes from another host's last snapshot because the
-	// host did not answer: why (no_answer, not_allowed, old_version,
-	// user_only, ...) and the time of that snapshot.
+	// host did not answer: why (no_answer, restricted, old_version, ...)
+	// and the time of that snapshot.
 	SourceReason string `json:"source_reason,omitempty"`
 	AsOf         string `json:"as_of,omitempty"`
 	// Archived: a Codex thread the user archived, listed with --archived.

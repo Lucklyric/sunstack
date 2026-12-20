@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -13,9 +14,9 @@ import (
 // The session list and one session's details for a session on another host
 // (sunstack sessions --host, sunstack session <host>:<id>). The ask travels
 // as a peek request with an op, sealed and signed like any control request,
-// and needs the peek grant: the other host's user allowed this host to read
-// what its sessions show. A host that does not know the op answers as it
-// answers a malformed peek, and the caller falls back to its last snapshot.
+// under the same permission as a pane peek. A host that does not know the op
+// answers as it answers a malformed peek, and the caller falls back to its
+// last snapshot. Every call is written to the read log (core.RecordRead).
 
 // sessionAsk is the op's own arguments.
 type sessionAsk struct {
@@ -25,6 +26,18 @@ type sessionAsk struct {
 	Count  bool                `json:"count,omitempty"` // op session: count the prompts
 	From   int                 `json:"from,omitempty"`
 	To     int                 `json:"to,omitempty"`
+	By     string              `json:"by,omitempty"` // the asking session, for the read log
+}
+
+// askedBy names the session this command runs in, when a CLI set it.
+func askedBy() string {
+	if s := os.Getenv("CLAUDE_CODE_SESSION_ID"); s != "" || os.Getenv("CLAUDECODE") != "" {
+		return strings.TrimSpace("claude session " + s)
+	}
+	if s := os.Getenv("CODEX_THREAD_ID"); s != "" {
+		return "codex session " + s
+	}
+	return ""
 }
 
 // askWait is how long one host is waited for.
@@ -36,12 +49,25 @@ const (
 	remoteBytes = 150 << 10
 )
 
-// sessionsHandler answers a peek request that carries an op.
-func sessionsHandler(a peekArgs) (any, error) {
+// sessionsHandler answers a peek request that carries an op, from the host
+// called from.
+func sessionsHandler(from string, a peekArgs) (res any, err error) {
 	var ask sessionAsk
 	if json.Unmarshal(a.Ask, &ask) != nil {
 		return nil, errors.New("bad session request")
 	}
+	entry := core.ReadEntry{From: from, By: ask.By, Kind: a.Op, Session: ask.Ref}
+	defer func() {
+		entry.Result = "ok"
+		if err != nil {
+			entry.Result = "error"
+			var e *core.Error
+			if errors.As(err, &e) {
+				entry.Result = e.Reason
+			}
+		}
+		core.RecordRead(entry)
+	}()
 	switch a.Op {
 	case "sessions":
 		f := core.SessionFilter{}
@@ -54,7 +80,12 @@ func sessionsHandler(a peekArgs) (any, error) {
 		}
 		return core.ListSessions(f)
 	case "session":
-		return core.SessionFacts(ask.Ref, ask.Count)
+		d, err := core.SessionFacts(ask.Ref, ask.Count)
+		if err != nil {
+			return nil, err
+		}
+		entry.Session = d.ID
+		return d, nil
 	case "chat", "transcript":
 		var t *core.SessionTurns
 		var err error
@@ -66,6 +97,7 @@ func sessionsHandler(a peekArgs) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		entry.Session = t.SessionID
 		// The oldest entries go first when the texts pass one frame.
 		size := 0
 		for i := len(t.Turns) - 1; i >= 0; i-- {
@@ -84,6 +116,7 @@ func sessionsHandler(a peekArgs) (any, error) {
 
 // askHost sends one op to hostName and decodes its answer into out.
 func askHost(hostName, op string, ask sessionAsk, out any) error {
+	ask.By = askedBy()
 	raw, _ := json.Marshal(ask)
 	id, err := Request(hostName, "peek", peekArgs{Op: op, Ask: raw}, time.Minute)
 	if err != nil {
@@ -95,8 +128,12 @@ func askHost(hostName, op string, ask sessionAsk, out any) error {
 		// The other host's own refusal keeps its reason code.
 		var e *core.Error
 		if errors.As(err, &e) && e.Reason == "refused" {
+			if AskReason(err) == "old_version" {
+				e.Reason = "old_version"
+				e.Msg = hostName + " runs a version before session requests: it lists and reads no sessions for other hosts until it is updated"
+			}
 			if _, text, ok := strings.Cut(e.Msg, ": "); ok {
-				if reason, _, ok := strings.Cut(text, ": "); ok && slices.Contains([]string{"not_found", "ambiguous", "no_record", "usage"}, reason) {
+				if reason, _, ok := strings.Cut(text, ": "); ok && slices.Contains([]string{"not_found", "ambiguous", "no_record", "usage", "archived"}, reason) {
 					e.Reason = reason
 				}
 			}
@@ -117,8 +154,6 @@ func AskReason(err error) string {
 		return "no_answer"
 	}
 	switch {
-	case strings.Contains(e.Msg, "not allowed"):
-		return "not_allowed"
 	case strings.Contains(e.Msg, "a peek is 1 to 50 lines"), strings.Contains(e.Msg, "bad peek request"):
 		return "old_version" // a host that does not know the op
 	case e.Reason == "timeout":

@@ -332,6 +332,13 @@ func sameItem(a string) string {
 func (v *OrgView) Text(view string, local *core.Org) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nOther hosts (org %s, hub %s)\n", v.OrgName, v.HubName)
+	can := map[string]HostAbilities{}
+	if view == "host" {
+		// What this caller can do with each host, and each host here.
+		for _, a := range HostsAbilities(v, core.UserOnly("") != nil) {
+			can[a.Host] = a
+		}
+	}
 	n := 0
 	for _, h := range v.Hosts {
 		if h.You {
@@ -339,6 +346,9 @@ func (v *OrgView) Text(view string, local *core.Org) string {
 		}
 		n++
 		fmt.Fprintf(&b, "\n== %s ==\n", h.Label())
+		if a, ok := can[h.Name]; ok {
+			b.WriteString(a.Text())
+		}
 		if h.SSH != "" {
 			fmt.Fprintln(&b, h.SSH)
 		}

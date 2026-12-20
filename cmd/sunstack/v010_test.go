@@ -36,12 +36,13 @@ func TestOrgAllow(t *testing.T) {
 
 	r = hubHost.run(t, "org", "allow", "laptop", "spawn", "peek")
 	expect(t, r, 0, "allow")
-	requireContains(t, r.out, "laptop", "may now peek, spawn", "secrets printed there", "starts Claude or Codex")
+	requireContains(t, r.out, "laptop", "may now peek, spawn", "May include secrets", "starts Claude or Codex")
 	requireContains(t, hubHost.run(t, "org", "allow").out, "laptop: peek, spawn")
 	expect(t, hubHost.run(t, "org", "allow", "laptop", "shell"), 1, "unknown kind")
 	expect(t, hubHost.run(t, "org", "allow", "nobody", "peek"), 1, "unknown host")
 	expect(t, hubHost.run(t, "org", "deny", "laptop", "peek", "spawn"), 0, "deny")
-	requireContains(t, hubHost.run(t, "org", "allow").out, "No host may")
+	// Its entry stays, with nothing: without one it would have what joining gives.
+	requireContains(t, hubHost.run(t, "org", "allow").out, "Every host of the org may peek here", "laptop: nothing")
 
 	// Agent grants are separate, scoped to stable local team IDs, and
 	// grant management still refuses both CLI and pane agent identities.
@@ -90,7 +91,7 @@ func TestOrgAllow(t *testing.T) {
 	}
 	id := hostID(t, laptop)
 	gs := grants()
-	if gs[id] != nil || gs[id+":spawn:agents"] == nil {
+	if gs[id] == nil || len(gs[id].Kinds) != 0 || gs[id+":spawn:agents"] == nil {
 		t.Fatalf("agent and user grants not separate: %+v", gs)
 	}
 	alphaID := ""
@@ -147,16 +148,18 @@ func TestRemotePeek(t *testing.T) {
 		return strings.Contains(laptop.run(t, "org", "keys").out, "hub-host") && strings.Contains(hubHost.run(t, "org", "keys").out, "laptop")
 	})
 
-	// Not granted yet: the hub-host answers with a sealed refusal.
+	// Taken back from the laptop: the hub-host answers with a sealed refusal
+	// that names the reason and who changes it, where and how.
+	expect(t, hubHost.run(t, "org", "deny", "laptop", "peek"), 0, "deny peek")
 	r := laptop.run(t, "peek", "hub-host:shop/builder.alice", "--lines", "5")
-	expect(t, r, 1, "peek without a grant")
-	requireContains(t, r.stderr, "not allowed", "org allow laptop peek")
+	expect(t, r, 1, "peek after a deny")
+	requireContains(t, r.stderr, "restricted: hub-host does not let laptop peek", "on hub-host, in a terminal: sunstack org allow laptop peek")
 
 	// Even a signed user request cannot use this host's agent grant.
 	expect(t, hubHost.run(t, "org", "allow", "laptop", "peek", "--agents", "--teams", "shop"), 0, "allow agent peek only")
 	r = laptop.run(t, "peek", "hub-host:shop/builder.alice", "--lines", "5")
 	expect(t, r, 1, "user peek with only an agent grant")
-	requireContains(t, r.stderr, "not allowed")
+	requireContains(t, r.stderr, "restricted")
 
 	expect(t, hubHost.run(t, "org", "allow", "laptop", "peek"), 0, "allow peek")
 	r = laptop.run(t, "peek", "hub-host:shop/builder.alice", "--lines", "5")
@@ -227,7 +230,7 @@ func TestRemoteSpawn(t *testing.T) {
 
 	r := laptop.run(t, "spawn", "hub-host:shop/builder.alice", "--task", "remote", "--tool", "claude", "--yes")
 	expect(t, r, 1, "spawn without a grant")
-	requireContains(t, r.stderr, "not allowed")
+	requireContains(t, r.stderr, "restricted: hub-host does not let laptop spawn", "on hub-host, in a terminal: sunstack org allow laptop spawn")
 	expect(t, laptop.run(t, "spawn", "hub-host:shop/builder.alice", "--tool", "claude"), 2, "no --yes without a terminal")
 	agent := &orgHost{name: laptop.name, home: laptop.home, env: append(append([]string{}, laptop.env...), "CLAUDECODE=1")}
 	expect(t, agent.run(t, "spawn", "hub-host:shop/builder.alice", "--yes"), 2, "spawn from an agent session")
@@ -298,7 +301,7 @@ func TestRemoteUpdate(t *testing.T) {
 
 	r := hubHost.run(t, "org", "update", "laptop", "--yes")
 	expect(t, r, 1, "update without a grant")
-	requireContains(t, r.out, "not allowed")
+	requireContains(t, r.out, "restricted", "sunstack org allow hub-host update")
 
 	// A request from a host whose cached roster has no laptop reads the
 	// roster again instead of saying there is no laptop. Its connector starts
@@ -324,7 +327,7 @@ func TestRemoteUpdate(t *testing.T) {
 		t.Fatal("no answer to the desk's request")
 	}
 	expect(t, r, 1, "update from the desk without a grant")
-	requireContains(t, r.out, "not allowed")
+	requireContains(t, r.out, "restricted")
 
 	expect(t, laptop.run(t, "org", "allow", "hub-host", "update"), 0, "allow update")
 	done := make(chan result, 1)
@@ -379,6 +382,6 @@ func TestHostMachineName(t *testing.T) {
 	})
 	expect(t, hubHost.run(t, "org", "--refresh"), 0, "refresh")
 	requireContains(t, hubHost.run(t, "org", "--by", "host").out, "laptop · laptop-box-7")
-	expect(t, hubHost.run(t, "org", "allow", "laptop-box-7", "peek"), 0, "allow by machine name")
-	requireContains(t, hubHost.run(t, "org", "allow").out, "laptop: peek")
+	expect(t, hubHost.run(t, "org", "allow", "laptop-box-7", "spawn"), 0, "allow by machine name")
+	requireContains(t, hubHost.run(t, "org", "allow").out, "laptop: peek, spawn")
 }

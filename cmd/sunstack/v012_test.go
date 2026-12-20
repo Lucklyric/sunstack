@@ -212,7 +212,7 @@ func TestManagedHostControl(t *testing.T) {
 
 	r := laptop.run(t, "spawn", "gcloud:shop/builder.alice", "--task", "remote", "--tool", "claude", "--yes")
 	expect(t, r, 1, "spawn without a grant")
-	requireContains(t, r.stderr, "not allowed")
+	requireContains(t, r.stderr, "restricted", "sunstack org allow laptop spawn")
 
 	expect(t, gcloud.run(t, "org", "allow", "laptop", "spawn", "peek", "update"), 0, "allow")
 	brief := filepath.Join(t.TempDir(), "brief.md")
@@ -250,7 +250,7 @@ func TestManagedHostControl(t *testing.T) {
 	expect(t, gcloud.run(t, "org", "deny", "laptop", "peek"), 0, "deny peek")
 	r = laptop.run(t, "peek", "gcloud:shop/builder.alice_remote", "--lines", "5")
 	expect(t, r, 1, "peek after the deny")
-	requireContains(t, r.stderr, "not allowed")
+	requireContains(t, r.stderr, "restricted", "sunstack org allow laptop peek")
 
 	// A request a cut-off pull left running is answered "uncertain" by the
 	// next pull, never run again.

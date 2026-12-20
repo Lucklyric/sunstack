@@ -129,6 +129,7 @@ func Snapshot() ([]byte, error) {
 	o.Closed = nil
 	stripActivity(o)
 	o.SSH = core.SSHPeers()
+	o.Permits = Permits()
 	return snapshotOf(o)
 }
 

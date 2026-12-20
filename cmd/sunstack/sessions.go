@@ -134,21 +134,20 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 	}
 	for _, name := range others {
 		f.Limit = limit
-		reason := "user_only" // another host is asked by the user only, as peek is
-		if core.UserOnly("sunstack sessions --host") == nil {
-			answer, err := hub.Sessions(name, f)
-			if err == nil {
-				for _, s := range answer.Sessions {
-					s.Host = name
-				}
-				list.Sessions = append(list.Sessions, answer.Sessions...)
-				list.Total, list.Matched, list.Cut = list.Total+answer.Total, list.Matched+answer.Matched, list.Cut+answer.Cut
-				list.Archived += answer.Archived
-				list.Hosts = append(list.Hosts, core.HostSource{Host: name, Source: "answer"})
-				continue
+		// Read only, so an agent session may ask too, within what the other
+		// host granted.
+		answer, err := hub.Sessions(name, f)
+		if err == nil {
+			for _, s := range answer.Sessions {
+				s.Host = name
 			}
-			reason = hub.AskReason(err)
+			list.Sessions = append(list.Sessions, answer.Sessions...)
+			list.Total, list.Matched, list.Cut = list.Total+answer.Total, list.Matched+answer.Matched, list.Cut+answer.Cut
+			list.Archived += answer.Archived
+			list.Hosts = append(list.Hosts, core.HostSource{Host: name, Source: "answer"})
+			continue
 		}
+		reason := hub.AskReason(err)
 		rows, total, src := hub.SnapshotSessions(name, f, reason)
 		list.Sessions = append(list.Sessions, rows...)
 		list.Total, list.Matched = list.Total+total, list.Matched+len(rows)
@@ -223,13 +222,10 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 		return nil
 	}
 	// <host>:<id> reads a session on another host of the org, through the
-	// hub, by the user only, as peek <host>: is.
+	// hub. Read only, so an agent session may ask too.
 	ref := a.pos[0]
 	remote := ""
 	if h, r, ok := hub.SplitAddress(ref); ok && h != core.LocalHostName() {
-		if err := core.UserOnly("sunstack session <host>:"); err != nil {
-			return err
-		}
 		remote, ref = h, r
 	} else if ok {
 		ref = r
