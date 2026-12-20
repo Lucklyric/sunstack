@@ -105,10 +105,11 @@ Boards:
                                                   session's messages
   sunstack pickup --save <file>               store <file> as this session's wrap note for this folder
                                                   (~/.sunstack/wrap/), stamped with the time and each repo's commit
-  sunstack tasks [--all] [--from ID] [--type task|question] [--root DIR] [--json]
+  sunstack tasks [--all] [--from ID] [--type task|question] [--root DIR] [--days N] [--json]
                                                   open tasks and questions (open until a done reply), with replies;
                                                   with no team in this folder: what this host sent to other hosts
-                                                  and its state (queued, at the hub, delivered, refused)
+                                                  and its state (queued, at the hub, delivered, refused), newest
+                                                  first, the last 7 days (--days N), with a count of the older ones
   sunstack halt "<reason>" | --off                pause the whole team: work in progress saves, nothing new starts
   sunstack tidy <id> | --team | --all [--root DIR]  archive old finished entries by month; creates a missing board
 
@@ -1172,9 +1173,15 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 
 	case "tasks":
 		// The delegation ledger (§17.2), derived from messages.
-		a, err := parse(rest, "root from type", "all json")
+		a, err := parse(rest, "root from type days", "all json")
 		if err == nil {
 			err = a.atMost(0, "tasks")
+		}
+		days := 7
+		if v, ok := a.flags["days"]; ok && err == nil {
+			if days, err = strconv.Atoi(v); err != nil || days < 1 || days > 3650 {
+				err = &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--days takes a number of days from 1 (the sends of a folder with no team: 7 by default)"}
+			}
 		}
 		if err != nil {
 			return err
@@ -1197,21 +1204,34 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 				tasks = p.TaskRows(a.has("all"), a.flags["from"], a.flags["type"])
 			}
 			sent := sentRows(a.has("all"), a.flags["type"])
+			older := 0
+			if p == nil {
+				sent, older = sentRecent(sent, days)
+			}
 			if tasks == nil {
 				tasks = []core.TaskRow{}
 			}
 			if sent == nil {
 				sent = []sentRow{}
 			}
-			b, _ := json.MarshalIndent(map[string]any{"schema": 1, "tasks": tasks, "sent": sent}, "", "  ")
+			out := map[string]any{"schema": 1, "tasks": tasks, "sent": sent}
+			if p == nil {
+				out["sent_days"], out["sent_older"] = days, older
+			}
+			b, _ := json.MarshalIndent(out, "", "  ")
 			fmt.Fprintln(stdout, string(b))
 			return nil
 		}
 		sent := sentText(a.has("all"), a.flags["type"])
 		if p == nil {
+			// Newest first, the last days only: the list grows without end.
+			rows, older := sentRecent(sentRows(a.has("all"), a.flags["type"]), days)
 			fmt.Fprintln(stdout, "no team in this folder: only what this host sent to other hosts is listed (--root <team folder> for a team's tasks)")
-			if sent == "" {
-				sent = "nothing sent to another host is open\n"
+			if sent = sentLines(rows); sent == "" {
+				sent = fmt.Sprintf("nothing sent to another host in the last %d days is open\n", days)
+			}
+			if older > 0 {
+				sent += fmt.Sprintf("%d older not shown (--days N goes further back)\n", older)
 			}
 		} else {
 			fmt.Fprint(stdout, p.TasksText(a.has("all"), a.flags["from"], a.flags["type"]))

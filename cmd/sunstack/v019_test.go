@@ -595,14 +595,13 @@ func TestSendDelivery(t *testing.T) {
 	w := s.worker(t, "claude", "SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_HOLD="+hold+" SUNSTACK_TEST_DRIVE=1")
 	release(1)
 	expect(t, sh(t, p, s.env, "drive", w, "first"), 0, "a first prompt, so the session has an ID")
-	// Claude Code lists the session by its process, as the scan reads it.
-	kid, err := exec.Command("pgrep", "-P", strings.TrimSpace(s.tmux(t, "display-message", "-p", "-t", w, "#{pane_pid}"))).Output()
-	must(t, err)
-	pid, err := strconv.Atoi(strings.TrimSpace(string(kid)))
-	must(t, err)
+	// The scan ties the session to its pane by the process's terminal.
+	started := launches(t, s.env)
+	if len(started) != 1 {
+		t.Fatalf("want one stand-in launch, got %v", started)
+	}
 	tty := strings.TrimPrefix(strings.TrimSpace(s.tmux(t, "display-message", "-p", "-t", w, "#{pane_tty}")), "/dev/")
-	s.env = append(s.env, fmt.Sprintf(`SUNSTACK_TEST_PROCESS_TTYS={"%d":"%s"}`, pid, tty))
-	claudeList(t, s.env, map[string]any{"pid": pid, "sessionId": fmt.Sprintf("00000000-0000-4000-8000-%012d", pid), "cwd": p, "kind": "interactive", "status": "idle"})
+	s.env = append(s.env, fmt.Sprintf(`SUNSTACK_TEST_PROCESS_TTYS={"%d":"%s"}`, started[0].PID, tty))
 
 	r := sh(t, p, s.env, "send", w, "where does the export stand?", "--type", "question", "--json")
 	expect(t, r, 0, "send to a free session in a pane")

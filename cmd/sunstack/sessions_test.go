@@ -596,7 +596,7 @@ func TestRemoteSessions(t *testing.T) {
 	// sunstack tasks: what this host sent to other hosts, and its state.
 	r = laptop.run(t, "tasks")
 	expect(t, r, 0, "tasks with no team and nothing sent")
-	requireContains(t, r.out, "no team in this folder", "nothing sent to another host is open")
+	requireContains(t, r.out, "no team in this folder", "nothing sent to another host in the last 7 days is open")
 	r = laptop.run(t, "send", "hub-host:"+running, "where does the export stand?", "--type", "question")
 	expect(t, r, 0, "a question to a session on another host")
 	requireContains(t, r.out, "delivery: ", "sunstack tasks shows when the other host has it")

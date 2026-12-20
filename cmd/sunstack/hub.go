@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -558,6 +559,37 @@ type sentRow struct {
 	To     string `json:"to"`
 	Status string `json:"status"` // queued, at hub, delivered, refused
 	Reason string `json:"reason,omitempty"`
+}
+
+// sentRecent is rows newest first, cut to the last days days: a message ID
+// starts with the UTC time it was sent. older counts the rows left out.
+func sentRecent(rows []sentRow, days int) (shown []sentRow, older int) {
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].ID > rows[j].ID })
+	since := time.Now().UTC().AddDate(0, 0, -days).Format("20060102T150405Z")
+	for _, r := range rows {
+		if r.ID < since {
+			older++
+			continue
+		}
+		shown = append(shown, r)
+	}
+	return shown, older
+}
+
+// sentLines prints rows as sunstack tasks lists them.
+func sentLines(rows []sentRow) string {
+	var b strings.Builder
+	for _, s := range rows {
+		if b.Len() == 0 {
+			b.WriteString("\nSent to other hosts\n")
+		}
+		line := fmt.Sprintf("  %s  %s -> %s:%s  %s", s.ID, s.Type, s.Host, s.To, s.Status)
+		if s.Reason != "" {
+			line += " (" + s.Reason + ")"
+		}
+		b.WriteString(line + "\n")
+	}
+	return b.String()
 }
 
 // sentText prints the rows of sentRows.
