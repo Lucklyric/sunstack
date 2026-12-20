@@ -338,7 +338,13 @@ Org (every team and Claude Code or Codex session on this host):
                                                   org allow, deny, trust and update, and closing sessions are in no grant.
                                                   Refusals of a use: no_grant, out_of_scope, expired, each with the line
                                                   that fixes it. The user in a terminal needs no grant
-  sunstack grant --ask --task ... --to ... --kinds ...   for the asking session: writes nothing, prints that line
+  sunstack grant --ask --task ... --to ... --kinds ...   for the asking session: grants nothing. It records the request
+                                                  for 10 minutes and prints the two ways the user says yes: a message in
+                                                  that same conversation that is exactly "grant <code>" (any letter case;
+                                                  the session's prompt hook sees it and makes the grant, marked chat), or
+                                                  the terminal line above (marked terminal). "grant no" drops the request.
+                                                  A wrong code, an old request, the code in another session, and a line
+                                                  that sunstack drive or a nudge entered into that pane give no grant
   sunstack grant [--all] [--json]                 the live grants: session, task, targets, kinds, since, until, uses
                                                   (--all: also the ones that ended in the last 7 days, with why)
   sunstack grant end <id>                         end one: the user, or the session that holds it. Every giving, use,
@@ -1178,7 +1184,10 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			err = a.atMost(0, "tasks")
 		}
 		days := 7
-		if v, ok := a.flags["days"]; ok && err == nil {
+		if err != nil {
+			return err
+		}
+		if v, ok := a.flags["days"]; ok {
 			if days, err = strconv.Atoi(v); err != nil || days < 1 || days > 3650 {
 				err = &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--days takes a number of days from 1 (the sends of a folder with no team: 7 by default)"}
 			}
@@ -2626,6 +2635,14 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			recordRan(in.SessionID)
 		}
 		hint := core.PromptNudge(in.Prompt)
+		if in.Event != "SessionStart" {
+			// The user's answer to a grant request of this session, typed in
+			// this conversation (core.ChatGrant decides; anything else is "").
+			tool, _ := detectTool()
+			if note := core.ChatGrant(in.SessionID, in.Prompt, tmuxSocket(), tmuxPane(), core.CLIAncestor(), tool); note != "" {
+				hint = " " + note + hint
+			}
+		}
 		p, err := core.FindProject(in.Cwd)
 		if err != nil {
 			// Outside a team, only the host inbox can hold something,

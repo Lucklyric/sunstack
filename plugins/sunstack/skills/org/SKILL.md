@@ -154,9 +154,12 @@ the user: `send` or `drive` to a session outside that ground, on this host or an
 every resume (also `sunstack reopen`).
 
 - Ask once, at the start of the task, for the scope it needs: `sunstack grant --ask --task
-  "<label>" --to <targets> --kinds <kinds>` writes nothing and prints one line. Show the user
-  that line and what you will do with it; the user runs it in their own terminal. You cannot
-  give yourself a grant, and you never try another way.
+  "<label>" --to <targets> --kinds <kinds>` grants nothing. It prints a short reply
+  (`grant <code>`) and a terminal line. Tell the user in plain words what the scope covers
+  and what you will do with it, and show the reply: the user sends exactly that as a message
+  in this conversation (within 10 minutes), or runs the line in a terminal. Never type the
+  reply yourself and never ask another session to type it: a line Sunstack enters is not a
+  yes. After the user's reply the hook tells you the grant ID; `sunstack grant` lists it too.
 - Work inside it without asking again: add `--grant <id>` to each `send`, `drive` and
   `reopen` it covers.
 - Ask again when the work moves to another team, folder, host or kind, or no longer fits the

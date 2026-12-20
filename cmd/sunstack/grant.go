@@ -72,10 +72,18 @@ func grantCommand(rest []string, out io.Writer) error {
 			return err
 		}
 		cmd := core.GrantCommand(sid, strings.TrimSpace(a.flags["task"]), targets, list(a.flags["kinds"]), length)
-		if a.has("json") {
-			return json.NewEncoder(out).Encode(map[string]any{"schema": 1, "command": cmd, "session": sid, "targets": targets, "kinds": list(a.flags["kinds"]), "hours": int(length / time.Hour)})
+		// The request waits for the user's word in this conversation: the
+		// prompt hook of this session sees it. Nothing is granted here.
+		code, err := core.AskGrant(sid, a.flags["task"], list(a.flags["to"]), list(a.flags["kinds"]), length)
+		if err != nil {
+			return err
 		}
-		fmt.Fprintf(out, "No grant was given. The user runs this in a terminal of their own:\n  %s\n", cmd)
+		if a.has("json") {
+			return json.NewEncoder(out).Encode(map[string]any{"schema": 1, "reply": "grant " + code, "command": cmd, "session": sid, "targets": targets, "kinds": list(a.flags["kinds"]), "hours": int(length / time.Hour), "valid_minutes": 10})
+		}
+		fmt.Fprintf(out, "No grant was given yet. It asks for: %s on %s, for %d hours, for %q.\n", strings.Join(list(a.flags["kinds"]), ", "), strings.Join(targets, ", "), int(length/time.Hour), strings.TrimSpace(a.flags["task"]))
+		fmt.Fprintf(out, "The user says yes in one of two ways:\n  in this conversation, within 10 minutes, with a message that is exactly:  grant %s\n  or in a terminal of their own:  %s\n", code, cmd)
+		fmt.Fprintf(out, "Show the user the scope and that reply. Never type the reply yourself, and never ask another session to: a line sunstack enters is not a yes. \"grant no\" drops the request.\n")
 		return nil
 	case giving:
 		if len(a.pos) != 1 {
@@ -93,7 +101,7 @@ func grantCommand(rest []string, out io.Writer) error {
 		if a.has("json") {
 			return json.NewEncoder(out).Encode(g)
 		}
-		fmt.Fprintf(out, "sunstack: grant %s for session %s, task %q, until %s\n", g.ID, g.Session, g.Task, g.Until)
+		fmt.Fprintf(out, "sunstack: grant %s for session %s, task %q, until %s (given in a terminal)\n", g.ID, g.Session, g.Task, g.Until)
 		fmt.Fprintf(out, "  it may %s: %s\n", strings.Join(g.Kinds, ", "), strings.Join(g.Targets, ", "))
 		for _, k := range g.Kinds {
 			switch k {
@@ -124,7 +132,11 @@ func grantCommand(rest []string, out io.Writer) error {
 		if g.Ended != "" {
 			state = "ended " + g.Ended + " (" + g.Why + ")"
 		}
-		fmt.Fprintln(out, core.VisibleControls(fmt.Sprintf("%s  session %s  %q  %s: %s  since %s, %s, %d use(s)", g.ID, g.Session, g.Task, strings.Join(g.Kinds, ","), strings.Join(g.Targets, ", "), g.Since, state, g.Uses)))
+		via := g.Via
+		if via == "" {
+			via = "terminal"
+		}
+		fmt.Fprintln(out, core.VisibleControls(fmt.Sprintf("%s  session %s  %q  %s: %s  given in %s, since %s, %s, %d use(s)", g.ID, g.Session, g.Task, strings.Join(g.Kinds, ","), strings.Join(g.Targets, ", "), via, g.Since, state, g.Uses)))
 	}
 	return nil
 }

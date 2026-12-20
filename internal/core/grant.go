@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -47,6 +48,9 @@ type Grant struct {
 	Started string `json:"started,omitempty"`
 	Ended   string `json:"ended,omitempty"`
 	Why     string `json:"why,omitempty"` // time, clear, process, user, holder
+	// Via: how the user gave it: terminal (the grant command) or chat (the
+	// reply "grant <code>" in the asking session, seen by its prompt hook).
+	Via string `json:"via,omitempty"`
 }
 
 // GrantTarget is what a use acts on, as facts.
@@ -288,19 +292,139 @@ func GiveGrant(session, task string, targets, kinds []string, length time.Durati
 	if err != nil {
 		return nil, fail(ExitFail, "not_found", "no running Claude Code or Codex session %s on this host: a grant is given to a session that runs", session)
 	}
+	return newGrant(session, s.Tool, task, targets, kinds, length, s.PID, "terminal")
+}
+
+func newGrant(session, tool, task string, targets, kinds []string, length time.Duration, pid int, via string) (*Grant, error) {
 	raw := make([]byte, 4)
 	_, _ = rand.Read(raw)
-	g := &Grant{ID: "g" + hex.EncodeToString(raw), Session: session, Tool: s.Tool, Task: strings.TrimSpace(task), Targets: targets, Kinds: slices.Clone(kinds),
-		Since: time.Now().UTC().Format(time.RFC3339), Until: time.Now().Add(length).UTC().Format(time.RFC3339), PID: s.PID}
+	g := &Grant{ID: "g" + hex.EncodeToString(raw), Session: session, Tool: tool, Task: strings.TrimSpace(task), Targets: targets, Kinds: slices.Clone(kinds),
+		Since: time.Now().UTC().Format(time.RFC3339), Until: time.Now().Add(length).UTC().Format(time.RFC3339), PID: pid, Via: via}
 	sort.Strings(g.Kinds)
-	if s.PID > 0 {
-		g.Started = ProcStart(s.PID)
+	if pid > 0 {
+		g.Started = ProcStart(pid)
 	}
 	if err := g.save(); err != nil {
 		return nil, fail(ExitFail, "fs", "%v", err)
 	}
-	grantLog(grantLine{Event: "given", Grant: g.ID, Session: session, Kind: strings.Join(g.Kinds, ","), Target: strings.Join(targets, " ")})
+	grantLog(grantLine{Event: "given", Grant: g.ID, Session: session, Kind: strings.Join(g.Kinds, ","), Target: strings.Join(targets, " "), Result: via})
 	return g, nil
+}
+
+// A pending request: what sunstack grant --ask recorded for the asking
+// session, until the user answers "grant <code>" in that conversation. It is
+// good for one use and for pendingFor.
+type pendingGrant struct {
+	Session string   `json:"session"`
+	Task    string   `json:"task"`
+	Targets []string `json:"targets"`
+	Kinds   []string `json:"kinds"`
+	Hours   int      `json:"hours"`
+	Code    string   `json:"code"`
+	At      string   `json:"at"`
+}
+
+const pendingFor = 10 * time.Minute
+
+func pendingPath(session string) string {
+	return filepath.Join(grantsDir(), "pending-"+session+".json")
+}
+
+// AskGrant records the asking session's request and returns the short code
+// of the reply that gives it. Nothing is granted.
+func AskGrant(session, task string, targets, kinds []string, length time.Duration) (string, error) {
+	targets, length, err := CheckGrantArgs(session, task, targets, kinds, length)
+	if err != nil {
+		return "", err
+	}
+	const letters = "abcdefghjkmnpqrstuvwxyz" // no i, l, o: read aloud and typed by hand
+	raw := make([]byte, 4)
+	_, _ = rand.Read(raw)
+	code := make([]byte, 4)
+	for i, b := range raw {
+		code[i] = letters[int(b)%len(letters)]
+	}
+	p := pendingGrant{Session: session, Task: strings.TrimSpace(task), Targets: targets, Kinds: kinds, Hours: int(length / time.Hour), Code: string(code), At: time.Now().UTC().Format(time.RFC3339)}
+	b, _ := json.Marshal(p)
+	if err := os.MkdirAll(grantsDir(), 0o700); err != nil {
+		return "", fail(ExitFail, "fs", "%v", err)
+	}
+	if err := writeAtomicMode(pendingPath(session), b, 0o600); err != nil {
+		return "", fail(ExitFail, "fs", "%v", err)
+	}
+	grantLog(grantLine{Event: "asked", Session: session, Kind: strings.Join(kinds, ","), Target: strings.Join(targets, " ")})
+	return p.Code, nil
+}
+
+var chatGrantRe = regexp.MustCompile(`^grant\s+([a-z]{2,8})$`)
+
+// ChatGrant is the prompt hook's part: the user answered in the asking
+// session. prompt is what was submitted there; socket and pane are that
+// session's tmux pane, if it has one. It returns the line the hook adds to
+// the prompt, or "" when the prompt is not an answer to a grant request.
+//
+// "grant <code>" turns the session's pending request into a live grant,
+// "grant no" and "grant end" drop it. A line Sunstack itself entered into
+// that pane (a drive prompt, a nudge) is never a yes.
+func ChatGrant(session, prompt, socket, pane string, pid int, tool string) string {
+	text := strings.ToLower(strings.TrimSpace(prompt))
+	m := chatGrantRe.FindStringSubmatch(text)
+	if m == nil || !IsSessionID(session) {
+		return ""
+	}
+	said := m[1]
+	b, err := os.ReadFile(pendingPath(session))
+	var p pendingGrant
+	if err != nil || json.Unmarshal(b, &p) != nil || p.Session != session {
+		return "[sunstack] no grant: this session has no pending request (sunstack grant --ask makes one; a request made in another session is answered there)."
+	}
+	drop := func() { os.Remove(pendingPath(session)) }
+	note := func(event, result, text string) string {
+		grantLog(grantLine{Event: event, Session: session, Kind: strings.Join(p.Kinds, ","), Target: strings.Join(p.Targets, " "), Result: result})
+		return "[sunstack] " + text
+	}
+	if at, err := time.Parse(time.RFC3339, p.At); err != nil || time.Since(at) > pendingFor {
+		drop()
+		return note("refused", "request_expired", "no grant: the request is older than 10 minutes. Ask again with sunstack grant --ask.")
+	}
+	if said == "no" || said == "end" {
+		drop()
+		return note("refused", "declined", "the pending grant request was dropped. Nothing was granted.")
+	}
+	if pane != "" {
+		// What Sunstack typed there is not the user's word.
+		for _, h := range []*held{loadSent(socket, pane), loadHeld(socket, pane)} {
+			if h != nil && strings.ToLower(strings.TrimSpace(h.Line)) == text {
+				drop()
+				return note("refused", "typed_by_sunstack", "no grant: that line was entered into this pane by sunstack, not typed by the user. The request was dropped; ask again with sunstack grant --ask.")
+			}
+		}
+	}
+	if said != p.Code {
+		return note("refused", "wrong_code", "no grant: that code does not match the pending request. Nothing changed.")
+	}
+	drop()
+	g, err := newGrant(session, tool, p.Task, p.Targets, p.Kinds, time.Duration(p.Hours)*time.Hour, pid, "chat")
+	if err != nil {
+		return "[sunstack] no grant: it could not be recorded."
+	}
+	return fmt.Sprintf("[sunstack] The user gave grant %s in this conversation for %q: %s on %s, until %s. Name it on each use (--grant %s). It ends at that time, on /clear, when this session ends, or with sunstack grant end %s.",
+		g.ID, g.Task, strings.Join(g.Kinds, ", "), strings.Join(g.Targets, ", "), g.Until, g.ID, g.ID)
+}
+
+// CLIAncestor is the nearest process above this one that is a Claude Code or
+// Codex CLI, for a hook that the CLI runs: 0 when none is found.
+func CLIAncestor() int {
+	for _, pid := range Ancestors() {
+		cmd, done := quick("ps", "-o", "comm=", "-p", strconv.Itoa(pid))
+		b, err := cmd.Output()
+		done()
+		name := strings.ToLower(filepath.Base(strings.TrimSpace(string(b))))
+		if err == nil && (strings.Contains(name, "claude") || strings.Contains(name, "codex") || name == "node") {
+			return pid
+		}
+	}
+	return 0
 }
 
 // EndGrant ends one grant. holder: the calling session, which may end only
@@ -359,7 +483,7 @@ func UseGrant(session, id, kind string, t GrantTarget) error {
 		if len(targets) == 0 {
 			targets = []string{"<target>"}
 		}
-		return "the user runs in a terminal: " + GrantCommand(session, "<what this is for>", targets, []string{kind}, 0)
+		return "ask with sunstack grant --ask --task \"<what this is for>\" --to " + strings.Join(targets, ",") + " --kinds " + kind + ": the user then replies \"grant <code>\" in this conversation, or runs in a terminal: " + GrantCommand(session, "<what this is for>", targets, []string{kind}, 0)
 	}
 	want := []string{}
 	switch {
@@ -392,11 +516,11 @@ func UseGrant(session, id, kind string, t GrantTarget) error {
 		return refuse("no_grant", "grant %s was given to another session; a grant never moves. %s", id, ask(want))
 	case !g.live():
 		why := map[string]string{"time": "its time is over", "clear": "the session was cleared", "process": "the session it was given to ended", "user": "the user ended it", "holder": "the session ended it"}[g.Why]
-		return refuse("expired", "grant %s (%q) has ended: %s. For a new one, %s", id, g.Task, why, "the user runs in a terminal: "+GrantCommand(session, g.Task, g.Targets, g.Kinds, 0))
+		return refuse("expired", "grant %s (%q) has ended: %s. For a new one, ask again with sunstack grant --ask (the user replies in this conversation), or %s", id, g.Task, why, "the user runs in a terminal: "+GrantCommand(session, g.Task, g.Targets, g.Kinds, 0))
 	case !slices.Contains(g.Kinds, kind):
-		return refuse("out_of_scope", "grant %s (%q) covers %s, not %s. For a grant that does, %s", id, g.Task, strings.Join(g.Kinds, ", "), kind, "the user runs in a terminal: "+GrantCommand(session, g.Task, g.Targets, append(slices.Clone(g.Kinds), kind), 0))
+		return refuse("out_of_scope", "grant %s (%q) covers %s, not %s. For a grant that does, ask with sunstack grant --ask (the user replies in this conversation), or %s", id, g.Task, strings.Join(g.Kinds, ", "), kind, "the user runs in a terminal: "+GrantCommand(session, g.Task, g.Targets, append(slices.Clone(g.Kinds), kind), 0))
 	case !g.covers(t):
-		return refuse("out_of_scope", "grant %s (%q) covers %s, not %s. For a grant that does, %s", id, g.Task, strings.Join(g.Targets, ", "), t, "the user runs in a terminal: "+GrantCommand(session, g.Task, append(slices.Clone(g.Targets), want...), g.Kinds, 0))
+		return refuse("out_of_scope", "grant %s (%q) covers %s, not %s. For a grant that does, ask with sunstack grant --ask (the user replies in this conversation), or %s", id, g.Task, strings.Join(g.Targets, ", "), t, "the user runs in a terminal: "+GrantCommand(session, g.Task, append(slices.Clone(g.Targets), want...), g.Kinds, 0))
 	}
 	g.Uses, g.LastUse = g.Uses+1, now()
 	_ = g.save()

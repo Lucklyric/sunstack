@@ -57,7 +57,7 @@ func TestGrant(t *testing.T) {
 
 	// The user needs none. A session outside its own folder does.
 	expect(t, user("send", target, "from the user"), 0, "the user sends with no grant")
-	refused(as(asker, "send", target, "status?"), "no_grant", "the user runs in a terminal: sunstack grant "+asker, "--to "+target, "--kinds send")
+	refused(as(asker, "send", target, "status?"), "no_grant", "sunstack grant --ask", "replies \"grant <code>\" in this conversation", "runs in a terminal: sunstack grant "+asker, "--to "+target, "--kinds send")
 	// It cannot give itself one the normal way, and --ask writes nothing.
 	r := as(asker, "grant", asker, "--task", "review billing", "--to", other, "--kinds", "send")
 	if r.code != 2 || !strings.Contains(r.stderr, "user_only") {
@@ -65,7 +65,7 @@ func TestGrant(t *testing.T) {
 	}
 	r = as(asker, "grant", "--ask", "--task", "review billing", "--to", other, "--kinds", "send")
 	expect(t, r, 0, "grant --ask")
-	requireContains(t, r.out, "No grant was given", `sunstack grant `+asker+` --task "review billing" --to folder:`+other+` --kinds send`)
+	requireContains(t, r.out, "No grant was given yet", "with a message that is exactly:  grant ", `sunstack grant `+asker+` --task "review billing" --to folder:`+other+` --kinds send`)
 	requireContains(t, user("grant").out, "no live grants")
 
 	id := give(asker, "--task", "review billing", "--to", other, "--kinds", "send")
@@ -249,4 +249,99 @@ func TestRemoteResume(t *testing.T) {
 	if r.code == 0 || !strings.Contains(r.stderr, "restricted") || !strings.Contains(r.stderr, "sunstack org allow laptop spawn") {
 		t.Errorf("a resume after deny spawn: exit %d %s", r.code, r.stderr)
 	}
+}
+
+// A grant can be given inside the conversation: the asking session records
+// a request, and the user's own prompt "grant <code>" in that session, seen
+// by its prompt hook, makes it live. A wrong code, an old request, the code
+// in another session, and the same line typed into the pane by sunstack
+// drive give no grant.
+func TestGrantInChat(t *testing.T) {
+	t.Parallel()
+	p := t.TempDir()
+	other := t.TempDir()
+	other, _ = filepath.EvalSymlinks(other)
+	env := append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1", "SUNSTACK_TEST_TURN_MS=100")
+	s := privateTmux(t, p, env)
+	const asker, stranger, target = "00000000-0000-4000-8000-0000000000f1", "00000000-0000-4000-8000-0000000000f2", "00000000-0000-4000-8000-0000000000f3"
+	live := exec.Command("sleep", "300")
+	must(t, live.Start())
+	t.Cleanup(func() { _ = live.Process.Kill(); _, _ = live.Process.Wait() })
+	claudeList(t, s.env, map[string]any{"pid": live.Process.Pid, "sessionId": target, "cwd": other, "kind": "interactive", "status": "idle"})
+	as := func(args ...string) result {
+		return sh(t, p, append(append([]string{}, env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+asker), args...)
+	}
+	ask := func() string {
+		t.Helper()
+		r := as("grant", "--ask", "--task", "review billing", "--to", other, "--kinds", "send", "--json")
+		expect(t, r, 0, "grant --ask")
+		var got struct{ Reply string }
+		must(t, json.Unmarshal([]byte(r.out), &got))
+		if !strings.HasPrefix(got.Reply, "grant ") {
+			t.Fatalf("grant --ask: %s", r.out)
+		}
+		return got.Reply
+	}
+	// The prompt hook, as the CLI runs it for a prompt submitted in a session.
+	hook := func(sid, prompt string, extra ...string) string {
+		t.Helper()
+		c := exec.Command(bin, "hook")
+		c.Dir, c.Env = p, append(append(cleanEnv(), env...), extra...)
+		in, _ := json.Marshal(map[string]string{"session_id": sid, "cwd": p, "hook_event_name": "UserPromptSubmit", "prompt": prompt})
+		c.Stdin = strings.NewReader(string(in))
+		out, err := c.Output()
+		must(t, err)
+		return string(out)
+	}
+	live0 := func() string { return sh(t, p, env, "grant").out }
+
+	reply := ask()
+	// Not an answer at all, the code in another session, a wrong code.
+	if out := hook(asker, "grant me a minute to think"); strings.Contains(out, "grant") {
+		t.Errorf("an ordinary prompt was read as an answer: %s", out)
+	}
+	requireContains(t, hook(stranger, reply), "no grant: this session has no pending request")
+	requireContains(t, hook(asker, "grant zzzz"), "no grant: that code does not match")
+	requireContains(t, live0(), "no live grants")
+
+	// The same line typed into the asking session's pane by sunstack drive
+	// is not the user's word: the request is dropped.
+	w := s.worker(t, "claude", "")
+	expect(t, sh(t, p, s.env, "drive", w, reply, "--no-wait"), 0, "another session drives the line into the pane")
+	paneEnv := []string{"TMUX=" + envValue(s.env, "TMUX"), "TMUX_PANE=" + w, "SUNSTACK_TMUX_SOCKET=" + s.socket}
+	requireContains(t, hook(asker, reply, paneEnv...), "no grant: that line was entered into this pane by sunstack")
+	requireContains(t, hook(asker, reply), "no grant: this session has no pending request")
+	requireContains(t, live0(), "no live grants")
+
+	// A request older than 10 minutes, and one the user declines.
+	reply = ask()
+	pending := filepath.Join(envValue(env, "SUNSTACK_HOME"), "grants", "pending-"+asker+".json")
+	raw, err := os.ReadFile(pending)
+	must(t, err)
+	var rec map[string]any
+	must(t, json.Unmarshal(raw, &rec))
+	rec["at"] = time.Now().Add(-11 * time.Minute).UTC().Format(time.RFC3339)
+	raw, _ = json.Marshal(rec)
+	must(t, os.WriteFile(pending, raw, 0o600))
+	requireContains(t, hook(asker, reply), "no grant: the request is older than 10 minutes")
+	ask()
+	requireContains(t, hook(asker, "grant no"), "the pending grant request was dropped")
+	requireContains(t, live0(), "no live grants")
+
+	// The user's own reply, in any letter case and with spaces around it.
+	reply = ask()
+	out := hook(asker, "  "+strings.ToUpper(reply[:1])+reply[1:6]+strings.ToUpper(reply[6:])+" \n")
+	requireContains(t, out, "The user gave grant g", "in this conversation", "send on folder:"+other)
+	view := live0()
+	requireContains(t, view, "given in chat", `"review billing"`)
+	id := strings.Fields(view)[0]
+	expect(t, as("send", target, "status?", "--grant", id), 0, "a use inside the grant given in chat")
+	requireContains(t, hook(asker, reply), "no grant: this session has no pending request")
+	// The terminal way still works, and is marked so.
+	r := sh(t, p, env, "grant", target, "--task", "x", "--to", other, "--kinds", "send")
+	expect(t, r, 0, "the terminal way")
+	requireContains(t, r.out, "given in a terminal")
+	log, err := os.ReadFile(filepath.Join(envValue(env, "SUNSTACK_HOME"), "log", "grants.jsonl"))
+	must(t, err)
+	requireContains(t, string(log), `"event":"asked"`, `"result":"wrong_code"`, `"result":"typed_by_sunstack"`, `"result":"request_expired"`, `"result":"declined"`, `"event":"given","grant":"`+id+`"`, `"result":"chat"`, `"result":"terminal"`)
 }
