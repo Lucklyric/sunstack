@@ -125,6 +125,12 @@ func TestSessionsList(t *testing.T) {
 	if all.Sessions[0].ID != running && all.Sessions[0].ID != held {
 		t.Errorf("not newest first: %+v", all.Sessions[0])
 	}
+	// The subagent thread is no row: it shows on its parent, on request.
+	var parent core.SessionDetail
+	must(t, json.Unmarshal([]byte(sh(t, p, s.env, "session", held, "--json").out), &parent))
+	if len(parent.Subagents) != 1 || parent.Subagents[0].ID != child || parent.Origin != "cli" || parent.PaneReason != "not_running" {
+		t.Errorf("the parent thread's facts: %+v", parent)
+	}
 	// The row is minimal: nothing but these fields.
 	raw := sh(t, p, s.env, "sessions", "--json", "--limit", "1").out
 	for _, heavy := range []string{"last_prompt", "pane", "team", "agent", "export the orders", "transcript"} {
@@ -210,4 +216,93 @@ func sameSet(a, b string) bool {
 		}
 	}
 	return true
+}
+
+// One session on request: its facts, then its recent prompts and replies,
+// then a range of its transcript. The pane is one more fact, with a reason
+// when there is none, and claim tokens never show.
+func TestSessionDetail(t *testing.T) {
+	t.Parallel()
+	p := fixture(t)
+	s := privateTmux(t, p, isolatedEnv(t))
+	home := envValue(s.env, "HOME")
+	line := func(v map[string]any) string { b, _ := json.Marshal(v); return string(b) + "\n" }
+	const sid, other = "00000000-0000-4000-8000-0000000000c1", "00000000-0000-4000-8000-0000000000d2"
+	path := filepath.Join(home, ".claude", "projects", "billing", sid+".jsonl")
+	must(t, os.MkdirAll(filepath.Join(strings.TrimSuffix(path, ".jsonl"), "subagents"), 0o755))
+	body := line(map[string]any{"type": "custom-title", "customTitle": "kite", "sessionId": sid})
+	for i := 1; i <= 3; i++ {
+		prompt := fmt.Sprintf("prompt %d", i)
+		if i == 2 {
+			prompt = "run sunstack check --token abc123def456"
+		}
+		body += line(map[string]any{"type": "user", "cwd": p, "message": map[string]any{"role": "user", "content": prompt}})
+		body += line(map[string]any{"type": "user", "cwd": p, "message": map[string]any{"role": "user", "content": "<system-reminder>not the user</system-reminder>"}})
+		body += line(map[string]any{"type": "assistant", "message": map[string]any{"role": "assistant", "model": "model-demo", "content": []map[string]any{{"type": "text", "text": fmt.Sprintf("reply %d", i)}}}})
+	}
+	must(t, os.WriteFile(path, []byte(body), 0o600))
+	must(t, os.WriteFile(filepath.Join(strings.TrimSuffix(path, ".jsonl"), "subagents", "agent-a1.jsonl"), []byte(line(map[string]any{"type": "user"})), 0o600))
+	must(t, os.WriteFile(filepath.Join(home, ".claude", "projects", "billing", other+".jsonl"), []byte(line(map[string]any{"type": "user", "cwd": p, "message": map[string]any{"role": "user", "content": "x"}})), 0o600))
+	claudeList(t, s.env)
+
+	var d core.SessionDetail
+	r := sh(t, p, s.env, "session", sid, "--json")
+	expect(t, r, 0, "session facts")
+	must(t, json.Unmarshal([]byte(r.out), &d))
+	if d.ID != sid || d.State != "not_running" || d.Name != "kite" || d.Origin != "cli" || d.Folder != p ||
+		d.Pane != "" || d.PaneReason != "not_running" || d.Model != "model-demo" || d.Prompts != 3 ||
+		d.Resume != "sunstack reopen "+sid || d.Record != path || d.Bytes == 0 || d.TeamRoot == "" ||
+		len(d.Subagents) != 1 || d.Subagents[0].ID != "agent-a1" || d.Subagents[0].State != "not_running" {
+		t.Fatalf("facts: %+v", d)
+	}
+	// By name and by the start of the ID; refusals carry a reason.
+	for _, ref := range []string{"kite", sid[:36-1]} {
+		if r := sh(t, p, s.env, "session", ref, "--json"); r.code != 0 || !strings.Contains(r.out, sid) {
+			t.Errorf("session %s: exit %d %s", ref, r.code, r.out)
+		}
+	}
+	if r := sh(t, p, s.env, "session", sid[:30], "--json"); r.code == 0 || !strings.Contains(r.out, `"reason":"ambiguous"`) {
+		t.Errorf("a prefix of two sessions: exit %d %s", r.code, r.out)
+	}
+	if r := sh(t, p, s.env, "session", "nobody", "--json"); r.code == 0 || !strings.Contains(r.out, `"reason":"not_found"`) {
+		t.Errorf("an unknown session: exit %d %s", r.code, r.out)
+	}
+	text := sh(t, p, s.env, "session", sid)
+	requireContains(t, text.out, "state        not_running", "pane         none (not_running)", "resume       sunstack reopen "+sid, "3 prompts", "subagents    1")
+
+	// The last prompts and replies, with the token masked.
+	var turns core.SessionTurns
+	r = sh(t, p, s.env, "session", sid, "--chat", "--turns", "2", "--json")
+	expect(t, r, 0, "session --chat")
+	must(t, json.Unmarshal([]byte(r.out), &turns))
+	if len(turns.Turns) != 4 || turns.Turns[0].Text != "run sunstack check --token ****" || turns.Turns[3].Text != "reply 3" || strings.Contains(r.out, "abc123def456") || strings.Contains(r.out, "system-reminder") {
+		t.Fatalf("chat: %s", r.out)
+	}
+	// A range of the whole record, numbered from 1.
+	r = sh(t, p, s.env, "session", sid, "--transcript", "--from", "2", "--to", "4", "--json")
+	expect(t, r, 0, "session --transcript")
+	turns = core.SessionTurns{}
+	must(t, json.Unmarshal([]byte(r.out), &turns))
+	if turns.Total != 6 || turns.From != 2 || turns.To != 4 || len(turns.Turns) != 3 || turns.Turns[0].Text != "reply 1" || turns.Turns[1].Text != "run sunstack check --token ****" || strings.Contains(r.out, "abc123def456") {
+		t.Fatalf("range: %s", r.out)
+	}
+	requireContains(t, sh(t, p, s.env, "session", sid, "--transcript").out, "entries 1 to 6 of 6", "› prompt 1", "reply 3")
+	expect(t, sh(t, p, s.env, "session", sid, "--chat", "--transcript"), 2, "--chat with --transcript")
+	expect(t, sh(t, p, s.env, "session", sid, "--from", "2"), 2, "--from without --transcript")
+	expect(t, sh(t, p, s.env, "session"), 2, "no session named")
+
+	// A session that runs in a pane: the pane is a fact of it.
+	w := s.worker(t, "claude", "SUNSTACK_TEST_DRIVE=1")
+	expect(t, sh(t, p, s.env, "drive", w, "hello"), 0, "a turn in the pane")
+	live := sessionList(t, p, s.env, "--state", "idle,active")
+	if len(live.Sessions) != 1 {
+		t.Fatalf("live sessions: %+v", live.Sessions)
+	}
+	r = sh(t, p, withTTYs(t, s.env), "session", live.Sessions[0].ID, "--json")
+	expect(t, r, 0, "facts of a running session")
+	d = core.SessionDetail{}
+	must(t, json.Unmarshal([]byte(r.out), &d))
+	if d.Pane != w || d.Where == "" || d.PaneReason != "" || d.Resume != "" || d.Prompts != 1 {
+		t.Fatalf("running session: %+v", d)
+	}
 }

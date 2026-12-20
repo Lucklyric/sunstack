@@ -93,3 +93,143 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 	fmt.Fprint(out, core.VisibleControls(list.Text()))
 	return nil
 }
+
+// sessionCommand is sunstack session <id>: one session's facts, or with
+// --chat its recent prompts and replies, or with --transcript a range of
+// them. Read only.
+func sessionCommand(rest []string, out io.Writer) (err error) {
+	if slices.Contains(rest, "--json") {
+		defer func() {
+			if e, ok := err.(*core.Error); ok {
+				_ = json.NewEncoder(out).Encode(map[string]any{"schema": 1, "reason": e.Reason, "message": e.Msg})
+			}
+		}()
+	}
+	a, err := parse(rest, "turns from to", "json chat transcript")
+	if err != nil {
+		return err
+	}
+	bad := func(format string, v ...any) error {
+		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: fmt.Sprintf(format, v...)}
+	}
+	if len(a.pos) != 1 || a.pos[0] == "" {
+		return bad("usage: sunstack session <id> [--chat [--turns N] | --transcript [--from N] [--to M]] [--json]")
+	}
+	num := func(flag string, lo, hi, unset int) (int, error) {
+		if !a.has(flag) {
+			return unset, nil
+		}
+		n, e := strconv.Atoi(a.flags[flag])
+		if e != nil || n < lo || n > hi {
+			return 0, bad("--%s takes a number from %d to %d", flag, lo, hi)
+		}
+		return n, nil
+	}
+	emit := func(v any) error {
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(v)
+	}
+	turns := func(t *core.SessionTurns) error {
+		if a.has("json") {
+			return emit(t)
+		}
+		if t.Total > 0 {
+			fmt.Fprintf(out, "entries %d to %d of %d\n\n", t.From, t.To, t.Total)
+		}
+		if len(t.Turns) == 0 {
+			fmt.Fprintf(out, "no conversation recorded for %s\n", t.SessionID)
+		}
+		for i, turn := range t.Turns {
+			if i > 0 {
+				fmt.Fprintln(out)
+			}
+			text := core.VisibleControls(turn.Text)
+			if turn.Role == "user" {
+				text = "› " + strings.ReplaceAll(text, "\n", "\n  ")
+			}
+			fmt.Fprintln(out, text)
+		}
+		return nil
+	}
+	switch {
+	case a.has("chat") && a.has("transcript"):
+		return bad("--chat and --transcript do not go together")
+	case a.has("chat"):
+		if a.has("from") || a.has("to") {
+			return bad("--from and --to go with --transcript")
+		}
+		n, err := num("turns", 1, 200, 10)
+		if err != nil {
+			return err
+		}
+		t, err := core.SessionRecent(a.pos[0], n)
+		if err != nil {
+			return err
+		}
+		return turns(t)
+	case a.has("transcript"):
+		if a.has("turns") {
+			return bad("--turns goes with --chat")
+		}
+		from, err := num("from", 1, 1<<30, 0)
+		if err != nil {
+			return err
+		}
+		to, err := num("to", 1, 1<<30, 0)
+		if err != nil {
+			return err
+		}
+		t, err := core.SessionRange(a.pos[0], from, to)
+		if err != nil {
+			return err
+		}
+		return turns(t)
+	case a.has("turns") || a.has("from") || a.has("to"):
+		return bad("--turns goes with --chat; --from and --to go with --transcript")
+	}
+	d, err := core.SessionFacts(a.pos[0])
+	if err != nil {
+		return err
+	}
+	if a.has("json") {
+		return emit(d)
+	}
+	var b strings.Builder
+	row := func(k, v string) {
+		if v != "" {
+			fmt.Fprintf(&b, "%-12s %s\n", k, v)
+		}
+	}
+	state := d.State
+	if d.Reason != "" {
+		state += " (" + d.Reason + ")"
+	}
+	row("id", d.ID)
+	row("tool", d.Tool+", started from "+d.Origin)
+	row("host", d.Host)
+	row("folder", d.Folder)
+	row("state", state)
+	row("last active", d.LastActive)
+	row("name", d.Name)
+	row("title", d.Title)
+	row("team", d.Team)
+	row("agent", d.Agent)
+	if d.Pane != "" {
+		row("pane", d.Pane+" "+d.Where)
+	} else {
+		row("pane", "none ("+d.PaneReason+")")
+	}
+	row("launcher", d.Launcher)
+	row("model", d.Model)
+	row("record", fmt.Sprintf("%s (%d bytes, %d prompts)", d.Record, d.Bytes, d.Prompts))
+	row("resume", d.Resume)
+	if len(d.Subagents) > 0 {
+		fmt.Fprintf(&b, "subagents    %d\n", len(d.Subagents))
+		for _, s := range d.Subagents {
+			fmt.Fprintf(&b, "  %s  %s  %s\n", s.State, s.LastActive, s.ID)
+		}
+	}
+	fmt.Fprint(out, core.VisibleControls(b.String()))
+	return nil
+}

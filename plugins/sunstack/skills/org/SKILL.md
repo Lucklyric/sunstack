@@ -41,6 +41,22 @@ does not hold.
 - Subagent threads are not rows. `sunstack team --sessions` lists only this team's claimed
   sessions.
 
+Then drill down one session at a time, only as far as the question needs. Each step is one
+read-only call with `--json`:
+
+1. `sunstack session <id>`: its facts. Origin (`cli`, `app`, `exec`), team and agent when it
+   has them, its tmux pane or `pane_reason` (`not_running`, `no_pane`, `ambiguous_thread`),
+   launcher, model, title, the resume command when it does not run, the record's size and
+   prompt count, and its subagent threads. `<id>` is a session ID, the start of one (8
+   characters or more) or a session's name.
+2. `sunstack session <id> --chat [--turns N]`: its last prompts and replies.
+3. `sunstack session <id> --transcript --from N --to M`: a part of the whole record, at most
+   200 entries a call. `total` says how many there are.
+
+A session with no pane is not an error: attach, plain peek, drive and move need a pane and
+refuse with a reason code, while these three calls work for every session. Claim tokens are
+masked in the texts.
+
 ## Plan a workspace change
 
 Read `sunstack help all`, `sunstack tmux tree --json` and `sunstack org --json`.

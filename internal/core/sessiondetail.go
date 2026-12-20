@@ -1,0 +1,308 @@
+package core
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// One session on request (sunstack session <id>): its full facts, then its
+// recent prompts and replies, then a part of its transcript by range. Each
+// is one read-only call, asked for only when the list's row is not enough.
+
+// SessionDetail is every fact of one session. Team, agent and pane are
+// facts here, each absent when it does not apply.
+type SessionDetail struct {
+	Schema int `json:"schema"`
+	Session
+	Origin   string `json:"origin"` // cli, app or exec
+	Team     string `json:"team,omitempty"`
+	TeamRoot string `json:"team_root,omitempty"`
+	Agent    string `json:"agent,omitempty"`
+	Label    string `json:"label,omitempty"`
+	// The tmux pane, when one is proven. Otherwise pane_reason says why
+	// there is none: not_running, no_pane (it runs in no pane of the tmux
+	// servers read) or ambiguous_thread.
+	Pane       string `json:"pane,omitempty"`
+	Where      string `json:"where,omitempty"`
+	PaneReason string `json:"pane_reason,omitempty"`
+	Launcher   string `json:"launcher,omitempty"`
+	Model      string `json:"model,omitempty"`
+	Title      string `json:"title,omitempty"`
+	Resume     string `json:"resume,omitempty"` // for a session that does not run
+	Record     string `json:"record,omitempty"` // the transcript or thread file on its host
+	Bytes      int64  `json:"bytes"`
+	Prompts    int    `json:"prompts"` // prompts the user typed, over the whole record
+	// Subagent threads of this session: no rows of the list.
+	Subagents []Subagent `json:"subagents"`
+}
+
+// Subagent is one subagent thread of a session.
+type Subagent struct {
+	ID         string `json:"id"`
+	LastActive string `json:"last_active"`
+	State      string `json:"state"` // not_running, or unknown while its parent runs
+}
+
+// findSession resolves ref among this host's sessions: a session ID, the
+// start of one (8 characters or more) or a session's name, when exactly one
+// session fits.
+func findSession(ref string) (*Session, error) {
+	dirs := claudeConfigDirs(false)
+	live, notes, _ := scanWithIssues(dirs, nil)
+	var found []*Session
+	for _, s := range joinSessions(live, notes, dirs) {
+		if s.ID == ref {
+			return s, nil
+		}
+		if len(ref) >= 8 && strings.HasPrefix(s.ID, ref) || s.Name != "" && s.Name == ref {
+			found = append(found, s)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, fail(ExitFail, "not_found", "no session %s in this host's records (sunstack sessions lists them)", ref)
+	case 1:
+		return found[0], nil
+	}
+	return nil, fail(ExitFail, "ambiguous", "%d sessions fit %s; use a full session ID", len(found), ref)
+}
+
+// SessionFacts is sunstack session <id>.
+func SessionFacts(ref string) (*SessionDetail, error) {
+	s, err := findSession(ref)
+	if err != nil {
+		return nil, err
+	}
+	d := &SessionDetail{Schema: 1, Session: *s, Origin: s.origin, Record: s.path, Subagents: []Subagent{}}
+	hs := s.live
+	if hs == nil {
+		hs = &HostSession{Tool: s.Tool, SessionID: s.ID, Cwd: s.Folder, Status: "closed"}
+	}
+	teams := discoverTeams([]*HostSession{hs}, false)
+	if s.live != nil {
+		classify([]*HostSession{hs}, teams)
+	} else {
+		hs.setTeam(teams)
+	}
+	d.Team, d.TeamRoot, d.Agent, d.Label = hs.TeamName, hs.TeamRoot, hs.Agent, hs.Label
+	rec := readRan(s.ID)
+	d.Launcher = rec.Launcher
+	switch {
+	case s.live != nil && s.live.Pane != "":
+		d.Pane, d.Where = s.live.Pane, s.live.Where
+		if s.live.Launcher != "" {
+			d.Launcher = s.live.Launcher
+		}
+	case s.live != nil:
+		d.PaneReason = "no_pane"
+	case s.Reason == "ambiguous_thread":
+		d.PaneReason = "ambiguous_thread"
+	default:
+		d.PaneReason = "not_running"
+	}
+	if s.State == "not_running" {
+		d.Resume = "sunstack reopen " + s.ID
+		if ValidLauncherName(d.Launcher) {
+			d.Resume += " --launcher " + d.Launcher
+		}
+	}
+	if s.path != "" {
+		if st, err := os.Stat(s.path); err == nil {
+			d.Bytes = st.Size()
+		}
+		var a Activity
+		if s.Tool == "claude" {
+			a = claudeActivity(s.path)
+		} else {
+			_, _, a = codexRollout(s.path)
+		}
+		d.Title = maskTokens(a.Title)
+		d.Model = recordModel(s.path, s.Tool)
+		eachTurn(s.path, s.Tool, func(t ChatTurn) {
+			if t.Role == "user" {
+				d.Prompts++
+			}
+		})
+	}
+	running := s.State == "active" || s.State == "idle" || s.State == "pending"
+	for _, k := range subagentRecords(s) {
+		sub := Subagent{ID: k.ID, LastActive: k.at.UTC().Format("2006-01-02T15:04:05Z"), State: "not_running"}
+		if running {
+			sub.State = "unknown"
+		}
+		d.Subagents = append(d.Subagents, sub)
+	}
+	return d, nil
+}
+
+// subagentRecords lists a session's subagent threads, newest first: Codex
+// threads that name it as their parent, and the transcripts in a Claude Code
+// session's subagents folder.
+func subagentRecords(s *Session) []*Session {
+	var out []*Session
+	add := func(id, path string) {
+		if st, err := os.Stat(path); err == nil {
+			out = append(out, &Session{ID: id, path: path, at: st.ModTime()})
+		}
+	}
+	if s.Tool == "claude" && s.path != "" {
+		files, _ := filepath.Glob(filepath.Join(strings.TrimSuffix(s.path, ".jsonl"), "subagents", "*.jsonl"))
+		for _, f := range files {
+			add(strings.TrimSuffix(filepath.Base(f), ".jsonl"), f)
+		}
+	}
+	if s.Tool == "codex" && s.path != "" {
+		// A subagent thread is filed by the day it began, in its parent's home.
+		home := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(s.path))))
+		files, _ := filepath.Glob(filepath.Join(home, "*", "*", "*", "rollout-*.jsonl"))
+		for _, f := range files {
+			var m struct {
+				Payload struct {
+					ID     string `json:"id"`
+					Parent string `json:"parent_thread_id"`
+				} `json:"payload"`
+			}
+			if json.Unmarshal(firstLine(f), &m) == nil && m.Payload.Parent == s.ID && m.Payload.ID != "" {
+				add(m.Payload.ID, f)
+			}
+		}
+	}
+	for i := 1; i < len(out); i++ {
+		for j := i; j > 0 && out[j].at.After(out[j-1].at); j-- {
+			out[j], out[j-1] = out[j-1], out[j]
+		}
+	}
+	return out
+}
+
+// recordModel is the model a record names last, from its end.
+func recordModel(path, tool string) string {
+	model := ""
+	for _, l := range bytes.Split(tail(path, chatTail), []byte("\n")) {
+		var e struct {
+			Type    string `json:"type"`
+			Message struct {
+				Model string `json:"model"`
+			} `json:"message"`
+			Payload struct {
+				Model string `json:"model"`
+			} `json:"payload"`
+		}
+		if !bytes.Contains(l, []byte(`"model"`)) || json.Unmarshal(l, &e) != nil {
+			continue
+		}
+		switch {
+		case tool == "claude" && e.Type == "assistant" && e.Message.Model != "" && e.Message.Model != "<synthetic>":
+			model = e.Message.Model
+		case tool == "codex" && e.Type == "turn_context" && e.Payload.Model != "":
+			model = e.Payload.Model
+		}
+	}
+	return model
+}
+
+// eachTurn reads a whole record in parts and calls f for each prompt and
+// reply text, in order, with the same rules as ChatTurns.
+func eachTurn(path, tool string, f func(ChatTurn)) {
+	file, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	r := bufio.NewReaderSize(file, 1<<20)
+	var part []byte
+	flush := func() {
+		var turns []ChatTurn
+		if tool == "codex" {
+			turns = codexTurns(part)
+		} else {
+			turns = claudeTurns(part)
+		}
+		for _, t := range turns {
+			f(t)
+		}
+		part = part[:0]
+	}
+	for {
+		line, err := r.ReadBytes('\n')
+		part = append(part, line...)
+		if len(part) >= 4<<20 || err != nil {
+			flush()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+// SessionTurns is the answer of session --chat and --transcript: turns
+// From to To of Total, numbered from 1 at the record's start. Secrets the
+// pane redaction covers are masked.
+type SessionTurns struct {
+	Schema    int        `json:"schema"`
+	SessionID string     `json:"session_id"`
+	Tool      string     `json:"tool"`
+	Host      string     `json:"host"`
+	Total     int        `json:"total,omitempty"`
+	From      int        `json:"from,omitempty"`
+	To        int        `json:"to,omitempty"`
+	Turns     []ChatTurn `json:"turns"`
+}
+
+// transcriptSpan is the most prompt and reply texts one --transcript call
+// returns.
+const transcriptSpan = 200
+
+// SessionRecent is session <id> --chat: the last n prompts with their
+// replies, from the record's end.
+func SessionRecent(ref string, n int) (*SessionTurns, error) {
+	s, err := findSession(ref)
+	if err != nil {
+		return nil, err
+	}
+	out := &SessionTurns{Schema: 1, SessionID: s.ID, Tool: s.Tool, Host: s.Host, Turns: []ChatTurn{}}
+	if s.path == "" {
+		return nil, fail(ExitFail, "no_record", "session %s runs and has written no record yet", s.ID)
+	}
+	out.Turns = append(out.Turns, ChatTurns(s.path, s.Tool, n)...)
+	return out, nil
+}
+
+// SessionRange is session <id> --transcript: the prompt and reply texts
+// numbered from to to (1 is the first of the record; 0 for to is the last),
+// at most transcriptSpan of them.
+func SessionRange(ref string, from, to int) (*SessionTurns, error) {
+	s, err := findSession(ref)
+	if err != nil {
+		return nil, err
+	}
+	if s.path == "" {
+		return nil, fail(ExitFail, "no_record", "session %s runs and has written no record yet", s.ID)
+	}
+	out := &SessionTurns{Schema: 1, SessionID: s.ID, Tool: s.Tool, Host: s.Host, Turns: []ChatTurn{}}
+	var all []ChatTurn
+	eachTurn(s.path, s.Tool, func(t ChatTurn) { all = append(all, t) })
+	out.Total = len(all)
+	if to <= 0 || to > len(all) {
+		to = len(all)
+	}
+	if from <= 0 {
+		from = max(1, to-transcriptSpan+1)
+	}
+	if from > to {
+		return out, nil
+	}
+	if to-from+1 > transcriptSpan {
+		return nil, fail(ExitUsage, "usage", "--transcript returns at most %d entries a call; ask for a shorter range", transcriptSpan)
+	}
+	out.From, out.To = from, to
+	for _, t := range all[from-1 : to] {
+		t.Text = maskTokens(t.Text)
+		out.Turns = append(out.Turns, t)
+	}
+	return out, nil
+}

@@ -200,6 +200,18 @@ Org (every team and Claude Code or Codex session on this host):
                                                     unknown      it cannot be told; reason is ambiguous_thread (a Codex window
                                                                  in its folder has no proven thread), no_scan, scan_failed
                                                                  or cli_state
+  sunstack session <id> [--json]                  one session's facts, on request: its row, origin (cli, app, exec), team,
+                                                  agent, tmux pane or pane_reason (not_running, no_pane, ambiguous_thread),
+                                                  launcher, model, title, resume command, record file with its size and
+                                                  prompt count, and its subagent threads. <id> is a session ID, the start
+                                                  of one (8 characters or more) or a session's name; refused not_found or
+                                                  ambiguous. Read only
+  sunstack session <id> --chat [--turns N] [--json]
+                                                  its last N prompts (10) with their replies, as peek --chat reads them
+  sunstack session <id> --transcript [--from N] [--to M] [--json]
+                                                  the prompt and reply texts numbered N to M of the whole record (1 is
+                                                  the first; the last 200 by default, 200 a call at most), with total.
+                                                  Tokens the pane redaction covers are masked in both
   sunstack org [--by team|agent|host] [--attention] [--json] [--refresh] [--closed-days N] [--closed-max N]
                                                   how many things need you, then work by team; --attention:
                                                   what waits on you in every team and host, ranked like next;
@@ -2446,6 +2458,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return usageCommand(rest, stdout)
 	case "sessions":
 		return sessionsCommand(rest, stdout)
+	case "session":
+		return sessionCommand(rest, stdout)
 	case "health":
 		a, err := parse(rest, "root", "")
 		if err != nil {
