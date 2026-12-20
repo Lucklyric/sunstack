@@ -666,8 +666,11 @@ func interactive(tool string, args []string) {
 	draft := []rune{}
 	// SUNSTACK_TEST_VIM: the input box has vim keys, as both CLIs can. Esc in
 	// insert mode only leaves it, Esc in normal mode stops a turn ("stuck":
-	// nothing stops it), i returns to insert mode, and normal mode takes no text.
+	// nothing stops it), i or a returns to insert mode, and normal mode takes no text.
 	vim, normal := os.Getenv("SUNSTACK_TEST_VIM"), false
+	// SUNSTACK_TEST_RESTORE: as both CLIs do for a turn stopped before any
+	// output, an interrupt puts the turn's prompt back into the input box.
+	restore, entered := os.Getenv("SUNSTACK_TEST_RESTORE") != "", ""
 	label := func(insert, other string) string {
 		switch {
 		case vim == "":
@@ -912,7 +915,7 @@ func interactive(tool string, args []string) {
 				draw()
 				drv.mu.Unlock()
 				continue
-			case ch == 'i' && normal:
+			case (ch == 'i' || ch == 'a') && normal:
 				normal = false
 				draw()
 				drv.mu.Unlock()
@@ -924,6 +927,10 @@ func interactive(tool string, args []string) {
 		}
 		if drv.busy && ch == '\x1b' && drv.tool != "" {
 			close(drv.abort)
+			if restore && len(draft) == 0 {
+				draft = []rune(entered)
+				draw()
+			}
 			drv.mu.Unlock()
 			continue
 		}
@@ -958,7 +965,7 @@ func interactive(tool string, args []string) {
 			if len(draft) > 0 && !drv.busy {
 				json.NewEncoder(log).Encode(struct{ Line string }{string(draft)})
 				drv.submit(string(draft), draw)
-				draft = nil
+				entered, draft = string(draft), nil
 				draw()
 			}
 			drv.mu.Unlock()

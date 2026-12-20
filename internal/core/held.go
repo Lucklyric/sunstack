@@ -32,6 +32,10 @@ type held struct {
 	// Command: the line is a slash command sent with drive --command, which
 	// starts no turn to wait for.
 	Command bool `json:"command,omitempty"`
+	// Cancelled: the line is the prompt of a turn drive --cancel stopped,
+	// which the CLI put back into the input box. --resume takes it out; it
+	// is never entered again.
+	Cancelled bool `json:"cancelled,omitempty"`
 }
 
 var (
@@ -69,6 +73,73 @@ func loadHeld(socket, pane string) *held {
 }
 
 func clearHeld(socket, pane string) { os.Remove(heldPath(socket, pane)) }
+
+// The line drive last entered in a pane, kept after its turn began: a CLI
+// puts the prompt of a turn stopped early back into its input box, and only
+// this record tells that text from a user's draft.
+func sentPath(socket, pane string) string {
+	return filepath.Join(driveDir(), "sent-"+paneKey(socket, pane)+".json")
+}
+
+func saveSent(socket, pane string, h held) {
+	h.Stage, h.Box = "sent", ""
+	if b, err := json.Marshal(h); err == nil && os.MkdirAll(driveDir(), 0o700) == nil {
+		_ = writeAtomicMode(sentPath(socket, pane), b, 0o600)
+	}
+}
+
+func clearSent(socket, pane string) { os.Remove(sentPath(socket, pane)) }
+
+// loadSent is the line drive last entered for the CLI that still runs in
+// the pane; one of another process is dropped.
+func loadSent(socket, pane string) *held {
+	b, err := os.ReadFile(sentPath(socket, pane))
+	if err != nil {
+		return nil
+	}
+	var h held
+	_ = json.Unmarshal(b, &h)
+	pid, started, ok := paneToolProc(socket, pane, h.Tool)
+	if !ok || h.PID == 0 || pid != h.PID || !h.Started.Equal(started) || h.Line == "" {
+		clearSent(socket, pane)
+		return nil
+	}
+	return &h
+}
+
+// afterCancel looks at the input box once a turn was stopped. A CLI puts
+// the prompt of a turn stopped before any output back into the box. When
+// that text reads back exactly the line drive entered for that turn (own),
+// and the box was empty before the cancel, it is taken out with the guarded
+// removal, so the next prompt is not refused as a draft. Any other text is
+// left as it is. The note says what the box holds.
+func afterCancel(socket, pane, tool, target string, rec *held, own, emptyBefore bool) string {
+	restored := false
+	for end := time.Now().Add(2 * time.Second); !restored && time.Now().Before(end); time.Sleep(drivePoll) {
+		empty, known := boxEmpty(socket, pane, tool)
+		restored = known && !empty
+	}
+	if !restored {
+		clearSent(socket, pane)
+		return ""
+	}
+	if rec == nil || !own || !emptyBefore || !exactLine(tool, paneScreen(socket, pane), rec.Line) {
+		return fmt.Sprintf("the input box holds text that is not proven to be the stopped turn's prompt; it was left as it was (sunstack peek %s shows it)", pane)
+	}
+	sent, empty := takeOut(socket, pane, tool, rec.Line, rec.PID, rec.Started)
+	if empty {
+		clearSent(socket, pane)
+		return "the CLI put the turn's prompt back into the input box; it was taken out and the box is empty"
+	}
+	// Still drive's own line: the next call says so, and --resume removes it.
+	h := *rec
+	h.Target, h.Stage, h.Cancelled, h.Socket, h.Since = target, "typed", true, socket, time.Now().UTC()
+	_ = saveHeld(socket, pane, h)
+	if sent {
+		return fmt.Sprintf("the CLI put the turn's prompt back into the input box; its removal was sent but the box could not be confirmed empty: sunstack drive %s --resume tries again", target)
+	}
+	return fmt.Sprintf("the CLI put the turn's prompt back into the input box; it stays there, recorded as drive's own: sunstack drive %s --resume takes it out", target)
+}
 
 // holdOnBlock records a prompt a block stopped and names the next step.
 func holdOnBlock(err error, socket, pane, tool, target string, h held) {
@@ -262,6 +333,15 @@ func resumeDrive(p *Project, o DriveOptions, res *DriveResult, socket, pane, too
 	next := o
 	next.Resume, next.Timeout = false, 0
 	switch {
+	case h != nil && h.Cancelled:
+		// The prompt of a stopped turn: taken out, never entered again.
+		if _, empty := takeOut(socket, pane, tool, h.Line, h.PID, h.Started); !empty {
+			return nil, changedLine(pane, o.Target, paneScreen(socket, pane), h)
+		}
+		clearHeld(socket, pane)
+		clearSent(socket, pane)
+		res.Status, res.Note = "removed", "the stopped turn's prompt was taken out of the input box"
+		return res, nil
 	case h != nil && h.Command:
 		if h.Stage == "sent" && exactLine(tool, paneScreen(socket, pane), h.Line) {
 			return nil, uncertainEnter(pane)

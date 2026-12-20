@@ -218,6 +218,7 @@ func sendCommand(socket, pane, tool, line, target string, resume bool) (status, 
 	// The line left the box: the command ran. Its outcome is on the screen,
 	// so no record is left for --resume to act on.
 	clearHeld(socket, pane)
+	saveSent(socket, pane, h)
 	if tool == "codex" && word != "/rename" {
 		// A command may have changed the window's thread (/new, /resume), so
 		// the thread a prompt proved is no longer evidence. /rename, which

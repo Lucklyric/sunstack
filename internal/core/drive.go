@@ -246,6 +246,7 @@ type transcript struct {
 	since      time.Time // records before it are not this drive's
 	expect     string    // the typed line: the prompt to find, as typed
 	pin        bool      // follow one turn: stop at its end, ignore later ones
+	guessed    bool      // the running turn's start is not in the part read: matched is no evidence
 	turn
 }
 
@@ -265,7 +266,7 @@ func (t *transcript) recent() error {
 		case "unknown":
 			return fail(ExitClaim, "busy", "Codex turn state is unknown; nothing was sent")
 		case "busy":
-			t.started, t.matched, t.turnID = true, true, id
+			t.started, t.matched, t.turnID, t.guessed = true, true, id, true
 		}
 	}
 	return nil
@@ -614,6 +615,13 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 			return nil, fail(ExitFail, "no_transcript", "the session in pane %s has no transcript yet (no prompt so far), or sunstack could not find it; sunstack peek %s shows the pane", pane, pane)
 		}
 		tr := &transcript{tool: tool, path: path}
+		var rec *held
+		if o.Cancel {
+			// The line drive entered for this CLI: its turn is found by it.
+			if rec = loadSent(socket, pane); rec != nil && !rec.Command {
+				tr.expect = rec.Line
+			}
+		}
 		if err := tr.recent(); err != nil {
 			return nil, err
 		}
@@ -646,6 +654,12 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 				return nil
 			}
 			insert := insertMode(tool, paneScreen(socket, pane))
+			// Drive's own turn: its prompt is in the transcript's running turn
+			// (a command line leaves none to compare). And no text in the box
+			// now: whatever shows there after the stop came from the CLI.
+			own := rec != nil && (rec.Command || tr.matched && !tr.guessed)
+			emptyBefore, known := boxEmpty(socket, pane, tool)
+			emptyBefore = emptyBefore && known
 			if err := esc(); err != nil {
 				return nil, err
 			}
@@ -673,7 +687,7 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 				return nil, fail(ExitWait, "running", "Esc was pressed in pane %s, but the turn has not stopped: stop it in its pane (sunstack attach %s), or wait for it (sunstack drive %s --wait)", pane, o.Target, o.Target)
 			}
 			clearHeld(socket, pane) // the turn a held prompt waited on is gone
-			res.Status = "cancelled"
+			res.Status, res.Note = "cancelled", afterCancel(socket, pane, tool, o.Target, rec, own, emptyBefore)
 			return res, nil
 		}
 		if !tr.started || tr.ended {
@@ -775,8 +789,11 @@ func sendPrompt(socket, pane, tool, text, target string, nudge bool) (tr *transc
 		if prev.Stage == "sent" && exactLine(tool, paneScreen(socket, pane), prev.Line) {
 			return nil, "", prev.Stage, uncertainEnter(pane)
 		}
-		if (prev.Stage == "pending" || prev.Stage == "typed") && prev.Text == text && !prev.Command {
+		if (prev.Stage == "pending" || prev.Stage == "typed") && prev.Text == text && !prev.Command && !prev.Cancelled {
 			tr, note, err = enterHeld(socket, pane, target, prev)
+			if err == nil {
+				saveSent(socket, pane, *prev)
+			}
 			return tr, note, prev.Stage, err
 		}
 		if (prev.Stage == "pending" || prev.Stage == "typed") && exactLine(tool, paneScreen(socket, pane), prev.Line) {
@@ -792,6 +809,7 @@ func sendPrompt(socket, pane, tool, text, target string, nudge bool) (tr *transc
 	tr, note, err = typePrompt(socket, pane, &h)
 	if err == nil {
 		clearHeld(socket, pane)
+		saveSent(socket, pane, h)
 	} else if e, ok := err.(*Error); ok && e.Reason == "blocked" {
 		if e.stage != "" {
 			h.Stage = e.stage
@@ -1183,18 +1201,20 @@ func insertMode(tool, screen string) bool {
 	return false
 }
 
-// restoreInsert puts an input box that left insert mode back into it: i, as
-// in vim. Only at the input box, never at a menu or an approval prompt.
+// restoreInsert puts an input box that left insert mode back into it: a, as
+// in vim, which also puts the cursor back where Esc took it from (Esc moves
+// it one left, onto the last character of text in the box; i would leave it
+// there). Only at the input box, never at a menu or an approval prompt.
 func restoreInsert(socket, pane, tool string) {
 	if screen := paneScreen(socket, pane); insertMode(tool, screen) || !ReadyForInput(tool, screen) {
 		driveTrace("%s: insert mode not restored: insert %v, ready %v, tail %q", pane, insertMode(tool, screen), ReadyForInput(tool, screen), screenTail(screen, 6))
 		return
 	}
-	if _, err := quickTmux(socket, "send-keys", "-t", pane, "i"); err != nil {
+	if _, err := quickTmux(socket, "send-keys", "-t", pane, "a"); err != nil {
 		return
 	}
 	for end := time.Now().Add(2 * time.Second); time.Now().Before(end) && !insertMode(tool, paneScreen(socket, pane)); {
 		time.Sleep(drivePoll)
 	}
-	driveTrace("%s: i pressed to return to insert mode, shown: %v", pane, insertMode(tool, paneScreen(socket, pane)))
+	driveTrace("%s: a pressed to return to insert mode, shown: %v", pane, insertMode(tool, paneScreen(socket, pane)))
 }

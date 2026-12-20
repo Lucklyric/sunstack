@@ -309,6 +309,10 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack drive <session> --wait|--reply|--cancel  wait for the running turn and print its reply; print the last reply again;
                                                   stop the running turn. Exit 5: the turn has not ended (timeout, blocked at a
                                                   menu, interrupted); exit 4: the session is in a turn, or holds a draft
+                                                  --cancel presses Esc (twice in an input box with vim keys, which it
+                                                  leaves in insert mode). When the CLI puts the stopped turn's prompt back
+                                                  into the box and it reads back exactly the line drive entered, with
+                                                  nothing in the box before, drive takes it out; any other text stays
                                                   After not_accepted, retry the same prompt or use --resume to submit only an exact match.
   sunstack drive <session> --command "/<line>"    type one built-in slash command line (such as /rename demo) as it is and
                                                   press Enter once; no reply is waited for. Prints sent once the line left
@@ -2054,6 +2058,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			fmt.Fprintf(stdout, "sunstack: the session in pane %s took the prompt; its reply: sunstack drive %s --wait\n", r.Pane, o.Target)
 		case "cancelled":
 			fmt.Fprintf(stdout, "sunstack: stopped the turn in pane %s\n", r.Pane)
+		case "removed":
+			fmt.Fprintf(stdout, "sunstack: nothing is left in the input box of pane %s\n", r.Pane)
 		case "idle":
 			if o.Cancel {
 				fmt.Fprintf(stdout, "sunstack: no turn is running in pane %s\n", r.Pane)

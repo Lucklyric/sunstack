@@ -532,3 +532,50 @@ func TestDriveCancelVim(t *testing.T) {
 		}
 	})
 }
+
+// A CLI puts the prompt of a turn stopped before any output back into its
+// input box. After --cancel that text is drive's own: it is taken out, so
+// the next prompt is delivered and not refused as a draft. Text the user
+// typed into the box before the cancel is never removed.
+func TestDriveCancelRestoredPrompt(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ tool, vim string }{{"codex", ""}, {"claude", "SUNSTACK_TEST_VIM=1 "}} {
+		t.Run(c.tool, func(t *testing.T) {
+			t.Parallel()
+			p := fixture(t)
+			s := privateTmux(t, p, isolatedEnv(t))
+			hold := envValue(s.env, "SUNSTACK_TEST_EVENTS")
+			w := s.worker(t, c.tool, c.vim+"SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_HOLD="+hold+" SUNSTACK_TEST_DRIVE=1 SUNSTACK_TEST_RESTORE=1")
+			screen := func() string { return s.tmux(t, "capture-pane", "-p", "-t", w) }
+			const long = "review the billing export and list every place where a total is rounded before it is summed"
+			expect(t, sh(t, p, s.env, "drive", w, long, "--no-wait"), 0, "a long prompt")
+			r := sh(t, p, s.env, "drive", w, "--cancel")
+			expect(t, r, 0, "cancel")
+			requireContains(t, r.out, "stopped the turn")
+			requireContains(t, r.stderr, "put the turn's prompt back into the input box; it was taken out and the box is empty")
+			if strings.Contains(screen(), "rounded before") {
+				t.Fatalf("the stopped turn's prompt is still in the box:\n%s", screen())
+			}
+			must(t, os.WriteFile(filepath.Join(hold, "release-2"), nil, 0o600))
+			r = sh(t, p, s.env, "drive", w, "second")
+			expect(t, r, 0, "the next prompt after the cancel")
+			if strings.TrimSpace(r.out) != "reply: second" {
+				t.Fatalf("the prompt after a cancel: %q %q", r.out, r.stderr)
+			}
+
+			// The user typed into the box while the turn ran: nothing is removed.
+			expect(t, sh(t, p, s.env, "drive", w, long, "--no-wait"), 0, "a third turn")
+			s.tmux(t, "send-keys", "-t", w, "-l", "my own note")
+			soon(t, "the user's text in the box", func() bool { return strings.Contains(screen(), "my own note") })
+			r = sh(t, p, s.env, "drive", w, "--cancel")
+			expect(t, r, 0, "cancel with the user's text in the box")
+			requireContains(t, r.stderr, "not proven to be the stopped turn's prompt; it was left as it was")
+			if !strings.Contains(screen(), "my own note") {
+				t.Fatalf("the user's text was removed:\n%s", screen())
+			}
+			r = sh(t, p, s.env, "drive", w, "fourth")
+			expect(t, r, 4, "a prompt while the user's draft is in the box")
+			requireContains(t, r.stderr, "draft")
+		})
+	}
+}
