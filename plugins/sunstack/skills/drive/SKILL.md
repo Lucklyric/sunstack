@@ -91,7 +91,7 @@ A prompt that starts with `/` goes into a file, so the session would read a file
 - **5 `blocked`** has two cases, and the message says which:
   - "the command was sent": it ran, and a menu or dialog (or no input box) shows now. The screen's last lines are on stdout, and `--json` has `"status":"blocked"`. Tell the user to answer it there. Never send the command again, and there is nothing to `--resume`.
   - "nothing was sent": a menu, an approval prompt or a trust screen was in the way before Enter. `--json` has an empty status. Send the command again once the user has answered. When the message names `--resume`, the line waits in the input box: use `sunstack drive <name> --resume`, never type it again.
-- **4 `not_exact`**: the completion menu would run another command. Enter was not pressed and the line stays in the input box. Tell the user to clear it, then send the full command name.
+- **4 `not_exact`**: the completion menu would run another command. Enter was not pressed. With "nothing was left in the input box", drive removed its own line and the box is empty: send the full command name. With "the line stays in the input box", drive removed nothing: tell the user to clear the line, then send the full command name. With "could not confirm the input box is empty", drive sent the removal but could not prove it: look with `sunstack peek <name>` before sending anything.
 - **5 `unconfirmed`**: the line still shows in the input box after Enter. Never send it again; look with `sunstack peek <name>`.
 - `draft`, `busy`, `held_prompt`, `not_accepted` and `agent_session` mean the same as for a prompt.
 

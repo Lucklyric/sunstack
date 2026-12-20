@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -59,6 +60,51 @@ func highlighted(tool, screen string) (name, alias string, ok bool) {
 		}
 	}
 	return "", "", false
+}
+
+// takeOut removes the line this call typed into an empty input box, after a
+// refusal before Enter: one Backspace per character, and only while the box
+// reads back exactly that line with no dialog over it and the same process
+// runs. sent says the Backspaces went out; empty says the box was then read
+// empty again with the menu closed.
+func takeOut(socket, pane, tool, line string, pid int, started time.Time) (sent, empty bool) {
+	screen := paneScreen(socket, pane)
+	p, s, ok := paneToolProc(socket, pane, tool)
+	if !ok || p != pid || !s.Equal(started) || !exactLine(tool, screen, line) || !boxReady(tool, screen) {
+		return false, false
+	}
+	if _, err := quickTmux(socket, "send-keys", "-t", pane, "-N", fmt.Sprint(len([]rune(line))), "BSpace"); err != nil {
+		return true, false // the keys may have arrived
+	}
+	for i := 0; i < 10; i++ {
+		time.Sleep(300 * time.Millisecond)
+		if empty, known := boxEmpty(socket, pane, tool); !known || !empty {
+			continue
+		}
+		screen = paneScreen(socket, pane)
+		if _, _, menu := highlighted(tool, screen); !menu && ReadyForInput(tool, screen) {
+			return true, checkBox(socket, pane, tool) == nil
+		}
+	}
+	return true, false
+}
+
+// retract takes out the line this call typed after a refusal before Enter
+// and says what the input box holds now. The recovery record goes only with
+// a box proven empty. adopted: an earlier call typed the line, so it stays.
+func retract(socket, pane, tool, line string, h held, adopted bool) (sent bool, left string) {
+	empty := false
+	if !adopted {
+		sent, empty = takeOut(socket, pane, tool, line, h.PID, h.Started)
+	}
+	switch {
+	case empty:
+		clearHeld(socket, pane)
+		return true, "nothing was left in the input box"
+	case sent:
+		return true, fmt.Sprintf("drive sent the removal of its own line but could not confirm the input box is empty: look at the pane first (sunstack peek %s)", pane)
+	}
+	return false, "the line stays in the input box, recorded as drive's own: clear it there first"
 }
 
 // sendCommand types one slash command line and presses Enter once. The
@@ -141,9 +187,16 @@ func sendCommand(socket, pane, tool, line, target string) (status, note string, 
 	// command that was typed, by its name or its alias.
 	word, _, _ := strings.Cut(line, " ")
 	if name, alias, ok := highlighted(tool, screen); ok && name != word && (alias == "" || "/"+alias != word) {
-		return "", note, fail(ExitClaim, "not_exact", "the completion menu in pane %s would run %s, not %s. Enter was not pressed, and the line stays in the input box; clear it there, then send the command by its full name", pane, name, word)
+		_, left := retract(socket, pane, tool, line, h, typed)
+		return "", note, fail(ExitClaim, "not_exact", "the completion menu in pane %s would run %s, not %s. Enter was not pressed, and %s. Send the command by its full name", pane, name, word, left)
 	}
 	if err := markEntering(socket, pane, &h, screen); err != nil {
+		// A box that changed is a draft now: never touched.
+		if e, ok := err.(*Error); ok && e.Reason != "draft" {
+			if sent, left := retract(socket, pane, tool, line, h, typed); sent {
+				e.Msg += "; " + left
+			}
+		}
 		return "", note, err
 	}
 	if _, err := quickTmux(socket, "send-keys", "-t", pane, "Enter"); err != nil {
