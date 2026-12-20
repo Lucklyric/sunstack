@@ -38,6 +38,16 @@ type Session struct {
 	AsOf         string `json:"as_of,omitempty"`
 	// Archived: a Codex thread the user archived, listed with --archived.
 	Archived bool `json:"archived,omitempty"`
+	// Only with --detail, each when known: how it was started (cli, app,
+	// exec), its team and agent, its tmux pane, its title, and the first
+	// line of its last prompt and of its last reply, with tokens masked.
+	Origin     string `json:"origin,omitempty"`
+	Team       string `json:"team,omitempty"`
+	Agent      string `json:"agent,omitempty"`
+	Pane       string `json:"pane,omitempty"`
+	Title      string `json:"title,omitempty"`
+	LastPrompt string `json:"last_prompt,omitempty"`
+	LastReply  string `json:"last_reply,omitempty"`
 
 	origin    string       // cli, app or exec
 	path      string       // the record file
@@ -105,6 +115,9 @@ type SessionFilter struct {
 	// Archived: include the archived Codex threads, which are left out and
 	// only counted otherwise.
 	Archived bool `json:"archived,omitempty"`
+	// Detail: add to each shown row the facts a caller judges by (origin,
+	// team, agent, pane, title, last prompt and reply).
+	Detail bool `json:"detail,omitempty"`
 }
 
 // SessionList is the answer of sunstack sessions.
@@ -120,6 +133,9 @@ type SessionList struct {
 	Notes    []string   `json:"notes,omitempty"`
 	// Hosts: with --host, where each host's rows come from.
 	Hosts []HostSource `json:"hosts,omitempty"`
+	// Honors: the newer options this answer applied (detail). A host that
+	// leaves one out runs a version before it.
+	Honors []string `json:"honors,omitempty"`
 	// OthersOnly: --host named another host, so no row is this host's.
 	OthersOnly bool `json:"-"`
 }
@@ -135,6 +151,9 @@ type HostSource struct {
 	AsOf       string `json:"as_of,omitempty"`
 	AgeSeconds int64  `json:"age_seconds,omitempty"`
 	NotRunning *int   `json:"not_running,omitempty"` // absent: unknown, CountsReason says why
+	// Missing: what this host's version did not do with the request:
+	// "detail" (its rows carry the minimal fields only).
+	Missing []string `json:"missing,omitempty"`
 	// CountsReason: no_counts (the snapshot carries none) or folder_not_named
 	// (it counts the newest folders one by one, and --folder is not one).
 	CountsReason string `json:"counts_reason,omitempty"`
@@ -319,7 +338,46 @@ func ListSessions(f SessionFilter) (*SessionList, error) {
 		out.Cut = len(out.Sessions) - f.Limit
 		out.Sessions = out.Sessions[:f.Limit]
 	}
+	if f.Detail {
+		out.Honors = append(out.Honors, "detail")
+		FillDetail(out.Sessions)
+	}
 	return out, nil
+}
+
+// FillDetail adds to this host's rows the facts a caller judges by. Each is
+// left out when it is not known; none is guessed.
+func FillDetail(rows []*Session) {
+	teams := map[string]string{}
+	for _, s := range rows {
+		if s.origin == "" && s.path == "" && s.live == nil {
+			continue // another host's row
+		}
+		s.Origin = s.origin
+		if l := s.live; l != nil {
+			s.Agent, s.Pane = l.Agent, l.Pane
+		}
+		if s.Folder != "" {
+			name, ok := teams[s.Folder]
+			if !ok {
+				if p, err := FindProject(s.Folder); err == nil && p != nil {
+					name = p.Slug()
+				}
+				teams[s.Folder] = name
+			}
+			s.Team = name
+		}
+		if s.path == "" || s.Archived {
+			continue // no record yet, or one stored compressed
+		}
+		var a Activity
+		if s.Tool == "claude" {
+			a = claudeActivity(s.path)
+		} else {
+			_, _, a = codexRollout(s.path)
+		}
+		s.Title, s.LastPrompt, s.LastReply = maskTokens(a.Title), maskTokens(a.LastPrompt), maskTokens(a.LastReply)
+	}
 }
 
 // joinSessions is the list itself: every record on this host, with the
@@ -602,6 +660,21 @@ func (l *SessionList) Text() string {
 				line += "  " + s.Name
 			}
 			b.WriteString(line + "\n")
+			var facts []string
+			for _, kv := range [][2]string{{"origin", s.Origin}, {"team", s.Team}, {"agent", s.Agent}, {"pane", s.Pane}, {"title", s.Title}} {
+				if kv[1] != "" {
+					facts = append(facts, kv[0]+" "+kv[1])
+				}
+			}
+			if len(facts) > 0 {
+				b.WriteString("      " + strings.Join(facts, ", ") + "\n")
+			}
+			if s.LastPrompt != "" {
+				b.WriteString("      › " + s.LastPrompt + "\n")
+			}
+			if s.LastReply != "" {
+				b.WriteString("      • " + s.LastReply + "\n")
+			}
 		}
 	}
 	// The hosts the rows are from, not the host the command ran on.
@@ -621,6 +694,11 @@ func (l *SessionList) Text() string {
 	}
 	b.WriteString("\n")
 	for _, h := range l.Hosts {
+		for _, m := range h.Missing {
+			if m == "detail" {
+				b.WriteString(fmt.Sprintf("host %s runs a version before --detail: its rows have the minimal fields only (sunstack session %s:<id> reads one)\n", h.Host, h.Host))
+			}
+		}
 		switch h.Source {
 		case "snapshot":
 			more := "how many more do not run there is unknown (" + h.CountsReason + ")"

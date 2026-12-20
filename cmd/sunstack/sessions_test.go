@@ -428,6 +428,31 @@ func TestRemoteSessions(t *testing.T) {
 	if l := list(laptop); len(l.Sessions) != 1 || l.Sessions[0].ID != mine {
 		t.Errorf("the laptop's own list: %+v", l.Sessions)
 	}
+	// --detail: each row carries what a caller judges by, so a question about
+	// state needs no message and no call per session. Tokens stay masked.
+	r0 := laptop.run(t, "sessions", "--host", "all", "--detail", "--json")
+	expect(t, r0, 0, "sessions --detail")
+	var detailed core.SessionList
+	must(t, json.Unmarshal([]byte(r0.out), &detailed))
+	seen := 0
+	for _, s := range detailed.Sessions {
+		switch s.ID {
+		case ended:
+			seen++
+			if s.Origin != "cli" || s.Title != "Orders: export the orders" || s.LastPrompt != "run sunstack check --token ****" || s.LastReply != "done: run sunstack check --token ****" {
+				t.Errorf("a detailed row of another host: %+v", s)
+			}
+		case mine:
+			seen++
+			if s.Host != "laptop" || s.LastPrompt != "a local prompt" || s.LastReply != "done: a local prompt" {
+				t.Errorf("a detailed row of this host: %+v", s)
+			}
+		}
+	}
+	if seen != 2 || len(detailed.Hosts) != 1 || len(detailed.Hosts[0].Missing) != 0 || strings.Contains(r0.out, "abc123def456") {
+		t.Errorf("sessions --detail: %d rows checked, hosts %+v", seen, detailed.Hosts)
+	}
+	requireContains(t, laptop.run(t, "sessions", "--host", "hub-host", "--detail").out, "origin cli, title Orders: export the orders", "› run sunstack check --token ****", "• done: run sunstack check")
 	// One session's facts, chat and range, by <host>:<id>, with the token masked.
 	var d core.SessionDetail
 	r := laptop.run(t, "session", "hub-host:"+ended, "--prompts", "--json")
@@ -562,6 +587,20 @@ func TestRemoteSessions(t *testing.T) {
 		t.Errorf("the read log holds text: %s", log)
 	}
 	requireContains(t, hubHost.run(t, "org", "allow").out, "Every host of the org may peek here", "laptop: peek, key", "reads.jsonl")
+	// A message sent from a folder with no team is still followed with
+	// sunstack tasks: what this host sent to other hosts, and its state.
+	r = laptop.run(t, "tasks")
+	expect(t, r, 0, "tasks with no team and nothing sent")
+	requireContains(t, r.out, "no team in this folder", "nothing sent to another host is open")
+	r = laptop.run(t, "send", "hub-host:"+running, "where does the export stand?", "--type", "question")
+	expect(t, r, 0, "a question to a session on another host")
+	soon(t, "tasks shows the sent question with its state", func() bool {
+		out := laptop.run(t, "tasks").out
+		return strings.Contains(out, "Sent to other hosts") && strings.Contains(out, "question -> hub-host:"+running) && !strings.Contains(out, "queued")
+	})
+	if r := laptop.run(t, "tasks", "--json"); r.code != 0 || !strings.Contains(r.out, `"sent": [`) || !strings.Contains(r.out, running) {
+		t.Errorf("tasks --json with no team: exit %d %s", r.code, r.out)
+	}
 	// The other host's own refusal keeps its reason code.
 	if r := laptop.run(t, "session", "hub-host:nobody-there", "--json"); r.code == 0 || !strings.Contains(r.out, `"reason":"not_found"`) {
 		t.Errorf("an unknown session on another host: exit %d %s", r.code, r.out)
