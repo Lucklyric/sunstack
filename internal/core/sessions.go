@@ -36,6 +36,8 @@ type Session struct {
 	// user_only, ...) and the time of that snapshot.
 	SourceReason string `json:"source_reason,omitempty"`
 	AsOf         string `json:"as_of,omitempty"`
+	// Archived: a Codex thread the user archived, listed with --archived.
+	Archived bool `json:"archived,omitempty"`
 
 	origin    string       // cli, app or exec
 	path      string       // the record file
@@ -51,7 +53,7 @@ var SessionStates = [][2]string{
 	{"active", "its CLI runs and is in a turn (a Codex session with no tmux pane also shows active while it waits on an approval, which only the pane shows)"},
 	{"idle", "its CLI runs and waits at its prompt"},
 	{"not_running", "its record is on this host and no running CLI process holds it"},
-	{"unknown", "it cannot be told, and reason says why: ambiguous_thread (a Codex window in its folder has no proven thread, and this thread may be that window's), no_scan (this tool's processes were not looked at), scan_failed (the look was incomplete), cli_state (the CLI reports no state)"},
+	{"unknown", "it cannot be told, and reason says why: held_no_window (a running Codex process holds this thread's record and no window is proven for it: it may run outside tmux or in the app, or its window closed), ambiguous_thread (the same, and a Codex window in its folder has no proven thread, so it may be that window's), no_scan (this tool's processes were not looked at), scan_failed (the look was incomplete), cli_state (the CLI reports no state)"},
 }
 
 // sessionState maps the status word of the process scan (HostSession.Status)
@@ -100,6 +102,9 @@ type SessionFilter struct {
 	Team   string    `json:"team,omitempty"`    // a team's name or ID
 	NoTeam bool      `json:"no_team,omitempty"` // only sessions whose folder is in no team
 	Limit  int       `json:"limit,omitempty"`   // rows at most, newest activity first; 0 for all
+	// Archived: include the archived Codex threads, which are left out and
+	// only counted otherwise.
+	Archived bool `json:"archived,omitempty"`
 }
 
 // SessionList is the answer of sunstack sessions.
@@ -110,6 +115,7 @@ type SessionList struct {
 	Total    int        `json:"total"`         // sessions before any filter
 	Matched  int        `json:"matched"`       // after the filters, before the limit
 	Cut      int        `json:"cut,omitempty"` // rows the limit left out
+	Archived int        `json:"archived_not_shown,omitempty"`
 	Sessions []*Session `json:"sessions"`
 	Notes    []string   `json:"notes,omitempty"`
 	// Hosts: with --host, where each host's rows come from.
@@ -203,15 +209,15 @@ func SortSessions(rows []*Session) {
 // LocalHostName is this host's name, as the rows of its sessions carry it.
 func LocalHostName() string { return localHostName() }
 
-// ListSessions scans once and returns the sessions f keeps, newest activity
-// first.
+// ListSessions returns the sessions f keeps, newest activity first. It
+// walks the record files first and applies the filters a record answers by
+// itself (time, folder, tool, origin, team). The look at the processes,
+// which is most of the time, covers only the tools that can still have a
+// row in the answer.
 func ListSessions(f SessionFilter) (*SessionList, error) {
-	dirs := claudeConfigDirs(false)
-	live, notes, _ := scanWithIssues(dirs, nil)
-	all := joinSessions(live, notes, dirs)
-	out := &SessionList{Schema: 1, Host: localHostName(), At: now(), Total: len(all), Notes: notes, Sessions: []*Session{}}
+	out := &SessionList{Schema: 1, Host: localHostName(), At: now(), Sessions: []*Session{}}
 	if f.Host != "" && f.Host != out.Host {
-		return nil, fail(ExitFail, "no_host", "host %s is not this host (%s); sessions of other hosts are not listed yet", f.Host, out.Host)
+		return nil, fail(ExitFail, "no_host", "host %s is not this host (%s)", f.Host, out.Host)
 	}
 	folder := ""
 	if f.Folder != "" {
@@ -233,29 +239,60 @@ func ListSessions(f SessionFilter) (*SessionList, error) {
 		}
 		return p
 	}
-	for _, s := range all {
+	// keeps applies the filters a record answers without the processes.
+	keeps := func(s *Session) bool {
 		switch {
-		case len(f.States) > 0 && !slices.Contains(f.States, s.State),
-			!f.Since.IsZero() && s.at.Before(f.Since),
+		case !f.Since.IsZero() && s.at.Before(f.Since),
 			folder != "" && (s.Folder == "" || realPath(s.Folder) != folder),
 			f.Tool != "" && s.Tool != f.Tool,
 			f.Origin != "" && s.origin != f.Origin:
-			continue
+			return false
 		}
 		if f.Team != "" || f.NoTeam {
 			p := teamOf(s.Folder)
 			if f.NoTeam && p != nil {
-				continue
+				return false
 			}
 			if f.Team != "" {
 				if p == nil {
-					continue
+					return false
 				}
 				tf, _ := p.Team()
 				if f.Team != p.Slug() && f.Team != tf.ID && f.Team != tf.Name {
-					continue
+					return false
 				}
 			}
+		}
+		return true
+	}
+	var dirs []string
+	if f.Tool != "codex" {
+		dirs = claudeConfigDirs(false)
+	}
+	records, archived := sessionRecords(dirs, f.Archived)
+	out.Archived = archived
+	// A tool's processes are looked at when one of its records is still in
+	// the answer, or when the answer may hold a session that runs (which
+	// may have no record yet).
+	running := len(f.States) == 0
+	for _, st := range f.States {
+		running = running || st != "not_running"
+	}
+	want := map[string]bool{"claude": running && f.Tool != "codex", "codex": running && f.Tool != "claude"}
+	for _, s := range records {
+		if !s.Archived && keeps(s) {
+			want[s.Tool] = true
+		}
+	}
+	var live []*HostSession
+	if want["claude"] || want["codex"] {
+		live, out.Notes, _ = scanTools(dirs, nil, want["claude"], want["codex"])
+	}
+	all := joinRecords(records, live, out.Notes, want)
+	out.Total = len(all)
+	for _, s := range all {
+		if len(f.States) > 0 && !slices.Contains(f.States, s.State) || !keeps(s) {
+			continue
 		}
 		out.Sessions = append(out.Sessions, s)
 	}
@@ -271,23 +308,30 @@ func ListSessions(f SessionFilter) (*SessionList, error) {
 // state the process scan proves for it, newest activity first. A running
 // session whose record is not written yet is a row too.
 func joinSessions(live []*HostSession, notes, dirs []string) []*Session {
+	records, _ := sessionRecords(dirs, false)
+	return joinRecords(records, live, notes, nil)
+}
+
+// joinRecords gives each record its state from the scan. scanned names the
+// tools whose processes were looked at; nil means both. A record of a tool
+// that was not looked at gets unknown (no_scan).
+func joinRecords(rows []*Session, live []*HostSession, notes []string, scanned map[string]bool) []*Session {
 	host := localHostName() // reading the list writes nothing, not even host.json
-	rows := sessionRecords(dirs)
-	byID := map[string]*Session{}
+	byLive := map[string]*Session{}
 	for _, s := range rows {
-		byID[s.ID] = s
+		byLive[s.ID] = s
 	}
 	// What an absent process proves, per tool.
 	absent := map[string][2]string{"claude": {"not_running", ""}, "codex": {"not_running", ""}}
 	switch {
-	case !claudeScanned():
+	case !claudeScanned() || scanned != nil && !scanned["claude"]:
 		absent["claude"] = [2]string{"unknown", "no_scan"}
 	case scanMissed(notes, "claude"):
 		absent["claude"] = [2]string{"unknown", "scan_failed"}
 	}
 	codex := codexFactsNow()
 	switch {
-	case !codexScanned():
+	case !codexScanned() || scanned != nil && !scanned["codex"]:
 		absent["codex"] = [2]string{"unknown", "no_scan"}
 	case codex.blind:
 		absent["codex"] = [2]string{"unknown", "scan_failed"}
@@ -295,23 +339,29 @@ func joinSessions(live []*HostSession, notes, dirs []string) []*Session {
 	for _, s := range rows {
 		a := absent[s.Tool]
 		s.State, s.Reason = a[0], a[1]
-		// A Codex thread a running process holds open, in a folder where a
-		// Codex window has no proven thread: it may be that window's.
-		if s.Tool == "codex" && s.Folder != "" && codex.open[realPath(s.path)] && codex.loose[realPath(s.Folder)] {
-			s.State, s.Reason = "unknown", "ambiguous_thread"
+		// A Codex thread a running Codex process holds open, with no window
+		// proven for it: it may run in a window that is in no tmux pane, in
+		// the app, or nowhere (the shared process keeps a thread's file open
+		// after its window closed). Where a Codex window of its folder has
+		// no proven thread, it may be that window's.
+		if s.Tool == "codex" && a[0] == "not_running" && !s.Archived && codex.open[realPath(s.path)] {
+			s.State, s.Reason = "unknown", "held_no_window"
+			if s.Folder != "" && codex.loose[realPath(s.Folder)] {
+				s.Reason = "ambiguous_thread"
+			}
 		}
 	}
 	for _, l := range live {
 		if l.SessionID == "" {
 			continue
 		}
-		s := byID[l.SessionID]
+		s := byLive[l.SessionID]
 		if s == nil {
 			s = &Session{ID: l.SessionID, Tool: l.Tool, Folder: l.Cwd, path: l.Transcript, origin: "cli", at: time.Now().UTC()}
 			if t, err := time.Parse("2006-01-02T15:04:05Z", l.Activity.LastActive); err == nil {
 				s.at = t
 			}
-			byID[l.SessionID] = s
+			byLive[l.SessionID] = s
 			rows = append(rows, s)
 		}
 		s.live = l
@@ -344,9 +394,11 @@ func joinSessions(live []*HostSession, notes, dirs []string) []*Session {
 // sessionRecords reads the record files: Claude Code transcripts in each
 // config folder's projects, and Codex threads in each Codex home's sessions.
 // It reads the head of each file only. Subagent threads are no rows: they
-// count on their parent.
-func sessionRecords(dirs []string) []*Session {
-	var rows []*Session
+// count on their parent. Archived Codex threads (archived_sessions in a Codex
+// home) are rows only when asked for; archived counts the ones left out.
+// An archived thread is stored compressed, so only its file name and last
+// write are read: its ID, and no folder.
+func sessionRecords(dirs []string, withArchived bool) (rows []*Session, archived int) {
 	seen := map[string]bool{}
 	for _, d := range append([]string{DefaultClaudeDir()}, dirs...) {
 		files, _ := filepath.Glob(filepath.Join(d, "projects", "*", "*.jsonl"))
@@ -425,7 +477,24 @@ func sessionRecords(dirs []string) []*Session {
 			s.subagents = n
 		}
 	}
-	return rows
+	for _, home := range homes {
+		files, _ := filepath.Glob(filepath.Join(home, "archived_sessions", "rollout-*"))
+		for _, f := range files {
+			base := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(f), ".zst"), ".jsonl")
+			st, err := os.Stat(f)
+			if err != nil || len(base) < 36 || !IsSessionID(base[len(base)-36:]) || byID[base[len(base)-36:]] != nil {
+				continue
+			}
+			if !withArchived {
+				archived++
+				continue
+			}
+			s := &Session{ID: base[len(base)-36:], Tool: "codex", Archived: true, path: f, at: st.ModTime(), origin: "app"}
+			byID[s.ID] = s
+			rows = append(rows, s)
+		}
+	}
+	return rows, archived
 }
 
 // claudeHead reads the start of a Claude Code transcript: the working
@@ -507,6 +576,9 @@ func (l *SessionList) Text() string {
 			if s.Reason != "" {
 				state += " (" + s.Reason + ")"
 			}
+			if s.Archived {
+				state += ", archived"
+			}
 			line := "  " + pad(state, 12) + " " + pad(s.Tool, 6) + " " + s.LastActive + "  " + s.ID
 			if s.Name != "" {
 				line += "  " + s.Name
@@ -517,6 +589,9 @@ func (l *SessionList) Text() string {
 	b.WriteString(strconv.Itoa(len(l.Sessions)) + " of " + strconv.Itoa(l.Total) + " sessions on " + l.Host)
 	if l.Cut > 0 {
 		b.WriteString("; " + strconv.Itoa(l.Cut) + " more match and were cut by --limit (newest activity first)")
+	}
+	if l.Archived > 0 {
+		b.WriteString(fmt.Sprintf("; %d archived not shown (--archived)", l.Archived))
 	}
 	b.WriteString("\n")
 	for _, h := range l.Hosts {

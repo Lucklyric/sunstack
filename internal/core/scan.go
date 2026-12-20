@@ -111,12 +111,22 @@ func scanWithFailures(dirs []string, blocked map[string]string) ([]*HostSession,
 }
 
 func scanWithIssues(dirs []string, blocked map[string]string) ([]*HostSession, []string, []ScanIssue) {
+	return scanTools(dirs, blocked, true, true)
+}
+
+// scanTools looks at the processes of the tools asked for only. A view that
+// needs one tool's sessions does not pay for the other's look (each takes
+// about a second on a busy host).
+func scanTools(dirs []string, blocked map[string]string, claude, codex bool) ([]*HostSession, []string, []ScanIssue) {
 	cfg, err := LoadLaunch()
 	if err != nil {
-		ss, notes, issues := scanSessionsIssues(dirs, blocked, codexHome())
-		return ss, append(notes, "Codex sessions not listed: "+err.Error()), issues
+		ss, notes, issues := scanSessionsOf(dirs, blocked, claude, codex, codexHome())
+		if codex {
+			notes = append(notes, "Codex sessions not listed: "+err.Error())
+		}
+		return ss, notes, issues
 	}
-	return scanSessionsIssues(dirs, blocked, cfg.codexHomes()...)
+	return scanSessionsOf(dirs, blocked, claude, codex, cfg.codexHomes()...)
 }
 
 // ScanIssue is a Codex window the scan left unlisted, with the reason code.
@@ -156,23 +166,31 @@ func scanSessionsFrom(dirs []string, blocked map[string]string, homes ...string)
 }
 
 func scanSessionsIssues(dirs []string, blocked map[string]string, homes ...string) ([]*HostSession, []string, []ScanIssue) {
+	return scanSessionsOf(dirs, blocked, true, true, homes...)
+}
+
+func scanSessionsOf(dirs []string, blocked map[string]string, claude, codex bool, homes ...string) ([]*HostSession, []string, []ScanIssue) {
 	var out []*HostSession
 	var notes []string
 	var issues []ScanIssue
 	panes := tmuxPanes()
-	cl, err := claudeSessionsFrom(dirs)
-	if err != nil {
-		notes = append(notes, "Claude Code sessions not listed: "+err.Error())
-	}
-	out = append(out, cl...)
-	cx, err := codexSessionsIn(panes, blocked, homes...)
-	if err != nil {
-		notes = append(notes, "Codex sessions not listed: "+err.Error())
-		if e, ok := err.(*codexScanError); ok {
-			issues = e.issues
+	if claude {
+		cl, err := claudeSessionsFrom(dirs)
+		if err != nil {
+			notes = append(notes, "Claude Code sessions not listed: "+err.Error())
 		}
+		out = append(out, cl...)
 	}
-	out = append(out, cx...)
+	if codex {
+		cx, err := codexSessionsIn(panes, blocked, homes...)
+		if err != nil {
+			notes = append(notes, "Codex sessions not listed: "+err.Error())
+			if e, ok := err.(*codexScanError); ok {
+				issues = e.issues
+			}
+		}
+		out = append(out, cx...)
+	}
 	for _, s := range out {
 		if s.TTY == "" && s.PID > 0 {
 			s.TTY = processTTY(s.PID)

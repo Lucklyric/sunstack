@@ -183,7 +183,7 @@ Team (run these yourself):
 
 Org (every team and Claude Code or Codex session on this host):
   sunstack sessions [--state S[,S]] [--since DATE|--days N] [--folder DIR] [--tool claude|codex] [--origin cli|app|exec]
-                    [--team NAME|--no-team] [--host NAME] [--limit N] [--json]
+                    [--team NAME|--no-team] [--host NAME] [--limit N] [--archived] [--json]
                                                   every Claude Code and Codex session the CLIs' own records hold on this
                                                   host, running or not, with or without a tmux pane or a team, read only.
                                                   A row is id, tool, host, folder, state, last_active (the record's last
@@ -191,15 +191,23 @@ Org (every team and Claude Code or Codex session on this host):
                                                   newest activity first, 50 rows unless --limit says otherwise (0: all);
                                                   the last line says how many rows the limit cut. --json: a flat list
                                                   with total (before the filters), matched and cut. Subagent threads are
-                                                  no rows. States, one rule each:
+                                                  no rows. Archived Codex threads are left out and counted in the last
+                                                  line; --archived lists them (marked archived, with no folder: they are
+                                                  stored compressed). The record walk comes first, and the processes of a
+                                                  tool are looked at only when the answer can hold one of its sessions,
+                                                  so --tool and filters that leave one tool are faster. States, one rule
+                                                  each:
                                                     pending      its CLI runs and waits on the user
                                                     active       its CLI runs and is in a turn (a Codex session with no
                                                                  tmux pane also shows active while it waits on an approval)
                                                     idle         its CLI runs and waits at its prompt
                                                     not_running  its record is on this host and no running CLI holds it
-                                                    unknown      it cannot be told; reason is ambiguous_thread (a Codex window
-                                                                 in its folder has no proven thread), no_scan, scan_failed
-                                                                 or cli_state
+                                                    unknown      it cannot be told; reason is held_no_window (a running Codex
+                                                                 process holds the thread's record and no window is proven
+                                                                 for it: it may run outside tmux or in the app, or its
+                                                                 window closed), ambiguous_thread (the same, and a Codex
+                                                                 window in its folder has no proven thread), no_scan,
+                                                                 scan_failed or cli_state
                                                   --host NAME lists another host of the org with the same flags and rows,
                                                   --host all every host; host tells the rows apart. The other host answers
                                                   through the hub under its peek grant (sunstack org allow <host> peek
@@ -207,12 +215,13 @@ Org (every team and Claude Code or Codex session on this host):
                                                   come from its last snapshot: each row has source_reason (not_allowed,
                                                   no_answer, old_version, user_only) and as_of, and hosts says how many
                                                   more do not run there
-  sunstack session <id> [--json]                  one session's facts, on request: its row, origin (cli, app, exec), team,
-                                                  agent, tmux pane or pane_reason (not_running, no_pane, ambiguous_thread),
-                                                  launcher, model, title, resume command, record file with its size and
-                                                  prompt count, and its subagent threads. <id> is a session ID, the start
-                                                  of one (8 characters or more) or a session's name; refused not_found or
-                                                  ambiguous. Read only. <host>:<id> reads a session on another
+  sunstack session <id> [--prompts] [--json]      one session's facts, on request: its row, origin (cli, app, exec), team,
+                                                  agent, tmux pane with how it is proven, or pane_reason (not_running,
+                                                  no_pane, ambiguous_thread), launcher, model, title, resume command,
+                                                  record file with its size, and its subagent threads. --prompts adds the
+                                                  prompt count, which reads the whole record. <id> is a session ID, the
+                                                  start of one (8 characters or more) or a session's name; refused
+                                                  not_found, or ambiguous with the sessions that fit as rows (candidates). Read only. <host>:<id> reads a session on another
                                                   host of the org (also with --chat and --transcript), through the hub
                                                   under that host's peek grant, for the user only
   sunstack pair <pane> <thread id> [--json]        state that the Codex window in <pane> shows that thread, for a window

@@ -18,17 +18,36 @@ import (
 // says otherwise.
 const sessionsLimit = 50
 
+// refusal prints what a refused session command adds to its reason code:
+// the JSON form, and for ambiguous the sessions that fit, as rows. The core
+// picks none of them.
+func refusal(out io.Writer, err error, asJSON bool) {
+	e, ok := err.(*core.Error)
+	if !ok {
+		return
+	}
+	if asJSON {
+		v := map[string]any{"schema": 1, "reason": e.Reason, "message": e.Msg}
+		if len(e.Candidates) > 0 {
+			v["candidates"] = e.Candidates
+		}
+		_ = json.NewEncoder(out).Encode(v)
+		return
+	}
+	for _, c := range e.Candidates {
+		state := c.State
+		if c.Reason != "" {
+			state += " (" + c.Reason + ")"
+		}
+		fmt.Fprintln(out, core.VisibleControls(fmt.Sprintf("  %-12s %-6s %s  %s  %s  %s", state, c.Tool, c.LastActive, c.ID, c.Folder, c.Name)))
+	}
+}
+
 // sessionsCommand is sunstack sessions: every Claude Code and Codex session
 // the CLIs' records hold on this host, as minimal rows, read only.
 func sessionsCommand(rest []string, out io.Writer) (err error) {
-	if slices.Contains(rest, "--json") {
-		defer func() {
-			if e, ok := err.(*core.Error); ok {
-				_ = json.NewEncoder(out).Encode(map[string]any{"schema": 1, "reason": e.Reason, "message": e.Msg})
-			}
-		}()
-	}
-	a, err := parse(rest, "state since days host folder tool origin team limit", "json no-team")
+	defer func() { refusal(out, err, slices.Contains(rest, "--json")) }()
+	a, err := parse(rest, "state since days host folder tool origin team limit", "json no-team archived")
 	if err != nil {
 		return err
 	}
@@ -38,7 +57,7 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 	bad := func(format string, v ...any) error {
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: fmt.Sprintf(format, v...)}
 	}
-	f := core.SessionFilter{Host: a.flags["host"], Folder: a.flags["folder"], Tool: a.flags["tool"], Origin: a.flags["origin"], Team: a.flags["team"], NoTeam: a.has("no-team"), Limit: sessionsLimit}
+	f := core.SessionFilter{Host: a.flags["host"], Folder: a.flags["folder"], Tool: a.flags["tool"], Origin: a.flags["origin"], Team: a.flags["team"], NoTeam: a.has("no-team"), Archived: a.has("archived"), Limit: sessionsLimit}
 	if a.has("state") {
 		for _, s := range strings.Split(a.flags["state"], ",") {
 			if !slices.ContainsFunc(core.SessionStates, func(r [2]string) bool { return r[0] == s }) {
@@ -124,6 +143,7 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 				}
 				list.Sessions = append(list.Sessions, answer.Sessions...)
 				list.Total, list.Matched, list.Cut = list.Total+answer.Total, list.Matched+answer.Matched, list.Cut+answer.Cut
+				list.Archived += answer.Archived
 				list.Hosts = append(list.Hosts, core.HostSource{Host: name, Source: "answer"})
 				continue
 			}
@@ -154,14 +174,8 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 // --chat its recent prompts and replies, or with --transcript a range of
 // them. Read only.
 func sessionCommand(rest []string, out io.Writer) (err error) {
-	if slices.Contains(rest, "--json") {
-		defer func() {
-			if e, ok := err.(*core.Error); ok {
-				_ = json.NewEncoder(out).Encode(map[string]any{"schema": 1, "reason": e.Reason, "message": e.Msg})
-			}
-		}()
-	}
-	a, err := parse(rest, "turns from to", "json chat transcript")
+	defer func() { refusal(out, err, slices.Contains(rest, "--json")) }()
+	a, err := parse(rest, "turns from to", "json chat transcript prompts")
 	if err != nil {
 		return err
 	}
@@ -169,7 +183,7 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: fmt.Sprintf(format, v...)}
 	}
 	if len(a.pos) != 1 || a.pos[0] == "" {
-		return bad("usage: sunstack session <id> [--chat [--turns N] | --transcript [--from N] [--to M]] [--json]")
+		return bad("usage: sunstack session <id> [--prompts | --chat [--turns N] | --transcript [--from N] [--to M]] [--json]")
 	}
 	num := func(flag string, lo, hi, unset int) (int, error) {
 		if !a.has(flag) {
@@ -221,6 +235,8 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 		ref = r
 	}
 	switch {
+	case a.has("prompts") && (a.has("chat") || a.has("transcript")):
+		return bad("--prompts goes with the plain facts call")
 	case a.has("chat") && a.has("transcript"):
 		return bad("--chat and --transcript do not go together")
 	case a.has("chat"):
@@ -268,11 +284,11 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 	}
 	var d *core.SessionDetail
 	if remote != "" {
-		if d, err = hub.Session(remote, ref); err == nil {
+		if d, err = hub.Session(remote, ref, a.has("prompts")); err == nil {
 			d.Host = remote
 		}
 	} else {
-		d, err = core.SessionFacts(ref)
+		d, err = core.SessionFacts(ref, a.has("prompts"))
 	}
 	if err != nil {
 		return err
@@ -301,13 +317,27 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 	row("team", d.Team)
 	row("agent", d.Agent)
 	if d.Pane != "" {
-		row("pane", d.Pane+" "+d.Where)
+		pane := d.Pane + " " + d.Where
+		switch d.PaneProof {
+		case "screen":
+			pane += " (by its screen)"
+		case "stated":
+			pane += " (stated, not verified)"
+		}
+		row("pane", pane)
 	} else {
 		row("pane", "none ("+d.PaneReason+")")
 	}
 	row("launcher", d.Launcher)
 	row("model", d.Model)
-	row("record", fmt.Sprintf("%s (%d bytes, %d prompts)", d.Record, d.Bytes, d.Prompts))
+	record := fmt.Sprintf("%s (%d bytes", d.Record, d.Bytes)
+	if d.Prompts != nil {
+		record += fmt.Sprintf(", %d prompts", *d.Prompts)
+	}
+	if d.Archived {
+		record += ", archived"
+	}
+	row("record", record+")")
 	row("resume", d.Resume)
 	if len(d.Subagents) > 0 {
 		fmt.Fprintf(&b, "subagents    %d\n", len(d.Subagents))
@@ -322,13 +352,7 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 // pairCommand is sunstack pair: an agent or the user states which thread a
 // Codex pane shows, when no evidence decides it.
 func pairCommand(rest []string, out io.Writer) (err error) {
-	if slices.Contains(rest, "--json") {
-		defer func() {
-			if e, ok := err.(*core.Error); ok {
-				_ = json.NewEncoder(out).Encode(map[string]any{"schema": 1, "reason": e.Reason, "message": e.Msg})
-			}
-		}()
-	}
+	defer func() { refusal(out, err, slices.Contains(rest, "--json")) }()
 	a, err := parse(rest, "", "json clear")
 	if err != nil {
 		return err

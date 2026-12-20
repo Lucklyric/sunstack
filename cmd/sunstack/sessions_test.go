@@ -99,8 +99,8 @@ func TestSessionsList(t *testing.T) {
 	if org := sh(t, p, s.env, "org", "--json"); strings.Contains(org.out, `"session_id": "`+held) || !strings.Contains(org.out, `"id": "`+held) {
 		t.Errorf("org on a thread that may run:\n%s", org.out)
 	}
-	// With no Codex window left, the file the writer still holds proves
-	// nothing: the session does not run.
+	// With no Codex window left, the writer still holds the thread: it may
+	// run outside tmux or in the app, so it is not called not running.
 	s.env = append(quiet, "SUNSTACK_CODEX_SCAN=on", "CODEX_HOME="+codexHome,
 		"SUNSTACK_TEST_CODEX_WINDOWS="+writer+" ?"+start, "SUNSTACK_TEST_SHARED_DIR="+work,
 		"SUNSTACK_TEST_WRITER="+writer, "SUNSTACK_TEST_SHARED_FILES=f3\nn"+heldPath+"\n")
@@ -116,7 +116,7 @@ func TestSessionsList(t *testing.T) {
 	want := map[string]string{
 		running: "claude active " + p + " ",
 		old:     "claude not_running " + work + " kite",
-		held:    "codex not_running " + work + " ",
+		held:    "codex unknown " + work + " ",
 		ran:     "codex not_running " + work + " ",
 		legacy:  "codex not_running  ",
 	}
@@ -129,7 +129,7 @@ func TestSessionsList(t *testing.T) {
 	// The subagent thread is no row: it shows on its parent, on request.
 	var parent core.SessionDetail
 	must(t, json.Unmarshal([]byte(sh(t, p, s.env, "session", held, "--json").out), &parent))
-	if len(parent.Subagents) != 1 || parent.Subagents[0].ID != child || parent.Origin != "cli" || parent.PaneReason != "not_running" {
+	if len(parent.Subagents) != 1 || parent.Subagents[0].ID != child || parent.Origin != "cli" || parent.State != "unknown" || parent.Reason != "held_no_window" || parent.PaneReason != "no_pane" {
 		t.Errorf("the parent thread's facts: %+v", parent)
 	}
 	// The row is minimal: nothing but these fields.
@@ -147,7 +147,8 @@ func TestSessionsList(t *testing.T) {
 		return strings.Join(out, " ")
 	}
 	for _, c := range []struct{ want, args string }{
-		{"b1 b2 b4 a2", "--state not_running"},
+		{"b2 b4 a2", "--state not_running"},
+		{"b1", "--state unknown"},
 		{"a1", "--state active,idle"},
 		{"a1 a2", "--tool claude"},
 		{"b2", "--origin exec"},
@@ -165,6 +166,32 @@ func TestSessionsList(t *testing.T) {
 	}
 	if got := ids("--since", time.Now().UTC().AddDate(0, 0, -1).Format("2006-01-02")); strings.Contains(got, "a2") || len(strings.Fields(got)) != 4 {
 		t.Errorf("--since yesterday: %q", got)
+	}
+	// A filter that leaves one tool looks at that tool's processes only,
+	// and still proves each row's state.
+	for _, r := range sessionList(t, p, s.env, "--tool", "claude").Sessions {
+		if r.State == "unknown" {
+			t.Errorf("--tool claude left a state unproven: %+v", r)
+		}
+	}
+	// An archived Codex thread is counted, and a row only on request.
+	const stored = "00000000-0000-4000-8000-0000000000b9"
+	must(t, os.MkdirAll(filepath.Join(codexHome, "archived_sessions"), 0o755))
+	must(t, os.WriteFile(filepath.Join(codexHome, "archived_sessions", "rollout-2026-01-02T03-04-05-"+stored+".jsonl.zst"), []byte("compressed"), 0o600))
+	if l := sessionList(t, p, s.env); l.Total != 5 || l.Archived != 1 || strings.Contains(fmt.Sprint(l.Sessions), stored) {
+		t.Errorf("an archived thread by default: total %d, archived %d", l.Total, l.Archived)
+	}
+	requireContains(t, sh(t, p, s.env, "sessions").out, "1 archived not shown (--archived)")
+	shown := sessionList(t, p, s.env, "--archived", "--tool", "codex")
+	found := false
+	for _, r := range shown.Sessions {
+		found = found || r.ID == stored && r.Archived && r.State == "not_running" && r.Folder == ""
+	}
+	if !found || shown.Archived != 0 {
+		t.Errorf("--archived: %+v", shown.Sessions)
+	}
+	if r := sh(t, p, s.env, "session", stored, "--chat", "--json"); r.code == 0 || !strings.Contains(r.out, `"reason":"archived"`) {
+		t.Errorf("chat of an archived thread: exit %d %s", r.code, r.out)
 	}
 	// The limit cuts the oldest rows and says so.
 	cut := sessionList(t, p, s.env, "--limit", "2")
@@ -198,8 +225,15 @@ func TestSessionsList(t *testing.T) {
 	for _, c := range o.Closed {
 		closed[c.SessionID] = c.Status
 	}
-	if len(closed) != 3 || closed[ran] != "closed" || closed[legacy] != "closed" || closed[held] != "closed" {
+	if len(closed) != 2 || closed[ran] != "closed" || closed[legacy] != "closed" {
 		t.Errorf("org closed: %v", closed)
+	}
+	// Once no process holds the thread, it does not run.
+	open.Close()
+	released := append(append([]string{}, quiet...), "SUNSTACK_CODEX_SCAN=on", "CODEX_HOME="+codexHome,
+		"SUNSTACK_TEST_CODEX_WINDOWS="+writer+" ?"+start, "SUNSTACK_TEST_SHARED_DIR="+work, "SUNSTACK_TEST_WRITER="+writer)
+	if l := sessionList(t, p, released, "--state", "not_running", "--tool", "codex"); len(l.Sessions) != 3 {
+		t.Errorf("a thread no process holds: %+v", l.Sessions)
 	}
 }
 
@@ -251,7 +285,7 @@ func TestSessionDetail(t *testing.T) {
 	expect(t, r, 0, "session facts")
 	must(t, json.Unmarshal([]byte(r.out), &d))
 	if d.ID != sid || d.State != "not_running" || d.Name != "kite" || d.Origin != "cli" || d.Folder != p ||
-		d.Pane != "" || d.PaneReason != "not_running" || d.Model != "model-demo" || d.Prompts != 3 ||
+		d.Pane != "" || d.PaneReason != "not_running" || d.Model != "model-demo" || d.Prompts != nil ||
 		d.Resume != "sunstack reopen "+sid || d.Record != path || d.Bytes == 0 || d.TeamRoot == "" ||
 		len(d.Subagents) != 1 || d.Subagents[0].ID != "agent-a1" || d.Subagents[0].State != "not_running" {
 		t.Fatalf("facts: %+v", d)
@@ -262,13 +296,29 @@ func TestSessionDetail(t *testing.T) {
 			t.Errorf("session %s: exit %d %s", ref, r.code, r.out)
 		}
 	}
-	if r := sh(t, p, s.env, "session", sid[:30], "--json"); r.code == 0 || !strings.Contains(r.out, `"reason":"ambiguous"`) {
+	// More than one fits: refused, with the sessions that fit as rows.
+	r = sh(t, p, s.env, "session", sid[:30], "--json")
+	var refused struct {
+		Reason     string
+		Candidates []core.Session
+	}
+	must(t, json.Unmarshal([]byte(r.out), &refused))
+	if r.code == 0 || refused.Reason != "ambiguous" || len(refused.Candidates) != 2 || refused.Candidates[0].Folder != p || refused.Candidates[0].State != "not_running" || refused.Candidates[0].LastActive == "" {
 		t.Errorf("a prefix of two sessions: exit %d %s", r.code, r.out)
+	}
+	if r := sh(t, p, s.env, "session", sid[:30]); r.code == 0 || !strings.Contains(r.out, sid) || !strings.Contains(r.out, other) || !strings.Contains(r.stderr, "ambiguous") {
+		t.Errorf("a prefix of two sessions, as text: exit %d %s %s", r.code, r.out, r.stderr)
+	}
+	// The prompt count reads the whole record: only on request.
+	var counted core.SessionDetail
+	must(t, json.Unmarshal([]byte(sh(t, p, s.env, "session", sid, "--prompts", "--json").out), &counted))
+	if counted.Prompts == nil || *counted.Prompts != 3 {
+		t.Errorf("--prompts: %+v", counted.Prompts)
 	}
 	if r := sh(t, p, s.env, "session", "nobody", "--json"); r.code == 0 || !strings.Contains(r.out, `"reason":"not_found"`) {
 		t.Errorf("an unknown session: exit %d %s", r.code, r.out)
 	}
-	text := sh(t, p, s.env, "session", sid)
+	text := sh(t, p, s.env, "session", sid, "--prompts")
 	requireContains(t, text.out, "state        not_running", "pane         none (not_running)", "resume       sunstack reopen "+sid, "3 prompts", "subagents    1")
 
 	// The last prompts and replies, with the token masked.
@@ -303,7 +353,7 @@ func TestSessionDetail(t *testing.T) {
 	expect(t, r, 0, "facts of a running session")
 	d = core.SessionDetail{}
 	must(t, json.Unmarshal([]byte(r.out), &d))
-	if d.Pane != w || d.Where == "" || d.PaneReason != "" || d.Resume != "" || d.Prompts != 1 {
+	if d.Pane != w || d.Where == "" || d.PaneReason != "" || d.Resume != "" {
 		t.Fatalf("running session: %+v", d)
 	}
 }
@@ -390,10 +440,10 @@ func TestRemoteSessions(t *testing.T) {
 
 	// One session's facts, chat and range, by <host>:<id>, with the token masked.
 	var d core.SessionDetail
-	r = laptop.run(t, "session", "hub-host:"+ended, "--json")
+	r = laptop.run(t, "session", "hub-host:"+ended, "--prompts", "--json")
 	expect(t, r, 0, "facts on another host")
 	must(t, json.Unmarshal([]byte(r.out), &d))
-	if d.ID != ended || d.Host != "hub-host" || d.State != "not_running" || d.Prompts != 2 || d.PaneReason != "not_running" || d.Resume == "" {
+	if d.ID != ended || d.Host != "hub-host" || d.State != "not_running" || d.Prompts == nil || *d.Prompts != 2 || d.PaneReason != "not_running" || d.Resume == "" {
 		t.Fatalf("facts on another host: %+v", d)
 	}
 	r = laptop.run(t, "session", "hub-host:"+ended, "--chat", "--turns", "1", "--json")

@@ -84,6 +84,14 @@ func TestSharedScreenPairing(t *testing.T) {
 	if len(list.Sessions) != 2 {
 		t.Fatalf("the session list after pairing: %+v", list.Sessions)
 	}
+	requireContains(t, sh(t, dir, withTTYs(t, s.env), "session", a.sid).out, "pane         "+a.pane, "(by its screen)")
+
+	// A menu's highlighted row carries the prompt mark and is no prompt.
+	show(a, "  Your demo recap\n\n› Watch the recap of this year now\n  Do not ask again for this year\n\n  ↑↓ choose · enter select · esc dismiss\n")
+	if v := scan(); v.unlisted[a.pane] != "ambiguous_thread no_visible_prompt" {
+		t.Fatalf("a menu row counted as a prompt: found %v, unlisted %v", v.found, v.unlisted)
+	}
+	show(a, "› export the billing orders of last\n  week as a file\n\n• Done.\n")
 
 	// One pane starts a new thread: its screen is cleared, and the pairing
 	// is gone on the next scan. The other pane is not paired by elimination.

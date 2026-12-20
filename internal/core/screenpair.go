@@ -60,6 +60,15 @@ func codexPromptBlocks(screen string) [][]string {
 			block = append(block, next[2:])
 			i++
 		}
+		// The highlighted row of a menu carries the same mark: a numbered
+		// option, or rows followed by the menu's key hints. It is no prompt.
+		hint := ""
+		for j := i + 1; j < end && hint == ""; j++ {
+			hint = strings.ToLower(strings.TrimSpace(lines[j]))
+		}
+		if menuLine.MatchString(row) || strings.Contains(hint, "enter select") || strings.Contains(hint, "enter to ") || strings.Contains(hint, "esc ") && strings.Contains(hint, " · ") {
+			continue
+		}
 		blocks = append(blocks, block)
 	}
 	return blocks
@@ -316,10 +325,17 @@ func StatePairing(socket, pane, ref, by string) (*PairResult, error) {
 			continue
 		}
 		ambiguous = true
+		var fit []*Session
 		for _, c := range issue.Candidates {
 			if fits(c.ID) {
 				path, id = c.Record, c.ID
+				fit = append(fit, &Session{ID: c.ID, Tool: "codex", Host: localHostName(), Folder: issue.Folder, State: "unknown", Reason: "ambiguous_thread", LastActive: c.LastActive})
 			}
+		}
+		if len(fit) > 1 {
+			e := fail(ExitFail, "ambiguous", "%d candidate threads of pane %s fit %s; use a full thread ID", len(fit), pane, ref)
+			e.Candidates = fit
+			return nil, e
 		}
 	}
 	if path == "" {

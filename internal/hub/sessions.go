@@ -22,6 +22,7 @@ type sessionAsk struct {
 	Filter *core.SessionFilter `json:"filter,omitempty"` // op sessions
 	Ref    string              `json:"ref,omitempty"`    // op session, chat, transcript
 	Turns  int                 `json:"turns,omitempty"`
+	Count  bool                `json:"count,omitempty"` // op session: count the prompts
 	From   int                 `json:"from,omitempty"`
 	To     int                 `json:"to,omitempty"`
 }
@@ -53,7 +54,7 @@ func sessionsHandler(a peekArgs) (any, error) {
 		}
 		return core.ListSessions(f)
 	case "session":
-		return core.SessionFacts(ask.Ref)
+		return core.SessionFacts(ask.Ref, ask.Count)
 	case "chat", "transcript":
 		var t *core.SessionTurns
 		var err error
@@ -138,9 +139,9 @@ func Sessions(hostName string, f core.SessionFilter) (*core.SessionList, error) 
 }
 
 // Session asks another host for one session's facts.
-func Session(hostName, ref string) (*core.SessionDetail, error) {
+func Session(hostName, ref string, countPrompts bool) (*core.SessionDetail, error) {
 	var d core.SessionDetail
-	if err := askHost(hostName, "session", sessionAsk{Ref: ref}, &d); err != nil {
+	if err := askHost(hostName, "session", sessionAsk{Ref: ref, Count: countPrompts}, &d); err != nil {
 		return nil, err
 	}
 	return &d, nil

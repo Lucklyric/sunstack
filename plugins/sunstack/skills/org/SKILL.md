@@ -30,8 +30,10 @@ does not hold.
   `total` counts the sessions before the filters, `matched` after them, and `cut` the rows
   `--limit` left out (50 rows by default, newest activity first, `--limit 0` for all).
 - States: `pending` (its CLI waits on the user), `active` (in a turn), `idle` (at its prompt),
-  `not_running` (a record with no running CLI), `unknown` with a `reason` (`ambiguous_thread`: a
-  Codex window in that folder has no proven thread, and the thread may be that window's). A missing tmux pane
+  `not_running` (a record with no running CLI), `unknown` with a `reason`. `held_no_window`: a
+  running Codex process holds the thread's record and no window is proven for it, so it may
+  run outside tmux or in the app, or its window closed. `ambiguous_thread`: the same, and a
+  Codex window in that folder has no proven thread, so the thread may be that window's. A missing tmux pane
   never changes the state: a session outside tmux is a normal row.
 - Filter in the command, not afterwards: `--state pending,active`, `--days 7` or
   `--since 2026-12-01`, `--folder <dir>`, `--tool claude|codex`, `--origin cli|app|exec`,
@@ -39,16 +41,20 @@ does not hold.
 - Typical asks: what waits on the user is `--state pending`; what runs is
   `--state pending,active,idle`; last week's work in a folder is `--folder <dir> --days 7`.
 - Subagent threads are not rows. `sunstack team --sessions` lists only this team's claimed
-  sessions.
+  sessions. Archived Codex threads are counted in the last line and listed with `--archived`.
+- The processes of a tool are looked at only when the answer can hold one of its sessions, so
+  add `--tool` when you know it: the list is then about a second faster.
 
 Then drill down one session at a time, only as far as the question needs. Each step is one
 read-only call with `--json`:
 
 1. `sunstack session <id>`: its facts. Origin (`cli`, `app`, `exec`), team and agent when it
    has them, its tmux pane or `pane_reason` (`not_running`, `no_pane`, `ambiguous_thread`),
-   launcher, model, title, the resume command when it does not run, the record's size and
-   prompt count, and its subagent threads. `<id>` is a session ID, the start of one (8
-   characters or more) or a session's name.
+   launcher, model, title, the resume command when it does not run, the record's size, and
+   its subagent threads. `<id>` is a session ID, the start of one (8 characters or more) or a
+   session's name. When more than one session fits, the refusal `ambiguous` lists them as
+   rows (`candidates` in `--json`): pick by folder, state and last activity, or ask the user.
+   Add `--prompts` only when the prompt count matters: it reads the whole record.
 2. `sunstack session <id> --chat [--turns N]`: its last prompts and replies.
 3. `sunstack session <id> --transcript --from N --to M`: a part of the whole record, at most
    200 entries a call. `total` says how many there are.

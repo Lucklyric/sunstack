@@ -38,7 +38,9 @@ type SessionDetail struct {
 	Resume         string   `json:"resume,omitempty"` // for a session that does not run
 	Record         string   `json:"record,omitempty"` // the transcript or thread file on its host
 	Bytes          int64    `json:"bytes"`
-	Prompts        int      `json:"prompts"` // prompts the user typed, over the whole record
+	// Prompts the user typed, over the whole record. Only with --prompts:
+	// counting reads the whole record, which can be hundreds of megabytes.
+	Prompts *int `json:"prompts,omitempty"`
 	// Subagent threads of this session: no rows of the list.
 	Subagents []Subagent `json:"subagents"`
 }
@@ -59,28 +61,60 @@ func findSession(ref string) (*Session, error) {
 }
 
 func resolveSession(ref string) (*Session, []ScanIssue, error) {
-	dirs := claudeConfigDirs(false)
-	live, notes, issues := scanWithIssues(dirs, nil)
-	var found []*Session
-	for _, s := range joinSessions(live, notes, dirs) {
-		if s.ID == ref {
-			return s, issues, nil
+	pick := func(rows []*Session) ([]*Session, *Session) {
+		var found []*Session
+		for _, s := range rows {
+			if s.ID == ref {
+				return nil, s
+			}
+			if len(ref) >= 8 && strings.HasPrefix(s.ID, ref) || s.Name != "" && s.Name == ref {
+				found = append(found, s)
+			}
 		}
-		if len(ref) >= 8 && strings.HasPrefix(s.ID, ref) || s.Name != "" && s.Name == ref {
-			found = append(found, s)
-		}
+		return found, nil
 	}
-	switch len(found) {
-	case 0:
+	// The records answer an ID, or the start of one, by themselves. Then
+	// only that session's tool is looked at among the processes.
+	dirs := readClaudeDirs()
+	records, _ := sessionRecords(dirs, true)
+	var issues []ScanIssue
+	var all []*Session
+	if found, exact := pick(records); exact != nil || len(found) == 1 && strings.HasPrefix(found[0].ID, ref) {
+		if exact == nil {
+			exact = found[0]
+		}
+		want := map[string]bool{exact.Tool: true}
+		var live []*HostSession
+		var notes []string
+		if !exact.Archived {
+			live, notes, issues = scanTools(dirs, nil, want["claude"], want["codex"])
+		}
+		all = joinRecords(records, live, notes, want)
+	} else {
+		// A name, or a session with no record yet: the whole look.
+		dirs = claudeConfigDirs(false)
+		var live []*HostSession
+		var notes []string
+		live, notes, issues = scanWithIssues(dirs, nil)
+		records, _ = sessionRecords(dirs, true)
+		all = joinRecords(records, live, notes, nil)
+	}
+	found, exact := pick(all)
+	switch {
+	case exact != nil:
+		return exact, issues, nil
+	case len(found) == 0:
 		return nil, nil, fail(ExitFail, "not_found", "no session %s in this host's records (sunstack sessions lists them)", ref)
-	case 1:
+	case len(found) == 1:
 		return found[0], issues, nil
 	}
-	return nil, nil, fail(ExitFail, "ambiguous", "%d sessions fit %s; use a full session ID", len(found), ref)
+	e := fail(ExitFail, "ambiguous", "%d sessions fit %s; use a full session ID", len(found), ref)
+	e.Candidates = found
+	return nil, nil, e
 }
 
 // SessionFacts is sunstack session <id>.
-func SessionFacts(ref string) (*SessionDetail, error) {
+func SessionFacts(ref string, countPrompts bool) (*SessionDetail, error) {
 	s, issues, err := resolveSession(ref)
 	if err != nil {
 		return nil, err
@@ -107,6 +141,8 @@ func SessionFacts(ref string) (*SessionDetail, error) {
 		}
 	case s.live != nil:
 		d.PaneReason = "no_pane"
+	case s.Reason == "held_no_window":
+		d.PaneReason = "no_pane" // if it runs, it runs in no pane Sunstack reads
 	case s.Reason == "ambiguous_thread":
 		d.PaneReason = "ambiguous_thread"
 		for _, issue := range issues {
@@ -129,19 +165,24 @@ func SessionFacts(ref string) (*SessionDetail, error) {
 		if st, err := os.Stat(s.path); err == nil {
 			d.Bytes = st.Size()
 		}
-		var a Activity
-		if s.Tool == "claude" {
-			a = claudeActivity(s.path)
-		} else {
-			_, _, a = codexRollout(s.path)
-		}
-		d.Title = maskTokens(a.Title)
-		d.Model = recordModel(s.path, s.Tool)
-		eachTurn(s.path, s.Tool, func(t ChatTurn) {
-			if t.Role == "user" {
-				d.Prompts++
+		if !s.Archived { // an archived thread is stored compressed
+			var a Activity
+			if s.Tool == "claude" {
+				a = claudeActivity(s.path)
+			} else {
+				_, _, a = codexRollout(s.path)
 			}
-		})
+			d.Title = maskTokens(a.Title)
+			d.Model = recordModel(s.path, s.Tool)
+		}
+		if countPrompts && !s.Archived {
+			d.Prompts = new(int)
+			eachTurn(s.path, s.Tool, func(t ChatTurn) {
+				if t.Role == "user" {
+					*d.Prompts++
+				}
+			})
+		}
 	}
 	running := s.State == "active" || s.State == "idle" || s.State == "pending"
 	for _, k := range subagentRecords(s) {
@@ -283,6 +324,9 @@ func SessionRecent(ref string, n int) (*SessionTurns, error) {
 	if s.path == "" {
 		return nil, fail(ExitFail, "no_record", "session %s runs and has written no record yet", s.ID)
 	}
+	if s.Archived {
+		return nil, fail(ExitFail, "archived", "thread %s is archived and stored compressed; unarchive it in Codex to read it", s.ID)
+	}
 	out.Turns = append(out.Turns, ChatTurns(s.path, s.Tool, n)...)
 	return out, nil
 }
@@ -297,6 +341,9 @@ func SessionRange(ref string, from, to int) (*SessionTurns, error) {
 	}
 	if s.path == "" {
 		return nil, fail(ExitFail, "no_record", "session %s runs and has written no record yet", s.ID)
+	}
+	if s.Archived {
+		return nil, fail(ExitFail, "archived", "thread %s is archived and stored compressed; unarchive it in Codex to read it", s.ID)
 	}
 	out := &SessionTurns{Schema: 1, SessionID: s.ID, Tool: s.Tool, Host: s.Host, Turns: []ChatTurn{}}
 	var all []ChatTurn
