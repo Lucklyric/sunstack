@@ -24,6 +24,11 @@ host, only when it must be read now.
   this session's `session state`). Without an identity, the message is from the user.
 - Keep a message short and self-contained: what you need, why, and by when. Point to files
   instead of pasting them.
+- Do not send a message to learn a session's state. Read it: `sunstack sessions --detail`,
+  then `sunstack session <id> --chat` (the org skill). A message is for work the other side
+  must do, or for an answer its record does not hold.
+- `sunstack tasks` shows what was sent and its state, also from a folder with no team (then
+  only what this host sent to other hosts).
 
 ## 1. Who and what
 

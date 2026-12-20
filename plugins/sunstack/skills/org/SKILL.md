@@ -50,6 +50,20 @@ does not hold.
 - The processes of a tool are looked at only when the answer can hold one of its sessions, so
   add `--tool` when you know it: the list is then about a second faster.
 
+**A question about state is a read, never a message.** "What is X doing", "where does that
+work stand", "what did it last do": read the list, then the session, and judge from what
+you read. Do not ask the other session to report or summarize, and do not make the user
+wait for its next check. Send a message only when the record does not hold the answer, or
+when the other side must do something. Say which you did.
+
+- `sunstack sessions --detail` (with `--host all` for every host) adds to each row what you
+  judge by, each when known: `origin`, `team`, `agent`, `pane`, `title`, `last_prompt` and
+  `last_reply` (one line each, tokens masked). One call answers most status questions. No
+  team is needed, here or there. Filter the rows yourself by folder, name, title and text:
+  the same project can sit under different paths on different hosts.
+- A host on a version before `--detail` is named under `hosts` with `missing: ["detail"]`:
+  read its sessions one at a time.
+
 Then drill down one session at a time, only as far as the question needs. Each step is one
 read-only call with `--json`:
 

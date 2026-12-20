@@ -106,7 +106,9 @@ Boards:
   sunstack pickup --save <file>               store <file> as this session's wrap note for this folder
                                                   (~/.sunstack/wrap/), stamped with the time and each repo's commit
   sunstack tasks [--all] [--from ID] [--type task|question] [--root DIR] [--json]
-                                                  open tasks and questions (open until a done reply), with replies
+                                                  open tasks and questions (open until a done reply), with replies;
+                                                  with no team in this folder: what this host sent to other hosts
+                                                  and its state (queued, at the hub, delivered, refused)
   sunstack halt "<reason>" | --off                pause the whole team: work in progress saves, nothing new starts
   sunstack tidy <id> | --team | --all [--root DIR]  archive old finished entries by month; creates a missing board
 
@@ -184,11 +186,15 @@ Team (run these yourself):
 
 Org (every team and Claude Code or Codex session on this host):
   sunstack sessions [--state S[,S]] [--since DATE|--days N] [--folder DIR] [--tool claude|codex] [--origin cli|app|exec]
-                    [--team NAME|--no-team] [--host NAME] [--limit N] [--archived] [--json]
+                    [--team NAME|--no-team] [--host NAME] [--limit N] [--archived] [--detail] [--json]
                                                   every Claude Code and Codex session the CLIs' own records hold on this
                                                   host, running or not, with or without a tmux pane or a team, read only.
                                                   A row is id, tool, host, folder, state, last_active (the record's last
-                                                  write, UTC) and name when there is one. Grouped by working folder,
+                                                  write, UTC) and name when there is one. --detail adds to each shown
+                                                  row, when known: origin, team, agent, pane, title, last_prompt and
+                                                  last_reply (one line each, tokens masked), so a question about state
+                                                  is answered by one read, with no message and no team; a host before
+                                                  it is named under hosts with missing: detail. Grouped by working folder,
                                                   newest activity first, 50 rows unless --limit says otherwise (0: all);
                                                   the last line says how many rows the limit cut. --json: a flat list
                                                   with total (before the filters), matched and cut. Subagent threads are
@@ -1114,11 +1120,20 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--type takes task or question"}
 		}
 		p, err := core.FindProject(a.flags["root"])
+		if e, ok := err.(*core.Error); ok && e.Reason == "no_root" && !a.has("root") {
+			// No team here: the messages this host sent to other hosts are
+			// still its own to follow.
+			p, err = nil, nil
+		}
 		if err != nil {
 			return err
 		}
 		if a.has("json") {
-			tasks, sent := p.TaskRows(a.has("all"), a.flags["from"], a.flags["type"]), sentRows(a.has("all"), a.flags["type"])
+			var tasks []core.TaskRow
+			if p != nil {
+				tasks = p.TaskRows(a.has("all"), a.flags["from"], a.flags["type"])
+			}
+			sent := sentRows(a.has("all"), a.flags["type"])
 			if tasks == nil {
 				tasks = []core.TaskRow{}
 			}
@@ -1129,8 +1144,16 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			fmt.Fprintln(stdout, string(b))
 			return nil
 		}
-		fmt.Fprint(stdout, p.TasksText(a.has("all"), a.flags["from"], a.flags["type"]))
-		fmt.Fprint(stdout, sentText(a.has("all"), a.flags["type"]))
+		sent := sentText(a.has("all"), a.flags["type"])
+		if p == nil {
+			fmt.Fprintln(stdout, "no team in this folder: only what this host sent to other hosts is listed (--root <team folder> for a team's tasks)")
+			if sent == "" {
+				sent = "nothing sent to another host is open\n"
+			}
+		} else {
+			fmt.Fprint(stdout, p.TasksText(a.has("all"), a.flags["from"], a.flags["type"]))
+		}
+		fmt.Fprint(stdout, sent)
 		return nil
 
 	case "launch":
