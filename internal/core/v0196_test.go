@@ -3,7 +3,6 @@ package core
 import (
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,9 +24,6 @@ func TestPaneRowsKeepsTrailingFields(t *testing.T) {
 // it. A wrapper shell with the real shell in the foreground needs a
 // terminal, so the tmux test covers it.
 func TestOnlyShells(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("ps is Unix")
-	}
 	start := func(script string, kids int) *exec.Cmd {
 		cmd := exec.Command("sh", "-c", script)
 		in, err := cmd.StdinPipe()

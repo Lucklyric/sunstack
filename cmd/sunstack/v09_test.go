@@ -39,9 +39,6 @@ func newOrg(t *testing.T, names ...string) (hub *orgHost, addr string, hosts []*
 // before its connector starts.
 func newOrgEnv(t *testing.T, hubEnv []string, names ...string) (hub *orgHost, addr string, hosts []*orgHost) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("a hub on Windows is not supported")
-	}
 	mk := func(name string) *orgHost {
 		home := t.TempDir()
 		agents := filepath.Join(home, "agents.json")

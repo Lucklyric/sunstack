@@ -6,7 +6,6 @@ import (
 	"compress/gzip"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -29,9 +28,6 @@ func tarGz(t *testing.T, files map[string]string) []byte {
 // An archive with the dashboard installs both binaries; an older one
 // without it still updates sunstack and leaves the dashboard as it was.
 func TestInstallArchiveCarriesTheDashboard(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("release archives for Windows are zips without a dashboard")
-	}
 	dir := t.TempDir()
 	exe := filepath.Join(dir, "sunstack")
 	dash := filepath.Join(dir, "sunstack-dashboard")

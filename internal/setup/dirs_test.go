@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -15,9 +14,6 @@ import (
 // that have it (~/.claude and accounts run side by side), never installs into
 // one that does not, and does not update the caller's own folder twice.
 func TestUpdateClaudeDirs(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses a shell script as the claude CLI")
-	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("SUNSTACK_HOME", filepath.Join(home, ".sunstack"))
@@ -85,9 +81,6 @@ func must(t *testing.T, err error) {
 // once per distinct command, without the launcher's own options, and
 // skips plain launchers and the ones UpdateClaudeDirs covers.
 func TestUpdateLaunchers(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("uses a shell script as the wrapper")
-	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("SUNSTACK_HOME", filepath.Join(home, ".sunstack"))

@@ -5,7 +5,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -19,9 +18,6 @@ type sshFixture struct {
 
 func newSSHFixture(t *testing.T, env []string) *sshFixture {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("unix sockets")
-	}
 	home := envValue(env, "HOME")
 	cm, err := os.MkdirTemp("/tmp", "sscm")
 	must(t, err)

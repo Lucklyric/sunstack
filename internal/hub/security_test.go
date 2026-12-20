@@ -155,9 +155,6 @@ func TestPinWritesLocked(t *testing.T) {
 // A remote update that hangs ends at the limit with a refusal, and the
 // connector is not restarted.
 func TestUpdateTimeout(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the stand-in update runs /bin/sh")
-	}
 	t.Setenv("SUNSTACK_SERVICE", "1")
 	t.Setenv("SUNSTACK_UPDATE_CMD", "sleep 30")
 	old := updateLimit
@@ -273,9 +270,6 @@ func TestTransientRefusalKeepsOutbox(t *testing.T) {
 // A timed-out update ends with everything it started, so nothing keeps
 // changing the install after the reply says it did not finish.
 func TestUpdateTimeoutEndsChildren(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("process groups are Unix; the stand-in update runs /bin/sh")
-	}
 	mark := filepath.Join(t.TempDir(), "late")
 	t.Setenv("SUNSTACK_SERVICE", "1")
 	t.Setenv("SUNSTACK_UPDATE_CMD", "(sleep 1; touch '"+mark+"') & sleep 30")

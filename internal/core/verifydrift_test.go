@@ -391,9 +391,6 @@ func TestCoverSpelling(t *testing.T) {
 	if got := VerifyDrift(root); len(got) != 0 {
 		t.Errorf("./src/ flagged: %+v", got)
 	}
-	if runtime.GOOS == "windows" {
-		return // no backslash in a file name there
-	}
 	os.WriteFile(filepath.Join(root, "src", `b\c`), []byte("b\n"), 0o644)
 	if _, err := coverHash(root, []string{"src/"}); err == nil || !strings.Contains(err.Error(), "commit marker") {
 		t.Errorf("a backslash name was hashed: %v", err)

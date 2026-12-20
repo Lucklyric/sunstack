@@ -35,8 +35,7 @@ Every entry you write starts with today's date: `- <YYYY-MM-DD> ...`.
   objective it serves (`[O<n>]`) and its `needs:`. If a directive newer than `aligned:` is
   addressed to this agent, make the board follow it and set `aligned:` to the last one checked.
   Each Now entry this session owns ends with `(by: <session_name>@<host>)`, using the
-  `session_name` from session state and this host's short name (`hostname -s`, on Windows
-  `hostname`), so sessions on other hosts can tell
+  `session_name` from session state and this host's short name (`hostname -s`), so sessions on other hosts can tell
   whose it is. Leave other sessions' Now entries as they are. A key result that fits no objective goes to
   Open questions in context, for the user.
   - **Done needs proof**: an entry moving to Done ends with `(verified: <how> [@ <commit>])`,

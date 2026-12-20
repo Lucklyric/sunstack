@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 )
@@ -12,9 +11,6 @@ import (
 // A git that never answers (macOS holding a protected folder for a service)
 // must not stall the snapshot: gitRemote gives up after gitWait.
 func TestGitRemoteTimesOut(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("stand-in git is a shell script")
-	}
 	sleep, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skip("no sleep")

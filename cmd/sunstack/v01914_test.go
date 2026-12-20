@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -52,9 +51,6 @@ func TestLaunchCommand(t *testing.T) {
 	if strings.Contains(string(b), "acct2") {
 		t.Errorf("launch.json still holds acct2:\n%s", b)
 	}
-	if runtime.GOOS == "windows" {
-		return
-	} // shell fixtures
 	// A second launch list must rediscover changes on disk, probe aliases
 	// only once, and never run an account switcher (even for --version).
 	d := t.TempDir()
@@ -109,9 +105,6 @@ func TestLaunchCommand(t *testing.T) {
 // define falls back with a note.
 func TestSpawnThroughLauncher(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("the wrapper is a shell script")
-	}
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
 	bin := t.TempDir()

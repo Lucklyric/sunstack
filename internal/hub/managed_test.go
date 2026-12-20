@@ -3,7 +3,6 @@ package hub
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,9 +14,6 @@ import (
 // delivered to it from the host it now writes to; anything else is held,
 // and released or dropped by the user.
 func TestManagedReplyGate(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a hub on Windows is not supported")
-	}
 	home := t.TempDir()
 	t.Setenv("SUNSTACK_HOME", home)
 	t.Setenv("SUNSTACK_HOST_NAME", "hub-host")

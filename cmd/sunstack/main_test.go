@@ -32,18 +32,12 @@ func TestMain(m *testing.M) {
 	agents := filepath.Join(dir, "claude-agents.json")
 	os.WriteFile(agents, []byte("[]"), 0o644)
 	os.Setenv("SUNSTACK_CLAUDE_AGENTS", agents)
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		panic(string(out))
 	}
 	// Build stand-ins before changing HOME, so Go retains its usual cache.
 	installTestTools(dir)
 	os.Setenv("HOME", filepath.Join(dir, "user-home"))
-	if runtime.GOOS == "windows" {
-		os.Setenv("USERPROFILE", os.Getenv("HOME"))
-	}
 	os.MkdirAll(os.Getenv("HOME"), 0o755)
 	code := m.Run()
 	os.RemoveAll(dir)
@@ -956,9 +950,6 @@ func TestReview073(t *testing.T) {
 	}
 	expect(t, sh(t, p, nil, "take", "builder.alice", m, "--token", ta), 0, "take the orphaned message")
 
-	if runtime.GOOS == "windows" {
-		return // leftover locks are never reclaimed there, and file modes differ
-	}
 	// A lock left by a dead process is reclaimed; a live owner still blocks.
 	lock := filepath.Join(p, "sunstack", "_local", "locks", "builder.alice")
 	must(t, os.MkdirAll(lock, 0o755))

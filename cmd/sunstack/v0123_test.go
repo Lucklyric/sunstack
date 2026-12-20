@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -50,9 +49,6 @@ func TestNextIsTheOnlyList(t *testing.T) {
 	// A newer release is this host's item: next --host lists it, plain next
 	// does not (a dev build is never behind).
 	rel := filepath.Join(t.TempDir(), "sunstack")
-	if runtime.GOOS == "windows" {
-		rel += ".exe"
-	}
 	if out, err := exec.Command("go", "build", "-ldflags", "-X main.version=0.1.0 -X main.driveSince=v0.0.9", "-o", rel, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}

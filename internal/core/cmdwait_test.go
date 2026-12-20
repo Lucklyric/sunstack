@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
 )
@@ -34,9 +33,6 @@ func standIns(t *testing.T, sleep, tmux, ps string) {
 
 // Every tmux and ps call on the snapshot path gives up after cmdWait.
 func TestScanCallsTimeOut(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("stand-ins are shell scripts")
-	}
 	sleep, err := exec.LookPath("sleep") // before PATH holds only the stand-ins
 	if err != nil {
 		t.Skip("no sleep")
@@ -99,9 +95,6 @@ func scripts(t *testing.T, bodies map[string]string) {
 // A timeout is "unknown", never a conclusion that changes what a session or
 // lock is taken to be.
 func TestTimeoutIsUnknown(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("stand-ins are shell scripts")
-	}
 	sleep, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skip("no sleep")
@@ -156,9 +149,6 @@ func TestTimeoutIsUnknown(t *testing.T) {
 // A command that exits but leaves a child holding its output is unknown too:
 // Go gives up on the pipe after WaitDelay, before cmdWait.
 func TestHeldPipeIsUnknown(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("stand-ins are shell scripts")
-	}
 	sleep, err := exec.LookPath("sleep")
 	if err != nil {
 		t.Skip("no sleep")
