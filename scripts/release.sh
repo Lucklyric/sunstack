@@ -50,9 +50,11 @@ step "nothing local in what goes out"
 # The repo is public. What is about to be pushed (added lines and commit
 # messages) must not name this machine: its home folder, its host name, a
 # temp path, or a tool's session trailer. The patterns come from this
-# machine at run time, so the script itself names nothing.
+# machine at run time, so the script itself names nothing. The temp path
+# counts only at the start of a path, so a folder named tmp inside the repo
+# (sunstack/_local/tmp) does not stop a release.
 base=$(git rev-parse -q --verify refs/remotes/origin/main || git hash-object -t tree /dev/null)
-pat="$(printf '%s' "$HOME" | sed 's/[.[\*^$/]/\\&/g')|/private/""tmp/|/var/""folders/|/tm""p/|Claude-""Session:|Co-Authored""-By:|Generated ""with"
+pat="$(printf '%s' "$HOME" | sed 's/[.[\*^$/]/\\&/g')|/private/""tmp/|/var/""folders/|(^|[^[:alnum:]_.-])/tm""p/|Claude-""Session:|Co-Authored""-By:|Generated ""with"
 host=$(hostname -s 2>/dev/null || true)
 [ ${#host} -ge 4 ] && pat="$pat|$host"
 # docs/index.html is left out: it is generated from the help, the skills and
