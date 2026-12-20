@@ -307,3 +307,113 @@ func TestSessionDetail(t *testing.T) {
 		t.Fatalf("running session: %+v", d)
 	}
 }
+
+// The same commands answer for another host of the org, through the hub,
+// under that host's peek grant. A host that does not answer gives the rows
+// of its last snapshot, with a reason code and the snapshot's time. The
+// snapshot carries a count per folder for the sessions that do not run.
+func TestRemoteSessions(t *testing.T) {
+	t.Parallel()
+	hubHost, addr, hosts := newOrg(t, "laptop")
+	laptop := hosts[0]
+	laptop.join(t, hubHost, addr)
+	laptop.connector(t)
+	line := func(v map[string]any) string { b, _ := json.Marshal(v); return string(b) + "\n" }
+	const running, ended, mine = "00000000-0000-4000-8000-0000000000e1", "00000000-0000-4000-8000-0000000000e2", "00000000-0000-4000-8000-0000000000e3"
+	work := filepath.Join(hubHost.home, "billing")
+	must(t, os.MkdirAll(work, 0o755))
+	write := func(h *orgHost, sid, cwd string, prompts ...string) {
+		path := filepath.Join(h.home, ".claude", "projects", "billing", sid+".jsonl")
+		must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		body := ""
+		for _, p := range prompts {
+			body += line(map[string]any{"type": "user", "cwd": cwd, "message": map[string]any{"role": "user", "content": p}})
+			body += line(map[string]any{"type": "assistant", "message": map[string]any{"role": "assistant", "content": []map[string]any{{"type": "text", "text": "done: " + p}}}})
+		}
+		must(t, os.WriteFile(path, []byte(body), 0o600))
+	}
+	write(hubHost, running, work, "count the orders")
+	write(hubHost, ended, work, "export the orders", "run sunstack check --token abc123def456")
+	write(laptop, mine, laptop.home, "a local prompt")
+	entry, _ := json.Marshal([]map[string]any{{"pid": os.Getpid(), "sessionId": running, "cwd": work, "kind": "interactive", "status": "busy"}})
+	must(t, os.WriteFile(envValue(hubHost.env, "SUNSTACK_CLAUDE_AGENTS"), entry, 0o600))
+	list := func(h *orgHost, args ...string) core.SessionList {
+		t.Helper()
+		r := h.run(t, append([]string{"sessions", "--json"}, args...)...)
+		expect(t, r, 0, "sessions "+strings.Join(args, " "))
+		var l core.SessionList
+		must(t, json.Unmarshal([]byte(r.out), &l))
+		return l
+	}
+	// Not granted: the rows come from the hub-host's snapshot, which holds
+	// its running session as a row and the other as a count.
+	var snap core.SessionList
+	soon(t, "the laptop holds the hub-host's snapshot", func() bool {
+		snap = list(laptop, "--host", "hub-host")
+		return len(snap.Hosts) == 1 && snap.Hosts[0].Source == "snapshot" && len(snap.Sessions) == 1
+	})
+	row, src := snap.Sessions[0], snap.Hosts[0]
+	if row.ID != running || row.Host != "hub-host" || row.State != "active" || row.Folder != work || row.SourceReason != "not_allowed" || row.AsOf == "" ||
+		src.Reason != "not_allowed" || src.AsOf == "" || src.NotRunning != 1 || snap.Total != 2 {
+		t.Fatalf("rows from the snapshot: %+v, source %+v, total %d", row, src, snap.Total)
+	}
+	requireContains(t, laptop.run(t, "sessions", "--host", "hub-host").out, "on hub-host", "did not answer (not_allowed)", "1 more do not run there")
+	r := laptop.run(t, "session", "hub-host:"+ended, "--json")
+	if r.code == 0 || !strings.Contains(r.out, "not allowed") {
+		t.Errorf("facts without a grant: exit %d %s", r.code, r.out)
+	}
+
+	// Granted: the hub-host answers with the same rows its own list gives.
+	expect(t, hubHost.run(t, "org", "allow", "laptop", "peek"), 0, "allow peek")
+	remote := list(laptop, "--host", "hub-host")
+	own := list(hubHost)
+	if len(remote.Hosts) != 1 || remote.Hosts[0].Source != "answer" || len(remote.Sessions) != 2 || remote.Total != own.Total {
+		t.Fatalf("the hub-host's answer: %+v", remote)
+	}
+	for i, s := range remote.Sessions {
+		o := own.Sessions[i]
+		if s.ID != o.ID || s.State != o.State || s.Folder != o.Folder || s.Tool != o.Tool || s.LastActive != o.LastActive || s.Host != "hub-host" || s.SourceReason != "" {
+			t.Errorf("row %d differs from the host's own: %+v, own %+v", i, s, o)
+		}
+	}
+	// The filters apply on the other host, and all merges every host.
+	if l := list(laptop, "--host", "hub-host", "--state", "not_running"); len(l.Sessions) != 1 || l.Sessions[0].ID != ended {
+		t.Errorf("a filter on another host: %+v", l.Sessions)
+	}
+	all := list(laptop, "--host", "all", "--limit", "2")
+	if all.Total != 3 || all.Matched != 3 || len(all.Sessions) != 2 || all.Cut != 1 {
+		t.Errorf("every host: total %d matched %d rows %d cut %d", all.Total, all.Matched, len(all.Sessions), all.Cut)
+	}
+	if l := list(laptop); len(l.Sessions) != 1 || l.Sessions[0].ID != mine {
+		t.Errorf("the laptop's own list: %+v", l.Sessions)
+	}
+
+	// One session's facts, chat and range, by <host>:<id>, with the token masked.
+	var d core.SessionDetail
+	r = laptop.run(t, "session", "hub-host:"+ended, "--json")
+	expect(t, r, 0, "facts on another host")
+	must(t, json.Unmarshal([]byte(r.out), &d))
+	if d.ID != ended || d.Host != "hub-host" || d.State != "not_running" || d.Prompts != 2 || d.PaneReason != "not_running" || d.Resume == "" {
+		t.Fatalf("facts on another host: %+v", d)
+	}
+	r = laptop.run(t, "session", "hub-host:"+ended, "--chat", "--turns", "1", "--json")
+	expect(t, r, 0, "chat on another host")
+	requireContains(t, r.out, "--token ****", "done: run sunstack check")
+	if strings.Contains(r.out, "abc123def456") {
+		t.Errorf("the token crossed hosts: %s", r.out)
+	}
+	r = laptop.run(t, "session", "hub-host:"+ended, "--transcript", "--from", "1", "--to", "2")
+	expect(t, r, 0, "a range on another host")
+	requireContains(t, r.out, "entries 1 to 2 of 4", "› export the orders")
+
+	// An agent session does not ask another host: it gets the snapshot rows
+	// with the reason, and no details.
+	agent := &orgHost{name: laptop.name, home: laptop.home, env: append(append([]string{}, laptop.env...), "CLAUDECODE=1")}
+	if l := list(agent, "--host", "hub-host"); len(l.Hosts) != 1 || l.Hosts[0].Source != "snapshot" || l.Hosts[0].Reason != "user_only" {
+		t.Errorf("an agent's list of another host: %+v", l.Hosts)
+	}
+	expect(t, agent.run(t, "session", "hub-host:"+ended), 2, "an agent asks another host for details")
+	if r := laptop.run(t, "sessions", "--json", "--host", "nowhere"); r.code == 0 || !strings.Contains(r.out, `"reason":"no_host"`) {
+		t.Errorf("an unknown host: exit %d %s", r.code, r.out)
+	}
+}

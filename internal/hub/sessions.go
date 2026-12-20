@@ -1,0 +1,179 @@
+package hub
+
+import (
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/Lucklyric/sunstack/internal/core"
+)
+
+// The session list and one session's details for a session on another host
+// (sunstack sessions --host, sunstack session <host>:<id>). The ask travels
+// as a peek request with an op, sealed and signed like any control request,
+// and needs the peek grant: the other host's user allowed this host to read
+// what its sessions show. A host that does not know the op answers as it
+// answers a malformed peek, and the caller falls back to its last snapshot.
+
+// sessionAsk is the op's own arguments.
+type sessionAsk struct {
+	Filter *core.SessionFilter `json:"filter,omitempty"` // op sessions
+	Ref    string              `json:"ref,omitempty"`    // op session, chat, transcript
+	Turns  int                 `json:"turns,omitempty"`
+	From   int                 `json:"from,omitempty"`
+	To     int                 `json:"to,omitempty"`
+}
+
+// The most a reply carries, so it stays one frame.
+const (
+	remoteRows  = 300
+	remoteBytes = 150 << 10
+)
+
+// sessionsHandler answers a peek request that carries an op.
+func sessionsHandler(a peekArgs) (any, error) {
+	var ask sessionAsk
+	if json.Unmarshal(a.Ask, &ask) != nil {
+		return nil, errors.New("bad session request")
+	}
+	switch a.Op {
+	case "sessions":
+		f := core.SessionFilter{}
+		if ask.Filter != nil {
+			f = *ask.Filter
+		}
+		f.Host = ""
+		if f.Limit <= 0 || f.Limit > remoteRows {
+			f.Limit = remoteRows
+		}
+		return core.ListSessions(f)
+	case "session":
+		return core.SessionFacts(ask.Ref)
+	case "chat", "transcript":
+		var t *core.SessionTurns
+		var err error
+		if a.Op == "chat" {
+			t, err = core.SessionRecent(ask.Ref, ask.Turns)
+		} else {
+			t, err = core.SessionRange(ask.Ref, ask.From, ask.To)
+		}
+		if err != nil {
+			return nil, err
+		}
+		// The oldest entries go first when the texts pass one frame.
+		size := 0
+		for i := len(t.Turns) - 1; i >= 0; i-- {
+			if size += len(t.Turns[i].Text); size > remoteBytes {
+				t.Turns = t.Turns[i+1:]
+				if t.From > 0 {
+					t.From += i + 1
+				}
+				break
+			}
+		}
+		return t, nil
+	}
+	return nil, errors.New("unknown session request " + a.Op)
+}
+
+// askHost sends one op to hostName and decodes its answer into out.
+func askHost(hostName, op string, ask sessionAsk, out any) error {
+	raw, _ := json.Marshal(ask)
+	id, err := Request(hostName, "peek", peekArgs{Op: op, Ask: raw}, time.Minute)
+	if err != nil {
+		return err
+	}
+	_ = FlushOnce() // the connector moves it on when one runs
+	c, err := Await(id, 30*time.Second)
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(c.Result, out) != nil {
+		return failErr("bad_reply", "the answer from %s cannot be read", hostName)
+	}
+	return nil
+}
+
+// AskReason is the reason code of a failed ask, for a row that then comes
+// from the host's snapshot.
+func AskReason(err error) string {
+	var e *core.Error
+	if !errors.As(err, &e) {
+		return "no_answer"
+	}
+	switch {
+	case strings.Contains(e.Msg, "not allowed"):
+		return "not_allowed"
+	case strings.Contains(e.Msg, "a peek is 1 to 50 lines"), strings.Contains(e.Msg, "bad peek request"):
+		return "old_version" // a host that does not know the op
+	case e.Reason == "timeout":
+		return "no_answer"
+	}
+	return e.Reason
+}
+
+// Sessions asks another host for its session list, with the same filters
+// as the local list.
+func Sessions(hostName string, f core.SessionFilter) (*core.SessionList, error) {
+	var l core.SessionList
+	f.Host = ""
+	if err := askHost(hostName, "sessions", sessionAsk{Filter: &f}, &l); err != nil {
+		return nil, err
+	}
+	return &l, nil
+}
+
+// Session asks another host for one session's facts.
+func Session(hostName, ref string) (*core.SessionDetail, error) {
+	var d core.SessionDetail
+	if err := askHost(hostName, "session", sessionAsk{Ref: ref}, &d); err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+// SessionTurns asks another host for a session's recent chat (op chat) or
+// a range of its transcript (op transcript).
+func SessionTurns(hostName, op, ref string, turns, from, to int) (*core.SessionTurns, error) {
+	var t core.SessionTurns
+	if err := askHost(hostName, op, sessionAsk{Ref: ref, Turns: turns, From: from, To: to}, &t); err != nil {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// OtherHosts names the other hosts of this host's org, from the local files.
+func OtherHosts() []string {
+	v := LoadView(time.Now())
+	if v == nil {
+		return nil
+	}
+	var out []string
+	for _, h := range v.Hosts {
+		if !h.You {
+			out = append(out, h.Name)
+		}
+	}
+	return out
+}
+
+// SnapshotSessions is the fallback for a host that did not answer: the rows
+// of its last snapshot, with reason on each and the snapshot's age.
+func SnapshotSessions(hostName string, f core.SessionFilter, reason string) ([]*core.Session, int, core.HostSource) {
+	src := core.HostSource{Host: hostName, Source: "none", Reason: reason}
+	v := LoadView(time.Now())
+	if v == nil {
+		return nil, 0, src
+	}
+	for _, h := range v.Hosts {
+		if h.Name != hostName || h.Org == nil {
+			continue
+		}
+		asOf := stamp(time.Now().Add(-h.SnapAge))
+		rows, total, notRunning := core.SnapshotRows(h.Org, hostName, f, reason, asOf)
+		src.Source, src.AsOf, src.AgeSeconds, src.NotRunning = "snapshot", asOf, int64(h.SnapAge/time.Second), notRunning
+		return rows, total, src
+	}
+	return nil, 0, src
+}

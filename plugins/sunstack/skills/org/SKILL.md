@@ -57,6 +57,19 @@ A session with no pane is not an error: attach, plain peek, drive and move need 
 refuse with a reason code, while these three calls work for every session. Claim tokens are
 masked in the texts.
 
+Other hosts of the org use the same commands, flags, states and JSON. Only the `host` field
+differs:
+
+- `sunstack sessions --host <name>` lists one other host, `--host all` every host.
+- `sunstack session <host>:<id>` (also with `--chat` or `--transcript`) reads one session there.
+- The other host answers through the hub only when its user ran `sunstack org allow <this
+  host> peek` there, and only for the user: from an agent session these asks are not sent.
+- When a host does not answer, its rows are the running sessions of its last snapshot. Each
+  has `source_reason` (`user_only`, `not_allowed`, `no_answer`, `old_version`) and `as_of`, and
+  `hosts` gives the snapshot's age and how many more sessions do not run there. Say that the
+  rows are that old, and what the user can do: run the command themselves, or allow peek on
+  that host.
+
 ## A Codex pane whose thread is not proven
 
 Several Codex windows in one folder share one writer, so no process evidence ties a window to

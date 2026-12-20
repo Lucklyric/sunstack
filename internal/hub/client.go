@@ -124,6 +124,9 @@ func joined() (*Config, *client, error) {
 // title, last prompt and last reply removed, agent sessions included (§18.1).
 func Snapshot() ([]byte, error) {
 	o := core.BuildOrg()
+	// Sessions that do not run cross hosts as a count per folder
+	// (session_counts), not as rows: a host asks for the rows it needs.
+	o.Closed = nil
 	stripActivity(o)
 	o.SSH = core.SSHPeers()
 	return snapshotOf(o)

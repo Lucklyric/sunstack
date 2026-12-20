@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
+	"github.com/Lucklyric/sunstack/internal/hub"
 )
 
 // sessionsLimit is how many rows sunstack sessions prints unless --limit
@@ -81,9 +82,57 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 		}
 		f.Limit = n
 	}
-	list, err := core.ListSessions(f)
-	if err != nil {
-		return err
+	// One interface for every host: --host names another host of the org,
+	// or all. Its rows are the same objects, told apart by the host field.
+	host, limit := f.Host, f.Limit
+	f.Host = ""
+	local := host == "" || host == "all" || host == core.LocalHostName()
+	var others []string
+	switch {
+	case host == "all":
+		others = hub.OtherHosts()
+	case !local:
+		if _, _, ok := hub.HostID(host); !ok {
+			return &core.Error{Code: core.ExitFail, Reason: "no_host", Msg: fmt.Sprintf("no host %s in this host's org (sunstack org lists the hosts)", host)}
+		}
+		others = []string{host}
+	}
+	list := &core.SessionList{Schema: 1, Host: core.LocalHostName(), At: time.Now().UTC().Format("2006-01-02T15:04:05Z"), Sessions: []*core.Session{}}
+	if local {
+		if len(others) > 0 {
+			f.Limit = 0 // cut once, after the hosts are merged
+		}
+		if list, err = core.ListSessions(f); err != nil {
+			return err
+		}
+	}
+	for _, name := range others {
+		f.Limit = limit
+		reason := "user_only" // another host is asked by the user only, as peek is
+		if core.UserOnly("sunstack sessions --host") == nil {
+			answer, err := hub.Sessions(name, f)
+			if err == nil {
+				for _, s := range answer.Sessions {
+					s.Host = name
+				}
+				list.Sessions = append(list.Sessions, answer.Sessions...)
+				list.Total, list.Matched, list.Cut = list.Total+answer.Total, list.Matched+answer.Matched, list.Cut+answer.Cut
+				list.Hosts = append(list.Hosts, core.HostSource{Host: name, Source: "answer"})
+				continue
+			}
+			reason = hub.AskReason(err)
+		}
+		rows, total, src := hub.SnapshotSessions(name, f, reason)
+		list.Sessions = append(list.Sessions, rows...)
+		list.Total, list.Matched = list.Total+total, list.Matched+len(rows)
+		list.Hosts = append(list.Hosts, src)
+	}
+	if len(others) > 0 {
+		core.SortSessions(list.Sessions)
+		if limit > 0 && len(list.Sessions) > limit {
+			list.Cut += len(list.Sessions) - limit
+			list.Sessions = list.Sessions[:limit]
+		}
 	}
 	if a.has("json") {
 		enc := json.NewEncoder(out)
@@ -152,6 +201,18 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 		}
 		return nil
 	}
+	// <host>:<id> reads a session on another host of the org, through the
+	// hub, by the user only, as peek <host>: is.
+	ref := a.pos[0]
+	remote := ""
+	if h, r, ok := hub.SplitAddress(ref); ok && h != core.LocalHostName() {
+		if err := core.UserOnly("sunstack session <host>:"); err != nil {
+			return err
+		}
+		remote, ref = h, r
+	} else if ok {
+		ref = r
+	}
 	switch {
 	case a.has("chat") && a.has("transcript"):
 		return bad("--chat and --transcript do not go together")
@@ -163,7 +224,12 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 		if err != nil {
 			return err
 		}
-		t, err := core.SessionRecent(a.pos[0], n)
+		var t *core.SessionTurns
+		if remote != "" {
+			t, err = hub.SessionTurns(remote, "chat", ref, n, 0, 0)
+		} else {
+			t, err = core.SessionRecent(ref, n)
+		}
 		if err != nil {
 			return err
 		}
@@ -180,7 +246,12 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 		if err != nil {
 			return err
 		}
-		t, err := core.SessionRange(a.pos[0], from, to)
+		var t *core.SessionTurns
+		if remote != "" {
+			t, err = hub.SessionTurns(remote, "transcript", ref, 0, from, to)
+		} else {
+			t, err = core.SessionRange(ref, from, to)
+		}
 		if err != nil {
 			return err
 		}
@@ -188,7 +259,14 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 	case a.has("turns") || a.has("from") || a.has("to"):
 		return bad("--turns goes with --chat; --from and --to go with --transcript")
 	}
-	d, err := core.SessionFacts(a.pos[0])
+	var d *core.SessionDetail
+	if remote != "" {
+		if d, err = hub.Session(remote, ref); err == nil {
+			d.Host = remote
+		}
+	} else {
+		d, err = core.SessionFacts(ref)
+	}
 	if err != nil {
 		return err
 	}

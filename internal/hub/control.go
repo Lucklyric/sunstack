@@ -389,8 +389,12 @@ func requeue(m *Mail, toName string) {
 
 // peekArgs and peekResult are a peek's request and answer.
 type peekArgs struct {
-	Target string `json:"target"`
-	Lines  int    `json:"lines"`
+	Target string `json:"target,omitempty"`
+	Lines  int    `json:"lines,omitempty"`
+	// Op: a session request under the same grant (sessions.go), with its
+	// own arguments in Ask. Empty for a pane peek.
+	Op  string          `json:"op,omitempty"`
+	Ask json.RawMessage `json:"ask,omitempty"`
 }
 
 // PeekResult is what a peek returns.
@@ -404,6 +408,9 @@ func peekHandler(_, _ string, raw json.RawMessage) (any, error) {
 	var a peekArgs
 	if json.Unmarshal(raw, &a) != nil {
 		return nil, errors.New("bad peek request")
+	}
+	if a.Op != "" {
+		return sessionsHandler(a)
 	}
 	if a.Lines < 1 || a.Lines > core.PeekLimit {
 		return nil, errors.New("a peek is 1 to 50 lines")

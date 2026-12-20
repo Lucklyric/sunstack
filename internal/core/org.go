@@ -21,6 +21,10 @@ const OrgSchema = 1
 type Org struct {
 	// Only the local dashboard receives non-default Claude config folders.
 	BackgroundConfigs map[string]string `json:"-"`
+	// SessionCounts: the sessions that do not run, as a count per working
+	// folder. The snapshot another host gets carries these instead of a row
+	// for each (older readers ignore the field).
+	SessionCounts []FolderCount `json:"session_counts,omitempty"`
 	// Unlisted: the Codex windows the scan left out, with the reason code.
 	// Local views only: panes and process IDs stay out of the hub snapshot.
 	Unlisted []ScanIssue `json:"-"`
@@ -139,7 +143,9 @@ func BuildOrg() *Org {
 			}
 		}
 	}
-	for _, s := range RecentClosed(sessions, notes) {
+	closed, counts := closedAndCounts(sessions, notes)
+	o.SessionCounts = counts
+	for _, s := range closed {
 		if c := claimed[s.SessionID]; c != nil {
 			s.Agent, s.Label, s.Name = c.Agent, c.Label, ""
 			if c.Pane != "" {

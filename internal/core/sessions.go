@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,6 +31,11 @@ type Session struct {
 	Reason     string `json:"reason,omitempty"` // why the state is unknown
 	LastActive string `json:"last_active"`      // the record file's last write, UTC
 	Name       string `json:"name,omitempty"`   // only when Sunstack or the CLI has one
+	// Only on a row that comes from another host's last snapshot because the
+	// host did not answer: why (no_answer, not_allowed, old_version,
+	// user_only, ...) and the time of that snapshot.
+	SourceReason string `json:"source_reason,omitempty"`
+	AsOf         string `json:"as_of,omitempty"`
 
 	origin    string       // cli, app or exec
 	path      string       // the record file
@@ -106,7 +112,93 @@ type SessionList struct {
 	Cut      int        `json:"cut,omitempty"` // rows the limit left out
 	Sessions []*Session `json:"sessions"`
 	Notes    []string   `json:"notes,omitempty"`
+	// Hosts: with --host, where each host's rows come from.
+	Hosts []HostSource `json:"hosts,omitempty"`
 }
+
+// HostSource says where one host's rows come from: its own answer now, or
+// its last snapshot with the reason it did not answer and the snapshot's
+// age. A snapshot holds rows for running sessions only; NotRunning counts
+// the rest.
+type HostSource struct {
+	Host       string `json:"host"`
+	Source     string `json:"source"` // answer, snapshot or none
+	Reason     string `json:"reason,omitempty"`
+	AsOf       string `json:"as_of,omitempty"`
+	AgeSeconds int64  `json:"age_seconds,omitempty"`
+	NotRunning int    `json:"not_running,omitempty"`
+}
+
+// SnapshotRows turns the sessions of another host's snapshot o into rows,
+// with the filters a snapshot can answer (state, time, tool, folder, team).
+// total counts its sessions before the filters, the not running ones by
+// their folder counts.
+func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (rows []*Session, total, notRunning int) {
+	add := func(s *HostSession, team *OrgTeam) {
+		if s.Status == "not seen" || s.Status == "closed" || s.SessionID == "" {
+			return
+		}
+		total++
+		r := &Session{ID: s.SessionID, Tool: s.Tool, Host: host, Folder: s.Cwd, LastActive: s.Activity.LastActive, Name: s.Name, SourceReason: reason, AsOf: asOf}
+		r.State, r.Reason = sessionState(s.Status)
+		if s.Label != "" {
+			r.Name = s.Label
+		}
+		r.at, _ = time.Parse("2006-01-02T15:04:05Z", r.LastActive)
+		switch {
+		case len(f.States) > 0 && !slices.Contains(f.States, r.State),
+			!f.Since.IsZero() && r.at.Before(f.Since),
+			f.Folder != "" && filepath.Clean(f.Folder) != filepath.Clean(r.Folder),
+			f.Tool != "" && r.Tool != f.Tool,
+			f.Origin != "", // a snapshot does not carry it
+			f.NoTeam && team != nil,
+			f.Team != "" && (team == nil || f.Team != team.Name && f.Team != team.ID):
+			return
+		}
+		rows = append(rows, r)
+	}
+	for _, t := range o.Teams {
+		for _, a := range t.Agents {
+			for _, s := range a.Sessions {
+				add(s, t)
+			}
+		}
+		for _, s := range t.Free {
+			add(s, t)
+		}
+	}
+	for _, g := range o.Free {
+		for _, s := range g.Sessions {
+			add(s, nil)
+		}
+	}
+	for _, c := range o.SessionCounts {
+		total += c.NotRunning
+		if f.Folder == "" || filepath.Clean(f.Folder) == filepath.Clean(c.Folder) {
+			notRunning += c.NotRunning
+		}
+	}
+	return rows, total, notRunning
+}
+
+// SortSessions puts rows of several hosts in the list's order: newest
+// activity first.
+func SortSessions(rows []*Session) {
+	for _, r := range rows {
+		if r.at.IsZero() {
+			r.at, _ = time.Parse("2006-01-02T15:04:05Z", r.LastActive)
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if !rows[i].at.Equal(rows[j].at) {
+			return rows[i].at.After(rows[j].at)
+		}
+		return rows[i].ID < rows[j].ID
+	})
+}
+
+// LocalHostName is this host's name, as the rows of its sessions carry it.
+func LocalHostName() string { return localHostName() }
 
 // ListSessions scans once and returns the sessions f keeps, newest activity
 // first.
@@ -229,7 +321,9 @@ func joinSessions(live []*HostSession, notes, dirs []string) []*Session {
 	}
 	for _, s := range rows {
 		s.Host = host
-		s.LastActive = s.at.UTC().Format("2006-01-02T15:04:05Z")
+		// To the second, as the row shows it: the same order on every host.
+		s.at = s.at.UTC().Truncate(time.Second)
+		s.LastActive = s.at.Format("2006-01-02T15:04:05Z")
 		if s.Name == "" {
 			s.Name = readRan(s.ID).Name
 		}
@@ -421,6 +515,14 @@ func (l *SessionList) Text() string {
 		b.WriteString("; " + strconv.Itoa(l.Cut) + " more match and were cut by --limit (newest activity first)")
 	}
 	b.WriteString("\n")
+	for _, h := range l.Hosts {
+		switch h.Source {
+		case "snapshot":
+			b.WriteString(fmt.Sprintf("host %s did not answer (%s): its running sessions are from its snapshot of %s; %d more do not run there\n", h.Host, h.Reason, h.AsOf, h.NotRunning))
+		case "none":
+			b.WriteString(fmt.Sprintf("host %s did not answer (%s) and this host holds no snapshot of it\n", h.Host, h.Reason))
+		}
+	}
 	for _, n := range l.Notes {
 		b.WriteString("note: " + n + "\n")
 	}

@@ -200,12 +200,21 @@ Org (every team and Claude Code or Codex session on this host):
                                                     unknown      it cannot be told; reason is ambiguous_thread (a Codex window
                                                                  in its folder has no proven thread), no_scan, scan_failed
                                                                  or cli_state
+                                                  --host NAME lists another host of the org with the same flags and rows,
+                                                  --host all every host; host tells the rows apart. The other host answers
+                                                  through the hub under its peek grant (sunstack org allow <host> peek
+                                                  there), for the user only. When it does not answer, its running sessions
+                                                  come from its last snapshot: each row has source_reason (not_allowed,
+                                                  no_answer, old_version, user_only) and as_of, and hosts says how many
+                                                  more do not run there
   sunstack session <id> [--json]                  one session's facts, on request: its row, origin (cli, app, exec), team,
                                                   agent, tmux pane or pane_reason (not_running, no_pane, ambiguous_thread),
                                                   launcher, model, title, resume command, record file with its size and
                                                   prompt count, and its subagent threads. <id> is a session ID, the start
                                                   of one (8 characters or more) or a session's name; refused not_found or
-                                                  ambiguous. Read only
+                                                  ambiguous. Read only. <host>:<id> reads a session on another
+                                                  host of the org (also with --chat and --transcript), through the hub
+                                                  under that host's peek grant, for the user only
   sunstack pair <pane> <thread id> [--json]        state that the Codex window in <pane> shows that thread, for a window
                                                   tmux tree lists as unlisted (ambiguous_thread). Checked: the pane runs
                                                   Codex, the thread is of the pane's folder, and no pane is proven to hold

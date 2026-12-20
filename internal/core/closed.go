@@ -58,17 +58,62 @@ func codexScanned() bool {
 // in the older views' form. A tool whose scan did not run, or was
 // incomplete, lists none.
 func RecentClosed(open []*HostSession, notes []string) []*HostSession {
+	closed, _ := closedAndCounts(open, notes)
+	return closed
+}
+
+// closedAndCounts reads the session list once for the two things org makes
+// of the sessions that do not run: the recent rows, and a count per folder.
+func closedAndCounts(open []*HostSession, notes []string) ([]*HostSession, []FolderCount) {
 	pruneRan()
-	return recentClosed(open, notes, readClaudeDirs())
+	rows := joinSessions(open, notes, readClaudeDirs())
+	return closedRows(rows), folderCounts(rows)
 }
 
 func recentClosed(open []*HostSession, notes, dirs []string) []*HostSession {
+	return closedRows(joinSessions(open, notes, dirs))
+}
+
+// FolderCount is how many sessions of one working folder do not run, and
+// when the newest of them was last active. Another host gets these counts
+// instead of a row per session.
+type FolderCount struct {
+	Folder     string `json:"folder"`
+	NotRunning int    `json:"not_running"`
+	LastActive string `json:"last_active"`
+}
+
+// folderCountMax is how many folders the counts name, the newest first.
+const folderCountMax = 200
+
+func folderCounts(rows []*Session) []FolderCount {
+	var out []FolderCount
+	at := map[string]int{}
+	for _, r := range rows { // newest first
+		if r.State != "not_running" {
+			continue
+		}
+		i, ok := at[r.Folder]
+		if !ok {
+			if len(out) >= folderCountMax {
+				continue
+			}
+			i = len(out)
+			at[r.Folder] = i
+			out = append(out, FolderCount{Folder: r.Folder, LastActive: r.LastActive})
+		}
+		out[i].NotRunning++
+	}
+	return out
+}
+
+func closedRows(rows []*Session) []*HostSession {
 	since := time.Now().Add(-closedFor)
 	var out []*HostSession
 	// The session list, newest first: the rows no running CLI holds. A row
 	// whose state is unknown (its tool's scan did not run or was incomplete)
 	// is never called closed.
-	for _, r := range joinSessions(open, notes, dirs) {
+	for _, r := range rows {
 		if len(out) >= closedMax || r.at.Before(since) {
 			break
 		}
