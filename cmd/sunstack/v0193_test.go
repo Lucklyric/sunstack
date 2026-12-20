@@ -40,7 +40,7 @@ func TestResumeKeepsSpawnedPane(t *testing.T) {
 	}
 	record := readFileOr(filepath.Join(envValue(env, "SUNSTACK_HOME"), "ran", claims[0].Session+".json"))
 	requireContains(t, record, `"launcher":"codex"`, `"place":`)
-	r = sh(t, p, s.env, "sessions")
+	r = sh(t, p, s.env, "team", "--sessions")
 	expect(t, r, 0, "sessions")
 	if out := r.out; strings.Contains(out, "not in tmux") || !strings.Contains(out, "reviewer_keep") {
 		t.Errorf("sessions after resume:\n%s", r.out)

@@ -331,6 +331,12 @@ func (tree sessionTree) text() string {
 			line("  ", r)
 		}
 	}
+	if len(tree.Unlisted) > 0 {
+		b.WriteString("Unlisted Codex windows (the thread of each is not proven)\n")
+		for _, u := range tree.Unlisted {
+			fmt.Fprintf(&b, "  %s  process %d  %s\n", cmp.Or(u.Pane, "no pane"), u.PID, u.Reason)
+		}
+	}
 	for _, note := range tree.Notes {
 		fmt.Fprintf(&b, "Note: %s\n", note)
 	}

@@ -66,7 +66,7 @@ func TestCallerGuidance(t *testing.T) {
 		t.Errorf("help send printed the overview:\n%s", r.out)
 	}
 	r = sh(t, p, env, "sessions", "--help")
-	requireContains(t, r.out, "sunstack team --sessions")
+	requireContains(t, r.out, "sunstack sessions [--state", "not_running")
 	r = sh(t, p, env, "next", "--help")
 	requireContains(t, r.out, "[--team]")
 

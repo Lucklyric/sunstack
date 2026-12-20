@@ -875,7 +875,7 @@ func TestMessages(t *testing.T) {
 	// Outside tmux spawn goes to the team's home (§20.1); here the label is
 	// taken before any tmux server is needed.
 	expect(t, sh(t, p, nil, "spawn", "reviewer"), 4, "spawn checks the label first")
-	if r := sh(t, p, nil, "sessions"); !strings.Contains(r.out, "builder.alice_docs") || !strings.Contains(r.out, "reviewer") {
+	if r := sh(t, p, nil, "team", "--sessions"); !strings.Contains(r.out, "builder.alice_docs") || !strings.Contains(r.out, "reviewer") {
 		t.Errorf("sessions: %s", r.out)
 	}
 }

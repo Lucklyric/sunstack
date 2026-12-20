@@ -45,7 +45,7 @@ Ask in plain words with /sunstack:ask <need> in Claude Code or $sunstack:ask <ne
   sunstack spawn <id|title>             start a session as that agent
   sunstack clean [--yes --plan <code>]  close idle, released and exited sessions, stale claims (lists first)
   sunstack attach <session>             go to a session's tmux pane
-  sunstack tmux tree [--by project]     Claude Code and Codex sessions by window or project
+  sunstack sessions | tmux tree         every Claude Code and Codex session by folder | those in tmux by window
   sunstack tmux popup|install           the dashboard in a tmux popup (prefix F)
   sunstack tmux save|restore <file>     resume sessions with tmux-resurrect
   sunstack peek <session> [--lines N]   the end of a session's pane, read only
@@ -111,7 +111,7 @@ Boards:
   sunstack tidy <id> | --team | --all             archive old finished entries by month; creates a missing board
 
 Sessions and messages:
-  sunstack team --sessions [--json]               every live session (also: sunstack sessions): name, tool, host, tmux place, resume command
+  sunstack team --sessions [--json]               every live session of this team: name, tool, host, tmux place, resume command
   sunstack send <id|title|id_task|team/id|pane-id|session-id> "<text>"|--file F [--type task|question|handoff|fyi|done|shutdown]
                 [--reply-to MSG] [--from ID --token T] [--nudge|--no-nudge|--wait [--timeout S]] [--op ID] [--follows TASK] [--replaces TASK] [--root DIR]
                                                   a task carries a brief: Goal, Scope, Done when, Verify, Report
@@ -182,6 +182,24 @@ Team (run these yourself):
                                                   version; safe steps run on update and as, the rest on --apply all
 
 Org (every team and Claude Code or Codex session on this host):
+  sunstack sessions [--state S[,S]] [--since DATE|--days N] [--folder DIR] [--tool claude|codex] [--origin cli|app|exec]
+                    [--team NAME|--no-team] [--host NAME] [--limit N] [--json]
+                                                  every Claude Code and Codex session the CLIs' own records hold on this
+                                                  host, running or not, with or without a tmux pane or a team, read only.
+                                                  A row is id, tool, host, folder, state, last_active (the record's last
+                                                  write, UTC) and name when there is one. Grouped by working folder,
+                                                  newest activity first, 50 rows unless --limit says otherwise (0: all);
+                                                  the last line says how many rows the limit cut. --json: a flat list
+                                                  with total (before the filters), matched and cut. Subagent threads are
+                                                  no rows. States, one rule each:
+                                                    pending      its CLI runs and waits on the user
+                                                    active       its CLI runs and is in a turn (a Codex session with no
+                                                                 tmux pane also shows active while it waits on an approval)
+                                                    idle         its CLI runs and waits at its prompt
+                                                    not_running  its record is on this host and no running CLI holds it
+                                                    unknown      it cannot be told; reason is ambiguous_thread (a Codex window
+                                                                 in its folder has no proven thread), no_scan, scan_failed
+                                                                 or cli_state
   sunstack org [--by team|agent|host] [--attention] [--json] [--refresh] [--closed-days N] [--closed-max N]
                                                   how many things need you, then work by team; --attention:
                                                   what waits on you in every team and host, ranked like next;
@@ -575,9 +593,6 @@ func cmdUsage(cmd string) string {
 	if cmd == "hub" {
 		return hubUsage
 	}
-	if cmd == "sessions" {
-		cmd = "team" // sunstack sessions is team --sessions
-	}
 	var b strings.Builder
 	in := false
 	for _, l := range strings.Split(usage, "\n") {
@@ -920,7 +935,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 
 	case "team", "log", "inbox", "pillar":
 		if cmd == "team" && slices.Contains(rest, "--sessions") {
-			return dispatch("sessions", slices.DeleteFunc(slices.Clone(rest), func(s string) bool { return s == "--sessions" }), stdin, stdout, stderr)
+			return dispatch("team --sessions", slices.DeleteFunc(slices.Clone(rest), func(s string) bool { return s == "--sessions" }), stdin, stdout, stderr)
 		}
 		a, err := parse(rest, "root id", "follow team")
 		if err != nil {
@@ -1246,7 +1261,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		return nil
 
-	case "sessions":
+	case "team --sessions": // reached from team --sessions only
 		a, err := parse(rest, "root", "json")
 		if err == nil {
 			err = a.atMost(0, "sessions")
@@ -1837,8 +1852,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			// Add account folders here only. The hub marshals core.Org directly.
 			b, _ := json.MarshalIndent(struct {
 				*core.Org
-				Configs map[string]string `json:"background_configs,omitempty"`
-			}{o, o.BackgroundConfigs}, "", "  ")
+				Configs  map[string]string `json:"background_configs,omitempty"`
+				Unlisted []core.ScanIssue  `json:"unlisted,omitempty"`
+			}{o, o.BackgroundConfigs, o.Unlisted}, "", "  ")
 			fmt.Fprintln(stdout, string(b))
 			return nil
 		}
@@ -2428,6 +2444,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 
 	case "usage":
 		return usageCommand(rest, stdout)
+	case "sessions":
+		return sessionsCommand(rest, stdout)
 	case "health":
 		a, err := parse(rest, "root", "")
 		if err != nil {

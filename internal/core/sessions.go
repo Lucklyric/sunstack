@@ -1,0 +1,435 @@
+package core
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// The session list (sunstack sessions). A session is one Claude Code
+// transcript or one Codex thread on this host, found from the CLIs' own
+// record files, whether or not it runs, has a tmux pane or works in a team.
+// The process scan (scan.go) adds only what runs now. Team, agent and pane
+// are further facts of a session (sunstack session <id>), never a condition
+// for listing it.
+
+// Session is the minimal row: what every reader gets first.
+type Session struct {
+	ID         string `json:"id"`
+	Tool       string `json:"tool"` // claude or codex
+	Host       string `json:"host"`
+	Folder     string `json:"folder"`           // its working folder; empty when the record names none
+	State      string `json:"state"`            // see SessionStates
+	Reason     string `json:"reason,omitempty"` // why the state is unknown
+	LastActive string `json:"last_active"`      // the record file's last write, UTC
+	Name       string `json:"name,omitempty"`   // only when Sunstack or the CLI has one
+
+	origin    string       // cli, app or exec
+	path      string       // the record file
+	at        time.Time    // LastActive
+	subagents int          // subagent threads of this session (Codex)
+	live      *HostSession // the running process, when the scan lists it
+}
+
+// SessionStates are the states of a session and the one rule of each, in the
+// order the help prints them.
+var SessionStates = [][2]string{
+	{"pending", "its CLI runs and waits on the user: an approval prompt, a menu or a question"},
+	{"active", "its CLI runs and is in a turn (a Codex session with no tmux pane also shows active while it waits on an approval, which only the pane shows)"},
+	{"idle", "its CLI runs and waits at its prompt"},
+	{"not_running", "its record is on this host and no running CLI process holds it"},
+	{"unknown", "it cannot be told, and reason says why: ambiguous_thread (a Codex window in its folder has no proven thread, and this thread may be that window's), no_scan (this tool's processes were not looked at), scan_failed (the look was incomplete), cli_state (the CLI reports no state)"},
+}
+
+// sessionState maps the status word of the process scan (HostSession.Status)
+// to the session state. legacyStatus is its inverse for the older views
+// (org, tmux tree, the dashboard feed), which keep their words. These two
+// functions are the only place the two vocabularies meet.
+func sessionState(status string) (state, reason string) {
+	switch status {
+	case "busy":
+		return "active", ""
+	case "waiting", "blocked":
+		return "pending", ""
+	case "idle", "stale":
+		return "idle", ""
+	case "closed":
+		return "not_running", ""
+	}
+	return "unknown", "cli_state"
+}
+
+func legacyStatus(s *Session) string {
+	if s.live != nil {
+		return s.live.Status
+	}
+	switch s.State {
+	case "active":
+		return "busy"
+	case "pending":
+		return "waiting"
+	case "idle":
+		return "idle"
+	case "not_running":
+		return "closed"
+	}
+	return "unknown"
+}
+
+// SessionFilter narrows the list. The zero value keeps every session.
+type SessionFilter struct {
+	States []string  // any of these states
+	Since  time.Time // last activity at or after
+	Host   string    // this host's name or ID
+	Folder string    // exactly this working folder
+	Tool   string
+	Origin string // cli, app or exec
+	Team   string // a team's name or ID
+	NoTeam bool   // only sessions whose folder is in no team
+	Limit  int    // rows at most, newest activity first; 0 for all
+}
+
+// SessionList is the answer of sunstack sessions.
+type SessionList struct {
+	Schema   int        `json:"schema"`
+	Host     string     `json:"host"`
+	At       string     `json:"at"`
+	Total    int        `json:"total"`         // sessions before any filter
+	Matched  int        `json:"matched"`       // after the filters, before the limit
+	Cut      int        `json:"cut,omitempty"` // rows the limit left out
+	Sessions []*Session `json:"sessions"`
+	Notes    []string   `json:"notes,omitempty"`
+}
+
+// ListSessions scans once and returns the sessions f keeps, newest activity
+// first.
+func ListSessions(f SessionFilter) (*SessionList, error) {
+	dirs := claudeConfigDirs(false)
+	live, notes, _ := scanWithIssues(dirs, nil)
+	all := joinSessions(live, notes, dirs)
+	out := &SessionList{Schema: 1, Host: localHostName(), At: now(), Total: len(all), Notes: notes, Sessions: []*Session{}}
+	if f.Host != "" && f.Host != out.Host {
+		return nil, fail(ExitFail, "no_host", "host %s is not this host (%s); sessions of other hosts are not listed yet", f.Host, out.Host)
+	}
+	folder := ""
+	if f.Folder != "" {
+		abs, err := filepath.Abs(f.Folder)
+		if err != nil {
+			return nil, fail(ExitUsage, "usage", "--folder: %v", err)
+		}
+		folder = realPath(abs)
+	}
+	teams := map[string]*Project{} // by folder
+	teamOf := func(dir string) *Project {
+		if dir == "" {
+			return nil
+		}
+		p, ok := teams[dir]
+		if !ok {
+			p, _ = FindProject(dir)
+			teams[dir] = p
+		}
+		return p
+	}
+	for _, s := range all {
+		switch {
+		case len(f.States) > 0 && !slices.Contains(f.States, s.State),
+			!f.Since.IsZero() && s.at.Before(f.Since),
+			folder != "" && (s.Folder == "" || realPath(s.Folder) != folder),
+			f.Tool != "" && s.Tool != f.Tool,
+			f.Origin != "" && s.origin != f.Origin:
+			continue
+		}
+		if f.Team != "" || f.NoTeam {
+			p := teamOf(s.Folder)
+			if f.NoTeam && p != nil {
+				continue
+			}
+			if f.Team != "" {
+				if p == nil {
+					continue
+				}
+				tf, _ := p.Team()
+				if f.Team != p.Slug() && f.Team != tf.ID && f.Team != tf.Name {
+					continue
+				}
+			}
+		}
+		out.Sessions = append(out.Sessions, s)
+	}
+	out.Matched = len(out.Sessions)
+	if f.Limit > 0 && len(out.Sessions) > f.Limit {
+		out.Cut = len(out.Sessions) - f.Limit
+		out.Sessions = out.Sessions[:f.Limit]
+	}
+	return out, nil
+}
+
+// joinSessions is the list itself: every record on this host, with the
+// state the process scan proves for it, newest activity first. A running
+// session whose record is not written yet is a row too.
+func joinSessions(live []*HostSession, notes, dirs []string) []*Session {
+	host := localHostName() // reading the list writes nothing, not even host.json
+	rows := sessionRecords(dirs)
+	byID := map[string]*Session{}
+	for _, s := range rows {
+		byID[s.ID] = s
+	}
+	// What an absent process proves, per tool.
+	absent := map[string][2]string{"claude": {"not_running", ""}, "codex": {"not_running", ""}}
+	switch {
+	case !claudeScanned():
+		absent["claude"] = [2]string{"unknown", "no_scan"}
+	case scanMissed(notes, "claude"):
+		absent["claude"] = [2]string{"unknown", "scan_failed"}
+	}
+	switch {
+	case !codexScanned():
+		absent["codex"] = [2]string{"unknown", "no_scan"}
+	case codexLive.blind:
+		absent["codex"] = [2]string{"unknown", "scan_failed"}
+	}
+	for _, s := range rows {
+		a := absent[s.Tool]
+		s.State, s.Reason = a[0], a[1]
+		// A Codex thread a running process holds open, in a folder where a
+		// Codex window has no proven thread: it may be that window's.
+		if s.Tool == "codex" && s.Folder != "" && codexLive.open[realPath(s.path)] && codexLive.loose[realPath(s.Folder)] {
+			s.State, s.Reason = "unknown", "ambiguous_thread"
+		}
+	}
+	for _, l := range live {
+		if l.SessionID == "" {
+			continue
+		}
+		s := byID[l.SessionID]
+		if s == nil {
+			s = &Session{ID: l.SessionID, Tool: l.Tool, Folder: l.Cwd, path: l.Transcript, origin: "cli", at: time.Now().UTC()}
+			if t, err := time.Parse("2006-01-02T15:04:05Z", l.Activity.LastActive); err == nil {
+				s.at = t
+			}
+			byID[l.SessionID] = s
+			rows = append(rows, s)
+		}
+		s.live = l
+		s.State, s.Reason = sessionState(l.Status)
+		if s.Folder == "" {
+			s.Folder = l.Cwd
+		}
+		if l.Name != "" {
+			s.Name = l.Name
+		}
+	}
+	for _, s := range rows {
+		s.Host = host
+		s.LastActive = s.at.UTC().Format("2006-01-02T15:04:05Z")
+		if s.Name == "" {
+			s.Name = readRan(s.ID).Name
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if !rows[i].at.Equal(rows[j].at) {
+			return rows[i].at.After(rows[j].at)
+		}
+		return rows[i].ID < rows[j].ID
+	})
+	return rows
+}
+
+// sessionRecords reads the record files: Claude Code transcripts in each
+// config folder's projects, and Codex threads in each Codex home's sessions.
+// It reads the head of each file only. Subagent threads are no rows: they
+// count on their parent.
+func sessionRecords(dirs []string) []*Session {
+	var rows []*Session
+	seen := map[string]bool{}
+	for _, d := range append([]string{DefaultClaudeDir()}, dirs...) {
+		files, _ := filepath.Glob(filepath.Join(d, "projects", "*", "*.jsonl"))
+		for _, f := range files {
+			id := strings.TrimSuffix(filepath.Base(f), ".jsonl")
+			st, err := os.Stat(f)
+			if err != nil || !IsSessionID(id) || seen["claude "+id] {
+				continue
+			}
+			seen["claude "+id] = true
+			s := &Session{ID: id, Tool: "claude", path: f, at: st.ModTime(), origin: "cli"}
+			s.Folder, s.Name, s.origin = claudeHead(f)
+			rows = append(rows, s)
+		}
+	}
+	homes := []string{codexHome()}
+	if cfg, err := LoadLaunch(); err == nil {
+		homes = cfg.codexHomes()
+	}
+	children := map[string]int{}
+	byID := map[string]*Session{}
+	for _, home := range homes {
+		files, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "rollout-*.jsonl"))
+		for _, f := range files {
+			st, err := os.Stat(f)
+			if err != nil {
+				continue
+			}
+			var m struct {
+				ID      string `json:"id"` // the older form, with no payload
+				Payload struct {
+					ID         string          `json:"id"`
+					Cwd        string          `json:"cwd"`
+					Source     json.RawMessage `json:"source"`
+					Originator string          `json:"originator"`
+					Parent     string          `json:"parent_thread_id"`
+				} `json:"payload"`
+			}
+			_ = json.Unmarshal(firstLine(f), &m)
+			id := m.Payload.ID
+			if id == "" {
+				id = m.ID
+			}
+			if base := strings.TrimSuffix(filepath.Base(f), ".jsonl"); id == "" && len(base) > 36 {
+				id = base[len(base)-36:]
+			}
+			if !IsSessionID(id) {
+				continue
+			}
+			if m.Payload.Parent != "" || len(m.Payload.Source) > 0 && m.Payload.Source[0] != '"' {
+				children[m.Payload.Parent]++
+				continue
+			}
+			if old := byID[id]; old != nil && !st.ModTime().After(old.at) {
+				continue
+			}
+			s := &Session{ID: id, Tool: "codex", Folder: m.Payload.Cwd, path: f, at: st.ModTime(), origin: "app"}
+			var source string
+			_ = json.Unmarshal(m.Payload.Source, &source)
+			switch {
+			case source == "exec":
+				s.origin = "exec"
+			case m.Payload.Originator == "codex-tui" || m.Payload.Originator == "" && source == "cli":
+				s.origin = "cli"
+			}
+			if old := byID[id]; old != nil {
+				*old = *s
+				continue
+			}
+			byID[id] = s
+			rows = append(rows, s)
+		}
+	}
+	for id, n := range children {
+		if s := byID[id]; s != nil {
+			s.subagents = n
+		}
+	}
+	return rows
+}
+
+// claudeHead reads the start of a Claude Code transcript: the working
+// folder of its first record that names one, the name the user gave the
+// session, and where it was started from. A transcript whose first 256 KB
+// name no folder gets it from its end.
+func claudeHead(path string) (folder, name, origin string) {
+	origin = "cli"
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	scan := func(data []byte) {
+		for _, l := range bytes.Split(data, []byte("\n")) {
+			if folder != "" && !bytes.Contains(l, []byte(`"custom-title"`)) {
+				continue
+			}
+			var e struct {
+				Type       string `json:"type"`
+				Cwd        string `json:"cwd"`
+				Title      string `json:"customTitle"`
+				Entrypoint string `json:"entrypoint"`
+			}
+			if json.Unmarshal(l, &e) != nil {
+				continue
+			}
+			if e.Type == "custom-title" && e.Title != "" {
+				name = oneLine(e.Title)
+			}
+			if folder == "" && e.Cwd != "" {
+				folder = e.Cwd
+				if e.Entrypoint != "" && e.Entrypoint != "cli" {
+					origin = "app"
+				}
+			}
+		}
+	}
+	head := make([]byte, 256<<10)
+	n, _ := bufio.NewReader(f).Read(head)
+	for n < len(head) {
+		m, err := f.Read(head[n:])
+		if m == 0 || err != nil {
+			break
+		}
+		n += m
+	}
+	scan(head[:n])
+	if folder == "" {
+		scan(tail(path, 64<<10))
+	}
+	return
+}
+
+// Text is the list grouped by working folder, the folders in the order of
+// their newest session.
+func (l *SessionList) Text() string {
+	var b strings.Builder
+	var order []string
+	groups := map[string][]*Session{}
+	for _, s := range l.Sessions {
+		key := s.Host + "\x00" + s.Folder
+		if _, ok := groups[key]; !ok {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], s)
+	}
+	for _, key := range order {
+		host, folder, _ := strings.Cut(key, "\x00")
+		if folder == "" {
+			folder = "(no folder in the record)"
+		}
+		if host != l.Host {
+			folder += "  on " + host
+		}
+		b.WriteString(folder + "\n")
+		for _, s := range groups[key] {
+			state := s.State
+			if s.Reason != "" {
+				state += " (" + s.Reason + ")"
+			}
+			line := "  " + pad(state, 12) + " " + pad(s.Tool, 6) + " " + s.LastActive + "  " + s.ID
+			if s.Name != "" {
+				line += "  " + s.Name
+			}
+			b.WriteString(line + "\n")
+		}
+	}
+	b.WriteString(strconv.Itoa(len(l.Sessions)) + " of " + strconv.Itoa(l.Total) + " sessions on " + l.Host)
+	if l.Cut > 0 {
+		b.WriteString("; " + strconv.Itoa(l.Cut) + " more match and were cut by --limit (newest activity first)")
+	}
+	b.WriteString("\n")
+	for _, n := range l.Notes {
+		b.WriteString("note: " + n + "\n")
+	}
+	return b.String()
+}
+
+func pad(s string, n int) string {
+	if len(s) >= n {
+		return s
+	}
+	return s + strings.Repeat(" ", n-len(s))
+}

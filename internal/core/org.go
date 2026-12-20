@@ -21,6 +21,9 @@ const OrgSchema = 1
 type Org struct {
 	// Only the local dashboard receives non-default Claude config folders.
 	BackgroundConfigs map[string]string `json:"-"`
+	// Unlisted: the Codex windows the scan left out, with the reason code.
+	// Local views only: panes and process IDs stay out of the hub snapshot.
+	Unlisted []ScanIssue `json:"-"`
 
 	Schema    int            `json:"schema"`
 	Host      HostInfo       `json:"host"`
@@ -82,8 +85,8 @@ type FreeGroup struct {
 // not indexed yet are registered on the way.
 func BuildOrg() *Org {
 	o := &Org{Schema: OrgSchema, Host: ThisHost(), At: now()}
-	sessions, notes := ScanSessions()
-	o.Notes = notes
+	sessions, notes, issues := scanWithIssues(nil, nil)
+	o.Notes, o.Unlisted = notes, issues
 	for _, s := range sessions {
 		if s.Kind == "background" && s.ConfigDir != "" && s.SessionID != "" {
 			if o.BackgroundConfigs == nil {

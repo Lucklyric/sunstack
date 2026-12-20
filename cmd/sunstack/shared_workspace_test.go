@@ -134,6 +134,9 @@ func TestSharedWorkspaceGuards(t *testing.T) {
 	if len(unlisted) != 2 || unlisted[a.pane] != a.pid+" ambiguous_thread" || unlisted[b.pane] != b.pid+" ambiguous_thread" {
 		t.Fatalf("unlisted: %+v", tree.Unlisted)
 	}
+	// The text view and org --json name them too.
+	requireContains(t, sh(t, dir, s.env, "tmux", "tree").out, "Unlisted Codex windows", a.pane+"  process "+a.pid+"  ambiguous_thread")
+	requireContains(t, sh(t, dir, s.env, "org", "--json").out, `"unlisted"`, `"reason": "ambiguous_thread"`)
 	for _, session := range tree.Sessions {
 		for _, win := range session.Windows {
 			for _, row := range win.Panes {

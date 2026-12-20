@@ -32,7 +32,7 @@ func TestRecentClosed(t *testing.T) {
 	}
 	transcript := func(sid, project, prompt string, age time.Duration) {
 		path := filepath.Join(home, ".claude", "projects", notSlug.ReplaceAllString(project, "-"), sid+".jsonl")
-		write(path, line(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": prompt}}))
+		write(path, line(map[string]any{"type": "user", "cwd": project, "message": map[string]any{"role": "user", "content": prompt}}))
 		at := now.Add(-age)
 		must(os.Chtimes(path, at, at))
 	}
@@ -71,9 +71,18 @@ func TestRecentClosed(t *testing.T) {
 	if strings.Join(said, "|") != want {
 		t.Errorf("closed:\n%s\nwant\n%s", strings.Join(said, "|"), want)
 	}
-	// A tool whose scan failed lists none: its open sessions would look closed.
-	if got := RecentClosed([]*HostSession{{SessionID: open}}, []string{"Codex sessions not listed: ps failed"}); len(got) != 1 || got[0].Tool != "claude" {
+	// A tool whose scan was incomplete lists none: its open sessions would
+	// look closed. A note about one ambiguous window does not hide the rest.
+	if got := RecentClosed([]*HostSession{{SessionID: open}}, []string{"Codex sessions not listed: could not inspect codex process(es) 7 (ambiguous thread)"}); len(got) != 2 {
+		t.Errorf("with one ambiguous Codex window: %d", len(got))
+	}
+	codexLive = codexFacts{blind: true}
+	if got := RecentClosed([]*HostSession{{SessionID: open}}, nil); len(got) != 1 || got[0].Tool != "claude" {
 		t.Errorf("with the Codex scan failed: %d", len(got))
+	}
+	codexLive = codexFacts{}
+	if got := RecentClosed([]*HostSession{{SessionID: open}}, []string{"Claude Code sessions not listed: failed"}); len(got) != 1 || got[0].Tool != "codex" {
+		t.Errorf("with the Claude scan failed: %d", len(got))
 	}
 	t.Setenv("SUNSTACK_CODEX_SCAN", "off")
 	if got := RecentClosed([]*HostSession{{SessionID: open}}, nil); len(got) != 1 || got[0].Tool != "claude" {

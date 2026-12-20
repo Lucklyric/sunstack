@@ -380,6 +380,9 @@ func (d *driver) emit(rec map[string]any) {
 		}
 	}
 	rec["timestamp"] = time.Now().UTC().Format(time.RFC3339Nano)
+	if d.tool == "claude" {
+		rec["cwd"], _ = os.Getwd() // as Claude Code writes it on each record
+	}
 	b, _ := json.Marshal(rec)
 	d.f.Write(append(b, '\n'))
 	if end, err := d.f.Seek(0, io.SeekEnd); err == nil {

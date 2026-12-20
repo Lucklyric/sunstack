@@ -359,19 +359,36 @@ func codexSessions() ([]*HostSession, error) { return codexSessionsIn(tmuxPanes(
 
 func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes ...string) ([]*HostSession, error) {
 	if runtime.GOOS == "windows" || os.Getenv("SUNSTACK_CODEX_SCAN") == "off" {
+		codexLive = codexFacts{}
 		return nil, nil
 	}
 	pool, err := readCodexPool()
 	if err != nil {
+		codexLive = codexFacts{blind: true}
 		return nil, err
 	}
 	pool.homes = homes
+	// What this look at the processes proves about threads with no window
+	// of their own: the session list reads it (sessions.go).
+	codexLive = codexFacts{open: map[string]bool{}, loose: map[string]bool{}}
+	for _, f := range pool.shared {
+		if strings.HasSuffix(f, ".jsonl") && strings.HasPrefix(filepath.Base(f), "rollout-") && inCodexHomes(f, homes) {
+			codexLive.open[realPath(f)] = true
+		}
+	}
+	for _, w := range pool.windows {
+		codexLive.blind = codexLive.blind || w.unreadable
+	}
+	codexLive.blind = codexLive.blind || len(pool.failed) > 0
 	pool.matchRecorded(panes)
 	var list []*HostSession
 	var issues []ScanIssue
 	var ambiguousPane bool
 	for _, w := range pool.windows {
 		rollout, ambiguous := pool.pair(w)
+		if rollout == "" && w.cwd != "" {
+			codexLive.loose[realPath(w.cwd)] = true
+		}
 		if ambiguous || w.unreadable {
 			reason := strconv.Itoa(w.pid)
 			issue := ScanIssue{PID: w.pid, Reason: "unreadable"}
@@ -411,6 +428,22 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 	}
 	return list, nil
 }
+
+// codexFacts is what the last process scan proved about Codex threads with
+// no window of their own: the rollout files a running Codex process holds
+// open, the folders where a Codex window has no proven thread (loose), and
+// whether the look was incomplete (blind), so that an absent file proves
+// nothing. The shared process keeps a thread's file open after its window
+// closed, so an open file alone does not prove a session runs.
+type codexFacts struct {
+	blind bool
+	open  map[string]bool
+	loose map[string]bool
+}
+
+// codexLive is set by each scan. A command scans once, so the closed list
+// and the session list read the same look at the processes.
+var codexLive codexFacts
 
 // codexWindow is a codex process with a terminal.
 type codexWindow struct {

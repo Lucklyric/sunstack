@@ -52,7 +52,7 @@ func TestReopenRetriesOnlyClaimTransfer(t *testing.T) {
 	}
 	pane := field(paneRe, r.out)
 	at := s.tmux(t, "display-message", "-p", "-t", pane, "#{session_name}:#{window_index}.#{pane_index}")
-	requireContains(t, sh(t, p, s.env, "sessions").out, at, sid)
+	requireContains(t, sh(t, p, s.env, "team", "--sessions").out, at, sid)
 }
 
 func TestReopenWrongSessionKeepsClaim(t *testing.T) {

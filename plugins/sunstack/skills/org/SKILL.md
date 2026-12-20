@@ -5,7 +5,7 @@ description: Show the user's whole Sunstack org across teams and hosts (what nee
 
 # Sunstack: org
 
-Command: `sunstack org` (also `teams`, `team`, `peek`, `log`, `inbox`, `pillar`, `tasks`). Skill: `/sunstack:org` in Claude Code, `$sunstack:org` in Codex.
+Command: `sunstack org` (also `sessions`, `teams`, `team`, `peek`, `log`, `inbox`, `pillar`, `tasks`). Skill: `/sunstack:org` in Claude Code, `$sunstack:org` in Codex.
 
 The org view covers this host: every team in its index (`~/.sunstack/teams.json`), their
 agents and boards, and every running Claude Code and Codex session, found from the processes
@@ -18,6 +18,28 @@ its last contact, from their last snapshots. Those omit prompts, replies and pan
 The user can request pane text separately under a peek grant (section 4).
 `sunstack org --refresh` fetches snapshots first when
 no connector runs (`sunstack hub connect` keeps one open).
+
+## List sessions first, then narrow
+
+`sunstack sessions --json` is the list of every Claude Code and Codex session the CLIs' own
+records hold on this host: running or not, with or without a tmux pane, in a team or not. Start
+there when the user asks about sessions, and read the heavier views only for what the list
+does not hold.
+
+- A row is `id`, `tool`, `host`, `folder`, `state`, `last_active` and `name` when there is one.
+  `total` counts the sessions before the filters, `matched` after them, and `cut` the rows
+  `--limit` left out (50 rows by default, newest activity first, `--limit 0` for all).
+- States: `pending` (its CLI waits on the user), `active` (in a turn), `idle` (at its prompt),
+  `not_running` (a record with no running CLI), `unknown` with a `reason` (`ambiguous_thread`: a
+  Codex window in that folder has no proven thread, and the thread may be that window's). A missing tmux pane
+  never changes the state: a session outside tmux is a normal row.
+- Filter in the command, not afterwards: `--state pending,active`, `--days 7` or
+  `--since 2026-12-01`, `--folder <dir>`, `--tool claude|codex`, `--origin cli|app|exec`,
+  `--team <name>` or `--no-team`.
+- Typical asks: what waits on the user is `--state pending`; what runs is
+  `--state pending,active,idle`; last week's work in a folder is `--folder <dir> --days 7`.
+- Subagent threads are not rows. `sunstack team --sessions` lists only this team's claimed
+  sessions.
 
 ## Plan a workspace change
 

@@ -102,9 +102,9 @@ func TestTeamSessions(t *testing.T) {
 	p := t.TempDir()
 	home := []string{"SUNSTACK_HOME=" + filepath.Join(p, ".home")}
 	expect(t, sh(t, p, home, "init"), 0, "init")
-	a, b := sh(t, p, home, "team", "--sessions", "--json"), sh(t, p, home, "sessions", "--json")
+	a := sh(t, p, home, "team", "--sessions", "--json")
 	expect(t, a, 0, "team --sessions")
-	if a.out != b.out {
-		t.Errorf("team --sessions differs from sessions:\n%s\n---\n%s", a.out, b.out)
+	if strings.TrimSpace(a.out) != "null" && strings.TrimSpace(a.out) != "[]" {
+		t.Errorf("team --sessions of a new team: %s", a.out)
 	}
 }
