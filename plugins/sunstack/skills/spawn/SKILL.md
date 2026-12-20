@@ -164,6 +164,14 @@ default one, it always opens in the team's home, where free sessions are found a
 names it in the org view, in `sunstack attach` and in `sunstack kill`. It counts toward
 `max_sessions` like any session. Confirm with the user first: it starts a paid session.
 
+## Resume a session that does not run
+
+`sunstack reopen <session id>` resumes it in a pane (`--near <session>`, `--place`, `--pane`),
+and `sunstack send <session id> "<text>" --resume` resumes it and gives it a message in one
+step (the send skill). Both start a paid model session and say so. From this session both
+need a grant that covers `resume` (`--grant <id>`; the org skill, "Reach a session, and the
+grant for it"). The user in a terminal needs none.
+
 ## Name a session
 
 ```sh

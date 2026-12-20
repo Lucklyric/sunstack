@@ -587,6 +587,11 @@ the question needs the text. The org skill has the steps.</li>
 <li>Which hosts are in the org, what can I do with each and how do I change that? Use
 <code>sunstack org --by host</code> (<code>hosts</code> in <code>sunstack org --json</code>). Report a <code>no</code> by its
 reason in plain words and its <code>fix</code>: the command, who runs it and where.</li>
+<li>Can I reach that session, and how? <code>sunstack session &lt;id&gt;</code> gives <code>reach</code> (<code>now</code>,
+<code>next_prompt</code>, <code>resume</code>, <code>none</code>) with the reason and the fix. Acting on it is the send
+skill (<code>--resume</code> for one that does not run) under the org skill's grant rule.</li>
+<li>Which permissions does this session hold for the task? <code>sunstack grant</code> lists the live
+grants with their scope and uses. Giving one is the user's, in a terminal.</li>
 <li>How do hosts become one network? <code>sunstack hub invite</code> on the hub and <code>sunstack org join</code> on the host. From then on every host can read and message the others, in both
 directions. Spawn and update on a host need one <code>sunstack org trust &lt;host&gt;</code> there per
 new host. <code>sunstack org deny &lt;host&gt; peek</code> restricts one host, and <code>sunstack hub revoke &lt;host&gt;</code> on the hub removes it.</li>
@@ -1154,6 +1159,8 @@ sunstack drive &lt;name&gt; --file &lt;brief file&gt;
 <li><strong>5 <code>timeout</code></strong>: the turn is still running. Wait again with <code>sunstack drive &lt;name&gt; --wait</code>, or look at its pane with <code>sunstack peek &lt;name&gt;</code>.</li>
 <li><strong>5 <code>blocked</code></strong>: the session waits at a menu, an approval prompt or a trust screen; the screen's last lines are on stdout. Sunstack keeps the prompt where it stopped. Never send it again yourself: see Waiting through a block.</li>
 <li><strong>5 <code>interrupted</code></strong>: someone stopped the turn. Ask the user before sending the prompt again.</li>
+<li><strong>4 <code>no_grant</code>, <code>out_of_scope</code>, <code>expired</code></strong>: the session is outside your own folder and team and you did not start it. Driving it needs the user's grant: the org skill, &quot;Reach a session, and the grant for it&quot;. Show the user the line the refusal prints; add <code>--grant &lt;id&gt;</code> once you have one.</li>
+<li><strong>1 <code>no_pane</code></strong>: it runs outside tmux, so nothing can be typed into it. A message waits for its next prompt (<code>sunstack send</code>). <strong>1 <code>not_found</code></strong> for a session that does not run: <code>sunstack send &lt;id&gt; &quot;&lt;text&gt;&quot; --resume</code> starts it and gives it the prompt (the send skill).</li>
 <li><strong>4 <code>busy</code></strong>: the session is in a turn. Wait for it (<code>--wait</code>) or, if the user wants it stopped, <code>sunstack drive &lt;name&gt; --cancel</code>.</li>
 <li>After <code>--cancel</code>: a CLI may put the stopped turn's prompt back into its input box. Drive takes its own prompt out and says so, and the next prompt goes through. When it says the box holds text that was left as it was, the user typed there: tell the user. When it names <code>--resume</code>, run that to take the line out. Exit 5 <code>running</code>: the turn did not stop; the user stops it in the pane (<code>sunstack attach &lt;name&gt;</code>), or wait for it.</li>
 <li><strong>4 <code>draft</code></strong>: the user has text (or blank space) in that session's input box. Nothing was sent and their text is as it was. Tell them.</li>
@@ -1932,6 +1939,40 @@ text. Tell the user the fix.</li>
 (<code>sunstack ssh</code> shows it mapped, with key login and its last check <code>ok</code>), you may use the SSH
 route of section 4 for that action.</li>
 </ul>
+<h2>Reach a session, and the grant for it</h2>
+<p>When the record does not hold the answer, or another session must do something, read how it
+is reached before you act. <code>sunstack session &lt;id&gt;</code> always has <code>reach</code>, and <code>sunstack sessions --reach</code> adds it to each row:</p>
+<ul>
+<li><code>now</code>: it runs in a tmux pane. <code>sunstack send &lt;id&gt;</code> types the check line there; a session
+with no agent can also be driven (the drive skill).</li>
+<li><code>next_prompt</code>: it runs with no such pane. A message is stored and it sees it only when
+someone next types there. Say that plainly; never say it &quot;will pick it up&quot;. <code>reach_fix</code>
+says what moves it into a pane. <code>hook_not_proven</code> (a session started from an app): it is
+not proven to show messages at all.</li>
+<li><code>resume</code>: it does not run. <code>sunstack send &lt;id&gt; &quot;&lt;text&gt;&quot; --resume</code> starts it in a pane and
+gives it the message, in one step (the send skill). It starts a paid session.</li>
+<li><code>none</code>: <code>reach_reason</code> says why, <code>reach_fix</code> what the user can do. Do not try another way.</li>
+<li>Never start a second process on a session that still runs (no <code>claude --resume</code>, no
+<code>codex exec resume</code> by hand): it forks the record and the open session never sees it.</li>
+</ul>
+<p><strong>The grant: one yes for one task.</strong> From this session you may read anything above. You may
+send to and drive what is your own ground: your team, your folder and below, sessions you
+started, and an answer to a message you received. Anything else that acts needs a grant from
+the user: <code>send</code> or <code>drive</code> to a session outside that ground, on this host or another, and
+every resume (also <code>sunstack reopen</code>).</p>
+<ul>
+<li>Ask once, at the start of the task, for the scope it needs: <code>sunstack grant --ask --task &quot;&lt;label&gt;&quot; --to &lt;targets&gt; --kinds &lt;kinds&gt;</code> writes nothing and prints one line. Show the user
+that line and what you will do with it; the user runs it in their own terminal. You cannot
+give yourself a grant, and you never try another way.</li>
+<li>Work inside it without asking again: add <code>--grant &lt;id&gt;</code> to each <code>send</code>, <code>drive</code> and
+<code>reopen</code> it covers.</li>
+<li>Ask again when the work moves to another team, folder, host or kind, or no longer fits the
+label, and after <code>no_grant</code>, <code>out_of_scope</code> or <code>expired</code>. Never widen a scope by trying.</li>
+<li>Another host still decides what it accepts. <code>org allow</code>, <code>deny</code>, <code>trust</code> and <code>update</code>, rule
+changes and closing sessions you did not start are in no grant.</li>
+</ul>
+<p>The steps, how a grant ends and what each refusal means are in <code>references/grant.md</code>. Read it
+before you ask for a grant.</p>
 <h2>A Codex pane whose thread is not proven</h2>
 <p>Several Codex windows in one folder share one writer, so no process evidence ties a window to
 its thread. Sunstack pairs a pane with a thread only when the pane's screen shows prompts of
@@ -2358,8 +2399,13 @@ If it is unclear who should get it, rank by role against the request and ask the
 <ul>
 <li><strong>Another team on this machine</strong>: <code>&lt;team&gt;/&lt;id&gt;</code> or <code>&lt;team&gt;/&lt;id&gt;_&lt;task&gt;</code> (<code>sunstack teams</code>
 lists team names).</li>
-<li><strong>Any live CLI session, with or without an agent</strong>. Read its tool, state and session ID
-from <code>sunstack sessions</code> (<code>sunstack session &lt;id&gt;</code> gives its tmux pane). Address it by pane or session ID. A session without an agent gets it in its
+<li><strong>Any CLI session, with or without an agent</strong>. Read its tool, state and session ID
+from <code>sunstack sessions</code> (<code>sunstack session &lt;id&gt;</code> gives its tmux pane and its <code>reach</code>). Address it by pane or session ID.
+<code>reach now</code>: it is nudged in its pane. <code>next_prompt</code>: the message waits until someone
+types there. <code>resume</code> (it does not run): add <code>--resume</code>, below. <code>none</code>: do not send.
+A session outside your own team and folder that you did not start needs <code>--grant &lt;id&gt;</code>
+(the org skill, &quot;Reach a session, and the grant for it&quot;), unless you answer a message it
+sent you. A session without an agent gets it in its
 host inbox; one working as an agent gets it in that agent's inbox. <code>shutdown</code> is not
 allowed for a session without an agent.</li>
 <li><strong>Another host of the org</strong>: <code>&lt;host&gt;:&lt;team&gt;/&lt;id&gt;[_task]</code> or <code>&lt;host&gt;:&lt;session ID&gt;</code>
@@ -2430,6 +2476,26 @@ instead, or the spawn skill to start a session.</li>
 <li><strong>2 <code>missing_arguments</code></strong>: a title with several agents; ask which one.</li>
 <li><strong>2 <code>missing_brief</code></strong>: the brief lacks the labels it names; fill them in and send again.</li>
 <li><strong>4 <code>token</code></strong>: this session no longer holds the identity; stop and tell the user.</li>
+</ul>
+<h2>Resume and send</h2>
+<p>For a session that does not run (<code>reach resume</code>), one command starts it again in a tmux pane
+and gives it the message:</p>
+<pre><code class="language-sh">sunstack send &quot;&lt;session id&gt;&quot; &quot;&lt;text&gt;&quot; --resume [--near &quot;&lt;session&gt;&quot; | --place here|window|team] [--wait | --temp] --grant &quot;&lt;grant id&gt;&quot;
+</code></pre>
+<ul>
+<li>It starts a paid model session and says so first. From this session it needs a grant that
+covers <code>resume</code> (the org skill); the user in a terminal needs none.</li>
+<li>Place: leave it out for where reopen puts it (its remembered window, else beside you),
+<code>--near &lt;session&gt;</code> to split that session's own pane, <code>--place window</code> for a new window,
+<code>--place team</code> for its team's or folder's home, out of sight.</li>
+<li><code>--wait</code> prints the reply. <code>--temp</code> also closes the pane once the reply is in: use it for a
+one-off question, and say whether it reports the pane closed or left open. Not for an
+agent session: that one is ended with <code>sunstack dismiss</code>.</li>
+<li>A session with no agent gets the text as a prompt. An agent session keeps its identity and
+gets the message in its inbox.</li>
+<li><strong><code>running</code></strong>: it runs; send without <code>--resume</code>. A session that runs outside tmux is never
+resumed a second time: tell the user to exit it there first.</li>
+<li>The result gives <code>delivery: after_resume</code> and the pane: tell the user where it is.</li>
 </ul>
 <h2>Wait for the reply</h2>
 <p>When the user wants the answer now (a quick question, a relayed decision, the user waiting on
@@ -2614,6 +2680,12 @@ or in the folder of the session named by <code>--beside</code>. <code>--beside</
 default one, it always opens in the team's home, where free sessions are found and counted. Its label (<code>--name</code>, else <code>&lt;tool&gt;-&lt;n&gt;</code>)
 names it in the org view, in <code>sunstack attach</code> and in <code>sunstack kill</code>. It counts toward
 <code>max_sessions</code> like any session. Confirm with the user first: it starts a paid session.</p>
+<h2>Resume a session that does not run</h2>
+<p><code>sunstack reopen &lt;session id&gt;</code> resumes it in a pane (<code>--near &lt;session&gt;</code>, <code>--place</code>, <code>--pane</code>),
+and <code>sunstack send &lt;session id&gt; &quot;&lt;text&gt;&quot; --resume</code> resumes it and gives it a message in one
+step (the send skill). Both start a paid model session and say so. From this session both
+need a grant that covers <code>resume</code> (<code>--grant &lt;id&gt;</code>; the org skill, &quot;Reach a session, and the
+grant for it&quot;). The user in a terminal needs none.</p>
 <h2>Name a session</h2>
 <pre><code class="language-sh">sunstack name &quot;&lt;name&gt;&quot;                # this session
 sunstack name &quot;&lt;session&gt;&quot; &quot;&lt;name&gt;&quot;    # another one: its label or session ID

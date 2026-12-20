@@ -37,8 +37,13 @@ host, only when it must be read now.
   If it is unclear who should get it, rank by role against the request and ask the user.
   - **Another team on this machine**: `<team>/<id>` or `<team>/<id>_<task>` (`sunstack teams`
     lists team names).
-  - **Any live CLI session, with or without an agent**. Read its tool, state and session ID
-    from `sunstack sessions` (`sunstack session <id>` gives its tmux pane). Address it by pane or session ID. A session without an agent gets it in its
+  - **Any CLI session, with or without an agent**. Read its tool, state and session ID
+    from `sunstack sessions` (`sunstack session <id>` gives its tmux pane and its `reach`). Address it by pane or session ID.
+    `reach now`: it is nudged in its pane. `next_prompt`: the message waits until someone
+    types there. `resume` (it does not run): add `--resume`, below. `none`: do not send.
+    A session outside your own team and folder that you did not start needs `--grant <id>`
+    (the org skill, "Reach a session, and the grant for it"), unless you answer a message it
+    sent you. A session without an agent gets it in its
     host inbox; one working as an agent gets it in that agent's inbox. `shutdown` is not
     allowed for a session without an agent.
   - **Another host of the org**: `<host>:<team>/<id>[_task]` or `<host>:<session ID>`
@@ -108,6 +113,29 @@ refused for a recipient on another host.
 - **2 `missing_arguments`**: a title with several agents; ask which one.
 - **2 `missing_brief`**: the brief lacks the labels it names; fill them in and send again.
 - **4 `token`**: this session no longer holds the identity; stop and tell the user.
+
+## Resume and send
+
+For a session that does not run (`reach resume`), one command starts it again in a tmux pane
+and gives it the message:
+
+```sh
+sunstack send "<session id>" "<text>" --resume [--near "<session>" | --place here|window|team] [--wait | --temp] --grant "<grant id>"
+```
+
+- It starts a paid model session and says so first. From this session it needs a grant that
+  covers `resume` (the org skill); the user in a terminal needs none.
+- Place: leave it out for where reopen puts it (its remembered window, else beside you),
+  `--near <session>` to split that session's own pane, `--place window` for a new window,
+  `--place team` for its team's or folder's home, out of sight.
+- `--wait` prints the reply. `--temp` also closes the pane once the reply is in: use it for a
+  one-off question, and say whether it reports the pane closed or left open. Not for an
+  agent session: that one is ended with `sunstack dismiss`.
+- A session with no agent gets the text as a prompt. An agent session keeps its identity and
+  gets the message in its inbox.
+- **`running`**: it runs; send without `--resume`. A session that runs outside tmux is never
+  resumed a second time: tell the user to exit it there first.
+- The result gives `delivery: after_resume` and the pane: tell the user where it is.
 
 ## Wait for the reply
 
