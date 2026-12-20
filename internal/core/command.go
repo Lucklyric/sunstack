@@ -91,7 +91,8 @@ func takeOut(socket, pane, tool, line string, pid int, started time.Time) (sent,
 
 // retract takes out the line this call typed after a refusal before Enter
 // and says what the input box holds now. The recovery record goes only with
-// a box proven empty. adopted: an earlier call typed the line, so it stays.
+// a box proven empty. adopted: an earlier call typed the line, so it stays
+// until --resume asks for it.
 func retract(socket, pane, tool, line string, h held, adopted bool) (sent bool, left string) {
 	empty := false
 	if !adopted {
@@ -102,16 +103,16 @@ func retract(socket, pane, tool, line string, h held, adopted bool) (sent bool, 
 		clearHeld(socket, pane)
 		return true, "nothing was left in the input box"
 	case sent:
-		return true, fmt.Sprintf("drive sent the removal of its own line but could not confirm the input box is empty: look at the pane first (sunstack peek %s)", pane)
+		return true, fmt.Sprintf("drive sent the removal of its own line but could not confirm the input box is empty: look at the pane (sunstack peek %s); while the line still shows, sunstack drive %s --resume tries the removal again", pane, h.Target)
 	}
-	return false, "the line stays in the input box, recorded as drive's own: clear it there first"
+	return false, fmt.Sprintf("the line stays in the input box, recorded as drive's own: sunstack drive %s --resume takes it out", h.Target)
 }
 
 // sendCommand types one slash command line and presses Enter once. The
 // caller holds the pane's drive lock. status is sent once the line left the
 // input box and the box is back, or blocked (with an error holding the
 // screen's last lines) when a menu or dialog shows afterwards.
-func sendCommand(socket, pane, tool, line, target string) (status, note string, err error) {
+func sendCommand(socket, pane, tool, line, target string, resume bool) (status, note string, err error) {
 	if !validCommand(line) {
 		return "", "", fail(ExitUsage, "usage", "--command takes one slash command line, such as /rename demo: it starts with /, has single spaces, at most 160 characters and none of @ $ \\")
 	}
@@ -187,7 +188,8 @@ func sendCommand(socket, pane, tool, line, target string) (status, note string, 
 	// command that was typed, by its name or its alias.
 	word, _, _ := strings.Cut(line, " ")
 	if name, alias, ok := highlighted(tool, screen); ok && name != word && (alias == "" || "/"+alias != word) {
-		_, left := retract(socket, pane, tool, line, h, typed)
+		// --resume may take out the line an earlier call recorded as typed.
+		_, left := retract(socket, pane, tool, line, h, typed && !resume)
 		return "", note, fail(ExitClaim, "not_exact", "the completion menu in pane %s would run %s, not %s. Enter was not pressed, and %s. Send the command by its full name", pane, name, word, left)
 	}
 	if err := markEntering(socket, pane, &h, screen); err != nil {

@@ -669,7 +669,7 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 	}
 	if o.Command {
 		res.Command = true
-		res.Status, res.Note, err = sendCommand(socket, pane, tool, o.Text, o.Target)
+		res.Status, res.Note, err = sendCommand(socket, pane, tool, o.Text, o.Target, false)
 		unlock()
 		if res.Status != "" {
 			hostEvent("drive")

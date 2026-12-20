@@ -249,7 +249,8 @@ Org (every team and Claude Code or Codex session on this host):
                                                   Enter); exit 4 not_exact when the completion menu would run another
                                                   command: Enter is not pressed and drive takes its own line out of the
                                                   box again ("nothing was left in the input box"; else the message says
-                                                  the line stays or the removal is unconfirmed). After a command other than /rename, a Codex pane's
+                                                  the line stays or the removal is unconfirmed, and --resume tries the
+                                                  removal again; other commands report that line as held_prompt). After a command other than /rename, a Codex pane's
                                                   thread recorded by a prompt is dropped
   sunstack drive <session> --resume [--timeout S]  after exit 5 blocked: wait (300 s by default) until the user has answered,
                                                   then send the held prompt, press Enter on it, or follow its turn, and print

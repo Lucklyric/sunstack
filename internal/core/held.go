@@ -275,7 +275,7 @@ func resumeDrive(p *Project, o DriveOptions, res *DriveResult, socket, pane, too
 		if err != nil {
 			return nil, err
 		}
-		res.Status, res.Note, err = sendCommand(socket, pane, tool, h.Text, o.Target)
+		res.Status, res.Note, err = sendCommand(socket, pane, tool, h.Text, o.Target, true)
 		unlock()
 		return res, err
 	case h == nil || h.Stage == "sent" || h.Line == "":

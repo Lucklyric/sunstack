@@ -962,6 +962,10 @@ func interactive(tool string, args []string) {
 			draft = nil
 		case '\x05': // ctrl-e: to the end of the line, where the cursor is
 		case '\x7f', '\b':
+			// A CLI whose menu swallows Backspace, while the test says so.
+			if _, err := os.Stat(filepath.Join(os.Getenv("SUNSTACK_TEST_EVENTS"), "no-backspace")); err == nil {
+				break
+			}
 			if len(draft) > 0 {
 				draft = draft[:len(draft)-1]
 			}

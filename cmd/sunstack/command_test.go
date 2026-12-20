@@ -110,3 +110,68 @@ func TestDriveCommand(t *testing.T) {
 		})
 	}
 }
+
+// A CLI that ignores Backspace keeps the refused line: the record stays,
+// every command that types into the pane says the line is drive's own, and
+// --resume takes it out once the keys work.
+func TestDriveCommandKeptLine(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"claude", "codex"} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			p := fixture(t)
+			s := privateTmux(t, p, isolatedEnv(t))
+			w := s.worker(t, tool, "SUNSTACK_TEST_DRIVE=1")
+			held := func() int {
+				files, _ := filepath.Glob(filepath.Join(envValue(s.env, "SUNSTACK_HOME"), "drive", "held-*.json"))
+				return len(files)
+			}
+			shows := func() bool { return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "/stat") }
+			stuck := filepath.Join(envValue(s.env, "SUNSTACK_TEST_EVENTS"), "no-backspace")
+			must(t, os.WriteFile(stuck, nil, 0o600))
+			r := sh(t, p, s.env, "drive", w, "--command", "/stat", "--json")
+			expect(t, r, 4, "a partial command on a CLI that ignores Backspace")
+			requireContains(t, r.out, `"reason":"not_exact"`, "could not confirm the input box is empty", "--resume")
+			if held() != 1 || !shows() || len(submitted(t, s.env)) != 0 {
+				t.Fatalf("%d held record(s), line shows %t, submitted %v", held(), shows(), submitted(t, s.env))
+			}
+			// The line is drive's own for a prompt, a command and a rename of a
+			// session Sunstack started (which types /rename into the pane).
+			for _, args := range [][]string{{"drive", w, "hello", "--json"}, {"drive", w, "--command", "/status", "--json"}} {
+				r = sh(t, p, s.env, args...)
+				if r.code != 4 || !strings.Contains(r.out, `"reason":"held_prompt"`) {
+					t.Fatalf("%v: exit %d, %s %s", args, r.code, r.out, r.stderr)
+				}
+			}
+			s.tmux(t, "set-option", "-p", "-t", w, "@sunstack_launch", "free")
+			s.tmux(t, "set-option", "-p", "-t", w, "@sunstack_tool", tool)
+			r = sh(t, p, s.env, "name", w, "kite")
+			expect(t, r, 0, "rename over drive's held line")
+			requireContains(t, r.out+r.stderr, "its CLI title is unchanged", "a line drive typed and did not enter", "--resume")
+			if strings.Contains(r.out+r.stderr, "draft") {
+				t.Fatalf("drive's own line was called a draft: %s %s", r.out, r.stderr)
+			}
+			// The same command again does not remove a line an earlier call typed.
+			expect(t, sh(t, p, s.env, "drive", w, "--command", "/stat"), 4, "the same partial command again")
+			if held() != 1 || !shows() || len(submitted(t, s.env)) != 0 {
+				t.Fatalf("after a retry: %d held record(s), line shows %t, submitted %v", held(), shows(), submitted(t, s.env))
+			}
+			// --resume while Backspace is still ignored: refused again, record kept.
+			r = sh(t, p, s.env, "drive", w, "--resume", "--json")
+			expect(t, r, 4, "--resume while Backspace is ignored")
+			requireContains(t, r.out, `"reason":"not_exact"`, "could not confirm")
+			must(t, os.Remove(stuck))
+			r = sh(t, p, s.env, "drive", w, "--resume", "--json")
+			expect(t, r, 4, "--resume takes the line out")
+			requireContains(t, r.out, `"reason":"not_exact"`, "nothing was left in the input box")
+			if held() != 0 || shows() || len(submitted(t, s.env)) != 0 {
+				t.Fatalf("after --resume: %d held record(s), line shows %t, submitted %v", held(), shows(), submitted(t, s.env))
+			}
+			r = sh(t, p, s.env, "drive", w, "hello")
+			expect(t, r, 0, "a prompt after the removal")
+			if got := submitted(t, s.env); len(got) != 1 || got[0] != "hello" {
+				t.Fatalf("the prompt arrived as %v", got)
+			}
+		})
+	}
+}

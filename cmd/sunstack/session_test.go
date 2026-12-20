@@ -102,7 +102,7 @@ func privateTmux(t *testing.T, cwd string, env []string) *tmuxFixture {
 	t.Cleanup(func() { s.stop(t, name) })
 	// A failed scenario shows what drive and the stand-in CLI did, in order.
 	t.Cleanup(func() {
-		if b, err := os.ReadFile(envValue(env, "SUNSTACK_DRIVE_TRACE")); err == nil && t.Failed() {
+		if b, err := os.ReadFile(envValue(env, "SUNSTACK_DRIVE_TRACE")); err == nil && len(b) > 0 && t.Failed() {
 			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 			sort.Strings(lines)
 			t.Logf("drive trace (UTC):\n%s", strings.Join(lines, "\n"))

@@ -42,6 +42,10 @@ func checkBox(socket, pane, tool string) *Error {
 			return nil
 		}
 	}
+	// A line drive typed and did not enter is drive's own, not a draft.
+	if h := loadHeld(socket, pane); h != nil && h.Tool == tool && (h.Stage == "pending" || h.Stage == "typed") && exactLine(tool, paneScreen(socket, pane), h.Line) {
+		return fail(ExitClaim, "held_prompt", "the input box of pane %s holds a line drive typed and did not enter; it was left as it was and nothing was sent. sunstack drive %s --resume goes on with it: it enters a held prompt and takes a refused command line out", pane, h.Target)
+	}
 	return fail(ExitClaim, "draft", "the input box of pane %s holds a draft; it was left as it was and nothing was sent%s", pane, b.save())
 }
 
