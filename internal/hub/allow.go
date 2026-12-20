@@ -328,7 +328,9 @@ func GrantWarning(kinds []string) string {
 	for _, k := range kinds {
 		switch k {
 		case "peek":
-			b.WriteString("  peek: shows up to 50 lines of a session's pane, which may include secrets printed there\n")
+			b.WriteString("  peek: shows up to 50 lines of a session's pane, which may include secrets printed there;\n")
+			b.WriteString("        and the list of this host's sessions, running or not, with each one's facts, prompts and replies\n")
+			b.WriteString("        (sunstack sessions --host, sunstack session <host>:<id>), which may include secrets typed there\n")
 		case "spawn":
 			b.WriteString("  spawn: starts Claude or Codex as you on this host, in a team folder\n")
 		case "update":

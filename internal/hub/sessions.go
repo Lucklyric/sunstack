@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,9 @@ type sessionAsk struct {
 	From   int                 `json:"from,omitempty"`
 	To     int                 `json:"to,omitempty"`
 }
+
+// askWait is how long one host is waited for.
+const askWait = 15 * time.Second
 
 // The most a reply carries, so it stays one frame.
 const (
@@ -85,8 +89,17 @@ func askHost(hostName, op string, ask sessionAsk, out any) error {
 		return err
 	}
 	_ = FlushOnce() // the connector moves it on when one runs
-	c, err := Await(id, 30*time.Second)
+	c, err := Await(id, askWait)
 	if err != nil {
+		// The other host's own refusal keeps its reason code.
+		var e *core.Error
+		if errors.As(err, &e) && e.Reason == "refused" {
+			if _, text, ok := strings.Cut(e.Msg, ": "); ok {
+				if reason, _, ok := strings.Cut(text, ": "); ok && slices.Contains([]string{"not_found", "ambiguous", "no_record", "usage"}, reason) {
+					e.Reason = reason
+				}
+			}
+		}
 		return err
 	}
 	if json.Unmarshal(c.Result, out) != nil {
@@ -170,9 +183,15 @@ func SnapshotSessions(hostName string, f core.SessionFilter, reason string) ([]*
 		if h.Name != hostName || h.Org == nil {
 			continue
 		}
-		asOf := stamp(time.Now().Add(-h.SnapAge))
+		// The data is as old as the host's last contact with the hub: an
+		// unchanged snapshot is not sent again.
+		age := h.ContactAge
+		if age <= 0 || age > h.SnapAge {
+			age = h.SnapAge
+		}
+		asOf := stamp(time.Now().Add(-age))
 		rows, total, notRunning := core.SnapshotRows(h.Org, hostName, f, reason, asOf)
-		src.Source, src.AsOf, src.AgeSeconds, src.NotRunning = "snapshot", asOf, int64(h.SnapAge/time.Second), notRunning
+		src.Source, src.AsOf, src.AgeSeconds, src.NotRunning = "snapshot", asOf, int64(age/time.Second), notRunning
 		return rows, total, src
 	}
 	return nil, 0, src

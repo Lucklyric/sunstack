@@ -168,6 +168,12 @@ func encodeSnapshot(o *core.Org) ([]byte, error) {
 	if err != nil || len(b) <= MaxFrame {
 		return b, err
 	}
+	// The counts of sessions that do not run go first: another host then
+	// reads them as unknown, and asks this host for its list.
+	o.SessionCounts = nil
+	if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {
+		return b, err
+	}
 	cut := func(xs []string) {
 		for i := range xs {
 			xs[i] = cutLine(xs[i])

@@ -91,15 +91,15 @@ func legacyStatus(s *Session) string {
 
 // SessionFilter narrows the list. The zero value keeps every session.
 type SessionFilter struct {
-	States []string  // any of these states
-	Since  time.Time // last activity at or after
-	Host   string    // this host's name or ID
-	Folder string    // exactly this working folder
-	Tool   string
-	Origin string // cli, app or exec
-	Team   string // a team's name or ID
-	NoTeam bool   // only sessions whose folder is in no team
-	Limit  int    // rows at most, newest activity first; 0 for all
+	States []string  `json:"states,omitempty"` // any of these states
+	Since  time.Time `json:"since"`            // last activity at or after
+	Host   string    `json:"host,omitempty"`   // another host of the org, or all
+	Folder string    `json:"folder,omitempty"` // exactly this working folder
+	Tool   string    `json:"tool,omitempty"`
+	Origin string    `json:"origin,omitempty"`  // cli, app or exec
+	Team   string    `json:"team,omitempty"`    // a team's name or ID
+	NoTeam bool      `json:"no_team,omitempty"` // only sessions whose folder is in no team
+	Limit  int       `json:"limit,omitempty"`   // rows at most, newest activity first; 0 for all
 }
 
 // SessionList is the answer of sunstack sessions.
@@ -126,14 +126,14 @@ type HostSource struct {
 	Reason     string `json:"reason,omitempty"`
 	AsOf       string `json:"as_of,omitempty"`
 	AgeSeconds int64  `json:"age_seconds,omitempty"`
-	NotRunning int    `json:"not_running,omitempty"`
+	NotRunning *int   `json:"not_running,omitempty"` // absent: that snapshot carries no counts
 }
 
 // SnapshotRows turns the sessions of another host's snapshot o into rows,
 // with the filters a snapshot can answer (state, time, tool, folder, team).
 // total counts its sessions before the filters, the not running ones by
 // their folder counts.
-func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (rows []*Session, total, notRunning int) {
+func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (rows []*Session, total int, notRunning *int) {
 	add := func(s *HostSession, team *OrgTeam) {
 		if s.Status == "not seen" || s.Status == "closed" || s.SessionID == "" {
 			return
@@ -172,10 +172,13 @@ func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (ro
 			add(s, nil)
 		}
 	}
+	if o.SessionCounts != nil {
+		notRunning = new(int)
+	}
 	for _, c := range o.SessionCounts {
 		total += c.NotRunning
 		if f.Folder == "" || filepath.Clean(f.Folder) == filepath.Clean(c.Folder) {
-			notRunning += c.NotRunning
+			*notRunning += c.NotRunning
 		}
 	}
 	return rows, total, notRunning
@@ -282,10 +285,11 @@ func joinSessions(live []*HostSession, notes, dirs []string) []*Session {
 	case scanMissed(notes, "claude"):
 		absent["claude"] = [2]string{"unknown", "scan_failed"}
 	}
+	codex := codexFactsNow()
 	switch {
 	case !codexScanned():
 		absent["codex"] = [2]string{"unknown", "no_scan"}
-	case codexLive.blind:
+	case codex.blind:
 		absent["codex"] = [2]string{"unknown", "scan_failed"}
 	}
 	for _, s := range rows {
@@ -293,7 +297,7 @@ func joinSessions(live []*HostSession, notes, dirs []string) []*Session {
 		s.State, s.Reason = a[0], a[1]
 		// A Codex thread a running process holds open, in a folder where a
 		// Codex window has no proven thread: it may be that window's.
-		if s.Tool == "codex" && s.Folder != "" && codexLive.open[realPath(s.path)] && codexLive.loose[realPath(s.Folder)] {
+		if s.Tool == "codex" && s.Folder != "" && codex.open[realPath(s.path)] && codex.loose[realPath(s.Folder)] {
 			s.State, s.Reason = "unknown", "ambiguous_thread"
 		}
 	}
@@ -518,7 +522,11 @@ func (l *SessionList) Text() string {
 	for _, h := range l.Hosts {
 		switch h.Source {
 		case "snapshot":
-			b.WriteString(fmt.Sprintf("host %s did not answer (%s): its running sessions are from its snapshot of %s; %d more do not run there\n", h.Host, h.Reason, h.AsOf, h.NotRunning))
+			more := "how many more do not run there is unknown"
+			if h.NotRunning != nil {
+				more = fmt.Sprintf("%d more do not run there", *h.NotRunning)
+			}
+			b.WriteString(fmt.Sprintf("host %s did not answer (%s): its running sessions are from its snapshot of %s; %s\n", h.Host, h.Reason, h.AsOf, more))
 		case "none":
 			b.WriteString(fmt.Sprintf("host %s did not answer (%s) and this host holds no snapshot of it\n", h.Host, h.Reason))
 		}

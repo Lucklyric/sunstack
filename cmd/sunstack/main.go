@@ -356,6 +356,8 @@ Hosts (an org: several hosts connected through one hub, over Tailscale):
   sunstack org keys                               this host's key fingerprint and the ones it trusts
   sunstack org trust <host>                       accept a host's changed key, after comparing fingerprints
   sunstack org allow [<host> peek|spawn|update…]   let a host peek, spawn or update here (none by default); no host: list
+                                                  peek also lets that host list this host's sessions and read their
+                                                  facts, prompts and replies (sunstack sessions --host, session <host>:<id>)
   sunstack org deny <host> peek|spawn|update…      take that back
   sunstack org deny <host> spawn|peek --agents    remove a stored agent grant listed by org allow. Agent grants are inactive.
                                                   Only the user can change host or agent grants.

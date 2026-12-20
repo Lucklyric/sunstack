@@ -84,10 +84,10 @@ type FolderCount struct {
 }
 
 // folderCountMax is how many folders the counts name, the newest first.
-const folderCountMax = 200
+const folderCountMax = 50
 
 func folderCounts(rows []*Session) []FolderCount {
-	var out []FolderCount
+	out := []FolderCount{}
 	at := map[string]int{}
 	for _, r := range rows { // newest first
 		if r.State != "not_running" {

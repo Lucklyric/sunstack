@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -96,6 +97,12 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 			return &core.Error{Code: core.ExitFail, Reason: "no_host", Msg: fmt.Sprintf("no host %s in this host's org (sunstack org lists the hosts)", host)}
 		}
 		others = []string{host}
+	}
+	if len(others) > 0 && f.Folder != "" && !filepath.IsAbs(f.Folder) {
+		// Another host cannot resolve a path relative to this folder.
+		if abs, err := filepath.Abs(f.Folder); err == nil {
+			f.Folder = abs
+		}
 	}
 	list := &core.SessionList{Schema: 1, Host: core.LocalHostName(), At: time.Now().UTC().Format("2006-01-02T15:04:05Z"), Sessions: []*core.Session{}}
 	if local {

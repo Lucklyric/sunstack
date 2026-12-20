@@ -76,11 +76,11 @@ func TestRecentClosed(t *testing.T) {
 	if got := RecentClosed([]*HostSession{{SessionID: open}}, []string{"Codex sessions not listed: could not inspect codex process(es) 7 (ambiguous thread)"}); len(got) != 2 {
 		t.Errorf("with one ambiguous Codex window: %d", len(got))
 	}
-	codexLive = codexFacts{blind: true}
+	publishCodexFacts(codexFacts{blind: true})
 	if got := RecentClosed([]*HostSession{{SessionID: open}}, nil); len(got) != 1 || got[0].Tool != "claude" {
 		t.Errorf("with the Codex scan failed: %d", len(got))
 	}
-	codexLive = codexFacts{}
+	publishCodexFacts(codexFacts{})
 	if got := RecentClosed([]*HostSession{{SessionID: open}}, []string{"Claude Code sessions not listed: failed"}); len(got) != 1 || got[0].Tool != "codex" {
 		t.Errorf("with the Claude scan failed: %d", len(got))
 	}
@@ -108,4 +108,28 @@ func TestRecentClosed(t *testing.T) {
 			t.Errorf("days %d, max %d: %q, want %q", c.days, c.max, got, c.want)
 		}
 	}
+}
+
+// The connector scans from more than one goroutine: the facts of a Codex
+// scan are published whole and read under a lock.
+func TestCodexFactsConcurrent(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("SUNSTACK_HOME", filepath.Join(home, ".sunstack"))
+	t.Setenv("CODEX_HOME", filepath.Join(home, "codex"))
+	t.Setenv("SUNSTACK_CODEX_SCAN", "")
+	done := make(chan bool)
+	for i := 0; i < 4; i++ {
+		go func(i int) {
+			for n := 0; n < 200; n++ {
+				publishCodexFacts(codexFacts{open: map[string]bool{"/x": n%2 == 0}, loose: map[string]bool{"/y": true}, blind: i%2 == 0})
+				joinSessions(nil, nil, nil)
+			}
+			done <- true
+		}(i)
+	}
+	for i := 0; i < 4; i++ {
+		<-done
+	}
+	publishCodexFacts(codexFacts{})
 }

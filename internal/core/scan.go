@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -374,27 +375,30 @@ func codexSessions() ([]*HostSession, error) { return codexSessionsIn(tmuxPanes(
 
 func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes ...string) ([]*HostSession, error) {
 	if runtime.GOOS == "windows" || os.Getenv("SUNSTACK_CODEX_SCAN") == "off" {
-		codexLive = codexFacts{}
+		publishCodexFacts(codexFacts{})
 		return nil, nil
 	}
 	pool, err := readCodexPool()
 	if err != nil {
-		codexLive = codexFacts{blind: true}
+		publishCodexFacts(codexFacts{blind: true})
 		return nil, err
 	}
 	pool.homes = homes
 	// What this look at the processes proves about threads with no window
 	// of their own: the session list reads it (sessions.go).
-	codexLive = codexFacts{open: map[string]bool{}, loose: map[string]bool{}}
+	facts := codexFacts{open: map[string]bool{}, loose: map[string]bool{}}
+	// Published when this look is complete: the connector scans from more
+	// than one goroutine, and a published value is never written again.
+	defer func() { publishCodexFacts(facts) }()
 	for _, f := range pool.shared {
 		if strings.HasSuffix(f, ".jsonl") && strings.HasPrefix(filepath.Base(f), "rollout-") && inCodexHomes(f, homes) {
-			codexLive.open[realPath(f)] = true
+			facts.open[realPath(f)] = true
 		}
 	}
 	for _, w := range pool.windows {
-		codexLive.blind = codexLive.blind || w.unreadable
+		facts.blind = facts.blind || w.unreadable
 	}
-	codexLive.blind = codexLive.blind || len(pool.failed) > 0
+	facts.blind = facts.blind || len(pool.failed) > 0
 	pool.matchRecorded(panes)
 	pool.matchScreens(panes)
 	var list []*HostSession
@@ -403,7 +407,7 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 	for _, w := range pool.windows {
 		rollout, ambiguous := pool.pair(w)
 		if rollout == "" && w.cwd != "" {
-			codexLive.loose[realPath(w.cwd)] = true
+			facts.loose[realPath(w.cwd)] = true
 		}
 		if ambiguous || w.unreadable {
 			reason := strconv.Itoa(w.pid)
@@ -458,9 +462,24 @@ type codexFacts struct {
 	loose map[string]bool
 }
 
-// codexLive is set by each scan. A command scans once, so the closed list
-// and the session list read the same look at the processes.
-var codexLive codexFacts
+// codexLive is the last complete look, set by each scan. A command scans
+// once, so the closed list and the session list read the same look.
+var (
+	codexLiveMu sync.Mutex
+	codexLive   codexFacts
+)
+
+func publishCodexFacts(f codexFacts) {
+	codexLiveMu.Lock()
+	codexLive = f
+	codexLiveMu.Unlock()
+}
+
+func codexFactsNow() codexFacts {
+	codexLiveMu.Lock()
+	defer codexLiveMu.Unlock()
+	return codexLive
+}
 
 // codexWindow is a codex process with a terminal.
 type codexWindow struct {

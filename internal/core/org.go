@@ -24,7 +24,7 @@ type Org struct {
 	// SessionCounts: the sessions that do not run, as a count per working
 	// folder. The snapshot another host gets carries these instead of a row
 	// for each (older readers ignore the field).
-	SessionCounts []FolderCount `json:"session_counts,omitempty"`
+	SessionCounts []FolderCount `json:"session_counts"`
 	// Unlisted: the Codex windows the scan left out, with the reason code.
 	// Local views only: panes and process IDs stay out of the hub snapshot.
 	Unlisted []ScanIssue `json:"-"`

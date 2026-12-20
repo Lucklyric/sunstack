@@ -354,7 +354,7 @@ func TestRemoteSessions(t *testing.T) {
 	})
 	row, src := snap.Sessions[0], snap.Hosts[0]
 	if row.ID != running || row.Host != "hub-host" || row.State != "active" || row.Folder != work || row.SourceReason != "not_allowed" || row.AsOf == "" ||
-		src.Reason != "not_allowed" || src.AsOf == "" || src.NotRunning != 1 || snap.Total != 2 {
+		src.Reason != "not_allowed" || src.AsOf == "" || src.NotRunning == nil || *src.NotRunning != 1 || snap.Total != 2 {
 		t.Fatalf("rows from the snapshot: %+v, source %+v, total %d", row, src, snap.Total)
 	}
 	requireContains(t, laptop.run(t, "sessions", "--host", "hub-host").out, "on hub-host", "did not answer (not_allowed)", "1 more do not run there")
@@ -362,9 +362,9 @@ func TestRemoteSessions(t *testing.T) {
 	if r.code == 0 || !strings.Contains(r.out, "not allowed") {
 		t.Errorf("facts without a grant: exit %d %s", r.code, r.out)
 	}
+	requireContains(t, hubHost.run(t, "org", "allow", "laptop", "peek").out, "the list of this host's sessions", "prompts and replies")
 
 	// Granted: the hub-host answers with the same rows its own list gives.
-	expect(t, hubHost.run(t, "org", "allow", "laptop", "peek"), 0, "allow peek")
 	remote := list(laptop, "--host", "hub-host")
 	own := list(hubHost)
 	if len(remote.Hosts) != 1 || remote.Hosts[0].Source != "answer" || len(remote.Sessions) != 2 || remote.Total != own.Total {
@@ -413,6 +413,10 @@ func TestRemoteSessions(t *testing.T) {
 		t.Errorf("an agent's list of another host: %+v", l.Hosts)
 	}
 	expect(t, agent.run(t, "session", "hub-host:"+ended), 2, "an agent asks another host for details")
+	// The other host's own refusal keeps its reason code.
+	if r := laptop.run(t, "session", "hub-host:nobody-there", "--json"); r.code == 0 || !strings.Contains(r.out, `"reason":"not_found"`) {
+		t.Errorf("an unknown session on another host: exit %d %s", r.code, r.out)
+	}
 	if r := laptop.run(t, "sessions", "--json", "--host", "nowhere"); r.code == 0 || !strings.Contains(r.out, `"reason":"no_host"`) {
 		t.Errorf("an unknown host: exit %d %s", r.code, r.out)
 	}
