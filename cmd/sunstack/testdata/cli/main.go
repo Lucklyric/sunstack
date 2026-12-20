@@ -465,6 +465,10 @@ func (d *driver) submit(prompt string, redraw func()) {
 		// As Codex writes it: the turn, then the prompt as a user message.
 		d.emit(map[string]any{"type": "event_msg", "payload": map[string]any{"type": "task_started", "turn_id": tid}})
 		d.emit(map[string]any{"type": "response_item", "payload": map[string]any{"type": "message", "role": "user", "content": []map[string]any{{"type": "input_text", "text": prompt}}}})
+	} else if strings.HasPrefix(prompt, "/review-demo") {
+		// A slash command that starts a turn, as Claude Code records it: a
+		// command tag, not a prompt.
+		d.emit(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": "<command-message>review-demo</command-message>\n<command-name>" + prompt + "</command-name>"}})
 	} else {
 		d.emit(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": prompt}})
 	}

@@ -389,7 +389,10 @@ Org (every team and Claude Code or Codex session on this host):
                                                   After not_accepted, retry the same prompt or use --resume to submit only an exact match.
   sunstack drive <session> --command "/<line>"    type one built-in slash command line (such as /rename demo) as it is and
                                                   press Enter once; no reply is waited for. Prints sent once the line left
-                                                  the input box; exit 5 blocked "the command was sent", with the screen's
+                                                  the input box, and whether the command started a turn within 3 seconds
+                                                  (turn: started or none in --json): a turn it started is waited for with
+                                                  --wait and stopped with --cancel, and a prompt during it is refused busy,
+                                                  as for a typed prompt; exit 5 blocked "the command was sent", with the screen's
                                                   last lines and status blocked in --json, when a menu or dialog shows
                                                   afterwards (blocked "nothing was sent": a block was in the way before
                                                   Enter); exit 4 not_exact when the completion menu would run another
@@ -2231,6 +2234,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			result := map[string]any{"schema": 1}
 			if r != nil {
 				result["pane"], result["tool"], result["status"], result["reply"], result["note"] = r.Pane, r.Tool, r.Status, r.Reply, r.Note
+				if r.Turn != "" {
+					result["turn"] = r.Turn
+				}
 			}
 			if err != nil {
 				var ce *core.Error
@@ -2253,8 +2259,11 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return err
 		}
 		switch {
+		case r.Status == "sent" && r.Command && r.Turn == "started":
+			fmt.Fprintf(stdout, "sunstack: the session in pane %s took the command, and it started a turn: sunstack drive %s --wait waits for it, --cancel stops it\n", r.Pane, o.Target)
+			return nil
 		case r.Status == "sent" && r.Command:
-			fmt.Fprintf(stdout, "sunstack: the session in pane %s took the command; it starts no turn to wait for: sunstack peek %s shows the pane\n", r.Pane, o.Target)
+			fmt.Fprintf(stdout, "sunstack: the session in pane %s took the command; it started no turn within 3 seconds: sunstack peek %s shows the pane\n", r.Pane, o.Target)
 			return nil
 		}
 		switch r.Status {

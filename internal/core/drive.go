@@ -50,7 +50,10 @@ type DriveOptions struct {
 type DriveResult struct {
 	Pane, Tool, Status, Reply string
 	Note                      string // a trust screen sunstack answered on the way
-	Command                   bool   // a slash command line was sent: no turn to wait for
+	Command                   bool   // a slash command line was sent
+	// Turn, for a command: started when the session went into a turn within
+	// commandTurnWait of it (wait for it with --wait), else none.
+	Turn string
 }
 
 var (
@@ -435,6 +438,11 @@ func (t *transcript) record(line []byte) {
 			prompt(s)
 		}
 	case "assistant":
+		// Claude writes only inside a turn. With none open, a turn began
+		// that no prompt record announced: a slash command started it.
+		if (!t.started || t.ended) && !held {
+			begin()
+		}
 		var parts []struct {
 			Type string `json:"type"`
 			Text string `json:"text"`
@@ -456,6 +464,45 @@ func (t *transcript) record(line []byte) {
 			end("done")
 		}
 	}
+}
+
+// adopt marks a Claude Code turn that the transcript announces with no
+// prompt record: a slash command started it, and its record is a command
+// tag. Claude Code's own report decides: busy. The turn then ends as any
+// other does (a turn_duration record, an interrupt, or settle).
+func (t *transcript) adopt(socket, pane string) {
+	if t.tool != "claude" || t.started && !t.ended {
+		return
+	}
+	pid, _, ok := paneToolProc(socket, pane, "claude")
+	if !ok {
+		return
+	}
+	list, _ := claudeSessionsOf(pid)
+	for _, s := range list {
+		if s.PID == pid && s.Status == "busy" {
+			t.started, t.ended, t.matched, t.how = true, false, t.expect == "", ""
+		}
+	}
+}
+
+// commandTurn says whether a slash command just entered started a turn: it
+// watches for commandTurnWait whether the session goes into one.
+func commandTurn(socket, pane, tool string) bool {
+	for end := time.Now().Add(commandTurnWait); time.Now().Before(end); time.Sleep(drivePoll) {
+		path := paneTranscript(socket, pane, tool)
+		if path == "" {
+			continue
+		}
+		tr := &transcript{tool: tool, path: path}
+		if tr.recent() != nil {
+			return false
+		}
+		if tr.adopt(socket, pane); tr.started && !tr.ended {
+			return true
+		}
+	}
+	return false
 }
 
 // settle ends a Claude Code turn that the transcript leaves open: a version
@@ -646,6 +693,7 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 			return nil, err
 		}
 		tr.settle(socket, pane)
+		tr.adopt(socket, pane)
 		switch {
 		case o.Reply:
 			if !tr.started {
@@ -732,6 +780,11 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 		res.Command = true
 		res.Status, res.Note, err = sendCommand(socket, pane, tool, o.Text, o.Target, false)
 		unlock()
+		if err == nil && res.Status == "sent" {
+			if res.Turn = "none"; commandTurn(socket, pane, tool) {
+				res.Turn = "started"
+			}
+		}
 		if res.Status != "" {
 			hostEvent("drive")
 		}
@@ -917,6 +970,7 @@ func typePrompt(socket, pane string, h *held) (*transcript, string, error) {
 			return nil, note, err
 		}
 		tr.settle(socket, pane)
+		tr.adopt(socket, pane)
 		if tr.started && !tr.ended {
 			return nil, note, fail(ExitClaim, "busy", "the session in pane %s is in a turn; wait for it (sunstack drive %s --wait) or stop it (--cancel)", pane, target)
 		}

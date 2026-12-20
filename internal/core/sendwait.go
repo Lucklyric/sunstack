@@ -62,6 +62,7 @@ func (p *Project) SendWait(id, session, msgID, msgType string, timeout time.Dura
 			return nil, err
 		}
 		tr.settle(socket, pane)
+		tr.adopt(socket, pane)
 		if tr.started && !tr.ended {
 			tr.pin = true
 			if err := follow(tr, socket, pane, timeout); err != nil {

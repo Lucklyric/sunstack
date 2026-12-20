@@ -625,3 +625,48 @@ func TestSendDelivery(t *testing.T) {
 	expect(t, r, 0, "send --no-nudge")
 	requireContains(t, r.out, "delivery: stored")
 }
+
+// A slash command can start a turn, and Claude Code records it as a command
+// tag, not as a prompt. Drive still sees that turn: --command says a turn
+// started, a prompt during it is refused busy and not typed, and --cancel
+// stops it.
+func TestDriveCommandTurn(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"codex", "claude"} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			p := fixture(t)
+			s := privateTmux(t, p, isolatedEnv(t))
+			hold := envValue(s.env, "SUNSTACK_TEST_EVENTS")
+			w := s.worker(t, tool, "SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_HOLD="+hold+" SUNSTACK_TEST_DRIVE=1")
+			must(t, os.WriteFile(filepath.Join(hold, "release-1"), nil, 0o600))
+			expect(t, sh(t, p, s.env, "drive", w, "first"), 0, "a first prompt")
+
+			r := sh(t, p, s.env, "drive", w, "--command", "/review-demo", "--json")
+			expect(t, r, 0, "a command that starts a turn")
+			var got struct{ Status, Turn string }
+			must(t, json.Unmarshal([]byte(r.out), &got))
+			if got.Status != "sent" || got.Turn != "started" {
+				t.Fatalf("drive --command: %s", r.out)
+			}
+			lines := len(submitted(t, s.env))
+			r = sh(t, p, s.env, "drive", w, "a prompt during the command's turn")
+			expect(t, r, 4, "a prompt while the command's turn runs")
+			requireContains(t, r.stderr, "busy")
+			if len(submitted(t, s.env)) != lines || strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "a prompt during") {
+				t.Fatalf("a prompt was typed into a busy session")
+			}
+			r = sh(t, p, s.env, "drive", w, "--cancel")
+			expect(t, r, 0, "cancel the command's turn")
+			requireContains(t, r.out, "stopped the turn")
+			must(t, os.WriteFile(filepath.Join(hold, "release-3"), nil, 0o600))
+			r = sh(t, p, s.env, "drive", w, "after it")
+			expect(t, r, 0, "the next prompt")
+			if strings.TrimSpace(r.out) != "reply: after it" {
+				t.Fatalf("the prompt after the cancel: %q", r.out)
+			}
+			// A command that starts none says so.
+			requireContains(t, sh(t, p, s.env, "drive", w, "--command", "/rename demo").out, "it started no turn within 3 seconds")
+		})
+	}
+}

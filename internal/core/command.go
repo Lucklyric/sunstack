@@ -20,6 +20,9 @@ var (
 	// commandSettle is how long the screen is watched for a dialog after the
 	// line left the input box.
 	commandSettle = 1500 * time.Millisecond
+	// commandTurnWait is how long the session is watched for a turn that
+	// the command started.
+	commandTurnWait = 3 * time.Second
 )
 
 var commandRe = regexp.MustCompile(`^/[A-Za-z][^\s]*( \S+)*$`)
@@ -144,6 +147,7 @@ func sendCommand(socket, pane, tool, line, target string, resume bool) (status, 
 				return "", note, err
 			}
 			tr.settle(socket, pane)
+			tr.adopt(socket, pane)
 			if tr.started && !tr.ended {
 				return "", note, fail(ExitClaim, "busy", "the session in pane %s is in a turn; wait for it (sunstack drive %s --wait) or stop it (--cancel)", pane, target)
 			}
