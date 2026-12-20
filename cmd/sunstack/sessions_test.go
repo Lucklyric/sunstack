@@ -439,12 +439,12 @@ func TestRemoteSessions(t *testing.T) {
 		switch s.ID {
 		case ended:
 			seen++
-			if s.Origin != "cli" || s.Title != "Orders: export the orders" || s.LastPrompt != "run sunstack check --token ****" || s.LastReply != "done: run sunstack check --token ****" {
+			if s.Reach != "resume" || !strings.Contains(s.ReachFix, "sunstack send "+ended) || s.Origin != "cli" || s.Title != "Orders: export the orders" || s.LastPrompt != "run sunstack check --token ****" || s.LastReply != "done: run sunstack check --token ****" {
 				t.Errorf("a detailed row of another host: %+v", s)
 			}
 		case mine:
 			seen++
-			if s.Host != "laptop" || s.LastPrompt != "a local prompt" || s.LastReply != "done: a local prompt" {
+			if s.Reach != "resume" || s.Host != "laptop" || s.LastPrompt != "a local prompt" || s.LastReply != "done: a local prompt" {
 				t.Errorf("a detailed row of this host: %+v", s)
 			}
 		}
@@ -452,7 +452,12 @@ func TestRemoteSessions(t *testing.T) {
 	if seen != 2 || len(detailed.Hosts) != 1 || len(detailed.Hosts[0].Missing) != 0 || strings.Contains(r0.out, "abc123def456") {
 		t.Errorf("sessions --detail: %d rows checked, hosts %+v", seen, detailed.Hosts)
 	}
-	requireContains(t, laptop.run(t, "sessions", "--host", "hub-host", "--detail").out, "origin cli, title Orders: export the orders", "› run sunstack check --token ****", "• done: run sunstack check")
+	// The session that runs there with no tmux pane waits for its next prompt.
+	if l := list(laptop, "--host", "hub-host", "--reach", "--state", "active"); len(l.Sessions) != 1 || l.Sessions[0].Reach != "next_prompt" || l.Sessions[0].ReachReason != "no_pane" || l.Sessions[0].Title != "" {
+		t.Errorf("reach of a session outside tmux on another host: %+v", l.Sessions)
+	}
+	requireContains(t, laptop.run(t, "session", "hub-host:"+ended).out, "reach        resume: sunstack send "+ended)
+	requireContains(t, laptop.run(t, "sessions", "--host", "hub-host", "--detail").out, "reach resume, origin cli, title Orders: export the orders", "› run sunstack check --token ****", "• done: run sunstack check")
 	// One session's facts, chat and range, by <host>:<id>, with the token masked.
 	var d core.SessionDetail
 	r := laptop.run(t, "session", "hub-host:"+ended, "--prompts", "--json")

@@ -38,6 +38,12 @@ type Session struct {
 	AsOf         string `json:"as_of,omitempty"`
 	// Archived: a Codex thread the user archived, listed with --archived.
 	Archived bool `json:"archived,omitempty"`
+	// With --reach or --detail, and always in sunstack session: how a
+	// message gets to it now (now, next_prompt, resume, none), why it is not
+	// now, and what changes that (reach.go).
+	Reach       string `json:"reach,omitempty"`
+	ReachReason string `json:"reach_reason,omitempty"`
+	ReachFix    string `json:"reach_fix,omitempty"`
 	// Only with --detail, each when known: how it was started (cli, app,
 	// exec), its team and agent, its tmux pane, its title, and the first
 	// line of its last prompt and of its last reply, with tokens masked.
@@ -118,6 +124,8 @@ type SessionFilter struct {
 	// Detail: add to each shown row the facts a caller judges by (origin,
 	// team, agent, pane, title, last prompt and reply).
 	Detail bool `json:"detail,omitempty"`
+	// Reach: add reach to each shown row.
+	Reach bool `json:"reach,omitempty"`
 }
 
 // SessionList is the answer of sunstack sessions.
@@ -152,7 +160,7 @@ type HostSource struct {
 	AgeSeconds int64  `json:"age_seconds,omitempty"`
 	NotRunning *int   `json:"not_running,omitempty"` // absent: unknown, CountsReason says why
 	// Missing: what this host's version did not do with the request:
-	// "detail" (its rows carry the minimal fields only).
+	// "detail" (its rows carry the minimal fields only), "reach".
 	Missing []string `json:"missing,omitempty"`
 	// CountsReason: no_counts (the snapshot carries none) or folder_not_named
 	// (it counts the newest folders one by one, and --folder is not one).
@@ -341,6 +349,10 @@ func ListSessions(f SessionFilter) (*SessionList, error) {
 	if f.Detail {
 		out.Honors = append(out.Honors, "detail")
 		FillDetail(out.Sessions)
+	}
+	if f.Reach || f.Detail {
+		out.Honors = append(out.Honors, "reach")
+		FillReach(out.Sessions)
 	}
 	return out, nil
 }
@@ -661,6 +673,13 @@ func (l *SessionList) Text() string {
 			}
 			b.WriteString(line + "\n")
 			var facts []string
+			if s.Reach != "" {
+				reach := "reach " + s.Reach
+				if s.ReachReason != "" && s.Reach != "resume" {
+					reach += " (" + s.ReachReason + ")"
+				}
+				facts = append(facts, reach)
+			}
 			for _, kv := range [][2]string{{"origin", s.Origin}, {"team", s.Team}, {"agent", s.Agent}, {"pane", s.Pane}, {"title", s.Title}} {
 				if kv[1] != "" {
 					facts = append(facts, kv[0]+" "+kv[1])
@@ -695,6 +714,9 @@ func (l *SessionList) Text() string {
 	b.WriteString("\n")
 	for _, h := range l.Hosts {
 		for _, m := range h.Missing {
+			if m == "reach" {
+				b.WriteString(fmt.Sprintf("host %s runs a version before reach: sunstack org --by host says what you can do with it\n", h.Host))
+			}
 			if m == "detail" {
 				b.WriteString(fmt.Sprintf("host %s runs a version before --detail: its rows have the minimal fields only (sunstack session %s:<id> reads one)\n", h.Host, h.Host))
 			}

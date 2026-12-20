@@ -119,6 +119,7 @@ func SessionFacts(ref string, countPrompts bool) (*SessionDetail, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.setReach()
 	d := &SessionDetail{Schema: 1, Session: *s, Origin: s.origin, Record: s.path, Subagents: []Subagent{}}
 	hs := s.live
 	if hs == nil {

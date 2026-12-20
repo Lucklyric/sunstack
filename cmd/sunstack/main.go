@@ -186,7 +186,7 @@ Team (run these yourself):
 
 Org (every team and Claude Code or Codex session on this host):
   sunstack sessions [--state S[,S]] [--since DATE|--days N] [--folder DIR] [--tool claude|codex] [--origin cli|app|exec]
-                    [--team NAME|--no-team] [--host NAME] [--limit N] [--archived] [--detail] [--json]
+                    [--team NAME|--no-team] [--host NAME] [--limit N] [--archived] [--reach] [--detail] [--json]
                                                   every Claude Code and Codex session the CLIs' own records hold on this
                                                   host, running or not, with or without a tmux pane or a team, read only.
                                                   A row is id, tool, host, folder, state, last_active (the record's last
@@ -194,7 +194,14 @@ Org (every team and Claude Code or Codex session on this host):
                                                   row, when known: origin, team, agent, pane, title, last_prompt and
                                                   last_reply (one line each, tokens masked), so a question about state
                                                   is answered by one read, with no message and no team; a host before
-                                                  it is named under hosts with missing: detail. Grouped by working folder,
+                                                  it is named under hosts with missing: detail. --reach (also part of
+                                                  --detail, and always in sunstack session) says how a message gets to
+                                                  each session now: now (a tmux pane Sunstack may type into),
+                                                  next_prompt (it runs with no such pane: reach_reason no_pane,
+                                                  pane_not_proven, two_panes, background, or hook_not_proven for a
+                                                  session started from an app), resume (it does not run) or none
+                                                  (archived, no_record, held_no_window, ambiguous_thread), with
+                                                  reach_fix: what changes it. Grouped by working folder,
                                                   newest activity first, 50 rows unless --limit says otherwise (0: all);
                                                   the last line says how many rows the limit cut. --json: a flat list
                                                   with total (before the filters), matched and cut. Subagent threads are

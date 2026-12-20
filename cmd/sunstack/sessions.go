@@ -47,7 +47,7 @@ func refusal(out io.Writer, err error, asJSON bool) {
 // the CLIs' records hold on this host, as minimal rows, read only.
 func sessionsCommand(rest []string, out io.Writer) (err error) {
 	defer func() { refusal(out, err, slices.Contains(rest, "--json")) }()
-	a, err := parse(rest, "state since days host folder tool origin team limit", "json no-team archived detail")
+	a, err := parse(rest, "state since days host folder tool origin team limit", "json no-team archived detail reach")
 	if err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 	bad := func(format string, v ...any) error {
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: fmt.Sprintf(format, v...)}
 	}
-	f := core.SessionFilter{Host: a.flags["host"], Folder: a.flags["folder"], Tool: a.flags["tool"], Origin: a.flags["origin"], Team: a.flags["team"], NoTeam: a.has("no-team"), Archived: a.has("archived"), Detail: a.has("detail"), Limit: sessionsLimit}
+	f := core.SessionFilter{Host: a.flags["host"], Folder: a.flags["folder"], Tool: a.flags["tool"], Origin: a.flags["origin"], Team: a.flags["team"], NoTeam: a.has("no-team"), Archived: a.has("archived"), Detail: a.has("detail"), Reach: a.has("reach"), Limit: sessionsLimit}
 	if a.has("state") {
 		for _, s := range strings.Split(a.flags["state"], ",") {
 			if !slices.ContainsFunc(core.SessionStates, func(r [2]string) bool { return r[0] == s }) {
@@ -127,7 +127,7 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 	if local {
 		own := f
 		if len(others) > 0 {
-			own.Limit, own.Detail = 0, false // cut once, after the hosts are merged; details only for the rows shown
+			own.Limit, own.Detail, own.Reach = 0, false, false // cut once, after the hosts are merged; details only for the rows shown
 		}
 		if list, err = core.ListSessions(own); err != nil {
 			return err
@@ -142,6 +142,9 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 			src := core.HostSource{Host: name, Source: "answer"}
 			if f.Detail && !slices.Contains(answer.Honors, "detail") {
 				src.Missing = append(src.Missing, "detail")
+			}
+			if (f.Reach || f.Detail) && !slices.Contains(answer.Honors, "reach") {
+				src.Missing = append(src.Missing, "reach")
 			}
 			for _, s := range answer.Sessions {
 				s.Host = name
@@ -166,6 +169,9 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 		}
 		if f.Detail && local {
 			core.FillDetail(list.Sessions) // this host's rows among them; another host's carry theirs
+		}
+		if (f.Reach || f.Detail) && local {
+			core.FillReach(list.Sessions)
 		}
 	}
 	if a.has("json") {
@@ -316,6 +322,14 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 	row("folder", d.Folder)
 	row("state", state)
 	row("last active", d.LastActive)
+	reach := d.Reach
+	if d.ReachReason != "" && d.Reach != "resume" {
+		reach += " (" + d.ReachReason + ")"
+	}
+	if d.ReachFix != "" {
+		reach += ": " + d.ReachFix
+	}
+	row("reach", reach)
 	row("name", d.Name)
 	row("title", d.Title)
 	row("team", d.Team)
