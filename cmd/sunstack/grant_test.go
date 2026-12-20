@@ -127,3 +127,65 @@ func TestGrant(t *testing.T) {
 		t.Errorf("a grant for update: exit %d %s", r.code, r.stderr)
 	}
 }
+
+// send --resume starts a session that does not run in a tmux pane and gives
+// it the message in one step. --temp waits for the reply and closes the
+// pane it opened. A Claude Code or Codex session resumes only under a grant
+// that covers it, also with plain reopen; the user needs none.
+func TestSendResume(t *testing.T) {
+	t.Parallel()
+	p := t.TempDir()
+	env := append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1", "SUNSTACK_TEST_TURN_MS=100")
+	const sid, asker = "00000000-0000-4000-8000-0000000000d1", "00000000-0000-4000-8000-0000000000d2"
+	transcript(t, env, "claude", sid, p)
+	s := privateTmux(t, p, env)
+	panes := func() int { return len(strings.Fields(s.tmux(t, "list-panes", "-a", "-F", "#{pane_id}"))) }
+	before := panes()
+
+	// Without --resume a session that does not run is refused, with the fix.
+	r := sh(t, p, s.env, "send", sid, "count the orders")
+	if r.code != 1 || !strings.Contains(r.stderr, "not_found") || !strings.Contains(r.stderr, `sunstack send `+sid+` "<text>" --resume`) {
+		t.Fatalf("send to a session that does not run: exit %d %s", r.code, r.stderr)
+	}
+	// A session resumes nothing without a grant, by send or by reopen.
+	agent := append(append([]string{}, s.env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+asker)
+	for _, args := range [][]string{{"send", sid, "count the orders", "--resume"}, {"reopen", sid}} {
+		r := sh(t, p, agent, args...)
+		if r.code != 4 || !strings.Contains(r.stderr, "no_grant") || !strings.Contains(r.stderr, "--kinds resume") {
+			t.Fatalf("%v from a session with no grant: exit %d %s", args, r.code, r.stderr)
+		}
+	}
+	if panes() != before || len(launches(t, env)) != 0 {
+		t.Fatalf("a refused resume started something: %d panes, launches %v", panes(), launches(t, env))
+	}
+
+	// The user: resume, deliver, read the reply, close the temporary pane.
+	r = sh(t, p, s.env, "send", sid, "count the orders", "--resume", "--temp", "--json")
+	expect(t, r, 0, "send --resume --temp")
+	requireContains(t, r.stderr, "this starts a paid model session")
+	var got struct {
+		Delivery, Pane, Reply, Tool string
+		Temp, Closed                bool
+	}
+	must(t, json.Unmarshal([]byte(r.out), &got))
+	if got.Delivery != "after_resume" || got.Reply != "reply: count the orders" || !got.Temp || !got.Closed || got.Tool != "claude" || !strings.HasPrefix(got.Pane, "%") {
+		t.Fatalf("send --resume --temp: %s", r.out)
+	}
+	if panes() != before {
+		t.Errorf("the temporary pane was not closed: %d panes, before %d", panes(), before)
+	}
+	// Into a chosen place, waiting for the reply: the pane stays.
+	r = sh(t, p, s.env, "send", sid, "and the totals", "--resume", "--place", "window", "--wait")
+	expect(t, r, 0, "send --resume --place window --wait")
+	requireContains(t, r.out, "resumed claude session "+sid+" in tmux pane", "delivery: after_resume", "reply: and the totals")
+	if panes() != before+1 {
+		t.Errorf("the resumed session's pane: %d panes, before %d", panes(), before)
+	}
+	// Placement flags belong to --resume, and --near is spawn's: a session, never a pane.
+	if r := sh(t, p, s.env, "send", sid, "x", "--temp"); r.code != 2 {
+		t.Errorf("--temp without --resume: exit %d", r.code)
+	}
+	if r := sh(t, p, s.env, "reopen", sid, "--near", "%1"); r.code != 2 || !strings.Contains(r.stderr, "not a tmux pane ID") {
+		t.Errorf("reopen --near with a pane ID: exit %d %s", r.code, r.stderr)
+	}
+}

@@ -27,6 +27,9 @@ type ReopenOptions struct {
 	Place     string // team, here or window; default team for a session in a team (§20.1)
 	Launcher  string // the launcher to resume with; default as spawn picks it
 	Pane      string // an existing pane at its shell to resume in, instead of a new one
+	// Near: a session (its label, name or ID) whose own pane is split for
+	// it, as spawn --near does; never another place.
+	Near string
 
 	restore *savedPane // additional constraints from a tmux-resurrect save
 }
@@ -37,6 +40,29 @@ type ReopenResult struct {
 	Tool, Cwd, Command, Prompt string
 	Launch                     *LaunchChoice
 	claim                      *resumeClaim
+	// Agent and TeamRoot: the agent whose claim the session keeps, if any.
+	// Socket: the tmux server of the pane.
+	Agent, TeamRoot, Socket string
+}
+
+// CloseTempPane closes the pane a temporary resume opened, once its reply
+// is in: only when that CLI still runs there and waits at an empty input
+// box with no menu. Otherwise the pane stays, and why says so.
+func CloseTempPane(socket, pane, tool string) (closed bool, why string) {
+	screen := paneScreen(socket, pane)
+	switch {
+	case !paneRunsTool(socket, pane, tool):
+		return false, "the pane no longer runs that CLI"
+	case !ReadyForInput(tool, screen):
+		return false, "the session shows a menu or is busy"
+	}
+	if empty, known := boxEmpty(socket, pane, tool); !known || !empty {
+		return false, "its input box is not empty"
+	}
+	if err := exec.Command("tmux", TmuxArgs(socket, "kill-pane", "-t", pane)...).Run(); err != nil {
+		return false, "tmux could not close it"
+	}
+	return true, ""
 }
 
 // sessionOrigin finds a session's tool and folder from its transcript.
@@ -186,6 +212,9 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	}
 	res := &ReopenResult{Tool: tool, Cwd: cwd, Command: cmd, Launch: launch, claim: original}
 	if original != nil {
+		res.Agent, res.TeamRoot = original.id, original.team.Root
+	}
+	if original != nil {
 		if pending, err := reconcileReopen(o, res, sessions); pending || err != nil {
 			return res, err
 		}
@@ -214,6 +243,25 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	}
 	if _, err := exec.LookPath(launch.Launcher.Program()); err != nil {
 		return nil, fail(ExitFail, "no_cli", "launcher %s is not on PATH (launcher %s)", launch.Name, launch.Launcher.Program())
+	}
+	if o.Near != "" {
+		if o.Place != "" || o.Window {
+			return nil, fail(ExitUsage, "usage", "use --near or --place, not both; --near names a session on this host")
+		}
+		var near *Project
+		if terr == nil {
+			near = team
+		}
+		t, err := nearTarget(near, o.Near, o.Socket, true)
+		if err != nil {
+			return nil, err
+		}
+		pane, _, err := t.open(cwd, "")
+		if err != nil {
+			return nil, err
+		}
+		o.Socket, o.Server = t.Socket, t.Server
+		return finishReopen(o, res, tool, cmd, pane)
 	}
 	target := placement(o.Socket, o.Server, o.Caller, place)
 	if o.expected == "" {
@@ -369,6 +417,6 @@ func finishReopen(o ReopenOptions, res *ReopenResult, tool, cmd, pane string) (*
 		exec.Command("tmux", TmuxArgs(o.Socket, "kill-pane", "-t", pane)...).Run()
 		return nil, fail(ExitFail, "tmux", "could not start %s in the new pane: %v", tool, err)
 	}
-	res.Pane = pane
+	res.Pane, res.Socket = pane, o.Socket
 	return finishVerified(o, res, time.Now().Add(8*time.Second))
 }

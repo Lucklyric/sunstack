@@ -133,6 +133,19 @@ Sessions and messages:
                                                   outside its own team and folder that it did not start (another team's
                                                   agent, a session elsewhere, another host) needs --grant <id> that
                                                   covers send (sunstack grant)
+  sunstack send <session id> "<text>"|--file F --resume [--near SESSION | --place here|window|team] [--wait | --temp] [--json] [--grant ID]
+                                                  for a session that does not run (reach resume): start it again in a
+                                                  tmux pane and give it the message, in one step. It says first that
+                                                  this starts a paid model session. Place: as reopen places it, or
+                                                  --place, or --near (that session's own pane is split, never another
+                                                  place). A session with no agent gets the text as drive types a prompt;
+                                                  an agent session keeps its identity and gets the message in its
+                                                  inbox and the check line. --wait prints the reply; --temp also closes
+                                                  the pane it opened once the reply is in and the box is empty (not for
+                                                  an agent session), and says closed or why it stays. delivery:
+                                                  after_resume, with the pane. Refused running when it runs; a session
+                                                  that still runs outside tmux is never given a second process. From a
+                                                  Claude Code or Codex session it needs a grant that covers resume
                                                   --wait (this host, an agent session or a session without an agent
                                                   in a pane): type the check command as drive types a prompt,
                                                   wait for that turn to end and print its reply (600 s by default);
@@ -375,11 +388,14 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack wait <session> [--timeout S]           wait until a session (an agent session too) no longer waits at a menu,
                                                   approval prompt or trust screen. Sends no work prompt. Honors prior trust settings.
   sunstack reopen --lost [--yes]                 preview lost agent sessions on this server, or resume them with --yes
-  sunstack reopen <session-id> [--place P | --pane %N] [--launcher NAME] [--json]
+  sunstack reopen <session-id> [--place P | --pane %N | --near SESSION] [--launcher NAME] [--json] [--grant ID]
                                                   resume at its recorded tmux location when possible (else near this pane;
                                                   outside tmux its team's tmux session), so messages wake it at once (exit it where it ran first);
                                                   --pane: in that pane of this host's tmux, when it is at its shell with nothing else running;
-                                                  with the launcher spawn would pick (its agent's, the project's, the host default), or NAME
+                                                  with the launcher spawn would pick (its agent's, the project's, the host default), or NAME;
+                                                  --near: split that session's own pane, as spawn --near does. It starts a paid
+                                                  model session and says so; from a Claude Code or Codex session it needs a
+                                                  grant that covers resume (--grant), the user in a terminal needs none
   sunstack attach <session>                       go to a session's tmux pane: an agent session's name, any session's ID or label,
                                                   or a pane (%12)
   sunstack tmux tree [--by project] [--json]      local Claude Code and Codex sessions by tmux session, window and pane
@@ -1422,7 +1438,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "send":
-		a, err := parse(rest, "root type reply-to from token op file follows replaces timeout grant", "no-nudge nudge wait json")
+		a, err := parse(rest, "root type reply-to from token op file follows replaces timeout grant near place", "no-nudge nudge wait json resume temp")
 		if err == nil {
 			err = a.atMost(2, "send")
 		}
@@ -1445,6 +1461,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		if err != nil {
 			return err
+		}
+		if !a.has("resume") && (a.has("temp") || a.has("near") || a.has("place")) {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--temp, --near and --place go with --resume"}
 		}
 		var body string
 		if a.has("file") {
@@ -1527,8 +1546,20 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		switch {
 		case strings.HasPrefix(to, "%") || core.IsSessionID(to):
 			s, err := core.FindSession(to, tmuxSocket())
+			if e, ok := err.(*core.Error); ok && e.Reason == "not_found" && core.IsSessionID(to) {
+				// It does not run. With --resume it is started in a pane and
+				// given the message; without, the refusal says so.
+				if a.has("resume") {
+					return resumeSend(a, to, opts, who, waitFor, stdout, stderr)
+				}
+				e.Msg += fmt.Sprintf("; when it has a record, sunstack send %s \"<text>\" --resume starts it in a tmux pane and gives it the message (a paid session; from a Claude Code or Codex session under a grant that covers resume)", to)
+				return e
+			}
 			if err != nil {
 				return err
+			}
+			if a.has("resume") {
+				return &core.Error{Code: core.ExitFail, Reason: "running", Msg: fmt.Sprintf("session %s runs: send without --resume (sunstack session %s says how it is reached)", to, to)}
 			}
 			if err := outside(s); err != nil {
 				return err
@@ -2414,7 +2445,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "reopen":
-		a, err := parse(rest, "place launcher pane", "window lost yes json")
+		a, err := parse(rest, "place launcher pane near grant", "window lost yes json")
 		if err == nil && a.has("lost") {
 			if len(a.pos) != 0 || a.has("json") || a.has("place") || a.has("pane") || a.has("launcher") || a.has("window") {
 				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "use reopen --lost [--yes] alone"}
@@ -2436,7 +2467,24 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if len(a.pos) < 1 {
 			return missing("session ID")
 		}
-		r, err := core.Reopen(core.ReopenOptions{SessionID: a.pos[0], Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Window: a.has("window"), Place: a.flags["place"], Launcher: a.flags["launcher"], Pane: a.flags["pane"]})
+		if a.flags["near"] != "" && (a.flags["pane"] != "" || a.flags["place"] != "" || a.has("window")) {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "use --near, --pane or --place, not two of them"}
+		}
+		// A resume starts a paid model session: a Claude Code or Codex
+		// session does it only under a grant that covers resume.
+		if who, _ := asker(); who != "" {
+			d, err := core.SessionFacts(a.pos[0], false)
+			if err != nil {
+				return err
+			}
+			if err := core.UseGrant(who, a.flags["grant"], "resume", core.LocalTarget(d.ID, d.Folder)); err != nil {
+				return err
+			}
+		}
+		if !a.has("json") {
+			fmt.Fprintf(stdout, "sunstack: resuming session %s: this starts a paid model session\n", a.pos[0])
+		}
+		r, err := core.Reopen(core.ReopenOptions{SessionID: a.pos[0], Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Window: a.has("window"), Place: a.flags["place"], Launcher: a.flags["launcher"], Pane: a.flags["pane"], Near: a.flags["near"]})
 		if err != nil {
 			return err
 		}
@@ -3670,6 +3718,102 @@ func claimTitles(p *core.Project, sid string) []string {
 
 // sessionLink uses the caller's own claim or pane, never a destination
 // supplied by --root. A plain terminal has no session to link.
+// resumeSend is sunstack send <session id> --resume: a session that does
+// not run is started again in a tmux pane and given the message, in one
+// step. A free session gets the text as drive types a prompt; an agent
+// session gets the message in its inbox and the check line. --temp waits
+// for the reply and closes the pane this call opened.
+func resumeSend(a *args, sid string, opts core.SendOptions, who string, waitFor time.Duration, stdout, stderr io.Writer) error {
+	fail := func(reason, format string, v ...any) error {
+		return &core.Error{Code: core.ExitFail, Reason: reason, Msg: fmt.Sprintf(format, v...)}
+	}
+	d, err := core.SessionFacts(sid, false)
+	if err != nil {
+		return err
+	}
+	if d.Reach != "resume" {
+		return fail(orDefault(d.ReachReason, "running"), "session %s is not resumed (reach %s): %s", d.ID, d.Reach, d.ReachFix)
+	}
+	temp, wait := a.has("temp"), a.has("wait") || a.has("temp")
+	if temp && d.Agent != "" {
+		return &core.Error{Code: core.ExitUsage, Reason: "agent_session", Msg: fmt.Sprintf("%s works as %s: --temp is for a session with no agent. Resume it without --temp, and end it with sunstack dismiss", d.ID, d.Agent)}
+	}
+	if who != "" {
+		if err := core.UseGrant(who, a.flags["grant"], "resume", core.LocalTarget(d.ID, d.Folder)); err != nil {
+			return err
+		}
+	}
+	// Never silent: it says what it starts before it starts it.
+	fmt.Fprintf(stderr, "sunstack: resuming %s session %s (%s): this starts a paid model session\n", d.Tool, d.ID, d.Folder)
+	r, err := core.Reopen(core.ReopenOptions{SessionID: d.ID, Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Place: a.flags["place"], Near: a.flags["near"]})
+	if err != nil {
+		return err
+	}
+	result := map[string]any{"schema": 1, "to": d.ID, "delivery": "after_resume", "pane": r.Pane, "where": r.Where, "tool": r.Tool, "temp": temp}
+	finish := func(err error) error {
+		if e, ok := err.(*core.Error); ok {
+			// The session runs in its pane now, whatever happened after.
+			e.Msg += fmt.Sprintf("; the session was resumed in pane %s (%s) and stays there", r.Pane, orDefault(r.Where, "an unverified location"))
+			return e
+		}
+		if err != nil {
+			return err
+		}
+		if a.has("json") {
+			return json.NewEncoder(stdout).Encode(result)
+		}
+		fmt.Fprintf(stdout, "sunstack: resumed %s session %s in tmux pane %s at %s\n", r.Tool, d.ID, r.Pane, orDefault(r.Where, "an unverified location"))
+		fmt.Fprintf(stdout, "delivery: after_resume\n")
+		if reply, _ := result["reply"].(string); reply != "" {
+			fmt.Fprintln(stdout, reply)
+		}
+		if note, _ := result["pane_closed"].(string); note != "" {
+			fmt.Fprintf(stdout, "sunstack: %s\n", note)
+		}
+		return nil
+	}
+	drive := core.DriveOptions{Target: r.Pane, Text: opts.Body, NoWait: !wait, Timeout: waitFor, Socket: r.Socket, Driver: sessionLink()}
+	if r.Socket == tmuxSocket() {
+		drive.Pane = tmuxPane()
+	}
+	var team *core.Project
+	if r.Agent != "" {
+		// An agent session: the message goes through its inbox as always,
+		// and the check line is what is typed.
+		if team, err = core.FindProject(r.TeamRoot); err != nil {
+			return finish(err)
+		}
+		opts.To, opts.NoNudge, opts.From = r.Agent, true, ""
+		sent, err := team.Send(opts)
+		if err != nil {
+			return finish(err)
+		}
+		typ := orDefault(opts.Type, "fyi")
+		result["id"] = sent.ID
+		drive.Text, drive.AllowAgent = core.NudgePrompt(r.Tool, &core.Message{Type: typ}), true
+	}
+	dr, err := core.Drive(team, drive)
+	if dr != nil && dr.Note != "" {
+		fmt.Fprintf(stderr, "sunstack: %s\n", dr.Note)
+	}
+	if err != nil {
+		return finish(err)
+	}
+	if wait {
+		result["reply"] = dr.Reply
+	}
+	if temp {
+		if closed, why := core.CloseTempPane(r.Socket, r.Pane, r.Tool); closed {
+			result["pane_closed"] = "the temporary pane " + r.Pane + " was closed; the session's record stays, and it can be resumed again"
+			result["closed"] = true
+		} else {
+			result["pane_closed"] = "the temporary pane " + r.Pane + " was left open: " + why
+			result["closed"] = false
+		}
+	}
+	return finish(nil)
+}
+
 // asker is the calling CLI session when the caller is one: it acts outside
 // its own team and folder only under a grant. Empty for the user in a
 // terminal. A CLI session whose ID is not known yet is "-", which no grant
