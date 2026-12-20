@@ -206,7 +206,9 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	} else {
 		home = codexHome()
 	}
-	sessions, notes := scanSessionsIn(cfg.codexHomes()...)
+	// Whether this session still runs is a question about its own tool: a
+	// window of the other tool that the scan cannot read does not block it.
+	sessions, notes, _ := scanSessionsOf(nil, nil, tool == "claude", tool == "codex", cfg.codexHomes()...)
 	if len(notes) > 0 {
 		return nil, fail(ExitFail, "scan_failed", "could not check whether session %s is still open (%s); try again", o.SessionID, strings.Join(notes, "; "))
 	}
