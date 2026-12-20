@@ -41,6 +41,10 @@ type HostSession struct {
 	TTY       string `json:"tty,omitempty"`
 	Pane      string `json:"pane,omitempty"`
 	Where     string `json:"where,omitempty"` // tmux session:window.pane
+	// How a Codex pane was tied to its thread when no process evidence did:
+	// screen (the pane shows prompts of this thread only) or stated (an
+	// agent or the user said so, not verified).
+	PaneProof string `json:"pane_proof,omitempty"`
 	// The launcher sunstack started it with (spawn, spawn --free, reopen);
 	// absent for a session sunstack did not start.
 	Launcher string `json:"launcher,omitempty"`
@@ -119,8 +123,19 @@ func scanWithIssues(dirs []string, blocked map[string]string) ([]*HostSession, [
 // evidence ties this window's process to one thread.
 type ScanIssue struct {
 	Pane   string `json:"pane,omitempty"`
+	Where  string `json:"where,omitempty"` // tmux session:window.pane
 	PID    int    `json:"pid"`
 	Reason string `json:"reason"`
+	Folder string `json:"folder,omitempty"`
+	// The facts of the screen comparison for an ambiguous window, with no
+	// score and no best guess. Compare says how it ended: no_pane,
+	// no_visible_prompt, no_match (the visible prompts are in no candidate),
+	// several_match (in more than one), shared_match (another pane shows
+	// prompts of the same thread). VisiblePrompts counts the prompts of 20
+	// characters or more the pane shows.
+	Compare        string            `json:"compare,omitempty"`
+	VisiblePrompts int               `json:"visible_prompts"`
+	Candidates     []ThreadCandidate `json:"candidates,omitempty"`
 }
 
 type codexScanError struct {
@@ -381,6 +396,7 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 	}
 	codexLive.blind = codexLive.blind || len(pool.failed) > 0
 	pool.matchRecorded(panes)
+	pool.matchScreens(panes)
 	var list []*HostSession
 	var issues []ScanIssue
 	var ambiguousPane bool
@@ -395,9 +411,10 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 			if ambiguous {
 				reason += " (ambiguous thread)"
 				issue.Reason = "ambiguous_thread"
+				issue.Folder, issue.Compare, issue.VisiblePrompts, issue.Candidates = w.cwd, w.compare, w.visible, w.cands
 				if p, ok := panes[w.tty]; ok {
 					reason += " in pane " + p.id
-					issue.Pane = p.id
+					issue.Pane, issue.Where = p.id, p.where
 					ambiguousPane = true
 				}
 			}
@@ -412,7 +429,7 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 		if rollout == "" || !inCodexHomes(rollout, homes) {
 			continue // a helper, another Codex home's process, or no thread to tell
 		}
-		s := &HostSession{Tool: "codex", Kind: "interactive", PID: w.pid, TTY: w.tty, Cwd: w.cwd, Transcript: rollout}
+		s := &HostSession{Tool: "codex", Kind: "interactive", PID: w.pid, TTY: w.tty, Cwd: w.cwd, Transcript: rollout, PaneProof: w.proof}
 		s.SessionID, s.Status, s.Activity = codexRollout(rollout)
 		if s.Cwd == "" {
 			s.Cwd = rolloutCwd(rollout)
@@ -452,6 +469,11 @@ type codexWindow struct {
 	rollout              string // held directly or verified against a recorded session
 	conflict, unreadable bool
 	started              time.Time
+	// From the screen comparison (screenpair.go): how the thread was found
+	// (screen or stated), or, for a window that stays ambiguous, its facts.
+	proof, compare string
+	visible        int
+	cands          []ThreadCandidate
 }
 
 // codexPool is one look at this user's codex processes: the windows, and the

@@ -28,14 +28,17 @@ type SessionDetail struct {
 	// servers read) or ambiguous_thread.
 	Pane       string `json:"pane,omitempty"`
 	Where      string `json:"where,omitempty"`
+	PaneProof  string `json:"pane_proof,omitempty"` // screen or stated, when no process evidence ties the pane
 	PaneReason string `json:"pane_reason,omitempty"`
-	Launcher   string `json:"launcher,omitempty"`
-	Model      string `json:"model,omitempty"`
-	Title      string `json:"title,omitempty"`
-	Resume     string `json:"resume,omitempty"` // for a session that does not run
-	Record     string `json:"record,omitempty"` // the transcript or thread file on its host
-	Bytes      int64  `json:"bytes"`
-	Prompts    int    `json:"prompts"` // prompts the user typed, over the whole record
+	// With ambiguous_thread: the panes whose window may show this thread.
+	PaneCandidates []string `json:"pane_candidates,omitempty"`
+	Launcher       string   `json:"launcher,omitempty"`
+	Model          string   `json:"model,omitempty"`
+	Title          string   `json:"title,omitempty"`
+	Resume         string   `json:"resume,omitempty"` // for a session that does not run
+	Record         string   `json:"record,omitempty"` // the transcript or thread file on its host
+	Bytes          int64    `json:"bytes"`
+	Prompts        int      `json:"prompts"` // prompts the user typed, over the whole record
 	// Subagent threads of this session: no rows of the list.
 	Subagents []Subagent `json:"subagents"`
 }
@@ -51,12 +54,17 @@ type Subagent struct {
 // start of one (8 characters or more) or a session's name, when exactly one
 // session fits.
 func findSession(ref string) (*Session, error) {
+	s, _, err := resolveSession(ref)
+	return s, err
+}
+
+func resolveSession(ref string) (*Session, []ScanIssue, error) {
 	dirs := claudeConfigDirs(false)
-	live, notes, _ := scanWithIssues(dirs, nil)
+	live, notes, issues := scanWithIssues(dirs, nil)
 	var found []*Session
 	for _, s := range joinSessions(live, notes, dirs) {
 		if s.ID == ref {
-			return s, nil
+			return s, issues, nil
 		}
 		if len(ref) >= 8 && strings.HasPrefix(s.ID, ref) || s.Name != "" && s.Name == ref {
 			found = append(found, s)
@@ -64,16 +72,16 @@ func findSession(ref string) (*Session, error) {
 	}
 	switch len(found) {
 	case 0:
-		return nil, fail(ExitFail, "not_found", "no session %s in this host's records (sunstack sessions lists them)", ref)
+		return nil, nil, fail(ExitFail, "not_found", "no session %s in this host's records (sunstack sessions lists them)", ref)
 	case 1:
-		return found[0], nil
+		return found[0], issues, nil
 	}
-	return nil, fail(ExitFail, "ambiguous", "%d sessions fit %s; use a full session ID", len(found), ref)
+	return nil, nil, fail(ExitFail, "ambiguous", "%d sessions fit %s; use a full session ID", len(found), ref)
 }
 
 // SessionFacts is sunstack session <id>.
 func SessionFacts(ref string) (*SessionDetail, error) {
-	s, err := findSession(ref)
+	s, issues, err := resolveSession(ref)
 	if err != nil {
 		return nil, err
 	}
@@ -93,7 +101,7 @@ func SessionFacts(ref string) (*SessionDetail, error) {
 	d.Launcher = rec.Launcher
 	switch {
 	case s.live != nil && s.live.Pane != "":
-		d.Pane, d.Where = s.live.Pane, s.live.Where
+		d.Pane, d.Where, d.PaneProof = s.live.Pane, s.live.Where, s.live.PaneProof
 		if s.live.Launcher != "" {
 			d.Launcher = s.live.Launcher
 		}
@@ -101,6 +109,13 @@ func SessionFacts(ref string) (*SessionDetail, error) {
 		d.PaneReason = "no_pane"
 	case s.Reason == "ambiguous_thread":
 		d.PaneReason = "ambiguous_thread"
+		for _, issue := range issues {
+			for _, c := range issue.Candidates {
+				if c.ID == s.ID && issue.Pane != "" {
+					d.PaneCandidates = append(d.PaneCandidates, issue.Pane)
+				}
+			}
+		}
 	default:
 		d.PaneReason = "not_running"
 	}

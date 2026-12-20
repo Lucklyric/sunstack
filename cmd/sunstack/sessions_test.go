@@ -95,8 +95,9 @@ func TestSessionsList(t *testing.T) {
 	if len(loose.Sessions) != 1 || loose.Sessions[0].ID != held || loose.Sessions[0].Reason != "ambiguous_thread" {
 		t.Fatalf("a held thread beside unpaired windows: %+v", loose.Sessions)
 	}
-	if org := sh(t, p, s.env, "org", "--json"); strings.Contains(org.out, held) {
-		t.Errorf("org lists a thread that may run:\n%s", org.out)
+	// The older views never call it closed, and name it as a candidate.
+	if org := sh(t, p, s.env, "org", "--json"); strings.Contains(org.out, `"session_id": "`+held) || !strings.Contains(org.out, `"id": "`+held) {
+		t.Errorf("org on a thread that may run:\n%s", org.out)
 	}
 	// With no Codex window left, the file the writer still holds proves
 	// nothing: the session does not run.

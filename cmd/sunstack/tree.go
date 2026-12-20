@@ -34,6 +34,7 @@ type treeRow struct {
 	LastActive     string            `json:"last_active"`
 	Doing          string            `json:"doing"`
 	Pane           string            `json:"pane,omitempty"`
+	PaneProof      string            `json:"pane_proof,omitempty"` // screen or stated (Codex): how the pane was tied to its thread
 	Where          string            `json:"where,omitempty"`
 	WindowName     string            `json:"window_name,omitempty"`
 	Server         string            `json:"server,omitempty"`
@@ -160,6 +161,7 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 			continue
 		}
 		r.Pane, r.Where, r.WindowName, r.Server = s.Pane, s.Where, s.WindowName, s.Socket()
+		r.PaneProof = s.PaneProof
 		if byProject {
 			owner := projectOwner(s, live, records)
 			root := cmp.Or(owner.TeamRoot, owner.Cwd)
@@ -284,6 +286,9 @@ func (tree sessionTree) text() string {
 		if r.Pane != "" {
 			indent += r.Pane + "  "
 		}
+		if r.PaneProof == "stated" {
+			indent += "(pane stated, not verified) "
+		}
 		if r.Kind == "background" {
 			indent += "background "
 		}
@@ -334,7 +339,14 @@ func (tree sessionTree) text() string {
 	if len(tree.Unlisted) > 0 {
 		b.WriteString("Unlisted Codex windows (the thread of each is not proven)\n")
 		for _, u := range tree.Unlisted {
-			fmt.Fprintf(&b, "  %s  process %d  %s\n", cmp.Or(u.Pane, "no pane"), u.PID, u.Reason)
+			fmt.Fprintf(&b, "  %s  process %d  %s", cmp.Or(u.Pane, "no pane"), u.PID, u.Reason)
+			if u.Compare != "" {
+				fmt.Fprintf(&b, "  %s, %d visible prompt(s)", u.Compare, u.VisiblePrompts)
+			}
+			b.WriteByte('\n')
+			for _, c := range u.Candidates {
+				fmt.Fprintf(&b, "    candidate %s  last active %s  %d of %d visible prompt(s) found\n", c.ID, c.LastActive, c.Matched, u.VisiblePrompts)
+			}
 		}
 	}
 	for _, note := range tree.Notes {

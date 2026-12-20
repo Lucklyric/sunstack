@@ -233,3 +233,45 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 	fmt.Fprint(out, core.VisibleControls(b.String()))
 	return nil
 }
+
+// pairCommand is sunstack pair: an agent or the user states which thread a
+// Codex pane shows, when no evidence decides it.
+func pairCommand(rest []string, out io.Writer) (err error) {
+	if slices.Contains(rest, "--json") {
+		defer func() {
+			if e, ok := err.(*core.Error); ok {
+				_ = json.NewEncoder(out).Encode(map[string]any{"schema": 1, "reason": e.Reason, "message": e.Msg})
+			}
+		}()
+	}
+	a, err := parse(rest, "", "json clear")
+	if err != nil {
+		return err
+	}
+	usage := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack pair <pane> <thread id> [--json], or sunstack pair <pane> --clear"}
+	if len(a.pos) < 1 || !strings.HasPrefix(a.pos[0], "%") || a.has("clear") != (len(a.pos) == 1) || len(a.pos) > 2 {
+		return usage
+	}
+	var res *core.PairResult
+	if a.has("clear") {
+		res, err = core.ClearPairing(tmuxSocket(), a.pos[0])
+	} else {
+		by := "user"
+		if tool, session := detectTool(); session != "" {
+			by = tool + " session " + session
+		}
+		res, err = core.StatePairing(tmuxSocket(), a.pos[0], a.pos[1], by)
+	}
+	if err != nil {
+		return err
+	}
+	if a.has("json") {
+		return json.NewEncoder(out).Encode(res)
+	}
+	if res.Cleared {
+		fmt.Fprintf(out, "sunstack: the pairing stated for pane %s is removed\n", res.Pane)
+		return nil
+	}
+	fmt.Fprintf(out, "sunstack: pane %s is stated to show thread %s (by %s). It is shown as stated, not verified, and is dropped when that CLI exits or a screen contradicts it\n", res.Pane, res.SessionID, res.By)
+	return nil
+}

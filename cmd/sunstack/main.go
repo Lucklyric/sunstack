@@ -206,6 +206,13 @@ Org (every team and Claude Code or Codex session on this host):
                                                   prompt count, and its subagent threads. <id> is a session ID, the start
                                                   of one (8 characters or more) or a session's name; refused not_found or
                                                   ambiguous. Read only
+  sunstack pair <pane> <thread id> [--json]        state that the Codex window in <pane> shows that thread, for a window
+                                                  tmux tree lists as unlisted (ambiguous_thread). Checked: the pane runs
+                                                  Codex, the thread is of the pane's folder, and no pane is proven to hold
+                                                  it (refused no_cli, other_folder, held, not_found). The pairing is shown
+                                                  as stated, not verified (pane_proof), names who stated it, and is dropped
+                                                  when that CLI exits or a pane's screen contradicts it
+  sunstack pair <pane> --clear                    remove the pairing stated for that pane
   sunstack session <id> --chat [--turns N] [--json]
                                                   its last N prompts (10) with their replies, as peek --chat reads them
   sunstack session <id> --transcript [--from N] [--to M] [--json]
@@ -2460,6 +2467,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return sessionsCommand(rest, stdout)
 	case "session":
 		return sessionCommand(rest, stdout)
+	case "pair":
+		return pairCommand(rest, stdout)
 	case "health":
 		a, err := parse(rest, "root", "")
 		if err != nil {

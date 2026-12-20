@@ -350,6 +350,16 @@ func (d *driver) status(st string) {
 	os.Rename(agents+".tmp", agents)
 }
 
+// history is what the test says this pane shows above its input box, as
+// Codex draws the conversation: the file screen-<pane> in the events folder.
+func history() string {
+	b, err := os.ReadFile(filepath.Join(os.Getenv("SUNSTACK_TEST_EVENTS"), "screen-"+os.Getenv("TMUX_PANE")))
+	if err != nil {
+		return ""
+	}
+	return strings.ReplaceAll(strings.TrimRight(string(b), "\n"), "\n", "\r\n") + "\r\n\r\n"
+}
+
 // trace adds this stand-in's events to the file drive traces to, so a failed
 // scenario shows both sides in one order.
 func trace(format string, a ...any) {
@@ -799,13 +809,13 @@ func interactive(tool string, args []string) {
 			if drv.starting {
 				footer = ""
 			}
-			fmt.Printf("Test Codex\r\n\r\n%s› %s%s", popupText(), wrapped(string(draft)), footer)
+			fmt.Printf("Test Codex\r\n%s\r\n%s› %s%s", history(), popupText(), wrapped(string(draft)), footer)
 		} else {
 			if twist == "unsafeinput" {
 				fmt.Print("Hooks need review\r\n  2. Trust all and continue\r\n")
 			}
 			// The model footer, as Codex draws it once it is done starting.
-			fmt.Printf("Test Codex\r\n› %s\r\n\r\n  test-model high · ~/x\r\n  ← for agents · ? for shortcuts", string(draft))
+			fmt.Printf("Test Codex\r\n%s› %s\r\n\r\n  test-model high · ~/x\r\n  ← for agents · ? for shortcuts", history(), string(draft))
 		}
 	}
 	// Codex draws its input box, then its hook review (§47.2).
