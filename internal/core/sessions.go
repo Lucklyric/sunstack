@@ -132,14 +132,17 @@ type HostSource struct {
 	Reason     string `json:"reason,omitempty"`
 	AsOf       string `json:"as_of,omitempty"`
 	AgeSeconds int64  `json:"age_seconds,omitempty"`
-	NotRunning *int   `json:"not_running,omitempty"` // absent: that snapshot carries no counts
+	NotRunning *int   `json:"not_running,omitempty"` // absent: unknown, CountsReason says why
+	// CountsReason: no_counts (the snapshot carries none) or folder_not_named
+	// (it counts the newest folders one by one, and --folder is not one).
+	CountsReason string `json:"counts_reason,omitempty"`
 }
 
 // SnapshotRows turns the sessions of another host's snapshot o into rows,
 // with the filters a snapshot can answer (state, time, tool, folder, team).
 // total counts its sessions before the filters, the not running ones by
 // their folder counts.
-func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (rows []*Session, total int, notRunning *int) {
+func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (rows []*Session, total int, notRunning *int, countsReason string) {
 	add := func(s *HostSession, team *OrgTeam) {
 		if s.Status == "not seen" || s.Status == "closed" || s.SessionID == "" {
 			return
@@ -178,16 +181,29 @@ func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (ro
 			add(s, nil)
 		}
 	}
-	if o.SessionCounts != nil {
-		notRunning = new(int)
+	if o.SessionCounts == nil {
+		return rows, total, nil, "no_counts"
 	}
+	notRunning = new(int)
+	named := false
 	for _, c := range o.SessionCounts {
 		total += c.NotRunning
-		if f.Folder == "" || filepath.Clean(f.Folder) == filepath.Clean(c.Folder) {
+		if f.Folder == "" || filepath.Clean(f.Folder) == filepath.Clean(countFolder(o.SessionCountsHome, c.Folder)) {
 			*notRunning += c.NotRunning
+			named = true
 		}
 	}
-	return rows, total, notRunning
+	if rest := o.SessionCountsRest; rest != nil {
+		total += rest.NotRunning
+		switch {
+		case f.Folder == "":
+			*notRunning += rest.NotRunning
+		case !named:
+			// It may be one of the folders the rest stands for.
+			return rows, total, nil, "folder_not_named"
+		}
+	}
+	return rows, total, notRunning, ""
 }
 
 // SortSessions puts rows of several hosts in the list's order: newest
@@ -597,7 +613,7 @@ func (l *SessionList) Text() string {
 	for _, h := range l.Hosts {
 		switch h.Source {
 		case "snapshot":
-			more := "how many more do not run there is unknown"
+			more := "how many more do not run there is unknown (" + h.CountsReason + ")"
 			if h.NotRunning != nil {
 				more = fmt.Sprintf("%d more do not run there", *h.NotRunning)
 			}

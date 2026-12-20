@@ -34,6 +34,10 @@ type Org struct {
 	// folder. The snapshot another host gets carries these instead of a row
 	// for each (older readers ignore the field).
 	SessionCounts []FolderCount `json:"session_counts"`
+	// The home the relative folders of the counts are under, and one total
+	// for the folders past the ones named.
+	SessionCountsHome string       `json:"session_counts_home,omitempty"`
+	SessionCountsRest *FolderCount `json:"session_counts_rest,omitempty"`
 	// Permits: what the other hosts of the org may ask this host for. Set
 	// for the snapshot other hosts get; a host before it sends none.
 	Permits *Permits `json:"permits,omitempty"`
@@ -155,8 +159,8 @@ func BuildOrg() *Org {
 			}
 		}
 	}
-	closed, counts := closedAndCounts(sessions, notes)
-	o.SessionCounts = counts
+	closed, rows := closedAndCounts(sessions, notes)
+	o.SessionCounts, o.SessionCountsRest, o.SessionCountsHome = folderCountsHome(rows)
 	for _, s := range closed {
 		if c := claimed[s.SessionID]; c != nil {
 			s.Agent, s.Label, s.Name = c.Agent, c.Label, ""

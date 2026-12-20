@@ -226,8 +226,8 @@ func SnapshotSessions(hostName string, f core.SessionFilter, reason string) ([]*
 			age = h.SnapAge
 		}
 		asOf := stamp(time.Now().Add(-age))
-		rows, total, notRunning := core.SnapshotRows(h.Org, hostName, f, reason, asOf)
-		src.Source, src.AsOf, src.AgeSeconds, src.NotRunning = "snapshot", asOf, int64(age/time.Second), notRunning
+		rows, total, notRunning, why := core.SnapshotRows(h.Org, hostName, f, reason, asOf)
+		src.Source, src.AsOf, src.AgeSeconds, src.NotRunning, src.CountsReason = "snapshot", asOf, int64(age/time.Second), notRunning, why
 		return rows, total, src
 	}
 	return nil, 0, src

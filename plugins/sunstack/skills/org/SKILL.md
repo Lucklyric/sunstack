@@ -78,8 +78,9 @@ differs:
   session, the kind, the session read and the time, never the text.
 - When a host does not answer, its rows are the running sessions of its last snapshot. Each
   has `source_reason` (`restricted`, `no_answer`, `old_version`) and `as_of`, and `hosts` gives
-  the snapshot's age and how many more sessions do not run there. Say that the rows are that
-  old.
+  the snapshot's age and how many more sessions do not run there (`counts_reason` when that is
+  unknown: the snapshot names only its 30 newest folders one by one). Say that the rows are
+  that old.
 
 **Before any action on another host, read what you can do with it:** `sunstack org --by host`,
 or `hosts` in `sunstack org --json`. For each other host it gives its state, version and the

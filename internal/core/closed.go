@@ -64,10 +64,10 @@ func RecentClosed(open []*HostSession, notes []string) []*HostSession {
 
 // closedAndCounts reads the session list once for the two things org makes
 // of the sessions that do not run: the recent rows, and a count per folder.
-func closedAndCounts(open []*HostSession, notes []string) ([]*HostSession, []FolderCount) {
+func closedAndCounts(open []*HostSession, notes []string) ([]*HostSession, []*Session) {
 	pruneRan()
 	rows := joinSessions(open, notes, readClaudeDirs())
-	return closedRows(rows), folderCounts(rows)
+	return closedRows(rows), rows
 }
 
 func recentClosed(open []*HostSession, notes, dirs []string) []*HostSession {
@@ -76,35 +76,66 @@ func recentClosed(open []*HostSession, notes, dirs []string) []*HostSession {
 
 // FolderCount is how many sessions of one working folder do not run, and
 // when the newest of them was last active. Another host gets these counts
-// instead of a row per session.
+// instead of a row per session. Folder is relative to the counts' home
+// where it is under it ("." is the home itself), so the prefix is sent once.
+// Folders is set on the rest only: how many more folders it stands for.
 type FolderCount struct {
-	Folder     string `json:"folder"`
+	Folder     string `json:"folder,omitempty"`
 	NotRunning int    `json:"not_running"`
 	LastActive string `json:"last_active"`
+	Folders    int    `json:"folders,omitempty"`
 }
 
-// folderCountMax is how many folders the counts name, the newest first.
-const folderCountMax = 50
+// folderCountMax is how many folders the counts name, the newest first; the
+// others are one total.
+const folderCountMax = 30
 
-func folderCounts(rows []*Session) []FolderCount {
-	out := []FolderCount{}
+// folderCounts counts the rows that do not run by folder: the first
+// folderCountMax folders by newest activity, and the rest as one total.
+func folderCounts(rows []*Session, home string) (named []FolderCount, rest *FolderCount) {
+	named = []FolderCount{}
 	at := map[string]int{}
+	more := map[string]bool{}
 	for _, r := range rows { // newest first
 		if r.State != "not_running" {
 			continue
 		}
 		i, ok := at[r.Folder]
-		if !ok {
-			if len(out) >= folderCountMax {
-				continue
+		if !ok && len(named) >= folderCountMax {
+			if rest == nil {
+				rest = &FolderCount{LastActive: r.LastActive}
 			}
-			i = len(out)
-			at[r.Folder] = i
-			out = append(out, FolderCount{Folder: r.Folder, LastActive: r.LastActive})
+			more[r.Folder] = true
+			rest.NotRunning, rest.Folders = rest.NotRunning+1, len(more)
+			continue
 		}
-		out[i].NotRunning++
+		if !ok {
+			i = len(named)
+			at[r.Folder] = i
+			folder := r.Folder
+			if rel, err := filepath.Rel(home, folder); home != "" && filepath.IsAbs(folder) && err == nil && filepath.IsLocal(rel) {
+				folder = rel
+			}
+			named = append(named, FolderCount{Folder: folder, LastActive: r.LastActive})
+		}
+		named[i].NotRunning++
 	}
-	return out
+	return named, rest
+}
+
+// folderCountsHome is folderCounts under the user's home.
+func folderCountsHome(rows []*Session) ([]FolderCount, *FolderCount, string) {
+	home, _ := os.UserHomeDir()
+	named, rest := folderCounts(rows, home)
+	return named, rest, home
+}
+
+// countFolder is a count's folder as the host that counted has it.
+func countFolder(home, folder string) string {
+	if home != "" && folder != "" && !filepath.IsAbs(folder) {
+		return filepath.Join(home, folder)
+	}
+	return folder
 }
 
 func closedRows(rows []*Session) []*HostSession {

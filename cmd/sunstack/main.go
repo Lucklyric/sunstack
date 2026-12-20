@@ -215,7 +215,8 @@ Org (every team and Claude Code or Codex session on this host):
                                                   from this host. When it does not answer, its running sessions come
                                                   from its last snapshot: each row has source_reason (restricted,
                                                   no_answer, old_version) and as_of, and hosts says how many more do
-                                                  not run there
+                                                  not run there, or counts_reason when that is unknown (no_counts,
+                                                  folder_not_named)
   sunstack session <id> [--prompts] [--json]      one session's facts, on request: its row, origin (cli, app, exec), team,
                                                   agent, tmux pane with how it is proven, or pane_reason (not_running,
                                                   no_pane, ambiguous_thread), launcher, model, title, resume command,

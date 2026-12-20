@@ -171,7 +171,7 @@ func encodeSnapshot(o *core.Org) ([]byte, error) {
 	}
 	// The counts of sessions that do not run go first: another host then
 	// reads them as unknown, and asks this host for its list.
-	o.SessionCounts = nil
+	o.SessionCounts, o.SessionCountsHome, o.SessionCountsRest = nil, "", nil
 	if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {
 		return b, err
 	}

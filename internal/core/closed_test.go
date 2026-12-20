@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,4 +133,46 @@ func TestCodexFactsConcurrent(t *testing.T) {
 		<-done
 	}
 	publishCodexFacts(codexFacts{})
+}
+
+// The counts another host gets name the 30 folders with the newest sessions
+// that do not run, relative to the home, and one total for the rest. A
+// folder past those is unknown to the reader, never 0.
+func TestFolderCountsBound(t *testing.T) {
+	home := filepath.Join(string(filepath.Separator), "home", "demo")
+	var rows []*Session
+	for i := 0; i < 34; i++ { // newest first
+		folder := filepath.Join(home, "work", fmt.Sprintf("p%02d", i))
+		if i == 1 {
+			folder = filepath.Join(string(filepath.Separator), "srv", "billing")
+		}
+		rows = append(rows, &Session{Folder: folder, State: "not_running", LastActive: fmt.Sprintf("2026-01-%02dT00:00:00Z", 40-i)})
+	}
+	rows = append(rows, &Session{Folder: rows[0].Folder, State: "not_running"}, &Session{Folder: rows[33].Folder, State: "not_running"},
+		&Session{Folder: home, State: "idle"})
+	named, rest := folderCounts(rows, home)
+	if len(named) != 30 || named[0].Folder != filepath.Join("work", "p00") || named[0].NotRunning != 2 || named[1].Folder != rows[1].Folder ||
+		rest == nil || rest.Folders != 4 || rest.NotRunning != 5 || rest.LastActive != rows[30].LastActive {
+		t.Fatalf("named %d %+v, rest %+v", len(named), named[:2], rest)
+	}
+	o := &Org{SessionCounts: named, SessionCountsRest: rest, SessionCountsHome: home}
+	count := func(folder string) (int, string) {
+		_, total, n, why := SnapshotRows(o, "kite", SessionFilter{Folder: folder}, "no_answer", "")
+		if total != 36 {
+			t.Errorf("total %d for %q", total, folder)
+		}
+		if n == nil {
+			return -1, why
+		}
+		return *n, why
+	}
+	for folder, want := range map[string]int{"": 36, rows[0].Folder: 2, rows[1].Folder: 1, rows[33].Folder: -1} {
+		n, why := count(folder)
+		if n != want || (n < 0) != (why == "folder_not_named") {
+			t.Errorf("folder %q: %d (%s), want %d", folder, n, why, want)
+		}
+	}
+	if _, _, n, why := SnapshotRows(&Org{}, "kite", SessionFilter{}, "no_answer", ""); n != nil || why != "no_counts" {
+		t.Errorf("a snapshot with no counts: %v %s", n, why)
+	}
 }
