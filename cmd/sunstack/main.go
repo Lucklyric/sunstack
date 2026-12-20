@@ -163,7 +163,7 @@ Sessions and messages:
   sunstack ack <id> <msg> --token T               archive a handled message
   sunstack check|take|ack --session [<msg>]       the same for a session that works as no agent (its host inbox)
   sunstack whoami [--root DIR]
-  sunstack spawn <id|title> [--json] [--tool claude|codex] [--task LABEL] [--note "..."] [--brief FILE] [--place team|here|window | --near SESSION [--yes]] [--over-cap] [--root DIR]
+  sunstack spawn <id|title> [--json] [--tool claude|codex] [--task LABEL] [--note "..."] [--brief FILE] [--place team|here|window|session:NAME [--window-name W] | --near SESSION [--yes]] [--over-cap] [--root DIR]
         [--launcher NAME] [--model M] [--effort LEVEL]  the launcher (limited to the agent's launchers: in role.md, if any); --model and
                                                   --effort go to the CLI through it (no --model when the launcher runs its own model)
                                                   try this pane, its window, then a matching project window before a new one.
@@ -174,6 +174,12 @@ Sessions and messages:
                                                   or it has no live pane; other_server: it runs on another tmux server;
                                                   no_room: its pane is too small to split or its window is zoomed.
                                                   Nothing opens then.
+                                                  --place session:NAME opens a new window in the tmux session NAME on
+                                                  the server this command runs in, and makes that session when there is
+                                                  none; --window-name names the window. For agent and free sessions.
+                                                  Refusals: usage (a name other than letters, digits, - and _), reserved
+                                                  (ss-...), caller_unknown (not run from a pane inside tmux), other_server
+                                                  (a free session off the default server). Nothing opens then.
                                                   Both spawn forms report session:window.pane (--json: where, reason caller_unknown on fallback).
                                                   A different project prefers its own window. Use window and team only for a requested
                                                   place (window: always a new window; team: the team's tmux session
@@ -1834,7 +1840,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "spawn":
-		a, err := parse(rest, "root tool task note brief place name title beside near dir team model effort launcher", "window over-cap free yes read-only full-auto json")
+		a, err := parse(rest, "root tool task note brief place name title beside near dir team model effort launcher window-name", "window over-cap free yes read-only full-auto json")
 		if err == nil {
 			err = a.atMost(1, "spawn")
 		}
@@ -1851,12 +1857,15 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if a.has("launcher") {
 				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--launcher names a launcher of this host; another host uses its own (the agent's or project's launcher, else its default)"}
 			}
+			if strings.HasPrefix(a.flags["place"], "session:") || a.has("window-name") {
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--place session:<name> names a tmux session of this host; another host places its own sessions"}
+			}
 			return spawnOnHost(host, sa, a.has("yes"), a.has("json"), stdin, stdout)
 		}
 		// Beside this pane is the default. From an agent session, another
 		// place needs --yes: it says the user asked for that place (§34.16).
-		if place := a.flags["place"]; (place == "team" || place == "window" || a.has("window") || a.has("near")) && !a.has("yes") && agentSession() {
-			return &core.Error{Code: core.ExitUsage, Reason: "confirm", Msg: "spawn opens beside this pane by default; use --place team or window, or --near, only when the user asked for that place, then add --yes (spawn skill)"}
+		if place := a.flags["place"]; (place == "team" || place == "window" || strings.HasPrefix(place, "session:") || a.has("window") || a.has("near")) && !a.has("yes") && agentSession() {
+			return &core.Error{Code: core.ExitUsage, Reason: "confirm", Msg: "spawn opens beside this pane by default; use --place team, window or session:<name>, or --near, only when the user asked for that place, then add --yes (spawn skill)"}
 		}
 		if a.has("free") {
 			if len(a.pos) > 0 || a.has("task") || a.has("brief") {
@@ -1885,7 +1894,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			callerTool, _ := detectTool()
 			r, err := core.SpawnFree(core.FreeOptions{Starter: sessionLink(), Tool: a.flags["tool"], DefaultTool: callerTool, Name: a.flags["name"], Title: a.flags["title"], Note: a.flags["note"],
 				Beside: a.flags["beside"], Near: a.flags["near"], Dir: a.flags["dir"], Root: root, OverCap: a.has("over-cap"), Access: access, Model: a.flags["model"], Effort: a.flags["effort"],
-				Place: place, Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Launcher: a.flags["launcher"]})
+				Place: place, WindowName: a.flags["window-name"], Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Launcher: a.flags["launcher"]})
 			if err != nil {
 				return err
 			}
@@ -1930,7 +1939,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		callerTool, callerSession := detectTool()
 		r, err := p.Spawn(core.SpawnOptions{Starter: sessionLink(), Arg: a.pos[0], Tool: a.flags["tool"], DefaultTool: callerTool,
 			FromSession: callerSession, Via: p.CallerLabel(callerTool, callerSession, tmuxPane(), tmuxSocket()), Task: a.flags["task"], Socket: tmuxSocket(), Server: tmuxServer(), Note: a.flags["note"],
-			Place: a.flags["place"], Near: a.flags["near"], Window: a.has("window"), Caller: tmuxPane(), Brief: brief, OverCap: a.has("over-cap"), Launcher: a.flags["launcher"], Model: a.flags["model"], Effort: a.flags["effort"]})
+			Place: a.flags["place"], WindowName: a.flags["window-name"], Near: a.flags["near"], Window: a.has("window"), Caller: tmuxPane(), Brief: brief, OverCap: a.has("over-cap"), Launcher: a.flags["launcher"], Model: a.flags["model"], Effort: a.flags["effort"]})
 		if err != nil {
 			return err
 		}

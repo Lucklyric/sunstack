@@ -2,6 +2,7 @@ package core
 
 import (
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,50 @@ func launchLocation(socket, pane, reason string) LaunchLocation {
 type launchTarget struct {
 	TmuxPlace
 	place, reason, session string
+	window                 string // the window's name, for place session
+}
+
+var tmuxNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$`)
+
+// sessionTarget is --place session:<name>: a new window in the tmux session
+// name on the caller's own server, which is made when it does not exist.
+// The caller's server must be proven; there is no other place to fall to.
+func sessionTarget(socket, server, caller, place, window string) (launchTarget, error) {
+	name := strings.TrimPrefix(place, "session:")
+	if !tmuxNameRe.MatchString(name) || window != "" && !tmuxNameRe.MatchString(window) {
+		return launchTarget{}, fail(ExitUsage, "usage", "--place session:<name> and --window-name take up to 40 letters, digits, - and _, starting with a letter or digit")
+	}
+	if strings.HasPrefix(name, "ss-") {
+		return launchTarget{}, fail(ExitUsage, "reserved", "tmux sessions named ss-... are the homes sunstack makes itself (--place team); choose another name")
+	}
+	t := placement(socket, server, caller, "here")
+	if t.Socket == "" || t.Server == "" {
+		return launchTarget{}, fail(ExitFail, "caller_unknown", "--place session:%s opens on the tmux server this command runs in, and that server could not be verified; run it from a pane inside tmux", name)
+	}
+	return launchTarget{TmuxPlace: TmuxPlace{Socket: t.Socket, Server: t.Server}, place: "session", session: name, window: window}, nil
+}
+
+// openSession opens the window of a session place and gives its pane.
+func (t launchTarget) openSession(cwd, slug string) (string, string, error) {
+	if pid, ok := serverPID(t.Socket); !ok || pid != t.Server {
+		return "", "", fail(ExitFail, "changed", "the tmux server changed while placing the session")
+	}
+	args := []string{"new-window", "-d", "-t", "=" + t.session + ":"}
+	if _, err := quickTmux(t.Socket, "has-session", "-t", "="+t.session); err != nil {
+		args = []string{"new-session", "-d", "-s", t.session, "-x", "160", "-y", "48"}
+	}
+	args = append(args, "-P", "-F", "#{pane_id}", "-c", cwd, "-e", "PATH="+os.Getenv("PATH"))
+	if t.window != "" {
+		slug = t.window
+	}
+	if slug != "" {
+		args = append(args, "-n", slug)
+	}
+	out, err := quickTmux(t.Socket, args...)
+	if pane := strings.TrimSpace(string(out)); err == nil && strings.HasPrefix(pane, "%") {
+		return pane, "window", nil
+	}
+	return "", "", fail(ExitFail, "tmux", "could not open a window in the tmux session %s", t.session)
 }
 
 // An app server can inherit the terminal of a different Codex client.
@@ -237,6 +282,9 @@ func (t launchTarget) splitNear(cwd string) (string, string, error) {
 func (t launchTarget) open(cwd, slug string) (string, string, error) {
 	if t.place == "near" {
 		return t.splitNear(cwd)
+	}
+	if t.place == "session" {
+		return t.openSession(cwd, slug)
 	}
 	if t.Pane != "" {
 		return openNear(t.Socket, t.Pane, t.place, cwd, slug)

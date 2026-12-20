@@ -45,6 +45,7 @@ type FreeOptions struct {
 	// else a new window) or window; empty is here inside tmux. Outside
 	// tmux (no Socket) and for another host, always the home.
 	Place, Socket, Server, Caller string
+	WindowName                    string // the new window's name, with place session:<name>
 }
 
 // FreeResult is a started free session.
@@ -116,18 +117,33 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 		return nil, fail(ExitUsage, "usage", "keep single quotes, line breaks and other control characters out of the note, and do not start it with -")
 	}
 	place := o.Place
+	named := strings.HasPrefix(place, "session:") && !o.Remote
 	switch {
+	case o.WindowName != "" && !named:
+		return nil, fail(ExitUsage, "usage", "--window-name goes with --place session:<name>")
+	case named:
 	case place == "":
 		place = "here"
 	case place != "team" && place != "here" && place != "window":
-		return nil, fail(ExitUsage, "usage", "--place must be team, here or window")
+		return nil, fail(ExitUsage, "usage", "--place must be team, here, window or session:<name>")
 	}
 	// Free sessions are found and counted on the default server only.
 	if o.Remote {
 		place = "team"
 	}
 	var target launchTarget
-	if o.Near != "" {
+	if named {
+		if o.Near != "" {
+			return nil, fail(ExitUsage, "usage", "use --near or --place, not both")
+		}
+		var err error
+		if target, err = sessionTarget(o.Socket, o.Server, o.Caller, place, o.WindowName); err != nil {
+			return nil, err
+		}
+		if !onDefaultServer(target.Socket) {
+			return nil, fail(ExitFail, "other_server", "free sessions are found on the default tmux server only, and this command runs on another one; use --place team")
+		}
+	} else if o.Near != "" {
 		if o.Place != "" || o.Remote {
 			return nil, fail(ExitUsage, "usage", "use --near or --place, not both; --near names a session on this host")
 		}
@@ -143,7 +159,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 		target = placement(o.Socket, o.Server, o.Caller, place)
 	}
 	place, o.Socket = target.place, target.Socket
-	if place != "team" && !onDefaultServer(o.Socket) {
+	if place != "team" && !named && !onDefaultServer(o.Socket) {
 		place = "team"
 	}
 	if o.Beside != "" && o.Dir != "" {

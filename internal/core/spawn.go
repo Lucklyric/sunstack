@@ -23,7 +23,8 @@ type SpawnOptions struct {
 	Socket      string       // tmux server of the caller, from $TMUX
 	Server      string       // that server's PID
 	Note        string       // what the new session should do first, in words
-	Place       string       // team (default), here or window (§20.1)
+	Place       string       // team (default), here, window or session:<name> (§20.1)
+	WindowName  string       // the new window's name, with place session:<name>
 	Near        string       // a session (ID, label or name) whose pane to split; not with Place
 	Window      bool         // open a new tmux window instead of a pane beside the caller (--window: place window)
 	Caller      string       // the caller's pane, from $TMUX_PANE
@@ -108,16 +109,28 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 		}
 	}
 	place := o.Place
+	named := strings.HasPrefix(place, "session:") && !o.Window
 	switch {
+	case o.WindowName != "" && !named:
+		return nil, fail(ExitUsage, "usage", "--window-name goes with --place session:<name>")
+	case named:
 	case o.Window:
 		place = "window"
 	case place == "":
 		place = "here"
 	case place != "team" && place != "here" && place != "window":
-		return nil, fail(ExitUsage, "usage", "--place must be team, here or window")
+		return nil, fail(ExitUsage, "usage", "--place must be team, here, window or session:<name>")
 	}
 	var target launchTarget
-	if o.Near != "" {
+	if named {
+		if o.Near != "" {
+			return nil, fail(ExitUsage, "usage", "use --near or --place, not both")
+		}
+		var err error
+		if target, err = sessionTarget(o.Socket, o.Server, o.Caller, place, o.WindowName); err != nil {
+			return nil, err
+		}
+	} else if o.Near != "" {
 		if o.Place != "" || o.Window {
 			return nil, fail(ExitUsage, "usage", "use --near or --place, not both")
 		}
