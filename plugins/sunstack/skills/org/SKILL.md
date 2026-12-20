@@ -1,16 +1,18 @@
 ---
 name: org
-description: Show the user's whole Sunstack org across teams and hosts (what needs the user, work by team, people, hosts) and inspect or summarize any session, and how to work on another host. Use for "sunstack org", "/sunstack:org", "what needs me across all teams", "show all my sessions", "peek at a session", "work on another host". Use for arranging tmux windows and panes, opening a workspace, restoring or finding sessions. Starting new workers directly uses the spawn skill.
+description: Show the user's whole Sunstack org across teams and hosts (what needs the user, work by team, people, hosts) and inspect or summarize any session, and how to work on another host. Use for "sunstack org", "/sunstack:org", "what needs me across all teams", "peek at a session", "read a session's chat", "show that session's transcript", "which thread is this Codex pane", "a Codex pane with no proven thread", "work on another host". Use for arranging tmux windows and panes, opening a workspace, restoring or finding sessions. Starting new workers directly uses the spawn skill.
 ---
 
 # Sunstack: org
 
-Command: `sunstack org` (also `sessions`, `teams`, `team`, `peek`, `log`, `inbox`, `pillar`, `tasks`). Skill: `/sunstack:org` in Claude Code, `$sunstack:org` in Codex.
+Command: `sunstack org` (also `sessions`, `session`, `pair`, `teams`, `team`, `peek`, `log`, `inbox`, `pillar`, `tasks`). Skill: `/sunstack:org` in Claude Code, `$sunstack:org` in Codex.
 
 The org view covers this host: every team in its index (`~/.sunstack/teams.json`), their
 agents and boards, and every running Claude Code and Codex session, found from the processes
 themselves. Sessions that hold no agent are "free": inside a team's project, or grouped by git
-remote or folder. It only reads, except for starting work on another host (section 4).
+remote or folder. It only reads, with three exceptions: starting work on another host
+(section 4), stating which thread a Codex pane shows (`sunstack pair`), and changing tmux
+windows and panes (Plan a workspace change).
 
 When this host is in an org (several hosts connected through one hub), `sunstack org` also
 lists the other hosts after this one, each with its state (live, stale, offline) and the age of
@@ -30,18 +32,21 @@ does not hold.
   `total` counts the sessions before the filters, `matched` after them, and `cut` the rows
   `--limit` left out (50 rows by default, newest activity first, `--limit 0` for all).
 - States: `pending` (its CLI waits on the user), `active` (in a turn), `idle` (at its prompt),
-  `not_running` (a record with no running CLI), `unknown` with a `reason`. `held_no_window`: a
-  running Codex process holds the thread's record and no window is proven for it, so it may
-  run outside tmux or in the app, or its window closed. `ambiguous_thread`: the same, and a
-  Codex window in that folder has no proven thread, so the thread may be that window's. A missing tmux pane
-  never changes the state: a session outside tmux is a normal row.
+  `not_running` (a record with no running CLI), `unknown` with a `reason`:
+  - `held_no_window`: a running Codex process holds the thread's record and no window is
+    proven for it, so it may run outside tmux or in the app, or its window closed.
+  - `ambiguous_thread`: the same, and a Codex window in that folder has no proven thread, so
+    the thread may be that window's.
+  - `no_scan`: that tool's processes were not looked at. `scan_failed`: the look was
+    incomplete. `cli_state`: the CLI reports a state Sunstack does not know.
+  A missing tmux pane never changes the state: a session outside tmux is a normal row.
 - Filter in the command, not afterwards: `--state pending,active`, `--days 7` or
   `--since 2026-12-01`, `--folder <dir>`, `--tool claude|codex`, `--origin cli|app|exec`,
   `--team <name>` or `--no-team`.
 - Typical asks: what waits on the user is `--state pending`; what runs is
   `--state pending,active,idle`; last week's work in a folder is `--folder <dir> --days 7`.
-- Subagent threads are not rows. `sunstack team --sessions` lists only this team's claimed
-  sessions. Archived Codex threads are counted in the last line and listed with `--archived`.
+- Subagent threads are not rows. `sunstack team --sessions` lists only the sessions that hold
+  an agent of this team, not its free sessions. Archived Codex threads are counted in the last line and listed with `--archived`.
 - The processes of a tool are looked at only when the answer can hold one of its sessions, so
   add `--tool` when you know it: the list is then about a second faster.
 
@@ -96,34 +101,31 @@ The actions are `sessions`, `session`, `chat`, `peek`, `send`, `spawn` and `upda
   run `org trust` for this host yet), `old_version` (upgrade that host), `user_only` (the
   user runs it in a terminal),
   `no_answer` (that host is away), `read_only`, `key_changed` and `managed`.
-- A refused command gives the same reason and fix. Never work around one: not over SSH, not by
-  a pane peek, not by asking a session there to paste the text.
+- A refused command gives the same reason and fix.
+
+**The route to another host, and when SSH is allowed.** This is the one rule. Section 4 and
+its reference follow it.
+
+- Use the hub route first: the commands above, `sunstack send`, and for the user peek, spawn
+  and update.
+- After `restricted`, `untrusted`, `user_only` or `not_member`, never do the same action
+  another way: not over SSH, not by a pane peek, not by asking a session there to paste the
+  text. Tell the user the fix.
+- After `no_answer` or `old_version`, and only on a host the user set up for SSH
+  (`sunstack ssh` shows it mapped, with key login and its last check `ok`), you may use the SSH
+  route of section 4 for that action.
 
 ## A Codex pane whose thread is not proven
 
 Several Codex windows in one folder share one writer, so no process evidence ties a window to
-its thread. Sunstack compares what each pane shows with what each candidate thread records, on
-every scan, and pairs them only when a pane shows prompts of one thread and no other pane shows
-that thread's prompts. A prompt counts from 20 characters. What it cannot decide stays
-unlisted with reason `ambiguous_thread`, and the session keeps state `unknown`. The core gives
-facts only. Deciding is your job:
-
-1. Read the facts: `sunstack tmux tree --json`, under `unlisted`. Each entry has the `pane`,
-   its place (`where`), the `folder`, `visible_prompts`, `compare` (`no_visible_prompt`,
-   `no_match`, `several_match`, `shared_match`, `no_pane`) and `candidates`, each with its
-   thread `id`, `record`, `last_active` and `matched` (how many visible prompts it records).
-2. Read the pane: `sunstack peek <pane> --lines 80`. Never type into it.
-3. Read each candidate's end: `sunstack session <thread id> --chat --turns 5`.
-4. Decide only on clear evidence: the pane's last replies or shorter prompts are in exactly one
-   candidate and in no other. Then state it: `sunstack pair <pane> <thread id>`. It is refused
-   with `held`, `other_folder`, `proven`, `no_cli` or `not_found` when it cannot hold.
-5. Otherwise state nothing and tell the user which panes are open and why (an empty or new
-   pane, a cleared screen, the same text in two panes). The user can send a prompt with
-   `sunstack drive <pane>`, which proves the thread, or say which thread it is.
-
-A stated pairing shows as `pane_proof: stated` (the text view says "pane stated, not
-verified"). Sunstack drops it when that CLI exits or a screen contradicts it.
-`sunstack pair <pane> --clear` removes it. Never present a stated pairing as verified.
+its thread. Sunstack pairs a pane with a thread only when the pane's screen shows prompts of
+that thread and of no other. What it cannot decide stays unlisted with reason
+`ambiguous_thread` in `sunstack tmux tree --json`, and the session keeps state `unknown`. The
+core gives facts only: compare the pane (`sunstack peek <pane>`) with each candidate's end
+(`sunstack session <thread id> --chat`), and state a pairing with `sunstack pair <pane>
+<thread id>` only on clear evidence. Never type into the pane, and never present a stated
+pairing as verified. The steps, the facts of each entry and the refusals are in
+`references/codex-pane-pairing.md`.
 
 ## Plan a workspace change
 
@@ -185,7 +187,9 @@ host and the org's other hosts, ranked like next (plain `sunstack next` is local
 outside a team this session only). Others:
 
 - `sunstack org --by agent`: each agent's Now entries, `doing:` lines and sessions.
-- `sunstack org --by host`: every session on this host, with its team or group.
+- `sunstack org --by host`: every session on this host, with its team or group, then the
+  other hosts of the org, each with what this caller can do with it and what it can do here
+  (the reason and the fix for each no).
 - Idle sessions and exited panes: `sunstack next --team` lists sessions idle over 24h and
   panes whose CLI exited; closing them is the clean skill (`sunstack clean`).
 - `--json` gives the same snapshot for further processing.
@@ -225,12 +229,9 @@ first, hand over to the next skill.
 
 - **One session's screen**: `sunstack peek <id_task>` or `sunstack peek %<pane>`
   (`--lines N`, default 30).
-- **Summarize a session**: `sunstack org --json` gives its transcript-free facts (title, last
-  prompt, last reply, last active, the launcher Sunstack started it with), and under `closed`
-  the sessions that ended in the last 7 days. For a fuller summary,
-  `sunstack peek <session> --chat --turns 20` prints its last 20 prompts, each with its replies,
-  from its transcript, open or closed; report in a few lines: the goal, what was done, where it stands,
-  and what it waits on.
+- **Summarize a session**: follow the drill-down steps above (`sunstack session <id>`, then
+  `--chat`, then `--transcript`), as far as the summary needs. Report in a few lines: the
+  goal, what was done, where it stands, and what it waits on.
 - **One team**, from inside its project (or with `--root <dir>`):
   - `sunstack team`: who is on it and their sessions
   - `sunstack board`: objectives and key results (the board skill handles changes)
@@ -245,54 +246,18 @@ first, hand over to the next skill.
   reopens, attaches, or kills it (each asks first). `N` starts a new session in a folder or
   role, `/` filters, `n` jumps to the next session that needs the user, `?` lists the keys.
 
-## 4. Work on another host: sunstack first, SSH for host admin and for starting work there
+## 4. Work on another host
 
-Before acting on another host, read its state from sunstack: `sunstack org --by host` for its
-teams and sessions, `sunstack hub hosts` on the hub for its version and machine name, and
-`sunstack ssh` for which SSH aliases share a connection that is open now and can be reused
-(`ssh <alias>` then logs in without a new sign-in). Then pick the channel from the task:
+Read what you can do with the host first (`sunstack org --by host`), and follow the route
+rule above: the hub route first, SSH only where that rule allows it.
 
-- **Sunstack** for everything it covers: seeing the host's teams and sessions, and messaging an
-  agent or session there, and listing and reading its sessions. The user also runs peek on
-  that host, and spawn and update once its user trusted this host (`sunstack org trust`
-  there). These need no SSH, stay within what the other host set, and leave a record.
-- **SSH** only for host administration sunstack does not do, such as installing or updating
-  other tools, configuration, checking out a repo, copying files, services or debugging. Use it
-  when the user asks for that work or approves it, through the user's own SSH host alias.
-- **Starting work there, also while the user is away.** On a host the user set up for SSH
-  (`sunstack ssh` shows it mapped, with key login and its last check `ok`), you may SSH there
-  through the user's alias and run that host's own `sunstack` from the team's folder there:
-  `sunstack spawn` (an agent session with `--brief`, or `--free` with `--note`) or `sunstack send`
-  a task to an agent there. Do it only when the user's request or your board calls for that work on that host.
-  - Use `ssh -o BatchMode=yes <alias> ...`, so it fails instead of waiting for a password.
-  - Record it here first: when you work as an agent, a Now entry in your `board.md` that names
-    the host, the session or message, and the goal. Otherwise tell the user in your reply. Report
-    the session's label and how to attach to it.
-  - The brief or note says the work came from an agent on another host and asks the session to check
-    with the user before anything consequential. The session runs as the user there, under that
-    host's permission rules.
-  - A session started this way does not start more sessions on other hosts.
-  - If that host's tmux server was not running, the new session may read as signed out (the
-    keychain note below). Check it with `sunstack team --sessions` there and tell the user.
-- **Never route around sunstack otherwise.** Apart from spawn and send above, when sunstack
-  refuses an action (`user_only`, `restricted`, `untrusted`, a read-only host), tell the user the fix it
-  names and let them run it or allow it. Do not do the same thing over SSH. `sunstack ssh check`, `start` and
-  `stop`, `org allow` and `deny`, and `org update` stay the user's to run, here and over SSH.
-- **A managed host** (`(managed, …)` in `sunstack org --by host`) is pulled by the hub over
-  SSH and never connects out. Sunstack work there (messages, and the user's peek, spawn and
-  update under its grants) goes through the hub, never over the user's own SSH, even where the
-  start-work rule above would allow it. Host administration over SSH stays as above, when the
-  user asks for it or approves it. On a managed host itself, `send` to another host takes only
-  replies (`--reply-to` a message from that host); anything else is refused with `managed_host`.
-- Over SSH, run that host's own `sunstack` for its view instead of reading its files directly.
-  Never print secrets. Copy secret files only with the user's approval, and never show their
-  contents.
-- An SSH login cannot read the macOS login keychain, so sign-in checks (Claude, Codex, MCP
-  servers) can read as signed out over SSH. Confirm them from a tmux session on that host, or
-  peek a session's screen.
-- **That host is not in the org yet:** the user creates the org on one host with `sunstack hub
-  init`, makes a join code there with `sunstack hub invite`, and runs `sunstack org join <hub>
-  --code <code>` on the new host. All three are the user's to run.
-- **No SSH to that host yet, or a check fails:** run `sunstack ssh setup <host>` and show the
-  user the steps it prints. Setting up SSH, checking it (`sunstack ssh check`) and opening or
-  closing a shared connection (`sunstack ssh start` and `stop`) are the user's to run.
+- **Sunstack** covers seeing the host's teams and sessions, listing and reading its sessions,
+  and messaging an agent or session there. The user also runs peek on that host, and spawn
+  and update once its user trusted this host (`sunstack org trust` there).
+- **SSH** is for host administration Sunstack does not do, when the user asks for it or
+  approves it, and for starting work there where the route rule allows it.
+- `sunstack ssh check`, `start` and `stop`, `org allow`, `deny` and `trust`, `org update`,
+  `hub init`, `hub invite` and `org join` are the user's to run, here and over SSH.
+
+The SSH steps, the rules for a session started that way, managed hosts, the keychain note and
+setting up a new host are in `references/other-hosts-ssh.md`. Read it before any SSH.

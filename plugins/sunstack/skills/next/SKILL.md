@@ -36,7 +36,7 @@ Command: `sunstack next`. Skill: `/sunstack:next` in Claude Code, `$sunstack:nex
   `sunstack org --attention`, when the user asked for them.
 - Run every `sunstack` command on its own, with nothing chained after it.
 - Act on one item per yes. Never run an approval-gated command (`amend`, `hire`, `rename`,
-  `fire`, `kill`, `direct`, `answer`, `halt`) without the user's explicit choice for that item.
+  `fire`, `kill`, `clean --yes`, `direct`, `answer`, `halt`) without the user's explicit choice for that item.
 
 ## 1. Look
 
@@ -90,8 +90,8 @@ outside the scope only when the user asks.
 Then the session's name:
 
 - **The naming standard**: a short label for the work, not the tool (`release-v0-19`,
-  `fix-auth`): lowercase letters, digits and `-`, up to 20 characters. The CLI title is
-  `<project>/<label>`; an agent session's is `<project>/<id>:<task label>`.
+  `fix-auth`): lowercase letters, digits and `-`, up to 20 characters. Titles and the rest
+  are in the spawn skill ("Name a session").
 - A `<label>` or `<name>` placeholder: pick a name by the standard for what this conversation
   is doing and show the line with it filled in.
 - Every other name the line shows, check against the standard and against what the last few
@@ -123,7 +123,8 @@ item. Ask: do it / pick another / stop. On yes, hand over to the skill that owns
   skill (Proposals, run by the agent that owns them)
 - migration, install, health fixes, `sunstack update`: the health skill
 - `sunstack clean` (sessions idle over 24h, exited panes): the clean skill
-- `sunstack attach ...`, `sunstack hub held`, another host: the org skill
+- `sunstack attach ...`, another host: the org skill
+- `sunstack hub held`: the user runs it in a terminal on the hub
 - `sunstack tasks`, blocked work, a session to reach: the org skill, or the send skill for
   a question to the owner
 - drift on boards (one line in the short list; `--all` lists them): the board skill's align step

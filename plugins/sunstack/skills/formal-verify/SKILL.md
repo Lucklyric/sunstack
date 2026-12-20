@@ -1,6 +1,6 @@
 ---
 name: formal-verify
-description: "Check one promise of a piece of work against every case in a stated scope, not a sample: code (every order of steps, every input up to a bound), a project design (every state and event), or writing (every requirement, claim and term). The check must catch a deliberate break before it counts. Modes: check (on the fly, leaves nothing), create (leaves a rerunnable check in the project's sunstack/formal-verify/ folder), maintain (brings a check back in line after changes). Works in any session, with or without a Sunstack team. Use for \"sunstack formal-verify\", \"/sunstack:formal-verify\", \"formal verify\", \"prove this can't happen\", \"model-check this\", \"check every case\", \"is every requirement covered\", \"does the design handle every event\", or when tests or a read-through cannot reach the case that breaks."
+description: "Check one promise of a piece of work against every case in a stated scope, not a sample: code (every order of steps, every input up to a bound), a project design (every state and event), or writing (every requirement, claim and term). The check must catch a deliberate break before it counts. Modes: check (on the fly, leaves nothing), create (leaves a rerunnable check in the project's sunstack/formal-verify/ folder), maintain (brings a check back in line after changes). Works in any session, with or without a Sunstack team. Use for \"sunstack formal-verify\", \"/sunstack:formal-verify\", \"formal verify\", \"prove this can't happen\", \"model-check this\", \"check every case\", \"is every requirement in this document covered\", \"does the design handle every event\", or when tests or a read-through cannot reach the case that breaks."
 ---
 
 # Sunstack: formal-verify
@@ -65,7 +65,7 @@ covers: internal/core/lock.go internal/core/prefs.go
 
 `sync:` is the marker from step 6. For work outside git or with uncommitted changes, it is `sha256:` followed by the output of `shasum -a 256 <the covered files, in the covers order> | shasum -a 256` run at the top of the project (the first field only), and the kept copy goes in the area folder. A covered folder stands for every file under it, in the order `find <folder> -type f | LC_ALL=C sort` lists them (write the folder without its trailing `/` there), so the whole list is `{ find src -type f | LC_ALL=C sort; echo other.go; } | tr '\n' '\0' | xargs -0 shasum -a 256 | shasum -a 256`. `covers:` lists the covered files and folders, relative to the top of the project, separated by spaces and written with `/`, a folder with a trailing `/` (`internal/core/`). A folder covers every file under it, so a file added there later also counts as a change. Write no leading `./`. A path with a space or a backslash cannot be listed: cover its folder instead. A content hash cannot cover a file whose name has a backslash or a line break: use a commit marker for those. Use the project's real paths, commands and names; leave no placeholders.
 
-Before you hand it over, follow it once as the next agent would, on a scratch break of the real work. It must catch the break. Then drop the break and confirm the check is back where it started. A skill that was never run is a draft.
+Before you hand it over, follow it once as the next agent would, on a scratch break of the real work. It must catch the break. Then drop the break and confirm the check is back where it started. A check that was never run is a draft.
 
 ## Maintain
 
@@ -80,10 +80,9 @@ Move the sync marker only after you confirm the model describes the work at the 
 
 ## With a Sunstack team
 
-None of this needs a team. A team means a `sunstack/PROTOCOL.md` in this folder or above; a `sunstack/` folder that holds only skill data is not one. In a team:
+None of this needs a team. A team means a `sunstack/PROTOCOL.md` in this folder or above; a `sunstack/` folder that holds only skill data is not one. A check under `sunstack/formal-verify/` is not the verify skill's run map in `sunstack/verify/`: it models one promise, it does not drive the app. In a team:
 
 - The verify skill collects a task's requirements. Requirements shaped like properties ("always", "never", "every", "none", "at the same time") suit this skill: the verifier checks them with it and answers per requirement with the property, the scope and the break it caught.
-- A check under `sunstack/formal-verify/` is not the verify skill's run map in `sunstack/verify/`: it models one promise, it does not drive the app.
 - `sunstack next` flags each check whose covered files changed since its sync marker. An agent that owns a check runs maintain when a delivery touches the covered work.
 
 ## Report

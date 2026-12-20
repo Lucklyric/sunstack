@@ -28,9 +28,8 @@ sunstack pickup
 
 It prints, as far as each exists: the last wrap note for this folder (its age and whether this
 session wrote it), git for this folder and each checked-out submodule under it (commits since
-the note, uncommitted files), the Sunstack team's Now entries, `next`, and this session's
-messages. Use `--root <team folder>` for a team elsewhere. Outside a team, `next` also lists
-host-wide items (the issue log, the install, other teams): leave those out of the report.
+the note, uncommitted files), the Sunstack team's Now and Done entries, `next`, and this
+session's messages. Use `--root <team folder>` for a team elsewhere.
 
 Then read, briefly:
 

@@ -180,7 +180,7 @@ func (p *Project) Health() []Check {
 
 // leftoverTmp reports staging files that no running session owns: a folder
 // under _local/tmp/ for an agent that is not claimed, or for a shared owner
-// (_team, _recruit) untouched for an hour.
+// (_team, _hire) untouched for an hour.
 func (p *Project) leftoverTmp() []Check {
 	var cs []Check
 	dirs, _ := os.ReadDir(p.local("tmp"))

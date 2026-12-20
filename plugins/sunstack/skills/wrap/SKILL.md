@@ -32,7 +32,7 @@ sunstack pickup
 ```
 
 It prints the last wrap note for this folder, git for this folder and its checked-out
-submodules, the team's Now entries, `next` and this session's messages, as far as each exists.
+submodules, the team's Now and Done entries, `next` and this session's messages, as far as each exists.
 Then read the docs the last wrap note says to read first, and the progress or status notes the
 project's `AGENTS.md` or `CLAUDE.md` names.
 

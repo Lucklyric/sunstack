@@ -1,6 +1,6 @@
 ---
 name: drive
-description: Hand a prompt to a free CLI co-worker in tmux, wait for the turn and read the reply. Use when the user names Codex to do work with any verb, including "use codex", "using codex", "ask codex", "run codex", "call codex", "have codex review this", "let codex fix it", "tell codex", "get codex to", "delegate this to codex", "with codex", "via codex", "codex cli", "codex review my changes", "continue with codex", or "resume the codex session". Also for "have GPT review this", "ask the high-reasoning model", "spawn a claude pane", "a second claude", "another claude", "drive claude in a pane", "sunstack drive", "/sunstack:drive", parallel co-workers or checking if a driven session is idle, busy or blocked. With or without a team. Exclude mentions only about a tool or this session. Use send for Sunstack agents. For requests addressed to Sunstack first, let the ask skill route them.
+description: Hand a prompt to a free CLI co-worker in tmux, wait for the turn and read the reply. Use when the user names Codex to do work with any verb, including "use codex", "using codex", "ask codex", "run codex", "call codex", "have codex review this", "let codex fix it", "tell codex", "get codex to", "delegate this to codex", "with codex", "via codex", "codex cli", "codex review my changes", "continue with codex", or "resume the codex session". Also for "have GPT review this", "ask the high-reasoning model", "spawn a claude pane", "a second claude", "another claude", "drive claude in a pane", "sunstack drive", "/sunstack:drive", parallel co-workers or checking if a driven session is idle, busy or blocked. A free co-worker is this skill; starting or closing a session that works as a Sunstack agent is the spawn skill. With or without a team. Exclude mentions only about a tool or this session. Use send for Sunstack agents. For requests addressed to Sunstack first, let the ask skill route them.
 ---
 
 # Sunstack: drive
@@ -50,17 +50,17 @@ Which model, and how hard it thinks:
   - Hard work where a miss is costly (a design, a subtle bug, a security or concurrency review, a second opinion on a decision): `--effort high`, and for Claude Code the strongest model available through the selected launcher.
 - Pass a Codex model name only when the user gave it or it is one you saw in this session: do not guess names. Support for each effort level depends on the model.
 
-Which account or launcher: when the user names one ("on account 2", "with my work launcher"), add `--launcher <name>` as the spawn skill's "Launchers" section says; otherwise leave it out, and the project's or this host's default applies. Spawn prints the launcher it used: say it in the line that announces the co-worker.
+Which account or launcher: when the user names one ("on account 2", "with my work launcher"), add `--launcher <name>` as the spawn skill's "Discover launchers on this host" section says; otherwise leave it out, and the project's or this host's default applies. Spawn prints the launcher it used: say it in the line that announces the co-worker.
 
 Access, model, effort and launcher are fixed for the life of that session: for other ones, start another co-worker.
 
 Report the actual `session:window.pane` and pane ID from the spawn result. Say plainly when it opened outside the current window. On `caller_unknown`, explain the fallback and show the suggested move command. Never assume it opened beside you or move it automatically. If the location could not be verified, say so.
 
-Pick a short name for the work (`review`, `fix-auth`; lowercase letters, digits and `-`, up to 20 characters), not the tool's name: other sessions have co-workers too. The name is how every later command finds it, and the tmux pane title is `<project>/<name>`. Codex `/rename` is best effort. Pass `--title "<title>"` only when the user asked for a title of their own.
+Pick a short name for the work (`review`, `fix-auth`; lowercase letters, digits and `-`, up to 20 characters), not the tool's name: other sessions have co-workers too. The name is how every later command finds it. Codex `/rename` is best effort. Titles and the rest of the naming standard are in the spawn skill ("Name a session").
 
 - **4, "a session called ... is already open here"**: the name is taken. If you started that session, reuse it. If not, pick another name.
 - A `sunstack: answered ...` line: a trust screen was answered as the user chose. Say so in one line.
-- A `sunstack: waiting at ...` line: the session stopped at a trust screen. Tell the user right away, in your reply, to answer it in that pane. For Codex's hook review, they can let Sunstack answer it from now on by running `sunstack prompts --codex-hooks on` in their own terminal. Then run `sunstack wait <name>` (in the background if you can) before the first prompt; it returns once the screen is answered (see Waiting through a block).
+- A `sunstack: waiting at ...` line: the session stopped at a trust screen. Tell the user right away, in your reply, to answer it in that pane. What `sunstack prompts` can answer from now on, and what to tell the user about it, is in the spawn skill ("Start a session", step 4). Then run `sunstack wait <name>` (in the background if you can) before the first prompt; it returns once the screen is answered (see Waiting through a block).
 - After compaction or `/clear`, `sunstack org` lists this host's sessions with their names.
 
 The user may also name a session they started themselves ("drive the codex in pane %12"): use the pane ID as `<name>` below.

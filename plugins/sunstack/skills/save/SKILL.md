@@ -181,7 +181,7 @@ context first, then delete against the new checksum.
 Run `sunstack tidy "<id>" --root "<root>"`: it moves to the archive Done entries older than a
 week or past the 10 newest, and processed messages older than a week whose message is no longer
 in the inbox. If it says the context or board is over budget, archive superseded decisions and
-fixed pitfalls (step 3's archive rule) or shorten Next, then save again.
+fixed pitfalls (step 1's archive rule) or shorten Next, then save again.
 
 ## 7. Before a stop
 

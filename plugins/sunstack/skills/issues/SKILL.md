@@ -1,6 +1,6 @@
 ---
 name: issues
-description: Triage this host's Sunstack issue log (failed commands, connector failures, agents' workaround notes) and propose a fix for each repeating cause, acting only on the user's yes. Use for "sunstack issues", "/sunstack:issues", "triage the issues", "what keeps failing", or when next says the issue log is not triaged. Recording a note is the issue command, not this skill.
+description: Triage this host's Sunstack issue log (failed commands, connector failures, agents' workaround notes) and propose a fix for each repeating cause, acting only on the user's yes. Use for "sunstack issues", "/sunstack:issues", "triage the issues", "what keeps failing in Sunstack", or when next says the issue log is not triaged. Recording a note is the issue command, not this skill.
 ---
 
 # Sunstack: issues

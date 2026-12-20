@@ -32,8 +32,8 @@ host, only when it must be read now.
   If it is unclear who should get it, rank by role against the request and ask the user.
   - **Another team on this machine**: `<team>/<id>` or `<team>/<id>_<task>` (`sunstack teams`
     lists team names).
-  - **Any live CLI session, with or without an agent**. Read its tool, tmux pane and session ID
-    from `sunstack org --by host`. Address it by pane or session ID. A session without an agent gets it in its
+  - **Any live CLI session, with or without an agent**. Read its tool, state and session ID
+    from `sunstack sessions` (`sunstack session <id>` gives its tmux pane). Address it by pane or session ID. A session without an agent gets it in its
     host inbox; one working as an agent gets it in that agent's inbox. `shutdown` is not
     allowed for a session without an agent.
   - **Another host of the org**: `<host>:<team>/<id>[_task]` or `<host>:<session ID>`

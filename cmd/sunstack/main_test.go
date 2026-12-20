@@ -492,9 +492,9 @@ func TestTeamCommands(t *testing.T) {
 	}
 	expect(t, sh(t, p, home, "hire", "other", "xx", "--file", draft), 1, "draft title must match")
 
-	// A staged recruit draft is removed once hired; a second analyst copies the
+	// A staged hire draft is removed once hired; a second analyst copies the
 	// role from the first because there is no template.
-	staged := filepath.Join(p, "sunstack", "_local", "tmp", "_recruit", "analyst-1.md")
+	staged := filepath.Join(p, "sunstack", "_local", "tmp", "_hire", "analyst-1.md")
 	must(t, os.MkdirAll(filepath.Dir(staged), 0o755))
 	must(t, os.WriteFile(staged, []byte("---\ntitle: analyst\n---\n## Role\nAnalyzes\n"), 0o644))
 	expect(t, sh(t, p, home, "hire", "analyst", "one", "--file", staged), 0, "hire a staged draft")

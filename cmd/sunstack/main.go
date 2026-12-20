@@ -39,7 +39,7 @@ Ask in plain words with /sunstack:ask <need> in Claude Code or $sunstack:ask <ne
   sunstack                              dashboard (also sunstack tui)
   sunstack org [--attention]            every team and session on this host and the org; --attention: what waits on you
   sunstack board [id]                   objectives, key results and directives
-  sunstack team [--sessions]            who is on the team; --sessions: every live session
+  sunstack team [--sessions]            who is on the team; --sessions: its agents' live sessions
   sunstack send <to> "<text>"           message an agent, a session or another host
   sunstack check [--session]            your inbox: messages waiting for this agent or session
   sunstack spawn <id|title>             start a session as that agent
@@ -85,10 +85,10 @@ Self-improvement and objectives (the user approves every call; both CLIs prompt 
   sunstack amend --team [BOARD.md] <candidate> <checksum> --summary "..." [--root DIR]
 
 Boards:
-  sunstack board [id]                             objectives, key results by objective, directives, and what
-                                                  needs attention (stale, overdue, blocked, not aligned)
+  sunstack board [id]                             objectives, key results by objective, directives, asks, and how
+                                                  many things need attention (sunstack next --team --all lists them)
   sunstack direct "<text>" [--to ID,TITLE,...]    add a dated directive from the user to BOARD.md (default: all)
-  sunstack answer <id> Q<n> "<answer>"            answer an agent's ask (its board's Asks); the agent records it
+  sunstack answer <id> Q<n> "<answer>" [--root DIR]  answer an agent's ask (its board's Asks); the agent records it
   sunstack next [--team] [--host] [--all] [--json] [--root DIR]
                                                   what to do now, ranked: broken, waiting on you, blocked, drift,
                                                   then this session's own next step; each with the command to run.
@@ -108,10 +108,11 @@ Boards:
   sunstack tasks [--all] [--from ID] [--type task|question] [--root DIR] [--json]
                                                   open tasks and questions (open until a done reply), with replies
   sunstack halt "<reason>" | --off                pause the whole team: work in progress saves, nothing new starts
-  sunstack tidy <id> | --team | --all             archive old finished entries by month; creates a missing board
+  sunstack tidy <id> | --team | --all [--root DIR]  archive old finished entries by month; creates a missing board
 
 Sessions and messages:
-  sunstack team --sessions [--json]               every live session of this team: name, tool, host, tmux place, resume command
+  sunstack team --sessions [--json]               the sessions that hold an agent of this team: name, tool, host, tmux place,
+                                                  last contact, resume command. Free sessions are not in it (sunstack sessions)
   sunstack send <id|title|id_task|team/id|pane-id|session-id> "<text>"|--file F [--type task|question|handoff|fyi|done|shutdown]
                 [--reply-to MSG] [--from ID --token T] [--nudge|--no-nudge|--wait [--timeout S]] [--op ID] [--follows TASK] [--replaces TASK] [--root DIR]
                                                   a task carries a brief: Goal, Scope, Done when, Verify, Report

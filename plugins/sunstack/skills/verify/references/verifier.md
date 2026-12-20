@@ -19,7 +19,7 @@ For the agent that received a verification task. Do not run the numbered steps o
    propose the move in your report and leave the files and symlink alone. Skip creation and
    commits in that case. When migration is in scope, move it to `sunstack/verify/<app>/`
    (`git mv`, `SKILL.md` to `run.md`, frontmatter dropped, `features/` along), remove its
-   `.agents/skills/` symlink, say so in the reply, and work from the moved map. None: create `sunstack/verify/<app>/run.md` (the project data folder Q&A first, when the folder does not exist yet) and commit
+   `.agents/skills/` symlink, say so in the reply, and work from the moved map. None: create `sunstack/verify/<app>/run.md` (first the project data folder Q&A of the verify skill's "Project data folder" paragraph, when the folder does not exist yet) and commit
    it with the project. It is data this skill reads, not a skill: no frontmatter, five sections
    grounded in this repo, no placeholders: Launch (the exact command from an empty data dir, migrations and seed data
    included; ready means usable, not that a process answers; teardown; the revision under test
@@ -71,14 +71,14 @@ For the agent that received a verification task. Do not run the numbered steps o
    `## Expected results`, which you never edit. Where
    the app breaks an agreed requirement, report it and keep the requirement: never rewrite the
    map to match a regression. Edit nothing outside the brief's Scope.
-**Without a team** (the brief says `Verifier freshness: none (no team)`): skip step 0, keep the
-evidence in the folder the brief's Scope names, and in step 4 write a `pending` verdict's
-question into the reply, named `<your session name>#Q<n>`, instead of raising an ask. In step 6,
-send no message: the task came as a prompt, so give the report as your final reply and write
-it to `report.md` in the evidence folder.
-
 6. **Reply** with a `done` message to the verification task you received
    (`--reply-to <its message ID>`, never the product task's; send skill) in the brief's
    Report shape, with the identity you tested (commit, diff fingerprint, build or config when
    relevant) and
    `verified: <n> met, <n> partly, <n> not met, <n> changed, <n> pending, <n> unverifiable by <your id>`.
+
+**Without a team** (the brief says `Verifier freshness: none (no team)`): skip step 0, keep the
+evidence in the folder the brief's Scope names, and in step 4 write a `pending` verdict's
+question into the reply, named `<your session name>#Q<n>`, instead of raising an ask. In step 6,
+send no message: the task came as a prompt, so give the report as your final reply and write
+it to `report.md` in the evidence folder.

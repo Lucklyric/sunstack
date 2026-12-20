@@ -1,6 +1,6 @@
 ---
 name: hire
-description: Add an agent to this project's Sunstack team from a short description, after checking whether an existing agent, another session of it, or a small role change covers the work, by hiring from a template, copying a teammate's role, or drafting a new role for the user to approve. Use for "sunstack hire", "/sunstack:hire", "recruit an agent", "hire a Sunstack agent that ...", "add another researcher". Offers sunstack init when there is no team.
+description: Add an agent to this project's Sunstack team from a short description, after checking whether an existing agent, another session of it, or a small role change covers the work, by hiring from a template, copying a teammate's role, or drafting a new role for the user to approve. Use for "sunstack hire", "/sunstack:hire", "recruit an agent", "hire a Sunstack agent that ...", "add another researcher". Needs a Sunstack team here; the health skill sets one up.
 ---
 
 # Sunstack: hire
@@ -27,8 +27,7 @@ when the work is really different or the user wants it kept apart.
   your own team").
 - If the shell says `sunstack` is not found, tell the user to install it
   (`curl -fsSL https://raw.githubusercontent.com/Lucklyric/sunstack/main/install.sh | sh`,
-  then `sunstack install`) and stop. If there is no team here (no `sunstack/PROTOCOL.md` in this folder or above), offer `sunstack init`
-  (it sets up the current folder).
+  then `sunstack install`) and stop. If there is no Sunstack team here (no `sunstack/PROTOCOL.md` in this folder or above), say so in one line and stop; the health skill sets one up.
 - Ask with AskUserQuestion if you have it, otherwise as numbered options in the conversation;
   then end your turn and wait. No answer, a cancel, or the user moving on is not approval.
 
@@ -105,7 +104,7 @@ Only after an explicit approve, go to step 5.
 
 Pick a `title` (`[a-z][a-z0-9-]`, 2 to 32 characters, not `review`, not starting with `_`).
 Write the draft to a new file for this hire only, for example
-`sunstack/_local/tmp/_recruit/<title>-<time>.md`, in English and in this shape:
+`sunstack/_local/tmp/_hire/<title>-<time>.md`, in English and in this shape:
 
 ```md
 ---
@@ -128,8 +127,8 @@ Do not record:
 - <what it should not record>
 ```
 
-Keep it short and specific to what the user described. Only `title` goes in the frontmatter;
-`sunstack hire` adds `name`, `hired` and `from`.
+Keep it short and specific to what the user described. The frontmatter holds `title`, and a `tool:` or
+`launcher:` line only when step 6 decided one; `sunstack hire` adds `name`, `hired` and `from`.
 
 Show the whole draft and the ID `<title>.<name>`. Options: approve / edit / cancel. Then end
 your turn and wait. On edit, write a new draft file and show it again. A description from the

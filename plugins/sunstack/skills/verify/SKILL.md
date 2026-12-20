@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Check the active task against user and team requirements. Clarify open points and have a verifier drive the real app and report evidence per requirement, with or without a team. Use for "sunstack verify", "/sunstack:verify", "verify this", "check it does what I asked", "acceptance check", "write the expected results first", "agree the results before we build", "write the verification document", "write the scenarios for this feature", "write the run map", "is the verification document still true", "keep checking deliveries" or "does the verifier need an update". Also use to launch or drive the app from its run map, freeze agreed results or maintain the map. A verifier receiving a task follows references/verifier.md.
+description: Check the active task against user and team requirements. Clarify open points and have a verifier drive the real app and report evidence per requirement, with or without a team. Use for "sunstack verify", "/sunstack:verify", "verify this", "check it does what I asked", "acceptance check", "is every requirement of this delivery covered", "write the expected results first", "agree the results before we build", "write the verification document", "write the scenarios for this feature", "write the run map", "is the verification document still true", "keep checking deliveries" or "does the verifier need an update". Also use to launch or drive the app from its run map, freeze agreed results or maintain the map. A verifier receiving a task follows references/verifier.md.
 ---
 
 # Sunstack: verify
@@ -131,7 +131,7 @@ Checking later), then take each result as a requirement, quoted with the source
 `<feature file> R<n> (agreed <date>)`; step 3 then asks only about what the file does not
 answer, and anything new goes into the file as a change.
 
-Mark the requirements shaped like properties ("always", "never", "every", "at the same time"):
+Mark the requirements shaped like properties ("always", "never", "every", "none", "at the same time"):
 the verifier can check them with the formal-verify skill instead of a few sample runs.
 
 ## 3. Confirm with the user

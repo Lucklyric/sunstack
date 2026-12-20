@@ -36,7 +36,8 @@ piece of work with a result, that is a task: offer to send it as a task brief wi
 skill (Goal, Scope, Done when, Verify, Report), so the agent knows its limits and how to prove
 it is done.
 
-If it conflicts with a pillar or an earlier directive (`sunstack board` lists them), point
+If it conflicts with a pillar (`sunstack pillar --team` lists them) or an earlier directive
+(`sunstack board` lists them), point
 that out and ask how to resolve it before adding.
 
 ## 2. Confirm
