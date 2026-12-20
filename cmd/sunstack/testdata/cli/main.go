@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -300,6 +301,7 @@ func newDriver(tool, dir string) *driver {
 	if tw == "" {
 		return nil
 	}
+	trace("%s stand-in started, twist %s", tool, tw)
 	d := &driver{tool: tool, twist: tw, turn: 300 * time.Millisecond}
 	if ms, err := strconv.Atoi(os.Getenv("SUNSTACK_TEST_TURN_MS")); err == nil {
 		d.turn = time.Duration(ms) * time.Millisecond
@@ -348,6 +350,19 @@ func (d *driver) status(st string) {
 	os.Rename(agents+".tmp", agents)
 }
 
+// trace adds this stand-in's events to the file drive traces to, so a failed
+// scenario shows both sides in one order.
+func trace(format string, a ...any) {
+	path := os.Getenv("SUNSTACK_DRIVE_TRACE")
+	if path == "" {
+		return
+	}
+	if f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+		fmt.Fprintf(f, "%s cli[%d] %s %s\n", time.Now().UTC().Format("15:04:05.000000"), os.Getpid(), os.Getenv("TMUX_PANE"), fmt.Sprintf(format, a...))
+		f.Close()
+	}
+}
+
 func (d *driver) emit(rec map[string]any) {
 	if d.twist == "notranscript" {
 		return
@@ -358,6 +373,7 @@ func (d *driver) emit(rec map[string]any) {
 			panic(err)
 		}
 		d.f = f
+		trace("transcript created: %s", d.path)
 		if d.tool == "codex" && (d.twist == "late") {
 			b, _ := json.Marshal(map[string]any{"type": "session_meta", "timestamp": time.Now().UTC().Format(time.RFC3339Nano), "payload": map[string]any{"id": "late"}})
 			d.f.Write(append(b, '\n'))
@@ -366,6 +382,15 @@ func (d *driver) emit(rec map[string]any) {
 	rec["timestamp"] = time.Now().UTC().Format(time.RFC3339Nano)
 	b, _ := json.Marshal(rec)
 	d.f.Write(append(b, '\n'))
+	if end, err := d.f.Seek(0, io.SeekEnd); err == nil {
+		kind, _ := rec["type"].(string)
+		if pl, ok := rec["payload"].(map[string]any); ok {
+			if sub, _ := pl["type"].(string); sub != "" {
+				kind += "/" + sub
+			}
+		}
+		trace("record %s written, transcript ends at offset %d", kind, end)
+	}
 }
 
 func msg(typ string, text string) map[string]any {
@@ -412,6 +437,7 @@ func (d *driver) over(n int, abort <-chan struct{}) <-chan struct{} {
 }
 
 func (d *driver) submit(prompt string, redraw func()) {
+	trace("Enter read, turn begins")
 	body := prompt
 	if m := driveFile.FindStringSubmatch(prompt); m != nil {
 		if b, err := os.ReadFile(m[1]); err == nil {
@@ -547,6 +573,7 @@ func interactive(tool string, args []string) {
 		ready = time.Now().Add(100 * 365 * 24 * time.Hour)
 		go func() {
 			held("ready-"+os.Getenv("TMUX_PANE"), nil)
+			trace("loading over, input box shows")
 			close(loaded)
 		}()
 	}

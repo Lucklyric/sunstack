@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -62,7 +63,7 @@ func isolatedEnv(t *testing.T) []string {
 	events := filepath.Join(home, "events")
 	must(t, os.MkdirAll(events, 0o755))
 	must(t, os.WriteFile(agents, []byte("[]"), 0o600))
-	return []string{"HOME=" + home, "USERPROFILE=" + home, "SUNSTACK_HOME=" + filepath.Join(home, ".sunstack"), "SUNSTACK_CLAUDE_AGENTS=" + agents, "SUNSTACK_CODEX_SCAN=off", "SUNSTACK_TEST_EVENTS=" + events}
+	return []string{"HOME=" + home, "USERPROFILE=" + home, "SUNSTACK_HOME=" + filepath.Join(home, ".sunstack"), "SUNSTACK_CLAUDE_AGENTS=" + agents, "SUNSTACK_CODEX_SCAN=off", "SUNSTACK_TEST_EVENTS=" + events, "SUNSTACK_DRIVE_TRACE=" + filepath.Join(events, "trace.log")}
 }
 
 func envValue(env []string, key string) string {
@@ -99,6 +100,14 @@ func privateTmux(t *testing.T, cwd string, env []string) *tmuxFixture {
 	// Register cleanup immediately, including when metadata retrieval fails.
 	s := &tmuxFixture{env: env}
 	t.Cleanup(func() { s.stop(t, name) })
+	// A failed scenario shows what drive and the stand-in CLI did, in order.
+	t.Cleanup(func() {
+		if b, err := os.ReadFile(envValue(env, "SUNSTACK_DRIVE_TRACE")); err == nil && t.Failed() {
+			lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+			sort.Strings(lines)
+			t.Logf("drive trace (UTC):\n%s", strings.Join(lines, "\n"))
+		}
+	})
 	cmd = exec.Command("tmux", "-L", name, "display-message", "-p", "#{socket_path}\t#{pid}\t#{pane_id}")
 	cmd.Env = append(cleanEnv(), env...)
 	out, err := cmd.Output()

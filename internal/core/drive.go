@@ -869,6 +869,7 @@ func typePrompt(socket, pane string, h *held) (*transcript, string, error) {
 	if err := saveHeld(socket, pane, *h); err != nil {
 		return nil, note, fail(ExitFail, "fs", "cannot save prompt recovery state. Nothing typed: %v", err)
 	}
+	driveTrace("%s: input box ready and empty, typing the line", pane)
 	if _, err := quickTmux(socket, "send-keys", "-t", pane, "-l", line); err != nil {
 		// A timed-out tmux client may have delivered the literal keys.
 		return nil, note, fail(ExitFail, "tmux", "could not confirm typing in pane %s. Enter was not pressed. Check the box before using --resume: %v", pane, err)
@@ -881,6 +882,7 @@ func typePrompt(socket, pane string, h *held) (*transcript, string, error) {
 			break
 		}
 	}
+	driveTrace("%s: line typed, read back exactly: %t", pane, exactLine(tool, screen, line))
 	if !exactLine(tool, screen, line) {
 		if leadingSpace(tool, screen) && boxReady(tool, screen) {
 			return nil, note, fail(ExitClaim, "draft", "pane %s contains additional whitespace. Left the draft untouched and did not press Enter", pane)
@@ -912,10 +914,13 @@ func pressEnter(socket, pane, tool, line, target string, inTeam bool, note strin
 	// Only a turn that begins after Enter, and holds this prompt, counts.
 	tr.started, tr.ended, tr.matched, tr.how, tr.reply = false, false, false, "", nil
 	tr.since, tr.expect, tr.pin = time.Now(), strings.TrimSpace(line), true
+	driveTrace("%s: Enter, transcript %q at offset %d", pane, tr.path, tr.off)
 	if _, err := quickTmux(socket, "send-keys", "-t", pane, "Enter"); err != nil {
 		return nil, note, fail(ExitFail, "tmux", "could not press Enter in pane %s: %v", pane, err)
 	}
+	pass := 0
 	for sent := time.Now(); time.Since(sent) < driveAccept; time.Sleep(drivePoll) {
+		pass++
 		// A trust screen that came up over the prompt: the prompt may wait
 		// behind it, so it is answered as the user chose, never resent.
 		if screen := paneScreen(socket, pane); trustTitle(tool, screen) {
@@ -942,8 +947,19 @@ func pressEnter(socket, pane, tool, line, target string, inTeam bool, note strin
 				tr = found
 			}
 		}
+		if tr.path == "" {
+			_, _, proc := paneToolProc(socket, pane, tool)
+			driveTrace("%s: pass %d found no transcript (CLI process found: %t)", pane, pass, proc)
+		}
 		if tr.path != "" {
-			if tr.poll(); tr.started && tr.matched {
+			from := tr.off
+			tr.poll()
+			size := int64(-1)
+			if st, err := os.Stat(tr.path); err == nil {
+				size = st.Size()
+			}
+			driveTrace("%s: pass %d read %q offset %d to %d of %d, turn started %t, prompt matched %t, newest record %s", pane, pass, tr.path, from, tr.off, size, tr.started, tr.matched, tr.last.UTC().Format("15:04:05.000000"))
+			if tr.started && tr.matched {
 				// Still in the input box (a slash command a menu held back):
 				// not taken yet, whatever the transcript recorded.
 				if got, ok := inputText(tool, paneScreen(socket, pane)); ok && got == want {
@@ -953,6 +969,7 @@ func pressEnter(socket, pane, tool, line, target string, inTeam bool, note strin
 			}
 		}
 	}
+	driveTrace("%s: the %s wait for the turn expired after %d passes, transcript %q at offset %d", pane, driveAccept, pass, tr.path, tr.off)
 	// No proof either way: never reported as not sent, never sent again.
 	if got, ok := inputText(tool, paneScreen(socket, pane)); ok && got == want {
 		return nil, note, fail(ExitWait, "unconfirmed", "no turn with the prompt was seen within %s and it shows in the input box of pane %s, but it may already have been sent; look at the session (sunstack peek %s) before anything is sent again", driveAccept, pane, pane)
