@@ -47,7 +47,7 @@ func refusal(out io.Writer, err error, asJSON bool) {
 // the CLIs' records hold on this host, as minimal rows, read only.
 func sessionsCommand(rest []string, out io.Writer) (err error) {
 	defer func() { refusal(out, err, slices.Contains(rest, "--json")) }()
-	a, err := parse(rest, "state since days host folder tool origin team limit", "json no-team archived detail reach")
+	a, err := parse(rest, "state since days host folder tool origin team limit group fields match", "json no-team archived detail reach folder-only all")
 	if err != nil {
 		return err
 	}
@@ -57,7 +57,49 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 	bad := func(format string, v ...any) error {
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: fmt.Sprintf(format, v...)}
 	}
-	f := core.SessionFilter{Host: a.flags["host"], Folder: a.flags["folder"], Tool: a.flags["tool"], Origin: a.flags["origin"], Team: a.flags["team"], NoTeam: a.has("no-team"), Archived: a.has("archived"), Detail: a.has("detail"), Reach: a.has("reach"), Limit: sessionsLimit}
+	f := core.SessionFilter{Host: a.flags["host"], Folder: a.flags["folder"], Tool: a.flags["tool"], Origin: a.flags["origin"], Team: a.flags["team"], NoTeam: a.has("no-team"), Archived: a.has("archived"), Detail: a.has("detail"), Reach: a.has("reach"), Limit: sessionsLimit, Below: a.has("folder") && !a.has("folder-only"), Match: a.flags["match"]}
+	list := func(flag string, valid []string) ([]string, error) {
+		var out []string
+		for _, v := range strings.Split(a.flags[flag], ",") {
+			if !slices.Contains(valid, v) || slices.Contains(out, v) {
+				return nil, bad("--%s takes one or more of %s, separated by commas, each once; not %q", flag, strings.Join(valid, ", "), v)
+			}
+			out = append(out, v)
+		}
+		return out, nil
+	}
+	var fields []string
+	if a.has("fields") {
+		if fields, err = list("fields", core.SessionFields); err != nil {
+			return err
+		}
+		for _, v := range fields {
+			f.Reach = f.Reach || v == "reach"
+			f.Detail = f.Detail || slices.Contains([]string{"origin", "team", "agent", "pane", "title", "last_prompt", "last_reply"}, v)
+		}
+	}
+	if a.has("group") {
+		if f.Group, err = list("group", core.GroupKeys); err != nil {
+			return err
+		}
+		if a.has("fields") || a.has("detail") || a.has("reach") {
+			return bad("--group counts sessions: --fields, --detail and --reach go with the list of sessions")
+		}
+		if a.has("all") && (a.has("since") || a.has("days")) {
+			return bad("--all does not go with --since or --days")
+		}
+		if !a.has("all") && !a.has("since") && !a.has("days") {
+			f.GroupSince = time.Now().UTC().AddDate(0, 0, -core.GroupDays)
+		}
+	} else if a.has("all") {
+		return bad("--all goes with --group")
+	}
+	if a.has("folder-only") && !a.has("folder") {
+		return bad("--folder-only goes with --folder")
+	}
+	if a.has("match") && strings.TrimSpace(f.Match) == "" {
+		return bad("--match takes the text to look for")
+	}
 	if a.has("state") {
 		for _, s := range strings.Split(a.flags["state"], ",") {
 			if !slices.ContainsFunc(core.SessionStates, func(r [2]string) bool { return r[0] == s }) {
@@ -123,18 +165,25 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 			f.Folder = abs
 		}
 	}
-	list := &core.SessionList{Schema: 1, Host: core.LocalHostName(), At: time.Now().UTC().Format("2006-01-02T15:04:05Z"), Sessions: []*core.Session{}, OthersOnly: !local}
+	sessions := &core.SessionList{Schema: 1, Host: core.LocalHostName(), At: time.Now().UTC().Format("2006-01-02T15:04:05Z"), Sessions: []*core.Session{}, OthersOnly: !local}
 	if local {
 		own := f
 		if len(others) > 0 {
 			own.Limit, own.Detail, own.Reach = 0, false, false // cut once, after the hosts are merged; details only for the rows shown
+			own.GroupSince = time.Time{}                       // and the groups of every host are merged before the old ones go
 		}
-		if list, err = core.ListSessions(own); err != nil {
+		if sessions, err = core.ListSessions(own); err != nil {
 			return err
 		}
 	}
+	groups := sessions.Groups
+	since := f.GroupSince
+	f.GroupSince = time.Time{}
 	for _, name := range others {
 		f.Limit = limit
+		if f.Match != "" || len(f.Group) > 0 {
+			f.Limit = 0 // a host before these options cuts first, so it is asked for all it sends
+		}
 		// Read only, so an agent session may ask too, within what the other
 		// host granted.
 		answer, err := hub.Sessions(name, f)
@@ -146,40 +195,142 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 			if (f.Reach || f.Detail) && !slices.Contains(answer.Honors, "reach") {
 				src.Missing = append(src.Missing, "reach")
 			}
+			honors := func(option string, asked bool) bool {
+				if asked && !slices.Contains(answer.Honors, option) {
+					src.Missing = append(src.Missing, option)
+					return false
+				}
+				return true
+			}
+			honors("below", f.Folder != "" && f.Below)
 			for _, s := range answer.Sessions {
 				s.Host = name
 			}
-			list.Sessions = append(list.Sessions, answer.Sessions...)
-			list.Total, list.Matched, list.Cut = list.Total+answer.Total, list.Matched+answer.Matched, list.Cut+answer.Cut
-			list.Archived += answer.Archived
-			list.Hosts = append(list.Hosts, src)
+			if !honors("match", f.Match != "") {
+				// It sent rows it did not search: only the ones this host
+				// finds the text in are hits.
+				kept := answer.Sessions[:0]
+				for _, s := range answer.Sessions {
+					if s.Matched = core.MatchRow(s, f.Match); s.Matched != "" {
+						kept = append(kept, s)
+					}
+				}
+				answer.Sessions, answer.Matched, answer.Cut = kept, len(kept), 0
+			}
+			if !honors("group", len(f.Group) > 0) {
+				answer.Groups = core.GroupSessions(answer.Sessions, f.Group)
+				answer.Cut = 0 // rows it cut, not groups: missing says its counts are of the rows it sent
+			}
+			for _, g := range answer.Groups {
+				if g.Host != nil {
+					g.Host = &name
+				}
+			}
+			groups = append(groups, answer.Groups...)
+			if len(f.Group) == 0 {
+				sessions.Sessions = append(sessions.Sessions, answer.Sessions...)
+			}
+			sessions.Total, sessions.Matched, sessions.Cut = sessions.Total+answer.Total, sessions.Matched+answer.Matched, sessions.Cut+answer.Cut
+			sessions.Archived += answer.Archived
+			sessions.Hosts = append(sessions.Hosts, src)
 			continue
 		}
 		reason := hub.AskReason(err)
 		rows, total, src := hub.SnapshotSessions(name, f, reason)
-		list.Sessions = append(list.Sessions, rows...)
-		list.Total, list.Matched = list.Total+total, list.Matched+len(rows)
-		list.Hosts = append(list.Hosts, src)
+		if len(f.Group) > 0 {
+			groups = append(groups, core.GroupSessions(rows, f.Group)...)
+		} else {
+			sessions.Sessions = append(sessions.Sessions, rows...)
+		}
+		sessions.Total, sessions.Matched = sessions.Total+total, sessions.Matched+len(rows)
+		sessions.Hosts = append(sessions.Hosts, src)
 	}
-	if len(others) > 0 {
-		core.SortSessions(list.Sessions)
-		if limit > 0 && len(list.Sessions) > limit {
-			list.Cut += len(list.Sessions) - limit
-			list.Sessions = list.Sessions[:limit]
+	if len(others) > 0 && len(f.Group) > 0 {
+		var cut int
+		sessions.GroupBy = f.Group
+		sessions.Groups, sessions.Older, cut = core.ShapeGroups(groups, since, limit)
+		sessions.Cut += cut
+	} else if len(others) > 0 {
+		core.SortSessions(sessions.Sessions)
+		if limit > 0 && len(sessions.Sessions) > limit {
+			sessions.Cut += len(sessions.Sessions) - limit
+			sessions.Sessions = sessions.Sessions[:limit]
 		}
 		if f.Detail && local {
-			core.FillDetail(list.Sessions) // this host's rows among them; another host's carry theirs
+			core.FillDetail(sessions.Sessions) // this host's rows among them; another host's carry theirs
 		}
 		if (f.Reach || f.Detail) && local {
-			core.FillReach(list.Sessions)
+			core.FillReach(sessions.Sessions)
 		}
+	}
+	if fields != nil {
+		return printFields(out, sessions, fields, a.has("json"))
 	}
 	if a.has("json") {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
-		return enc.Encode(list)
+		return enc.Encode(sessions)
 	}
-	fmt.Fprint(out, core.VisibleControls(list.Text()))
+	fmt.Fprint(out, core.VisibleControls(sessions.Text()))
+	return nil
+}
+
+// printFields prints the list with only the fields the caller picked. A
+// field brings what explains it: state its reason, reach its reach_reason
+// and reach_fix. What says where a row is from (source_reason, as_of) and
+// what --match hit (matched) always stay.
+func printFields(out io.Writer, l *core.SessionList, fields []string, asJSON bool) error {
+	keep := append([]string{"source_reason", "as_of", "matched"}, fields...)
+	if slices.Contains(fields, "state") {
+		keep = append(keep, "reason")
+	}
+	if slices.Contains(fields, "reach") {
+		keep = append(keep, "reach_reason", "reach_fix")
+	}
+	raw, _ := json.Marshal(l)
+	var all struct {
+		Sessions []map[string]any `json:"sessions"`
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &all); err != nil {
+		return err
+	}
+	_ = json.Unmarshal(raw, &doc)
+	rows := []map[string]any{}
+	for _, s := range all.Sessions {
+		row := map[string]any{}
+		for _, k := range keep {
+			if v, ok := s[k]; ok {
+				row[k] = v
+			}
+		}
+		rows = append(rows, row)
+	}
+	if asJSON {
+		doc["sessions"], doc["fields"] = rows, fields
+		enc := json.NewEncoder(out)
+		enc.SetIndent("", "  ")
+		return enc.Encode(doc)
+	}
+	var b strings.Builder
+	b.WriteString(strings.Join(fields, "  ") + "\n")
+	for _, row := range rows {
+		var vals []string
+		for _, k := range fields {
+			v, _ := row[k].(string)
+			switch {
+			case k == "state" && row["reason"] != nil:
+				v += fmt.Sprintf(" (%v)", row["reason"])
+			case k == "reach" && row["reach_reason"] != nil && v != "resume":
+				v += fmt.Sprintf(" (%v)", row["reach_reason"])
+			case v == "":
+				v = "-"
+			}
+			vals = append(vals, v)
+		}
+		b.WriteString(strings.Join(vals, "  ") + "\n")
+	}
+	fmt.Fprint(out, core.VisibleControls(b.String()+l.Footer()))
 	return nil
 }
 

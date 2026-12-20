@@ -216,8 +216,9 @@ Team (run these yourself):
                                                   version; safe steps run on update and as, the rest on --apply all
 
 Org (every team and Claude Code or Codex session on this host):
-  sunstack sessions [--state S[,S]] [--since DATE|--days N] [--folder DIR] [--tool claude|codex] [--origin cli|app|exec]
-                    [--team NAME|--no-team] [--host NAME] [--limit N] [--archived] [--reach] [--detail] [--json]
+  sunstack sessions [--state S[,S]] [--since DATE|--days N] [--folder DIR [--folder-only]] [--tool claude|codex]
+                    [--origin cli|app|exec] [--team NAME|--no-team] [--match TEXT] [--host NAME] [--limit N] [--archived]
+                    [--reach] [--detail] [--fields A,B] [--group KEY[,KEY] [--all]] [--json]
                                                   every Claude Code and Codex session the CLIs' own records hold on this
                                                   host, running or not, with or without a tmux pane or a team, read only.
                                                   A row is id, tool, host, folder, state, last_active (the record's last
@@ -232,7 +233,27 @@ Org (every team and Claude Code or Codex session on this host):
                                                   pane_not_proven, two_panes, background, or hook_not_proven for a
                                                   session started from an app), resume (it does not run) or none
                                                   (archived, no_record, held_no_window, ambiguous_thread), with
-                                                  reach_fix: what changes it. Grouped by working folder,
+                                                  reach_fix: what changes it. --folder DIR keeps the folder and every
+                                                  folder below it; --folder-only the exact folder. --match TEXT keeps
+                                                  the sessions with the text in their folder, name, team or title
+                                                  (plain text, letter case ignored; no prompt is read), and matched
+                                                  names the first of those fields that holds it; the caller chooses
+                                                  among the hits. --fields picks the fields of a row, from id, name,
+                                                  folder, host, tool, origin, state, last_active, reach, team, agent,
+                                                  pane, title, last_prompt, last_reply (state brings reason, reach
+                                                  brings reach_reason and reach_fix; matched, source_reason and as_of
+                                                  stay); in text, one line per row in that order.
+                                                  --group KEY[,KEY] answers with one row per group in place of the
+                                                  sessions, after the filters: the key values (folder, host, team, tool,
+                                                  origin, state, day: the UTC day of last_active), sessions, states
+                                                  (the count of each) and last_active. A group by folder also carries
+                                                  its host: equal paths on two hosts are two groups; other keys merge
+                                                  across hosts. Groups with a pending or active session first, then
+                                                  newest activity; only groups active in the last 7 days, with
+                                                  older_groups counting the rest: --all shows every group, and --since
+                                                  or --days filters the sessions before they are counted. --limit cuts
+                                                  the groups. In text a folder stands under the listed folder above it.
+                                                  Not with --fields, --detail or --reach. Grouped by working folder,
                                                   newest activity first, 50 rows unless --limit says otherwise (0: all);
                                                   the last line says how many rows the limit cut. --json: a flat list
                                                   with total (before the filters), matched and cut. Subagent threads are
@@ -261,7 +282,12 @@ Org (every team and Claude Code or Codex session on this host):
                                                   from its last snapshot: each row has source_reason (restricted,
                                                   no_answer, old_version) and as_of, and hosts says how many more do
                                                   not run there, or counts_reason when that is unknown (no_counts,
-                                                  folder_not_named)
+                                                  folder_not_named, match_not_counted). --match and --group run on the
+                                                  other host, before its reply is cut to 300 rows or groups. A host
+                                                  before one of the newer options is named under hosts with missing:
+                                                  below (its rows are of the exact folder only), match (this host
+                                                  searched the rows it sent, in the fields they carry) or group (this
+                                                  host counted the rows it sent, at most its newest 300)
   sunstack session <id> [--prompts] [--json]      one session's facts, on request: its row, origin (cli, app, exec), team,
                                                   agent, tmux pane with how it is proven, or pane_reason (not_running,
                                                   no_pane, ambiguous_thread), launcher, model, title, resume command,

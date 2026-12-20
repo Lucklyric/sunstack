@@ -38,6 +38,9 @@ type Session struct {
 	AsOf         string `json:"as_of,omitempty"`
 	// Archived: a Codex thread the user archived, listed with --archived.
 	Archived bool `json:"archived,omitempty"`
+	// With --match: the field that holds the text (folder, name, team or
+	// title, the first of them in that order).
+	Matched string `json:"matched,omitempty"`
 	// With --reach or --detail, and always in sunstack session: how a
 	// message gets to it now (now, next_prompt, resume, none), why it is not
 	// now, and what changes that (reach.go).
@@ -112,7 +115,7 @@ type SessionFilter struct {
 	States []string  `json:"states,omitempty"` // any of these states
 	Since  time.Time `json:"since"`            // last activity at or after
 	Host   string    `json:"host,omitempty"`   // another host of the org, or all
-	Folder string    `json:"folder,omitempty"` // exactly this working folder
+	Folder string    `json:"folder,omitempty"` // this working folder (and with Below, what is under it)
 	Tool   string    `json:"tool,omitempty"`
 	Origin string    `json:"origin,omitempty"`  // cli, app or exec
 	Team   string    `json:"team,omitempty"`    // a team's name or ID
@@ -126,6 +129,16 @@ type SessionFilter struct {
 	Detail bool `json:"detail,omitempty"`
 	// Reach: add reach to each shown row.
 	Reach bool `json:"reach,omitempty"`
+	// Below: Folder also keeps the sessions of every folder under it.
+	Below bool `json:"below,omitempty"`
+	// Match: only sessions with this text in their folder, name, team or
+	// title, letter case ignored. Each row names the field in matched.
+	Match string `json:"match,omitempty"`
+	// Group: answer with one row per group of these keys (GroupKeys) in
+	// place of the sessions. GroupSince leaves out the groups whose newest
+	// activity is before it, and counts them.
+	Group      []string  `json:"group,omitempty"`
+	GroupSince time.Time `json:"group_since,omitzero"`
 }
 
 // SessionList is the answer of sunstack sessions.
@@ -138,11 +151,16 @@ type SessionList struct {
 	Cut      int        `json:"cut,omitempty"` // rows the limit left out
 	Archived int        `json:"archived_not_shown,omitempty"`
 	Sessions []*Session `json:"sessions"`
-	Notes    []string   `json:"notes,omitempty"`
+	// With --group: the keys, the groups in place of the sessions, and how
+	// many groups are older than the days shown.
+	GroupBy []string        `json:"group_by,omitempty"`
+	Groups  []*SessionGroup `json:"groups,omitempty"`
+	Older   int             `json:"older_groups,omitempty"`
+	Notes   []string        `json:"notes,omitempty"`
 	// Hosts: with --host, where each host's rows come from.
 	Hosts []HostSource `json:"hosts,omitempty"`
-	// Honors: the newer options this answer applied (detail). A host that
-	// leaves one out runs a version before it.
+	// Honors: the newer options this answer applied (detail, reach, below,
+	// match, group). A host that leaves one out runs a version before it.
 	Honors []string `json:"honors,omitempty"`
 	// OthersOnly: --host named another host, so no row is this host's.
 	OthersOnly bool `json:"-"`
@@ -160,7 +178,9 @@ type HostSource struct {
 	AgeSeconds int64  `json:"age_seconds,omitempty"`
 	NotRunning *int   `json:"not_running,omitempty"` // absent: unknown, CountsReason says why
 	// Missing: what this host's version did not do with the request:
-	// "detail" (its rows carry the minimal fields only), "reach".
+	// "detail" (its rows carry the minimal fields only), "reach", "below"
+	// (only the exact folder), "match" and "group" (done on this host, on
+	// the rows and fields it sent).
 	Missing []string `json:"missing,omitempty"`
 	// CountsReason: no_counts (the snapshot carries none) or folder_not_named
 	// (it counts the newest folders one by one, and --folder is not one).
@@ -183,10 +203,17 @@ func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (ro
 			r.Name = s.Label
 		}
 		r.at, _ = time.Parse("2006-01-02T15:04:05Z", r.LastActive)
+		if team != nil {
+			r.Team = team.Name
+		}
+		if f.Match != "" {
+			r.Matched = MatchRow(r, f.Match)
+		}
 		switch {
 		case len(f.States) > 0 && !slices.Contains(f.States, r.State),
 			!f.Since.IsZero() && r.at.Before(f.Since),
-			f.Folder != "" && filepath.Clean(f.Folder) != filepath.Clean(r.Folder),
+			!folderKeeps(f, r.Folder),
+			f.Match != "" && r.Matched == "",
 			f.Tool != "" && r.Tool != f.Tool,
 			f.Origin != "", // a snapshot does not carry it
 			f.NoTeam && team != nil,
@@ -217,7 +244,7 @@ func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (ro
 	named := false
 	for _, c := range o.SessionCounts {
 		total += c.NotRunning
-		if f.Folder == "" || filepath.Clean(f.Folder) == filepath.Clean(countFolder(o.SessionCountsHome, c.Folder)) {
+		if folderKeeps(f, countFolder(o.SessionCountsHome, c.Folder)) {
 			*notRunning += c.NotRunning
 			named = true
 		}
@@ -227,10 +254,14 @@ func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (ro
 		switch {
 		case f.Folder == "":
 			*notRunning += rest.NotRunning
-		case !named:
-			// It may be one of the folders the rest stands for.
+		case !named || f.Below:
+			// It may be one of the folders the rest stands for, or below it.
 			return rows, total, nil, "folder_not_named"
 		}
+	}
+	if f.Match != "" {
+		// The counts carry folders only, not the names a match also reads.
+		return rows, total, nil, "match_not_counted"
 	}
 	return rows, total, notRunning, ""
 }
@@ -284,11 +315,18 @@ func ListSessions(f SessionFilter) (*SessionList, error) {
 		}
 		return p
 	}
+	inFolder := func(dir string) bool {
+		if dir == "" {
+			return false
+		}
+		rel, err := filepath.Rel(folder, realPath(dir))
+		return err == nil && (rel == "." || f.Below && filepath.IsLocal(rel))
+	}
 	// keeps applies the filters a record answers without the processes.
 	keeps := func(s *Session) bool {
 		switch {
 		case !f.Since.IsZero() && s.at.Before(f.Since),
-			folder != "" && (s.Folder == "" || realPath(s.Folder) != folder),
+			folder != "" && !inFolder(s.Folder),
 			f.Tool != "" && s.Tool != f.Tool,
 			f.Origin != "" && s.origin != f.Origin:
 			return false
@@ -339,9 +377,38 @@ func ListSessions(f SessionFilter) (*SessionList, error) {
 		if len(f.States) > 0 && !slices.Contains(f.States, s.State) || !keeps(s) {
 			continue
 		}
+		if f.Match != "" || slices.Contains(f.Group, "team") {
+			if p := teamOf(s.Folder); p != nil {
+				s.Team = p.Slug()
+			}
+		}
+		if f.Match != "" {
+			// The title is in the record, so it is read last, and only for
+			// a row nothing else matched.
+			if s.Matched = MatchRow(s, f.Match); s.Matched == "" && s.path != "" && !s.Archived {
+				t := &Session{Title: recordActivity(s).Title}
+				s.Matched = MatchRow(t, f.Match)
+			}
+			if s.Matched == "" {
+				continue
+			}
+		}
 		out.Sessions = append(out.Sessions, s)
 	}
 	out.Matched = len(out.Sessions)
+	if f.Folder != "" && f.Below {
+		out.Honors = append(out.Honors, "below")
+	}
+	if f.Match != "" {
+		out.Honors = append(out.Honors, "match")
+	}
+	if len(f.Group) > 0 {
+		out.Honors = append(out.Honors, "group")
+		out.GroupBy = f.Group
+		out.Groups, out.Older, out.Cut = ShapeGroups(GroupSessions(out.Sessions, f.Group), f.GroupSince, f.Limit)
+		out.Sessions = []*Session{}
+		return out, nil
+	}
 	if f.Limit > 0 && len(out.Sessions) > f.Limit {
 		out.Cut = len(out.Sessions) - f.Limit
 		out.Sessions = out.Sessions[:f.Limit]
@@ -382,14 +449,18 @@ func FillDetail(rows []*Session) {
 		if s.path == "" || s.Archived {
 			continue // no record yet, or one stored compressed
 		}
-		var a Activity
-		if s.Tool == "claude" {
-			a = claudeActivity(s.path)
-		} else {
-			_, _, a = codexRollout(s.path)
-		}
+		a := recordActivity(s)
 		s.Title, s.LastPrompt, s.LastReply = maskTokens(a.Title), maskTokens(a.LastPrompt), maskTokens(a.LastReply)
 	}
+}
+
+// recordActivity reads what a session's record says of its conversation.
+func recordActivity(s *Session) (a Activity) {
+	if s.Tool == "claude" {
+		return claudeActivity(s.path)
+	}
+	_, _, a = codexRollout(s.path)
+	return a
 }
 
 // joinSessions is the list itself: every record on this host, with the
@@ -641,6 +712,9 @@ func claudeHead(path string) (folder, name, origin string) {
 // their newest session.
 func (l *SessionList) Text() string {
 	var b strings.Builder
+	if l.GroupBy != nil {
+		l.groupText(&b)
+	}
 	var order []string
 	groups := map[string][]*Session{}
 	for _, s := range l.Sessions {
@@ -696,6 +770,13 @@ func (l *SessionList) Text() string {
 			}
 		}
 	}
+	return b.String() + l.Footer()
+}
+
+// Footer is the last lines of the list: the counts, the hosts the rows are
+// from and what each did not do, and the notes.
+func (l *SessionList) Footer() string {
+	var b strings.Builder
 	// The hosts the rows are from, not the host the command ran on.
 	var from []string
 	if !l.OthersOnly {
@@ -704,8 +785,18 @@ func (l *SessionList) Text() string {
 	for _, h := range l.Hosts {
 		from = append(from, h.Host)
 	}
-	b.WriteString(strconv.Itoa(len(l.Sessions)) + " of " + strconv.Itoa(l.Total) + " sessions on " + strings.Join(from, ", "))
-	if l.Cut > 0 {
+	if l.GroupBy != nil {
+		b.WriteString(fmt.Sprintf("%d groups by %s, %d of %d sessions on %s", len(l.Groups), strings.Join(l.GroupBy, ", "), l.Matched, l.Total, strings.Join(from, ", ")))
+		if l.Older > 0 {
+			b.WriteString(fmt.Sprintf("; %d older groups not shown (--days N or --all)", l.Older))
+		}
+		if l.Cut > 0 {
+			b.WriteString(fmt.Sprintf("; %d more groups were cut by --limit", l.Cut))
+		}
+	} else {
+		b.WriteString(strconv.Itoa(len(l.Sessions)) + " of " + strconv.Itoa(l.Total) + " sessions on " + strings.Join(from, ", "))
+	}
+	if l.Cut > 0 && l.GroupBy == nil {
 		b.WriteString("; " + strconv.Itoa(l.Cut) + " more match and were cut by --limit (newest activity first)")
 	}
 	if l.Archived > 0 {
@@ -716,6 +807,13 @@ func (l *SessionList) Text() string {
 		for _, m := range h.Missing {
 			if m == "reach" {
 				b.WriteString(fmt.Sprintf("host %s runs a version before reach: sunstack org --by host says what you can do with it\n", h.Host))
+			}
+			if text := map[string]string{
+				"below": "--folder with what is below it: its rows are of that exact folder only",
+				"match": "--match: this host searched the rows it sent, in the fields they carry",
+				"group": "--group: this host counted the rows it sent, at most its newest 300",
+			}[m]; text != "" {
+				b.WriteString(fmt.Sprintf("host %s runs a version before %s\n", h.Host, text))
 			}
 			if m == "detail" {
 				b.WriteString(fmt.Sprintf("host %s runs a version before --detail: its rows have the minimal fields only (sunstack session %s:<id> reads one)\n", h.Host, h.Host))

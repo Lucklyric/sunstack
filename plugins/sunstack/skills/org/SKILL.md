@@ -41,8 +41,10 @@ does not hold.
     incomplete. `cli_state`: the CLI reports a state Sunstack does not know.
   A missing tmux pane never changes the state: a session outside tmux is a normal row.
 - Filter in the command, not afterwards: `--state pending,active`, `--days 7` or
-  `--since 2026-12-01`, `--folder <dir>`, `--tool claude|codex`, `--origin cli|app|exec`,
-  `--team <name>` or `--no-team`.
+  `--since 2026-12-01`, `--folder <dir>` (the folder and all below it; `--folder-only` for
+  the exact one), `--match <text>`, `--tool claude|codex`, `--origin cli|app|exec`,
+  `--team <name>` or `--no-team`. `--group <keys>` counts instead of listing, and
+  `--fields <a,b>` picks the fields of a row.
 - Typical asks: what waits on the user is `--state pending`; what runs is
   `--state pending,active,idle`; last week's work in a folder is `--folder <dir> --days 7`.
 - Subagent threads are not rows. `sunstack team --sessions` lists only the sessions that hold

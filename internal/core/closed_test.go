@@ -175,4 +175,26 @@ func TestFolderCountsBound(t *testing.T) {
 	if _, _, n, why := SnapshotRows(&Org{}, "kite", SessionFilter{}, "no_answer", ""); n != nil || why != "no_counts" {
 		t.Errorf("a snapshot with no counts: %v %s", n, why)
 	}
+	// A folder with what is below it: the rest may hold folders below it, so
+	// the count is unknown; with every folder named it is their sum. A match
+	// reads names too, which the counts do not carry.
+	work := filepath.Join(home, "work")
+	if _, _, n, why := SnapshotRows(o, "kite", SessionFilter{Folder: work, Below: true}, "no_answer", ""); n != nil || why != "folder_not_named" {
+		t.Errorf("below, with a rest: %v %s", n, why)
+	}
+	o.SessionCountsRest = nil
+	if _, _, n, _ := SnapshotRows(o, "kite", SessionFilter{Folder: work, Below: true}, "no_answer", ""); n == nil || *n != 30 {
+		t.Errorf("below, every folder named: %v", n)
+	}
+	o.Free = []*FreeGroup{{Sessions: []*HostSession{{SessionID: "a", Tool: "claude", Status: "idle", Cwd: filepath.Join(work, "p00", "api"), Label: "kite"}, {SessionID: "b", Tool: "claude", Status: "idle", Cwd: work + "2"}}}}
+	rows, _, n, why := SnapshotRows(o, "kite", SessionFilter{Folder: work, Below: true, Match: "KITE"}, "no_answer", "")
+	if len(rows) != 1 || rows[0].ID != "a" || rows[0].Matched != "name" || n != nil || why != "match_not_counted" {
+		t.Errorf("below and match on a snapshot: %+v %v %s", rows, n, why)
+	}
+	// A host before --group sends rows: this host counts them, merges equal
+	// keys and leaves the old groups out, counted.
+	groups, older, cut := ShapeGroups(append(GroupSessions(rows, []string{"tool"}), GroupSessions([]*Session{{Tool: "claude", State: "active", LastActive: "2026-01-01T00:00:00Z"}, {Tool: "codex", State: "idle", LastActive: "2020-01-01T00:00:00Z"}}, []string{"tool"})...), time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), 0)
+	if len(groups) != 1 || older != 1 || cut != 0 || groups[0].Sessions != 2 || groups[0].States["active"] != 1 || *groups[0].Tool != "claude" {
+		t.Errorf("merged groups: %+v, older %d", groups, older)
+	}
 }
