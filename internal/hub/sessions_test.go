@@ -49,6 +49,7 @@ func TestAskReason(t *testing.T) {
 // what its user allowed by hand.
 func TestHostsAbilitiesOldAndSilent(t *testing.T) {
 	t.Setenv("SUNSTACK_HOME", t.TempDir())
+	t.Setenv("SUNSTACK_HOST_NAME", "demo")
 	v := &OrgView{Hosts: []*HostView{
 		{ID: "aaaaaaaaaaaaaaaa", Name: "demo", You: true, CanSend: true, State: "live"},
 		{ID: "bbbbbbbbbbbbbbbb", Name: "kite", CanSend: true, State: "live", Version: "0.22.1", Org: &core.Org{}},
@@ -70,8 +71,74 @@ func TestHostsAbilitiesOldAndSilent(t *testing.T) {
 	if !slices.Equal(silent.Can, []string{"send"}) || len(silent.Understands) != 0 || silent.Cannot[0].Reason != "no_answer" {
 		t.Errorf("a host never heard from: %+v", silent)
 	}
-	// Neither has an entry or a place in a roster here: nothing but mail.
-	if !slices.Equal(old.Here.Can, []string{"send"}) || old.Here.Cannot[0].Reason != "restricted" {
+	// Neither has a place in a roster here: nothing but mail.
+	if !slices.Equal(old.Here.Can, []string{"send"}) || old.Here.Cannot[0].Reason != "not_member" {
 		t.Errorf("what an unknown host can do here: %+v", old.Here)
 	}
+}
+
+// One check answers a request: a member reads with nothing set, spawn and
+// update wait for the user's org trust of a host pinned at first sight, a
+// host pinned before that rule is trusted, and a host outside the roster, a
+// read-only one and a managed one get nothing by membership.
+func TestTrustOnce(t *testing.T) {
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	key := func() PublicKeys { // each home makes its own keys
+		t.Setenv("SUNSTACK_HOME", t.TempDir())
+		k, err := LoadKeys()
+		must(err)
+		return k.Public()
+	}
+	keys := []PublicKeys{key(), key(), key(), key(), key()}
+	key = func() PublicKeys { k := keys[0]; keys = keys[1:]; return k }
+	t.Setenv("SUNSTACK_HOME", t.TempDir())
+	const known, fresh, quiet, pulled, outside = "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb", "cccccccccccccccc", "dddddddddddddddd", "eeeeeeeeeeeeeeee"
+	r := &Roster{Hosts: []*Host{
+		{ID: known, Name: "desk", CanSend: true, Keys: key()},
+		{ID: fresh, Name: "kite", CanSend: true, Keys: key()},
+		{ID: quiet, Name: "reader", Keys: key()},
+		{ID: pulled, Name: "cloud", CanSend: true, Managed: true, Keys: key()},
+	}}
+	must(saveRoster(r, ""))
+	// desk was pinned by a version before the rule: its pin has no mark.
+	must(writeJSON(pinsPath(), map[string]*Pin{known: {Name: "desk", Keys: r.Hosts[0].Keys}}, 0o600))
+	must(pinRoster(r))
+	want := func(when, id string, peek, spawn string) {
+		t.Helper()
+		if p, s, u := permit(id, "peek"), permit(id, "spawn"), permit(id, "update"); p != peek || s != spawn || u != spawn {
+			t.Errorf("%s: peek %q spawn %q update %q, want %q %q", when, p, s, u, peek, spawn)
+		}
+	}
+	want("a host known before", known, "", "")
+	want("a host pinned at first sight", fresh, "", "untrusted")
+	want("a read-only host", quiet, "not_member", "not_member")
+	want("a managed host", pulled, "not_member", "not_member")
+	want("a host outside the org", outside, "not_member", "not_member")
+	if got := Permits().Hosts[fresh]; got["peek"] != "" || got["spawn"] != "untrusted" || len(got) != 3 {
+		t.Errorf("what the snapshot says of kite: %v", got)
+	}
+	if note := MemberNote(); !strings.Contains(note, "as hosts this one already knew: desk.") || strings.Contains(note, "kite") || MemberNote() != "" {
+		t.Errorf("the note names the hosts trusted at the upgrade, once: %s", note)
+	}
+	_, err := Trust("kite")
+	must(err)
+	want("after org trust", fresh, "", "")
+	if _, err := Trust("kite"); err == nil {
+		t.Error("a second org trust of an unchanged, trusted key was accepted")
+	}
+	// Taking spawn back sets the host apart: exactly what is left.
+	must(Deny("kite", []string{"spawn"}))
+	if p, s, u := permit(fresh, "peek"), permit(fresh, "spawn"), permit(fresh, "update"); p != "" || s != "restricted" || u != "" {
+		t.Errorf("after deny spawn: peek %q spawn %q update %q", p, s, u)
+	}
+	// A changed key voids membership and the entry until the user trusts it.
+	r.Hosts[1].Keys = key()
+	must(saveRoster(r, ""))
+	must(pinRoster(r))
+	want("a changed key", fresh, "restricted", "restricted")
 }

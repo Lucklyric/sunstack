@@ -439,7 +439,7 @@ func orgMembership(rest []string, stdin io.Reader, stdout io.Writer) error {
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "sunstack: %s's new key is trusted (%s)\n", a.pos[0], fp)
+		fmt.Fprintf(stdout, "sunstack: %s's key is trusted (%s): it may spawn and update here, unless sunstack org allow lists it apart\n", a.pos[0], fp)
 		return nil
 	}
 	a, err := parse(rest[1:], "code", "")

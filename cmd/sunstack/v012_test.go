@@ -212,7 +212,7 @@ func TestManagedHostControl(t *testing.T) {
 
 	r := laptop.run(t, "spawn", "gcloud:shop/builder.alice", "--task", "remote", "--tool", "claude", "--yes")
 	expect(t, r, 1, "spawn without a grant")
-	requireContains(t, r.stderr, "restricted", "sunstack org allow laptop spawn")
+	requireContains(t, r.stderr, "does not let laptop spawn")
 
 	expect(t, gcloud.run(t, "org", "allow", "laptop", "spawn", "peek", "update"), 0, "allow")
 	brief := filepath.Join(t.TempDir(), "brief.md")

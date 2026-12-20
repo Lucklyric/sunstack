@@ -230,12 +230,13 @@ func TestRemoteSpawn(t *testing.T) {
 
 	r := laptop.run(t, "spawn", "hub-host:shop/builder.alice", "--task", "remote", "--tool", "claude", "--yes")
 	expect(t, r, 1, "spawn without a grant")
-	requireContains(t, r.stderr, "restricted: hub-host does not let laptop spawn", "on hub-host, in a terminal: sunstack org allow laptop spawn")
+	requireContains(t, r.stderr, "untrusted: hub-host does not let laptop spawn", "on hub-host, in a terminal: sunstack org trust laptop")
 	expect(t, laptop.run(t, "spawn", "hub-host:shop/builder.alice", "--tool", "claude"), 2, "no --yes without a terminal")
 	agent := &orgHost{name: laptop.name, home: laptop.home, env: append(append([]string{}, laptop.env...), "CLAUDECODE=1")}
 	expect(t, agent.run(t, "spawn", "hub-host:shop/builder.alice", "--yes"), 2, "spawn from an agent session")
 
-	expect(t, hubHost.run(t, "org", "allow", "laptop", "spawn"), 0, "allow spawn")
+	// One org trust of the new host by the user here, and it may spawn.
+	expect(t, hubHost.run(t, "org", "trust", "laptop"), 0, "trust the laptop")
 	r = laptop.run(t, "spawn", "hub-host:shop/builder.alice", "--task", "remote", "--tool", "claude", "--note", "say hello", "--yes")
 	expect(t, r, 0, "remote spawn")
 	requireContains(t, r.out, "builder.alice_remote on hub-host", "ss-shop-")
@@ -301,7 +302,7 @@ func TestRemoteUpdate(t *testing.T) {
 
 	r := hubHost.run(t, "org", "update", "laptop", "--yes")
 	expect(t, r, 1, "update without a grant")
-	requireContains(t, r.out, "restricted", "sunstack org allow hub-host update")
+	requireContains(t, r.out, "untrusted", "sunstack org trust hub-host")
 
 	// A request from a host whose cached roster has no laptop reads the
 	// roster again instead of saying there is no laptop. Its connector starts
@@ -327,7 +328,7 @@ func TestRemoteUpdate(t *testing.T) {
 		t.Fatal("no answer to the desk's request")
 	}
 	expect(t, r, 1, "update from the desk without a grant")
-	requireContains(t, r.out, "restricted")
+	requireContains(t, r.out, "untrusted")
 
 	expect(t, laptop.run(t, "org", "allow", "hub-host", "update"), 0, "allow update")
 	done := make(chan result, 1)

@@ -227,6 +227,11 @@ type Pin struct {
 	// other host can take one over through later roster renames; org trust
 	// moves one (§34.8).
 	Former []string `json:"former,omitempty"`
+	// Untrusted: pinned at first sight on the roster's word, and the user has
+	// not run sunstack org trust for it. Such a host reads here like any
+	// member; spawn and update wait for the user's trust. A pin made before
+	// this field counts as trusted.
+	Untrusted bool `json:"untrusted,omitempty"`
 }
 
 func pinsPath() string { return filepath.Join(remoteDir(), "pins.json") }
@@ -278,9 +283,9 @@ func pinRoster(r *Roster) error {
 		case p == nil:
 			if id, ok := named[strings.ToLower(h.Name)]; ok && id != h.ID {
 				k := h.Keys
-				pins[h.ID] = &Pin{Name: h.Name, Changed: &k}
+				pins[h.ID] = &Pin{Name: h.Name, Changed: &k, Untrusted: true}
 			} else {
-				pins[h.ID] = &Pin{Name: h.Name, Keys: h.Keys}
+				pins[h.ID] = &Pin{Name: h.Name, Keys: h.Keys, Untrusted: true}
 			}
 			changed = true
 		case p.Keys != h.Keys && (p.Changed == nil || *p.Changed != h.Keys):
@@ -305,7 +310,8 @@ func pinRoster(r *Roster) error {
 	return writeJSON(pinsPath(), pins, 0o600)
 }
 
-// Trust accepts a host's new key after the user compared fingerprints.
+// Trust accepts a host's new key after the user compared fingerprints, or,
+// for a host pinned at first sight, accepts it for spawn and update.
 func Trust(name string) (string, error) {
 	unlock, err := lockPins()
 	if err != nil {
@@ -343,9 +349,12 @@ func Trust(name string) (string, error) {
 		if !hit.Keys.valid() {
 			hit.Former = nil // names it held before any key was trusted were never its own
 		}
-		hit.Keys, hit.Changed = *hit.Changed, nil
+		hit.Keys, hit.Changed, hit.Untrusted = *hit.Changed, nil, false
 		giveName(pins, hitID, hit.Name) // the name is this key's alone now
 		return hit.Keys.Fingerprint(), writeJSON(pinsPath(), pins, 0o600)
+	case same != nil && same.Untrusted:
+		same.Untrusted = false
+		return same.Keys.Fingerprint(), writeJSON(pinsPath(), pins, 0o600)
 	case same != nil:
 		return "", failErr("unchanged", "%s's key has not changed (%s)", same.Name, same.Keys.Fingerprint())
 	}

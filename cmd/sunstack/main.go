@@ -228,7 +228,8 @@ Org (every team and Claude Code or Codex session on this host):
                                                   A Claude or Codex session may ask too; that host records every such
                                                   call, with no text, in ~/.sunstack/log/reads.jsonl. Refused
                                                   restricted when its user took peek back, with the command that
-                                                  changes it, who runs it and where
+                                                  changes it, who runs it and where (spawn and update on another host:
+                                                  untrusted until its user ran sunstack org trust for this host)
   sunstack pair <pane> <thread id> [--json]        state that the Codex window in <pane> shows that thread, for a window
                                                   tmux tree lists as unlisted (ambiguous_thread). Checked: the pane runs
                                                   Codex, the thread is of the pane's folder, and no pane is proven to hold
@@ -250,8 +251,8 @@ Org (every team and Claude Code or Codex session on this host):
                                                   of the org follow (--refresh fetches them from the hub first),
                                                   each with what this caller can do with it and what it can do
                                                   here (sessions, session, chat, peek, send, spawn, update), and
-                                                  for each no its reason (restricted, old_version, user_only,
-                                                  no_answer, read_only, key_changed, managed) and the command
+                                                  for each no its reason (restricted, untrusted, old_version,
+                                                  user_only, no_answer, read_only, key_changed, managed) and the command
                                                   that changes it, who runs it and where; --json: hosts, with
                                                   can, cannot (kind, reason, fix), here and understands;
                                                   --closed-days (1-90, default 7) and --closed-max (1-200,
@@ -374,12 +375,15 @@ Hosts (an org: several hosts connected through one hub, over Tailscale):
   sunstack org join <hub> --code CODE             join the org whose hub is there (a Tailscale name or address)
   sunstack org leave                              leave it; join, leave and trust are user-only
   sunstack org keys                               this host's key fingerprint and the ones it trusts
-  sunstack org trust <host>                       accept a host's changed key, after comparing fingerprints
+  sunstack org trust <host>                       accept a host for spawn and update here, once per host that joined
+                                                  after this one (compare fingerprints first: sunstack org keys); also
+                                                  accepts a host's changed key
   sunstack org allow [<host> peek|spawn|update…]   joining the org is the permission: every host of it may peek on the
                                                   others with nothing set (a pane's end, the session list, a session's
-                                                  facts, prompts and replies), and send messages. spawn and update need
-                                                  allow on the host they act on. No host: what holds here, and the
-                                                  hosts set apart
+                                                  facts, prompts and replies), and send messages. spawn and update are
+                                                  accepted from a host after one sunstack org trust <host> here (hosts
+                                                  known before this version are trusted). allow adds a kind for one
+                                                  host. No host: what holds here, and the hosts set apart
   sunstack org deny <host> peek|spawn|update…      take a kind back from one host. Its entry stays and holds exactly
                                                   what is left; allow adds to it
   sunstack org deny <host> spawn|peek --agents    remove a stored agent grant listed by org allow. Agent grants are inactive.
@@ -1921,7 +1925,10 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		fmt.Fprint(stdout, o.Text(view))
 		if v := hub.LoadView(time.Now()); v != nil {
 			fmt.Fprint(stdout, v.Text(view, o))
-			fmt.Fprint(stdout, hub.MemberNote())
+			// Once, to the user: an agent session or a pipe does not spend it.
+			if core.UserOnly("") == nil && (setup.IsTerminal(os.Stdout) || os.Getenv("SUNSTACK_TEST_TTY") != "") {
+				fmt.Fprint(stdout, hub.MemberNote())
+			}
 		}
 		return nil
 

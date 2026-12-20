@@ -488,6 +488,9 @@ func TestHubKeyChange(t *testing.T) {
 	if strings.Contains(b.run(t, "org", "keys").out, "KEY CHANGED") {
 		t.Error("the change is still flagged after the key came back")
 	}
+	// The laptop was pinned at first sight: one trust accepts it for spawn
+	// and update, and a second has nothing to do.
+	expect(t, b.run(t, "org", "trust", "laptop"), 0, "trust a host pinned at first sight")
 	expect(t, b.run(t, "org", "trust", "laptop"), 1, "trust with no change")
 }
 

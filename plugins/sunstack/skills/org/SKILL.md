@@ -72,8 +72,10 @@ differs:
 - You may run these from an agent session or a free session, as the user may. They are read
   only. Every other action on another host keeps its guard (`sunstack peek <host>:`, spawn,
   update are for the user in a terminal).
-- Joining the org is the permission: every host of it may read the others with nothing set.
-  A host's user can take that back from one host (`sunstack org deny <host> peek` there).
+- Joining the org is the permission to read: every host of it may read the others with
+  nothing set. Spawn and update on a host need one `sunstack org trust <host>` by its user for
+  each host that joined after it. A host's user can take a kind back from one host
+  (`sunstack org deny <host> peek` there).
 - The other host records each call in its `~/.sunstack/log/reads.jsonl`: the asking host and
   session, the kind, the session read and the time, never the text.
 - When a host does not answer, its rows are the running sessions of its last snapshot. Each
@@ -90,8 +92,9 @@ The actions are `sessions`, `session`, `chat`, `peek`, `send`, `spawn` and `upda
 
 - Do what is in `can`.
 - For a `cannot`, tell the user the `fix`: it is the command, who runs it and where. The
-  reasons are `restricted` (that host's user took it back or has not allowed it),
-  `old_version` (upgrade that host), `user_only` (the user runs it in a terminal),
+  reasons are `restricted` (that host's user took it back), `untrusted` (its user has not
+  run `org trust` for this host yet), `old_version` (upgrade that host), `user_only` (the
+  user runs it in a terminal),
   `no_answer` (that host is away), `read_only`, `key_changed` and `managed`.
 - A refused command gives the same reason and fix. Never work around one: not over SSH, not by
   a pane peek, not by asking a session there to paste the text.
@@ -251,8 +254,8 @@ teams and sessions, `sunstack hub hosts` on the hub for its version and machine 
 
 - **Sunstack** for everything it covers: seeing the host's teams and sessions, and messaging an
   agent or session there, and listing and reading its sessions. The user also runs peek on
-  that host, and spawn and update once it allows them (`sunstack org allow` there). These need
-  no SSH, stay within what the other host set, and leave a record.
+  that host, and spawn and update once its user trusted this host (`sunstack org trust`
+  there). These need no SSH, stay within what the other host set, and leave a record.
 - **SSH** only for host administration sunstack does not do, such as installing or updating
   other tools, configuration, checking out a repo, copying files, services or debugging. Use it
   when the user asks for that work or approves it, through the user's own SSH host alias.
@@ -272,7 +275,7 @@ teams and sessions, `sunstack hub hosts` on the hub for its version and machine 
   - If that host's tmux server was not running, the new session may read as signed out (the
     keychain note below). Check it with `sunstack team --sessions` there and tell the user.
 - **Never route around sunstack otherwise.** Apart from spawn and send above, when sunstack
-  refuses an action (`user_only`, `restricted`, a read-only host), tell the user the fix it
+  refuses an action (`user_only`, `restricted`, `untrusted`, a read-only host), tell the user the fix it
   names and let them run it or allow it. Do not do the same thing over SSH. `sunstack ssh check`, `start` and
   `stop`, `org allow` and `deny`, and `org update` stay the user's to run, here and over SSH.
 - **A managed host** (`(managed, …)` in `sunstack org --by host`) is pulled by the hub over

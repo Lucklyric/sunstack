@@ -137,8 +137,10 @@ func Await(id string, timeout time.Duration) (*Control, error) {
 			if c.Error != "" {
 				// The other host's restriction keeps its reason code; a host
 				// before the code said "not allowed".
-				if text, ok := strings.CutPrefix(c.Error, "restricted: "); ok {
-					return &c, failErr("restricted", "%s", text)
+				for _, reason := range []string{"restricted", "untrusted", "not_member"} {
+					if text, ok := strings.CutPrefix(c.Error, reason+": "); ok {
+						return &c, failErr(reason, "%s", text)
+					}
 				}
 				if strings.HasPrefix(c.Error, "not allowed: ") {
 					return &c, failErr("restricted", "%s: %s", a.Host, c.Error)
@@ -236,9 +238,12 @@ const maxRequestTTL = 15 * time.Minute
 
 // notAllowed is the refusal of a kind this host does not let the host called
 // name ask for: the reason code, then who changes it, where and how.
-func notAllowed(name, kind string) error {
-	here := core.LocalHostName()
-	return fmt.Errorf("restricted: %s does not let %s %s: on %s, in a terminal: sunstack org allow %s %s", here, name, kind, here, name, kind)
+func notAllowed(hostID, name, kind string) error {
+	here, reason := core.LocalHostName(), permit(hostID, kind)
+	if reason == "" {
+		reason = "restricted" // allowed again since the check: ask once more
+	}
+	return fmt.Errorf("%s: %s does not let %s %s: %s", reason, here, name, kind, permitFix(reason, here, name, kind))
 }
 
 // takeRequest records a request, then queues it for the worker. A request
@@ -255,7 +260,7 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 	case !Allowed(m.FromHost, l.Type):
 		// Answered at once: an ungranted request takes no journal entry
 		// and no worker slot.
-		reply(m, pin, l.Type, nil, notAllowed(pin.Name, l.Type))
+		reply(m, pin, l.Type, nil, notAllowed(m.FromHost, pin.Name, l.Type))
 		return "delivered", "", true
 	}
 	sum := sha256.Sum256([]byte(l.Type + "\n" + string(c.Args)))
@@ -333,7 +338,7 @@ func runJob(jb job) (any, error) {
 	case time.Now().After(jb.expires.Add(skew)):
 		return nil, errors.New("the request expired before this host got to it")
 	case !Allowed(jb.mail.FromHost, jb.kind) || cur == nil || cur.Keys.Fingerprint() != jb.from.Keys.Fingerprint():
-		return nil, notAllowed(jb.from.Name, jb.kind)
+		return nil, notAllowed(jb.mail.FromHost, jb.from.Name, jb.kind)
 	case h == nil:
 		return nil, errors.New(jb.kind + " is not available on this host")
 	}

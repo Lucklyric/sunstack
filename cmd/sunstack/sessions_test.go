@@ -477,16 +477,19 @@ func TestRemoteSessions(t *testing.T) {
 		return out, here, h.run(t, "org", "--by", "host").out
 	}
 	// A host says once that joining now is the permission to read.
-	if first, again := laptop.run(t, "org").out, laptop.run(t, "org").out; !strings.Contains(first, "note (shown once): every host of this org may now peek") || strings.Contains(again, "shown once") {
-		t.Errorf("the one-time note: first %q, again %q", first, again)
+	// It goes to the user, not to a pipe or an agent session.
+	tty := &orgHost{name: laptop.name, home: laptop.home, env: append(append([]string{}, laptop.env...), "SUNSTACK_TEST_TTY=1")}
+	if piped, first, again := laptop.run(t, "org").out, tty.run(t, "org").out, tty.run(t, "org").out; strings.Contains(piped, "shown once") ||
+		!strings.Contains(first, "note (shown once): every host of this org may now peek") || !strings.Contains(first, "No host is trusted for spawn and update here yet") || strings.Contains(again, "shown once") {
+		t.Errorf("the one-time note: piped %q, first %q, again %q", piped, first, again)
 	}
 	reads := []string{"sessions", "session", "chat", "peek", "send"}
 	out, here, text := view(laptop, "hub-host")
-	if !slices.Equal(out.Can, reads) || !slices.Equal(here.Can, reads) || len(out.Cannot) != 2 || out.Cannot[0].Kind != "spawn" || out.Cannot[0].Reason != "restricted" ||
-		out.Cannot[0].Fix != "on hub-host, in a terminal: sunstack org allow laptop spawn" || here.Cannot[1].Fix != "on laptop, in a terminal: sunstack org allow hub-host update" {
+	if !slices.Equal(out.Can, reads) || !slices.Equal(here.Can, reads) || len(out.Cannot) != 2 || out.Cannot[0].Kind != "spawn" || out.Cannot[0].Reason != "untrusted" ||
+		out.Cannot[0].Fix != "on hub-host, in a terminal: sunstack org trust laptop" || here.Cannot[1].Fix != "on laptop, in a terminal: sunstack org trust hub-host" {
 		t.Errorf("the laptop's view of the hub-host: can %+v, here %+v", out, here)
 	}
-	requireContains(t, text, "you can here -> hub-host: sessions, session, chat, peek, send", "no spawn (restricted): on hub-host, in a terminal: sunstack org allow laptop spawn",
+	requireContains(t, text, "you can here -> hub-host: sessions, session, chat, peek, send", "no spawn (untrusted): on hub-host, in a terminal: sunstack org trust laptop",
 		"hub-host can -> here: sessions, session, chat, peek, send")
 
 	// An agent session asks another host as the user does, read only. The

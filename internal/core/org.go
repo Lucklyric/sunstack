@@ -17,13 +17,13 @@ import (
 // OrgSchema versions the snapshot's JSON.
 const OrgSchema = 1
 
-// Permits is what a host lets the other hosts of its org ask for.
+// Permits is what a host lets the other hosts of its org ask for: the
+// answer of the check it runs on a request, for each host of its roster.
 type Permits struct {
-	// Default: the request kinds every member may ask for with nothing set.
-	Default []string `json:"default"`
-	// Hosts: by host ID, the kinds of a host the user set apart with
-	// sunstack org allow or deny. It holds exactly these.
-	Hosts map[string][]string `json:"hosts,omitempty"`
+	// Hosts: by host ID, each request kind (peek, spawn, update) with ""
+	// when that host may ask for it, else the reason code of the refusal.
+	// A host or kind that is absent is unknown, never allowed.
+	Hosts map[string]map[string]string `json:"hosts"`
 }
 
 // Org is this host's snapshot.

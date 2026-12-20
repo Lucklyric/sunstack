@@ -41,7 +41,7 @@ func grantKind(kind string) string {
 // command, who runs it and where.
 type Cannot struct {
 	Kind   string `json:"kind"`
-	Reason string `json:"reason"` // restricted, old_version, user_only, no_answer, read_only, key_changed, managed
+	Reason string `json:"reason"` // restricted, untrusted, old_version, user_only, no_answer, read_only, key_changed, managed, not_member
 	Fix    string `json:"fix"`
 }
 
@@ -149,15 +149,17 @@ func cannotAsk(c *Config, self, h *HostView, me, kind string, agent bool) *Canno
 		// publish, so no yes is shown for it.
 		return no("old_version", "upgrade %s: on %s, sunstack update (until then it answers only what its user allowed there with sunstack org allow %s %s)", h.Name, h.Name, me, gk)
 	}
-	kinds, apart := []string(nil), false
+	// What h's own check answers for this host, as its snapshot has it.
+	var reason string
+	known := false
 	if self != nil {
-		kinds, apart = h.Org.Permits.Hosts[self.ID]
+		reason, known = h.Org.Permits.Hosts[self.ID][gk]
 	}
-	if !apart {
-		kinds = h.Org.Permits.Default
-	}
-	if !slices.Contains(kinds, gk) {
-		return no("restricted", "on %s, in a terminal: sunstack org allow %s %s", h.Name, me, gk)
+	switch {
+	case !known:
+		return no("no_answer", "%s has not said yet what %s may ask for: sunstack org --refresh on %s, then look again", h.Name, me, me)
+	case reason != "":
+		return no(reason, "%s", permitFix(reason, h.Name, me, gk))
 	}
 	return nil
 }
@@ -174,8 +176,10 @@ func cannotHere(h *HostView, kind string) *Cannot {
 		return no("key_changed", "on %s, in a terminal: compare fingerprints (sunstack org keys), then sunstack org trust %s", me, h.Name)
 	case !h.CanSend && !h.Managed:
 		return no("read_only", "%s is read-only in the org: on the hub, sunstack hub revoke %s, then invite it again without --read-only", h.Name, h.Name)
-	case gk != "" && !Allowed(h.ID, gk):
-		return no("restricted", "on %s, in a terminal: sunstack org allow %s %s", me, h.Name, gk)
+	case gk != "":
+		if reason := permit(h.ID, gk); reason != "" {
+			return no(reason, "%s", permitFix(reason, me, h.Name, gk))
+		}
 	}
 	return nil
 }
