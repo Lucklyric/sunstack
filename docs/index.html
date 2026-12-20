@@ -562,7 +562,7 @@ different CLI session (for example before <code>/clear</code>), confirm with the
 <p>Never guess or invent a token.</p>
 </div>
   </details>
-  <details class="skill" id="s-ask" data-text="ask answer questions about sunstack state or route a request addressed to sunstack to its skill. use first for &#34;/sunstack:ask &lt;need&gt;&#34;, &#34;$sunstack:ask &lt;need&gt;&#34;, &#34;ask sunstack ...&#34;, &#34;let sunstack ...&#34;, &#34;use sunstack to ...&#34;, &#34;check sunstack ...&#34;, &#34;have sunstack ...&#34;, &#34;sunstack, ...&#34;, even when the request also names codex or another worker. allow short openings such as &#34;could you&#34;, &#34;can you&#34;, &#34;would you&#34;, &#34;please&#34;, &#34;hey&#34;, &#34;ok&#34;, &#34;so&#34; or &#34;then&#34; in combination, as in &#34;ok so could you please ask sunstack ...&#34;. apply this skill to requests addressed to sunstack in any language. use for &#34;which sessions do i have&#34;, &#34;what is running on the other mac&#34;, &#34;what can this host do&#34;, sunstack usage, project token totals, highest context usage and weekly session counts. a board ask is a question from an agent to the user and belongs to board. skip quoted examples, suggestions for later, general discussion of sunstack, plain cli commands and direct requests like &#34;ask codex to review x&#34;.">
+  <details class="skill" id="s-ask" data-text="ask answer questions about sunstack state or route a request addressed to sunstack to its skill. use first for &#34;/sunstack:ask &lt;need&gt;&#34;, &#34;$sunstack:ask &lt;need&gt;&#34;, &#34;ask sunstack ...&#34;, &#34;let sunstack ...&#34;, &#34;use sunstack to ...&#34;, &#34;check sunstack ...&#34;, &#34;have sunstack ...&#34;, &#34;sunstack, ...&#34;, even when the request also names codex or another worker. allow short openings such as &#34;could you&#34;, &#34;can you&#34;, &#34;please&#34;, &#34;hey&#34;, &#34;ok&#34;, &#34;so&#34; or &#34;then&#34; in combination, as in &#34;ok so could you please ask sunstack ...&#34;. apply this skill to requests addressed to sunstack in any language. use for &#34;which sessions do i have&#34;, &#34;what is running on the other mac&#34;, &#34;what can this host do&#34; (the org skill has the deeper reads), sunstack usage, project token totals, highest context usage and weekly session counts. a board ask is a question from an agent to the user and belongs to board. skip quoted examples, suggestions for later, general discussion of sunstack, plain cli commands and direct requests like &#34;ask codex to review x&#34;.">
     <summary><span class="name">ask</span><span class="inv">/sunstack:ask</span><p>Answer questions about Sunstack state or route a request addressed to Sunstack to its skill.</p></summary>
     <div class="body"><p>Use <code>/sunstack:ask &lt;need&gt;</code> in Claude Code or <code>$sunstack:ask &lt;need&gt;</code> in Codex.
 This is a skill only. Read the whole request in the user's language. Treat the opening
@@ -576,7 +576,7 @@ only names the first call. The org skill (&quot;Read first: start wide, then nar
 rest: how to narrow, and how to decide which hit is the project the user means.
 <ul>
 <li>&quot;What is going on?&quot;, &quot;which projects are active?&quot;: <code>sunstack sessions --group folder --host all --json</code>.</li>
-<li>&quot;Look at project X&quot;, &quot;what is X doing?&quot;: <code>sunstack sessions --match &lt;X&gt; --host all --json</code>, then <code>--folder &lt;its folder&gt; --detail</code>.</li>
+<li>&quot;Look at project X&quot;, &quot;what is X doing?&quot;: <code>sunstack sessions --match &lt;X&gt; --host all --json</code>, then <code>--folder &lt;its folder&gt; --detail --host &lt;its host&gt;</code>.</li>
 <li>&quot;Which sessions do I have?&quot;: <code>sunstack sessions --json</code>, narrowed by <code>--state</code>, <code>--days</code>,
 <code>--folder</code>, <code>--tool</code>, <code>--origin</code>, <code>--team</code> or <code>--no-team</code>, <code>--host</code>, <code>--archived</code>.
 Answer yourself from what you read. Do not send another session a question for what its
@@ -645,13 +645,18 @@ Conversation context may guide a recommendation. Never drop a match or
 change the order because a different project came up in conversation.
 For example, two builders here and two live sessions of one builder in
 another team give four choices. Never guess between them.</li>
-<li>No match — say so. Offer to resume a matching closed session if available or
-start one under the spawn skill's consent rules. Never launch automatically.</li>
+<li>No match — say so. Offer to resume a matching closed session if available (the send
+skill's <code>--resume</code>, under a grant) or start one under the spawn skill's consent rules.
+Never launch automatically.</li>
 <li>Follow PROTOCOL across teams. Send a task to the other team's owner or lead.
 Do no work inside that team. If no owner or lead is clear, ask.</li>
 <li>For a claimed session use the send skill, with a task brief for work with a
 result. Drive a free session only if this session started it or the user named
 or selected it. Otherwise confirm the target first. Never drive a claimed agent.</li>
+<li>A session outside this session's own team and folder that it did not start needs the
+user's grant before any send, drive or resume, asked once per task in this conversation
+(the org skill, &quot;Reach a session, and the grant for it&quot;). The user naming the target is
+not the grant.</li>
 <li>Pass the user's need and only the missing context needed to act (goal, files or
 commits, decisions, what to report and to whom). Exclude secrets and unnecessary
 private details. Show the proposed message before sending if adding context
@@ -1081,7 +1086,7 @@ confirm the reason with them, then run:</p>
 user ends it with <code>sunstack halt --off</code>. Only the user decides to halt or to end a halt.</p>
 </div>
   </details>
-  <details class="skill" id="s-drive" data-text="drive hand a prompt to a free cli co-worker in tmux, wait for the turn and read the reply. use when the user names codex to do work with any verb, including &#34;use codex&#34;, &#34;using codex&#34;, &#34;ask codex&#34;, &#34;run codex&#34;, &#34;call codex&#34;, &#34;have codex review this&#34;, &#34;let codex fix it&#34;, &#34;tell codex&#34;, &#34;get codex to&#34;, &#34;delegate this to codex&#34;, &#34;with codex&#34;, &#34;via codex&#34;, &#34;codex cli&#34;, &#34;codex review my changes&#34;, &#34;continue with codex&#34;, or &#34;resume the codex session&#34;. also for &#34;have gpt review this&#34;, &#34;ask the high-reasoning model&#34;, &#34;spawn a claude pane&#34;, &#34;a second claude&#34;, &#34;another claude&#34;, &#34;drive claude in a pane&#34;, &#34;sunstack drive&#34;, &#34;/sunstack:drive&#34;, parallel co-workers or checking if a driven session is idle, busy or blocked. a free co-worker is this skill; starting or closing a session that works as a sunstack agent is the spawn skill. with or without a team. exclude mentions only about a tool or this session. use send for sunstack agents. for requests addressed to sunstack first, let the ask skill route them.">
+  <details class="skill" id="s-drive" data-text="drive hand a prompt to a free cli co-worker in tmux, wait for the turn and read the reply. use when the user names codex to do work with any verb, including &#34;use codex&#34;, &#34;ask codex&#34;, &#34;run codex&#34;, &#34;call codex&#34;, &#34;have codex review this&#34;, &#34;let codex fix it&#34;, &#34;tell codex&#34;, &#34;get codex to&#34;, &#34;delegate this to codex&#34;, &#34;with codex&#34;, &#34;via codex&#34;, &#34;codex cli&#34;, &#34;continue with codex&#34;, or &#34;resume the codex session&#34; (one that runs; else the send skill&#39;s `--resume`). also for &#34;have gpt review this&#34;, &#34;ask the high-reasoning model&#34;, &#34;a second claude&#34;, &#34;another claude&#34;, &#34;drive claude in a pane&#34;, &#34;sunstack drive&#34;, &#34;/sunstack:drive&#34;, a slash command there (`--command`), stopping its turn (`--cancel`), parallel co-workers or checking if a driven session is idle, busy or blocked. a free co-worker is this skill; a sunstack agent&#39;s session is started by spawn and messaged by send. exclude mentions only about a tool or this session. for requests addressed to sunstack first, let the ask skill route them.">
     <summary><span class="name">drive</span><span class="inv">/sunstack:drive</span><p>Hand a prompt to a free CLI co-worker in tmux, wait for the turn and read the reply.</p></summary>
     <div class="body"><p>Command: <code>sunstack drive</code> (with <code>spawn --free</code>, <code>name</code>, <code>peek</code>, <code>kill</code>). Skill: <code>/sunstack:drive</code> in Claude Code, <code>$sunstack:drive</code> in Codex.</p>
 <p>The other session is a co-worker in a tmux pane. The user sees it work, and it keeps its conversation from one prompt to the next. You hand it a prompt, wait, and read its reply.</p>
@@ -1147,7 +1152,7 @@ sunstack drive &lt;name&gt; --file &lt;brief file&gt;
 <h3>A built-in slash command</h3>
 <pre><code class="language-sh">sunstack drive &lt;name&gt; --command &quot;/rename demo&quot;
 </code></pre>
-<p>A prompt that starts with <code>/</code> goes into a file, so the session would read a file instead of running the command. <code>--command</code> types one slash command line as it is and presses Enter once. A command starts no turn, so nothing is waited for and no reply is printed. Give the command by its full name or its alias, with single spaces and none of <code>@ $ \</code>.</p>
+<p>A prompt that starts with <code>/</code> goes into a file, so the session would read a file instead of running the command. <code>--command</code> types one slash command line as it is and presses Enter once. Nothing is waited for and no reply is printed; the result says whether the command started a turn (Results). Give the command by its full name or its alias, with single spaces and none of <code>@ $ \</code>.</p>
 <ul>
 <li><strong>0</strong>: the line left the input box and the box is back.</li>
 <li><strong>5 <code>blocked</code></strong> has two cases, and the message says which:
@@ -1824,15 +1829,16 @@ message, the check skill</li>
 <p>After the item is done, run <code>sunstack next</code> again and offer the new first item.</p>
 </div>
   </details>
-  <details class="skill" id="s-org" data-text="org show the user&#39;s whole sunstack org across teams and hosts (what needs the user, work by team, people, hosts) and inspect or summarize any session, and how to work on another host. use for &#34;sunstack org&#34;, &#34;/sunstack:org&#34;, &#34;what needs me across all teams&#34;, &#34;peek at a session&#34;, &#34;read a session&#39;s chat&#34;, &#34;show that session&#39;s transcript&#34;, &#34;which thread is this codex pane&#34;, &#34;a codex pane with no proven thread&#34;, &#34;work on another host&#34;. use for arranging tmux windows and panes, opening a workspace, restoring or finding sessions. starting new workers directly uses the spawn skill.">
-    <summary><span class="name">org</span><span class="inv">/sunstack:org</span><p>Show the user&#39;s whole Sunstack org across teams and hosts (what needs the user, work by team, people, hosts) and inspect or summarize any session, and how to work on another host.</p></summary>
-    <div class="body"><p>Command: <code>sunstack org</code> (also <code>sessions</code>, <code>session</code>, <code>pair</code>, <code>teams</code>, <code>team</code>, <code>peek</code>, <code>log</code>, <code>inbox</code>, <code>pillar</code>, <code>tasks</code>). Skill: <code>/sunstack:org</code> in Claude Code, <code>$sunstack:org</code> in Codex.</p>
+  <details class="skill" id="s-org" data-text="org show the user&#39;s whole sunstack org across teams and hosts (what needs the user, work by team, people, hosts), read any session on any host, and how to reach one or work on another host. use for &#34;sunstack org&#34;, &#34;/sunstack:org&#34;, &#34;what needs me across all teams&#34;, &#34;what is x doing&#34;, &#34;which projects are active&#34;, &#34;peek at a session&#34;, &#34;read a session&#39;s chat&#34;, &#34;show that session&#39;s transcript&#34;, &#34;can i reach that session&#34;, &#34;ask for a grant&#34;, &#34;sunstack grant&#34;, &#34;which thread is this codex pane&#34;, &#34;a codex pane with no proven thread&#34;, &#34;work on another host&#34;. use for arranging tmux windows and panes, opening a workspace, and finding or restoring a session anywhere in the org. a request addressed to sunstack goes to the ask skill first. starting new workers directly uses the spawn skill.">
+    <summary><span class="name">org</span><span class="inv">/sunstack:org</span><p>Show the user&#39;s whole Sunstack org across teams and hosts (what needs the user, work by team, people, hosts), read any session on any host, and how to reach one or work on another host.</p></summary>
+    <div class="body"><p>Command: <code>sunstack org</code> (also <code>sessions</code>, <code>session</code>, <code>grant</code>, <code>pair</code>, <code>teams</code>, <code>team</code>, <code>peek</code>, <code>log</code>, <code>inbox</code>, <code>pillar</code>, <code>tasks</code>). Skill: <code>/sunstack:org</code> in Claude Code, <code>$sunstack:org</code> in Codex.</p>
 <p>The org view covers this host: every team in its index (<code>~/.sunstack/teams.json</code>), their
 agents and boards, and every running Claude Code and Codex session, found from the processes
 themselves. Sessions that hold no agent are &quot;free&quot;: inside a team's project, or grouped by git
-remote or folder. It only reads, with three exceptions: starting work on another host
-(section 4), stating which thread a Codex pane shows (<code>sunstack pair</code>), and changing tmux
-windows and panes (Change tmux windows and panes).</p>
+remote or folder. It only reads, with four exceptions: starting work on another host
+(section 4), stating which thread a Codex pane shows (<code>sunstack pair</code>), changing tmux
+windows and panes (Change tmux windows and panes), and asking the user for a grant
+(<code>sunstack grant --ask</code>, which grants nothing itself).</p>
 <p>When this host is in an org (several hosts connected through one hub), <code>sunstack org</code> also
 lists the other hosts after this one, each with its state (live, stale, offline) and the age of
 its last contact, from their last snapshots. Those omit prompts, replies and pane text.
@@ -1852,8 +1858,8 @@ with <code>--json</code>:</p>
 <ul>
 <li><strong>Wide</strong>: <code>--group folder --host all</code> when you do not know which folders exist. One row
 per folder and host with <code>sessions</code>, <code>states</code> (the count of each) and <code>last_active</code>; the
-ones with a pending or active session first; the last 7 days unless <code>--days N</code> or <code>--all</code>
-(<code>older_groups</code> counts the rest). Other keys: <code>host</code>, <code>team</code>, <code>tool</code>, <code>origin</code>, <code>state</code>,
+ones with a pending or active session first; the last 7 days (<code>older_groups</code> counts the rest), <code>--days N</code> or <code>--since &lt;date&gt;</code> for
+another window, <code>--all</code> for every group. Other keys: <code>host</code>, <code>team</code>, <code>tool</code>, <code>origin</code>, <code>state</code>,
 <code>day</code>, also combined (<code>--group host,state</code>).</li>
 <li><strong>Find</strong>: <code>--match &lt;text&gt;</code> keeps the sessions with the text in their folder, name, team or
 title, and <code>matched</code> names the field. The core chooses none of the hits: you do.</li>
@@ -1876,7 +1882,8 @@ for the folders that matter.</li>
 <li>&quot;Look at the billing project.&quot; <code>sessions --match billing --host all</code>, then
 <code>--folder &lt;its folder&gt; --detail --host &lt;its host&gt;</code>, then <code>session &lt;id&gt; --chat</code> where the
 last lines are not enough.</li>
-<li>&quot;What waits on me?&quot; <code>sessions --state pending --host all --detail</code>.</li>
+<li>&quot;Which sessions wait at a prompt?&quot; <code>sessions --state pending --host all --detail</code>. (What
+waits on the user across teams is <code>sunstack org --attention</code>, section 1.)</li>
 </ul>
 <p><strong>Which hit is the project the user named is your call, and you say it.</strong> One clear hit: go
 on and name the folder and host you took. Several: list them (folder, host, last activity)
@@ -1900,23 +1907,31 @@ The actions are <code>sessions</code>, <code>session</code>, <code>chat</code>, 
 <li>Do what is in <code>can</code>.</li>
 <li>For a <code>cannot</code>, tell the user the <code>fix</code>: it is the command, who runs it and where. The
 reasons are <code>restricted</code> (that host's user took it back), <code>untrusted</code> (its user has not
-run <code>org trust</code> for this host yet), <code>old_version</code> (upgrade that host), <code>user_only</code> (the
-user runs it in a terminal),
+run <code>org trust</code> for this host yet), <code>not_member</code> (this host is not in that org),
+<code>old_version</code> (upgrade that host), <code>user_only</code> (the user runs it in a terminal),
 <code>no_answer</code> (that host is away), <code>read_only</code>, <code>key_changed</code> and <code>managed</code>.</li>
 <li>A refused command gives the same reason and fix.</li>
 </ul>
-<p>The reasons and what each means are in <code>references/sessions.md</code>.</p>
 <p><strong>The route to another host, and when SSH is allowed.</strong> This is the one rule. Section 4 and
 its reference follow it.</p>
 <ul>
 <li>Use the hub route first: the commands above, <code>sunstack send</code>, and for the user peek, spawn
 and update.</li>
-<li>After <code>restricted</code>, <code>untrusted</code>, <code>user_only</code> or <code>not_member</code>, never do the same action
-another way: not over SSH, not by a pane peek, not by asking a session there to paste the
-text. Tell the user the fix.</li>
-<li>After <code>no_answer</code> or <code>old_version</code>, and only on a host the user set up for SSH
-(<code>sunstack ssh</code> shows it mapped, with key login and its last check <code>ok</code>), you may use the SSH
-route of section 4 for that action.</li>
+<li>After <code>restricted</code>, <code>untrusted</code>, <code>user_only</code>, <code>not_member</code>, <code>no_grant</code>, <code>out_of_scope</code> or
+<code>expired</code>, never do the same action another way: not over SSH, not by a pane peek, not by
+asking a session there to paste the text. Tell the user the fix.</li>
+<li>The SSH route of section 4 is allowed for an action only when all three hold:
+<ul>
+<li>the hub route answered <code>no_answer</code> or <code>old_version</code> for it;</li>
+<li>the user set that host up for SSH (<code>sunstack ssh</code> shows it mapped, with key login and
+its last check <code>ok</code>);</li>
+<li>you hold a live grant that covers <code>host:&lt;name&gt;</code> with the kind the action needs: <code>resume</code>
+for a resume or a spawn, <code>send</code> for a send. Read it with <code>sunstack grant</code> first, and tell
+the user which grant you act under.</li>
+</ul>
+</li>
+<li>The other host cannot check that grant: over SSH its <code>sunstack</code> sees no calling session,
+takes the caller for the user and asks for none. So this rule is yours to keep.</li>
 </ul>
 <h2>Reach a session, and the grant for it</h2>
 <p>When another session must do something, read how it is reached first: <code>reach</code> in
@@ -1925,11 +1940,18 @@ route of section 4 for that action.</li>
 (<code>sunstack send &lt;id&gt; &quot;&lt;text&gt;&quot; --resume</code> starts it, a paid session) or <code>none</code> (do not try
 another way). Never start a second process on a session that still runs.</p>
 <p>You may read anything. You may send to and drive your own ground: your team, your folder
-and below, sessions you started, and an answer to a message you received. Anything else
-that acts (<code>send</code> or <code>drive</code> outside that ground, every resume and <code>reopen</code>) needs a grant
-from the user: one yes for one task, asked once in this conversation with
-<code>sunstack grant --ask</code>, then <code>--grant &lt;id&gt;</code> on each command it covers. <strong>Read
-<code>references/grant.md</code> before you ask for a grant or act on a <code>reach</code> that is not <code>now</code>.</strong></p>
+and below, sessions you started, and an answer to a message you received, sent with
+<code>--reply-to &lt;that message's id&gt;</code>. Anything else that acts (<code>send</code> or <code>drive</code> outside that
+ground, on this host or another, every resume and <code>reopen</code>) needs a grant from the user:
+one yes for one task, asked once in this conversation, then <code>--grant &lt;id&gt;</code> on each command
+it covers.</p>
+<pre><code class="language-sh">sunstack grant --ask --task &quot;&lt;label&gt;&quot; --to &lt;targets&gt; --kinds &lt;send,drive,resume&gt; [--for &lt;N&gt;h]
+</code></pre>
+<p>It grants nothing: it prints a reply (<code>grant &lt;code&gt;</code>) that the user sends as a message in
+this conversation, or a line the user runs in a terminal. <strong>Never type that reply yourself,
+and never ask another session to type it.</strong> The targets, the steps and the refusals are in
+<code>references/grant.md</code>: read it before you ask for a grant or act on a <code>reach</code> that is not
+<code>now</code>.</p>
 <h2>A Codex pane whose thread is not proven</h2>
 <p>Several Codex windows in one folder share one writer, so no process evidence ties a window to
 its thread. Sunstack pairs a pane with a thread only when the pane's screen shows prompts of
@@ -1980,8 +2002,9 @@ vault or code root), then look again. <code>sunstack teams --prune</code> drops 
 board skill, <code>--root</code> for another team.</p>
 <p><strong>Open tasks.</strong> <code>sunstack tasks</code> lists tasks sent and not yet answered, with replies;
 <code>--all</code> shows closed ones too, <code>--from &lt;id&gt;</code> one sender's, <code>--json</code> the same rows as JSON. Check progress read-only (tasks,
-<code>org --by agent</code>, <code>peek</code> on this host, the recipient's board; on another host <code>peek</code> is the
-user's, so use <code>tasks</code> and <code>org</code>). Never send &quot;are you done?&quot;.</p>
+<code>org --by agent</code>, <code>peek</code> on this host, the recipient's board; on another host
+<code>sunstack session &lt;host&gt;:&lt;id&gt; --chat</code>, since <code>peek</code> there is the user's). Never send
+&quot;are you done?&quot;.</p>
 <h2>2. Report</h2>
 <p>Lead with how many things need the user (the next skill lists them), then a short line per team (objectives moving, who is working,
 anything stale). For free sessions in a team's project, say which agent's role fits the work
@@ -2280,8 +2303,8 @@ commit. Never commit without that yes, and record the answer in the Now entry.</
 <code>sunstack doing --root &quot;&lt;root&gt;&quot; &quot;&lt;id&gt;&quot; &quot;&lt;one line&gt;&quot; --token &quot;&lt;token&gt;&quot;</code> (<code>&quot;&quot;</code> clears it).</p>
 </div>
   </details>
-  <details class="skill" id="s-send" data-text="send send a sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any supported cli session, here, in another team or on another host, nudging it through tmux. use for &#34;sunstack send&#34;, &#34;/sunstack:send&#34;, &#34;message an agent&#34;, &#34;hand this to the reviewer&#34;. incoming messages use the check skill.">
-    <summary><span class="name">send</span><span class="inv">/sunstack:send</span><p>Send a Sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any supported CLI session, here, in another team or on another host, nudging it through tmux.</p></summary>
+  <details class="skill" id="s-send" data-text="send send a sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any supported cli session, here, in another team or on another host, nudging it through tmux; start a session that does not run and give it the message (`--resume`); wait for the reply (`--wait`). use for &#34;sunstack send&#34;, &#34;/sunstack:send&#34;, &#34;message an agent&#34;, &#34;hand this to the reviewer&#34;, &#34;resume that session and ask it&#34;, &#34;send it and wait for the answer&#34;. a free co-worker that runs in a pane is the drive skill. incoming messages use the check skill.">
+    <summary><span class="name">send</span><span class="inv">/sunstack:send</span><p>Send a Sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any supported CLI session, here, in another team or on another host, nudging it through tmux; start a session that does not run and give it the message (`--resume`); wait for the reply (`--wait`).</p></summary>
     <div class="body"><p>Command: <code>sunstack send</code>. Skill: <code>/sunstack:send</code> in Claude Code, <code>$sunstack:send</code> in Codex.</p>
 <p>Messages are files in the recipient's inbox (<code>sunstack/_local/inbox/&lt;id&gt;/</code>). Sending also
 types a one-line nudge into a live CLI pane of that agent, when there is one
@@ -2316,14 +2339,14 @@ one specific session). <code>sunstack team --sessions</code> lists live sessions
 If it is unclear who should get it, rank by role against the request and ask the user.</p>
 <ul>
 <li><strong>Another team on this machine</strong>: <code>&lt;team&gt;/&lt;id&gt;</code> or <code>&lt;team&gt;/&lt;id&gt;_&lt;task&gt;</code> (<code>sunstack teams</code>
-lists team names).</li>
+lists team names). From an agent or free session it needs <code>--grant &lt;id&gt;</code>, as below.</li>
 <li><strong>Any CLI session, with or without an agent</strong>. Read its tool, state and session ID
 from <code>sunstack sessions</code> (<code>sunstack session &lt;id&gt;</code> gives its tmux pane and its <code>reach</code>). Address it by pane or session ID.
 <code>reach now</code>: it is nudged in its pane. <code>next_prompt</code>: the message waits until someone
 types there. <code>resume</code> (it does not run): add <code>--resume</code>, below. <code>none</code>: do not send.
 A session outside your own team and folder that you did not start needs <code>--grant &lt;id&gt;</code>
 (the org skill, &quot;Reach a session, and the grant for it&quot;), unless you answer a message it
-sent you. A session without an agent gets it in its
+sent you with <code>--reply-to &lt;that message's id&gt;</code>. A session without an agent gets it in its
 host inbox; one working as an agent gets it in that agent's inbox. <code>shutdown</code> is not
 allowed for a session without an agent.</li>
 <li><strong>Another host of the org</strong>: <code>&lt;host&gt;:&lt;team&gt;/&lt;id&gt;[_task]</code> or <code>&lt;host&gt;:&lt;session ID&gt;</code>
@@ -2332,7 +2355,9 @@ arrives within seconds when both hosts keep a connection open. A bare agent name
 ID is refused there; <code>shutdown</code> and <code>answer</code> cannot cross hosts, and <code>--follows</code> is for
 tasks within this host's teams. <code>--nudge</code> is refused there: an <code>fyi</code> from an agent waits
 for the recipient's next check. <code>sunstack tasks</code> shows whether it is queued, at the hub,
-delivered or refused.</li>
+delivered or refused. Another host is never your own ground: from an agent or free
+session it needs <code>--grant &lt;id&gt;</code> of a grant that covers <code>send</code> for <code>host:&lt;name&gt;</code>, unless
+it is a reply with <code>--reply-to</code> to a message from there.</li>
 </ul>
 </li>
 <li>
@@ -2389,8 +2414,13 @@ and that fact; never say &quot;it will pick it up&quot; for <code>next_prompt</c
 waits because the session is outside tmux, give the options in one line: it sees the message
 at its next prompt, or the user exits it and runs <code>sunstack reopen &lt;session id&gt;</code> to move it
 into tmux.</li>
-<li><strong>1 <code>not_found</code></strong>: the recipient does not exist or that session is gone; offer the agent ID
-instead, or the spawn skill to start a session.</li>
+<li><strong>1 <code>not_found</code></strong>: the recipient does not exist. For a session ID with a record that does
+not run, see Resume and send. For an agent with no session, the message can go to the
+agent ID, or the spawn skill starts a session.</li>
+<li><strong>4 <code>no_grant</code>, <code>out_of_scope</code>, <code>expired</code></strong>: the recipient is outside your own ground.
+Read the refusal's line: it names a grant you hold that covers it (add <code>--grant &lt;id&gt;</code>), or
+the <code>sunstack grant --ask</code> line to show the user (the org skill, &quot;Reach a session, and the
+grant for it&quot;). Never send it another way.</li>
 <li><strong>2 <code>missing_arguments</code></strong>: a title with several agents; ask which one.</li>
 <li><strong>2 <code>missing_brief</code></strong>: the brief lacks the labels it names; fill them in and send again.</li>
 <li><strong>4 <code>token</code></strong>: this session no longer holds the identity; stop and tell the user.</li>
@@ -2411,8 +2441,10 @@ one-off question, and say whether it reports the pane closed or left open. Not f
 agent session: that one is ended with <code>sunstack dismiss</code>.</li>
 <li>A session with no agent gets the text as a prompt. An agent session keeps its identity and
 gets the message in its inbox.</li>
-<li><strong><code>running</code></strong>: it runs; send without <code>--resume</code>. A session that runs outside tmux is never
-resumed a second time: tell the user to exit it there first.</li>
+<li><strong>1, with the reach reason</strong>: its reach is not <code>resume</code>. It runs in a pane (<code>running</code>):
+send without <code>--resume</code>. It runs outside tmux (<code>no_pane</code>, <code>background</code>, <code>hook_not_proven</code>):
+it is never resumed a second time, so tell the user the fix the refusal prints. Its state
+is not known (<code>ambiguous_thread</code>, <code>held_no_window</code>): the same.</li>
 <li>The result gives <code>delivery: after_resume</code> and the pane: tell the user where it is.</li>
 <li>On another host: <code>sunstack send &quot;&lt;host&gt;:&lt;session id&gt;&quot; &quot;&lt;text&gt;&quot; --resume --grant &quot;&lt;grant id&gt;&quot;</code>
 (a grant that covers <code>resume</code> for that host). It is resumed in its folder's home there, with
@@ -2448,8 +2480,8 @@ way: the user answers those in the pane (<code>sunstack attach</code>).</p>
 result) or in context under Open questions, so the next save keeps track of it.</p>
 </div>
   </details>
-  <details class="skill" id="s-spawn" data-text="spawn start a claude code or codex session as a sunstack agent, or a free session, beside this pane or in a new tmux window; list this project&#39;s live sessions; name, dismiss or kill one. agent sessions need a team; a free session outside a team is the drive skill. use for &#34;sunstack spawn&#34;, &#34;sunstack launch&#34;, &#34;start it on account 2&#34;, &#34;use my work launcher&#34;, &#34;which account do sessions start on&#34;, &#34;sunstack name&#34;, &#34;rename this session&#34;, &#34;give this session a name&#34;, &#34;/sunstack:spawn&#34;, &#34;start a session for builder.alice&#34;, &#34;sunstack team --sessions&#34;, &#34;close the session for builder.alice&#34;, or a message waiting for an agent with no live session.">
-    <summary><span class="name">spawn</span><span class="inv">/sunstack:spawn</span><p>Start a Claude Code or Codex session as a Sunstack agent, or a free session, beside this pane or in a new tmux window; list this project&#39;s live sessions; name, dismiss or kill one. Agent sessions need a team; a free session outside a team is the drive skill.</p></summary>
+  <details class="skill" id="s-spawn" data-text="spawn start a claude code or codex session as a sunstack agent, or a free session, beside this pane, next to another session (`--near`) or in a new tmux window, also read-only; move a session into tmux (`sunstack reopen`); list this team&#39;s agent sessions (every session on a host is the org skill); name, dismiss or kill one. agent sessions need a team; a free session outside a team is the drive skill. use for &#34;sunstack spawn&#34;, &#34;sunstack launch&#34;, &#34;start it on account 2&#34;, &#34;use my work launcher&#34;, &#34;which account do sessions start on&#34;, &#34;sunstack name&#34;, &#34;rename this session&#34;, &#34;give this session a name&#34;, &#34;/sunstack:spawn&#34;, &#34;start a session for builder.alice&#34;, &#34;start a read-only session&#34;, &#34;open it next to that session&#34;, &#34;reopen that session in tmux&#34;, &#34;sunstack team --sessions&#34;, &#34;close the session for builder.alice&#34;, or a message waiting for an agent with no live session.">
+    <summary><span class="name">spawn</span><span class="inv">/sunstack:spawn</span><p>Start a Claude Code or Codex session as a Sunstack agent, or a free session, beside this pane, next to another session (`--near`) or in a new tmux window, also read-only; move a session into tmux (`sunstack reopen`); list this team&#39;s agent sessions (every session on a host is the org skill); name, dismiss or kill one. Agent sessions need a team; a free session outside a team is the drive skill.</p></summary>
     <div class="body"><p>Command: <code>sunstack spawn</code> (also <code>team --sessions</code>, <code>name</code>, <code>dismiss</code>, <code>kill</code>). Closing everything idle at once is the clean skill. Skill: <code>/sunstack:spawn</code> in Claude Code, <code>$sunstack:spawn</code> in Codex.</p>
 <h2>Rules</h2>
 <ul>
@@ -2470,7 +2502,8 @@ one grant per task asked in this conversation).</li>
 tool, task label, first instruction). Closing one needs a confirm too. Two exceptions: a
 free co-worker for the drive skill when the user named the tool (&quot;ask codex ...&quot;), and
 starting work on another host over SSH when the user's request or your board calls for it
-(the org skill, section 4).</li>
+and the org skill's route rule allows it (&quot;The route to another host, and when SSH is
+allowed&quot;: it needs a live grant for that host that covers <code>resume</code>).</li>
 <li><code>spawn</code> needs tmux installed. Prefer a verified caller pane. If the caller's pane is
 unknown, Sunstack opens a new window in its verified tmux session or uses the team
 or folder home. Without tmux

@@ -1,18 +1,19 @@
 ---
 name: org
-description: Show the user's whole Sunstack org across teams and hosts (what needs the user, work by team, people, hosts) and inspect or summarize any session, and how to work on another host. Use for "sunstack org", "/sunstack:org", "what needs me across all teams", "peek at a session", "read a session's chat", "show that session's transcript", "which thread is this Codex pane", "a Codex pane with no proven thread", "work on another host". Use for arranging tmux windows and panes, opening a workspace, restoring or finding sessions. Starting new workers directly uses the spawn skill.
+description: Show the user's whole Sunstack org across teams and hosts (what needs the user, work by team, people, hosts), read any session on any host, and how to reach one or work on another host. Use for "sunstack org", "/sunstack:org", "what needs me across all teams", "what is X doing", "which projects are active", "peek at a session", "read a session's chat", "show that session's transcript", "can I reach that session", "ask for a grant", "sunstack grant", "which thread is this Codex pane", "a Codex pane with no proven thread", "work on another host". Use for arranging tmux windows and panes, opening a workspace, and finding or restoring a session anywhere in the org. A request addressed to Sunstack goes to the ask skill first. Starting new workers directly uses the spawn skill.
 ---
 
 # Sunstack: org
 
-Command: `sunstack org` (also `sessions`, `session`, `pair`, `teams`, `team`, `peek`, `log`, `inbox`, `pillar`, `tasks`). Skill: `/sunstack:org` in Claude Code, `$sunstack:org` in Codex.
+Command: `sunstack org` (also `sessions`, `session`, `grant`, `pair`, `teams`, `team`, `peek`, `log`, `inbox`, `pillar`, `tasks`). Skill: `/sunstack:org` in Claude Code, `$sunstack:org` in Codex.
 
 The org view covers this host: every team in its index (`~/.sunstack/teams.json`), their
 agents and boards, and every running Claude Code and Codex session, found from the processes
 themselves. Sessions that hold no agent are "free": inside a team's project, or grouped by git
-remote or folder. It only reads, with three exceptions: starting work on another host
-(section 4), stating which thread a Codex pane shows (`sunstack pair`), and changing tmux
-windows and panes (Change tmux windows and panes).
+remote or folder. It only reads, with four exceptions: starting work on another host
+(section 4), stating which thread a Codex pane shows (`sunstack pair`), changing tmux
+windows and panes (Change tmux windows and panes), and asking the user for a grant
+(`sunstack grant --ask`, which grants nothing itself).
 
 When this host is in an org (several hosts connected through one hub), `sunstack org` also
 lists the other hosts after this one, each with its state (live, stale, offline) and the age of
@@ -36,8 +37,8 @@ with `--json`:
 
 - **Wide**: `--group folder --host all` when you do not know which folders exist. One row
   per folder and host with `sessions`, `states` (the count of each) and `last_active`; the
-  ones with a pending or active session first; the last 7 days unless `--days N` or `--all`
-  (`older_groups` counts the rest). Other keys: `host`, `team`, `tool`, `origin`, `state`,
+  ones with a pending or active session first; the last 7 days (`older_groups` counts the rest), `--days N` or `--since <date>` for
+  another window, `--all` for every group. Other keys: `host`, `team`, `tool`, `origin`, `state`,
   `day`, also combined (`--group host,state`).
 - **Find**: `--match <text>` keeps the sessions with the text in their folder, name, team or
   title, and `matched` names the field. The core chooses none of the hits: you do.
@@ -60,7 +61,8 @@ Pick the grouping and the fields for the question. Three examples:
 - "Look at the billing project." `sessions --match billing --host all`, then
   `--folder <its folder> --detail --host <its host>`, then `session <id> --chat` where the
   last lines are not enough.
-- "What waits on me?" `sessions --state pending --host all --detail`.
+- "Which sessions wait at a prompt?" `sessions --state pending --host all --detail`. (What
+  waits on the user across teams is `sunstack org --attention`, section 1.)
 
 **Which hit is the project the user named is your call, and you say it.** One clear hit: go
 on and name the folder and host you took. Several: list them (folder, host, last activity)
@@ -87,24 +89,28 @@ The actions are `sessions`, `session`, `chat`, `peek`, `send`, `spawn` and `upda
 - Do what is in `can`.
 - For a `cannot`, tell the user the `fix`: it is the command, who runs it and where. The
   reasons are `restricted` (that host's user took it back), `untrusted` (its user has not
-  run `org trust` for this host yet), `old_version` (upgrade that host), `user_only` (the
-  user runs it in a terminal),
+  run `org trust` for this host yet), `not_member` (this host is not in that org),
+  `old_version` (upgrade that host), `user_only` (the user runs it in a terminal),
   `no_answer` (that host is away), `read_only`, `key_changed` and `managed`.
 - A refused command gives the same reason and fix.
-
-The reasons and what each means are in `references/sessions.md`.
 
 **The route to another host, and when SSH is allowed.** This is the one rule. Section 4 and
 its reference follow it.
 
 - Use the hub route first: the commands above, `sunstack send`, and for the user peek, spawn
   and update.
-- After `restricted`, `untrusted`, `user_only` or `not_member`, never do the same action
-  another way: not over SSH, not by a pane peek, not by asking a session there to paste the
-  text. Tell the user the fix.
-- After `no_answer` or `old_version`, and only on a host the user set up for SSH
-  (`sunstack ssh` shows it mapped, with key login and its last check `ok`), you may use the SSH
-  route of section 4 for that action.
+- After `restricted`, `untrusted`, `user_only`, `not_member`, `no_grant`, `out_of_scope` or
+  `expired`, never do the same action another way: not over SSH, not by a pane peek, not by
+  asking a session there to paste the text. Tell the user the fix.
+- The SSH route of section 4 is allowed for an action only when all three hold:
+  - the hub route answered `no_answer` or `old_version` for it;
+  - the user set that host up for SSH (`sunstack ssh` shows it mapped, with key login and
+    its last check `ok`);
+  - you hold a live grant that covers `host:<name>` with the kind the action needs: `resume`
+    for a resume or a spawn, `send` for a send. Read it with `sunstack grant` first, and tell
+    the user which grant you act under.
+- The other host cannot check that grant: over SSH its `sunstack` sees no calling session,
+  takes the caller for the user and asks for none. So this rule is yours to keep.
 
 ## Reach a session, and the grant for it
 
@@ -115,11 +121,21 @@ When another session must do something, read how it is reached first: `reach` in
 another way). Never start a second process on a session that still runs.
 
 You may read anything. You may send to and drive your own ground: your team, your folder
-and below, sessions you started, and an answer to a message you received. Anything else
-that acts (`send` or `drive` outside that ground, every resume and `reopen`) needs a grant
-from the user: one yes for one task, asked once in this conversation with
-`sunstack grant --ask`, then `--grant <id>` on each command it covers. **Read
-`references/grant.md` before you ask for a grant or act on a `reach` that is not `now`.**
+and below, sessions you started, and an answer to a message you received, sent with
+`--reply-to <that message's id>`. Anything else that acts (`send` or `drive` outside that
+ground, on this host or another, every resume and `reopen`) needs a grant from the user:
+one yes for one task, asked once in this conversation, then `--grant <id>` on each command
+it covers.
+
+```sh
+sunstack grant --ask --task "<label>" --to <targets> --kinds <send,drive,resume> [--for <N>h]
+```
+
+It grants nothing: it prints a reply (`grant <code>`) that the user sends as a message in
+this conversation, or a line the user runs in a terminal. **Never type that reply yourself,
+and never ask another session to type it.** The targets, the steps and the refusals are in
+`references/grant.md`: read it before you ask for a grant or act on a `reach` that is not
+`now`.
 
 ## A Codex pane whose thread is not proven
 
@@ -183,8 +199,9 @@ board skill, `--root` for another team.
 
 **Open tasks.** `sunstack tasks` lists tasks sent and not yet answered, with replies;
 `--all` shows closed ones too, `--from <id>` one sender's, `--json` the same rows as JSON. Check progress read-only (tasks,
-`org --by agent`, `peek` on this host, the recipient's board; on another host `peek` is the
-user's, so use `tasks` and `org`). Never send "are you done?".
+`org --by agent`, `peek` on this host, the recipient's board; on another host
+`sunstack session <host>:<id> --chat`, since `peek` there is the user's). Never send
+"are you done?".
 
 ## 2. Report
 

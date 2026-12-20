@@ -1,6 +1,6 @@
 ---
 name: drive
-description: Hand a prompt to a free CLI co-worker in tmux, wait for the turn and read the reply. Use when the user names Codex to do work with any verb, including "use codex", "using codex", "ask codex", "run codex", "call codex", "have codex review this", "let codex fix it", "tell codex", "get codex to", "delegate this to codex", "with codex", "via codex", "codex cli", "codex review my changes", "continue with codex", or "resume the codex session". Also for "have GPT review this", "ask the high-reasoning model", "spawn a claude pane", "a second claude", "another claude", "drive claude in a pane", "sunstack drive", "/sunstack:drive", parallel co-workers or checking if a driven session is idle, busy or blocked. A free co-worker is this skill; starting or closing a session that works as a Sunstack agent is the spawn skill. With or without a team. Exclude mentions only about a tool or this session. Use send for Sunstack agents. For requests addressed to Sunstack first, let the ask skill route them.
+description: Hand a prompt to a free CLI co-worker in tmux, wait for the turn and read the reply. Use when the user names Codex to do work with any verb, including "use codex", "ask codex", "run codex", "call codex", "have codex review this", "let codex fix it", "tell codex", "get codex to", "delegate this to codex", "with codex", "via codex", "codex cli", "continue with codex", or "resume the codex session" (one that runs; else the send skill's `--resume`). Also for "have GPT review this", "ask the high-reasoning model", "a second claude", "another claude", "drive claude in a pane", "sunstack drive", "/sunstack:drive", a slash command there (`--command`), stopping its turn (`--cancel`), parallel co-workers or checking if a driven session is idle, busy or blocked. A free co-worker is this skill; a Sunstack agent's session is started by spawn and messaged by send. Exclude mentions only about a tool or this session. For requests addressed to Sunstack first, let the ask skill route them.
 ---
 
 # Sunstack: drive
@@ -87,7 +87,7 @@ Write the prompt as a brief the other session can act on alone: the goal, the fi
 sunstack drive <name> --command "/rename demo"
 ```
 
-A prompt that starts with `/` goes into a file, so the session would read a file instead of running the command. `--command` types one slash command line as it is and presses Enter once. A command starts no turn, so nothing is waited for and no reply is printed. Give the command by its full name or its alias, with single spaces and none of `@ $ \`.
+A prompt that starts with `/` goes into a file, so the session would read a file instead of running the command. `--command` types one slash command line as it is and presses Enter once. Nothing is waited for and no reply is printed; the result says whether the command started a turn (Results). Give the command by its full name or its alias, with single spaces and none of `@ $ \`.
 
 - **0**: the line left the input box and the box is back.
 - **5 `blocked`** has two cases, and the message says which:

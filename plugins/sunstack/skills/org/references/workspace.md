@@ -33,18 +33,10 @@ reviewed command personally in a terminal on that server. Never bypass a refusal
 
 ## Reach from the tmux view
 
-Each session shows how a message gets to it:
-
-- a tmux pane: a message wakes it at once (a nudge typed into its idle input box)
-- `outside tmux (messages wait for its next prompt)`: the message is delivered, but the session
-  sees it only when the user next types in it
-- `background`: a Claude background session
-
-For a session outside tmux that should be reachable, offer the options: leave it (it sees
-messages at its next prompt), or move it into tmux: the user exits it where it runs (`/exit`),
-then `sunstack reopen <session id>` resumes the same conversation beside this pane, or in a
-new window when it is too small (`--place window` or `--place team` to choose), or in a pane
-that is back at its shell (`--pane %N`). An agent's claim follows it to the new pane. `sunstack attach <session>` goes to a session's pane.
+The tree marks a session that runs with no pane `outside tmux (messages wait for its next
+prompt)` or `background`. How a message gets to each session, and how one is moved into a
+pane, is the Reach section of `grant.md`. `sunstack attach <session>` goes to a session's
+pane.
 
 ## The live dashboard
 

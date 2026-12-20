@@ -1,8 +1,8 @@
 # Work on another host: Sunstack first, SSH for host admin and for starting work there
 
-Part of the org skill (section 4). The route rule in the skill decides when SSH is allowed
-for an action Sunstack covers: only after `no_answer` or `old_version`, never after
-`restricted`, `untrusted`, `user_only` or `not_member`.
+Part of the org skill (section 4). The route rule in the skill ("The route to another host,
+and when SSH is allowed") decides when SSH is allowed for an action Sunstack covers. It is
+written there once: read it before any SSH for such an action.
 
 Before acting on another host, read its state from sunstack: `sunstack org --by host` for its
 teams and sessions, `sunstack hub hosts` on the hub for its version and machine name, and
@@ -16,12 +16,16 @@ teams and sessions, `sunstack hub hosts` on the hub for its version and machine 
 - **SSH** only for host administration sunstack does not do, such as installing or updating
   other tools, configuration, checking out a repo, copying files, services or debugging. Use it
   when the user asks for that work or approves it, through the user's own SSH host alias.
-- **Starting work there, also while the user is away.** When the host did not answer through
-  the hub or runs an old version (`no_answer`, `old_version`), and the user set it up for SSH
-  (`sunstack ssh` shows it mapped, with key login and its last check `ok`), you may SSH there
-  through the user's alias and run that host's own `sunstack` from the team's folder there:
-  `sunstack spawn` (an agent session with `--brief`, or `--free` with `--note`) or `sunstack send`
-  a task to an agent there. Do it only when the user's request or your board calls for that work on that host.
+- **Starting work there, also while the user is away.** Only when the route rule allows it:
+  the hub route answered `no_answer` or `old_version`, the user set the host up for SSH, and
+  you hold a live grant for `host:<name>` with the kind the action needs. That host cannot
+  check the grant: over SSH its `sunstack` sees no calling session and takes the caller for
+  the user, so the rule is yours to keep. Check your grant with `sunstack grant` and say
+  which one you act under. Then you may SSH there through the user's alias and run that
+  host's own `sunstack` from the team's folder there: `sunstack spawn` (an agent session with
+  `--brief`, or `--free` with `--note`), `sunstack send` a task to an agent there, or
+  `sunstack send <id> --resume`. Do it only when the user's request or your board calls for
+  that work on that host.
   - Use `ssh -o BatchMode=yes <alias> ...`, so it fails instead of waiting for a password.
   - Record it here first: when you work as an agent, a Now entry in your `board.md` that names
     the host, the session or message, and the goal. Otherwise tell the user in your reply. Report
@@ -33,7 +37,8 @@ teams and sessions, `sunstack hub hosts` on the hub for its version and machine 
   - If that host's tmux server was not running, the new session may read as signed out (the
     keychain note below). Check it with `sunstack team --sessions` there and tell the user.
 - **Never route around Sunstack otherwise.** The route rule in the skill holds here: after a
-  refusal with `restricted`, `untrusted`, `user_only` or `not_member`, or on a read-only host,
+  refusal the rule lists (`restricted`, `untrusted`, `user_only`, `not_member`, `no_grant`,
+  `out_of_scope`, `expired`), or on a read-only host,
   tell the user the fix it names and let them run it or allow it. `sunstack ssh check`,
   `start` and `stop`, `org allow`, `deny` and `trust`, and `org update` stay the user's to
   run, here and over SSH.

@@ -1,6 +1,6 @@
 ---
 name: send
-description: Send a Sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any supported CLI session, here, in another team or on another host, nudging it through tmux. Use for "sunstack send", "/sunstack:send", "message an agent", "hand this to the reviewer". Incoming messages use the check skill.
+description: Send a Sunstack message (task with a brief, question, handoff, fyi, done reply) to an agent or any supported CLI session, here, in another team or on another host, nudging it through tmux; start a session that does not run and give it the message (`--resume`); wait for the reply (`--wait`). Use for "sunstack send", "/sunstack:send", "message an agent", "hand this to the reviewer", "resume that session and ask it", "send it and wait for the answer". A free co-worker that runs in a pane is the drive skill. Incoming messages use the check skill.
 ---
 
 # Sunstack: send
@@ -40,14 +40,14 @@ host, only when it must be read now.
   one specific session). `sunstack team --sessions` lists live sessions; `sunstack team` lists agents.
   If it is unclear who should get it, rank by role against the request and ask the user.
   - **Another team on this machine**: `<team>/<id>` or `<team>/<id>_<task>` (`sunstack teams`
-    lists team names).
+    lists team names). From an agent or free session it needs `--grant <id>`, as below.
   - **Any CLI session, with or without an agent**. Read its tool, state and session ID
     from `sunstack sessions` (`sunstack session <id>` gives its tmux pane and its `reach`). Address it by pane or session ID.
     `reach now`: it is nudged in its pane. `next_prompt`: the message waits until someone
     types there. `resume` (it does not run): add `--resume`, below. `none`: do not send.
     A session outside your own team and folder that you did not start needs `--grant <id>`
     (the org skill, "Reach a session, and the grant for it"), unless you answer a message it
-    sent you. A session without an agent gets it in its
+    sent you with `--reply-to <that message's id>`. A session without an agent gets it in its
     host inbox; one working as an agent gets it in that agent's inbox. `shutdown` is not
     allowed for a session without an agent.
   - **Another host of the org**: `<host>:<team>/<id>[_task]` or `<host>:<session ID>`
@@ -56,7 +56,9 @@ host, only when it must be read now.
     ID is refused there; `shutdown` and `answer` cannot cross hosts, and `--follows` is for
     tasks within this host's teams. `--nudge` is refused there: an `fyi` from an agent waits
     for the recipient's next check. `sunstack tasks` shows whether it is queued, at the hub,
-    delivered or refused.
+    delivered or refused. Another host is never your own ground: from an agent or free
+    session it needs `--grant <id>` of a grant that covers `send` for `host:<name>`, unless
+    it is a reply with `--reply-to` to a message from there.
 - **Type**: `task` (work with a result, carried by a brief; see below), `question` (needs an answer), `handoff` (the recipient takes over a piece of work as it stands),
   `fyi` (no action needed), `done` (the reply that closes a question or handoff; use
   `--reply-to <message id>`), `shutdown` (only through the spawn skill's dismiss).
@@ -112,8 +114,13 @@ refused for a recipient on another host.
   waits because the session is outside tmux, give the options in one line: it sees the message
   at its next prompt, or the user exits it and runs `sunstack reopen <session id>` to move it
   into tmux.
-- **1 `not_found`**: the recipient does not exist or that session is gone; offer the agent ID
-  instead, or the spawn skill to start a session.
+- **1 `not_found`**: the recipient does not exist. For a session ID with a record that does
+  not run, see Resume and send. For an agent with no session, the message can go to the
+  agent ID, or the spawn skill starts a session.
+- **4 `no_grant`, `out_of_scope`, `expired`**: the recipient is outside your own ground.
+  Read the refusal's line: it names a grant you hold that covers it (add `--grant <id>`), or
+  the `sunstack grant --ask` line to show the user (the org skill, "Reach a session, and the
+  grant for it"). Never send it another way.
 - **2 `missing_arguments`**: a title with several agents; ask which one.
 - **2 `missing_brief`**: the brief lacks the labels it names; fill them in and send again.
 - **4 `token`**: this session no longer holds the identity; stop and tell the user.
@@ -137,8 +144,10 @@ sunstack send "<session id>" "<text>" --resume [--near "<session>" | --place her
   agent session: that one is ended with `sunstack dismiss`.
 - A session with no agent gets the text as a prompt. An agent session keeps its identity and
   gets the message in its inbox.
-- **`running`**: it runs; send without `--resume`. A session that runs outside tmux is never
-  resumed a second time: tell the user to exit it there first.
+- **1, with the reach reason**: its reach is not `resume`. It runs in a pane (`running`):
+  send without `--resume`. It runs outside tmux (`no_pane`, `background`, `hook_not_proven`):
+  it is never resumed a second time, so tell the user the fix the refusal prints. Its state
+  is not known (`ambiguous_thread`, `held_no_window`): the same.
 - The result gives `delivery: after_resume` and the pane: tell the user where it is.
 - On another host: `sunstack send "<host>:<session id>" "<text>" --resume --grant "<grant id>"`
   (a grant that covers `resume` for that host). It is resumed in its folder's home there, with

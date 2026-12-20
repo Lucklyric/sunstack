@@ -1,4 +1,4 @@
-# The session list: states, other hosts, what a no means
+# The session list: states and other hosts
 
 Part of the org skill ("Read first: start wide, then narrow").
 
@@ -36,8 +36,9 @@ differs. `--match` and `--group` run on the other host, before its reply is cut 
 or groups.
 
 - You may run these from an agent session or a free session, as the user may. They are read
-  only. Every other action on another host keeps its guard (`sunstack peek <host>:`, spawn,
-  update are for the user in a terminal).
+  only. An action on another host keeps its guard: `send` and `send --resume` there go
+  under a grant (the skill, "Reach a session, and the grant for it"), and
+  `sunstack peek <host>:`, spawn and update are for the user in a terminal.
 - Joining the org is the permission to read: every host of it may read the others with
   nothing set. Spawn and update on a host need one `sunstack org trust <host>` by its user for
   each host that joined after it. A host's user can take a kind back from one host
@@ -54,12 +55,3 @@ or groups.
   rows have the minimal fields: read its sessions one at a time), `below` (its rows are of
   the exact folder only), `match` (this host searched the rows it sent, by the fields they
   carry), `group` (this host counted the rows it sent, at most its newest 300).
-
-## What you can do with a host, and what a no means
-
-`sunstack org --by host`, or `hosts` in `sunstack org --json`, gives for each other host its
-state, version, `can`, `cannot` (each with `reason` and `fix`) and `here` (what that host can
-do on this one). The reasons: `restricted` (that host's user took it back), `untrusted` (its
-user has not run `org trust` for this host yet), `old_version` (upgrade that host),
-`user_only` (the user runs it in a terminal), `no_answer` (that host is away), `read_only`,
-`key_changed` and `managed`. A refused command gives the same reason and fix.

@@ -1,6 +1,6 @@
 ---
 name: spawn
-description: Start a Claude Code or Codex session as a Sunstack agent, or a free session, beside this pane or in a new tmux window; list this project's live sessions; name, dismiss or kill one. Agent sessions need a team; a free session outside a team is the drive skill. Use for "sunstack spawn", "sunstack launch", "start it on account 2", "use my work launcher", "which account do sessions start on", "sunstack name", "rename this session", "give this session a name", "/sunstack:spawn", "start a session for builder.alice", "sunstack team --sessions", "close the session for builder.alice", or a message waiting for an agent with no live session.
+description: Start a Claude Code or Codex session as a Sunstack agent, or a free session, beside this pane, next to another session (`--near`) or in a new tmux window, also read-only; move a session into tmux (`sunstack reopen`); list this team's agent sessions (every session on a host is the org skill); name, dismiss or kill one. Agent sessions need a team; a free session outside a team is the drive skill. Use for "sunstack spawn", "sunstack launch", "start it on account 2", "use my work launcher", "which account do sessions start on", "sunstack name", "rename this session", "give this session a name", "/sunstack:spawn", "start a session for builder.alice", "start a read-only session", "open it next to that session", "reopen that session in tmux", "sunstack team --sessions", "close the session for builder.alice", or a message waiting for an agent with no live session.
 ---
 
 # Sunstack: spawn
@@ -26,7 +26,8 @@ Command: `sunstack spawn` (also `team --sessions`, `name`, `dismiss`, `kill`). C
   tool, task label, first instruction). Closing one needs a confirm too. Two exceptions: a
   free co-worker for the drive skill when the user named the tool ("ask codex ..."), and
   starting work on another host over SSH when the user's request or your board calls for it
-  (the org skill, section 4).
+  and the org skill's route rule allows it ("The route to another host, and when SSH is
+  allowed": it needs a live grant for that host that covers `resume`).
 - `spawn` needs tmux installed. Prefer a verified caller pane. If the caller's pane is
   unknown, Sunstack opens a new window in its verified tmux session or uses the team
   or folder home. Without tmux
