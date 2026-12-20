@@ -3,6 +3,8 @@ package main
 // v0.12.5: fixes for the issues left from the code review.
 
 import (
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -19,7 +21,19 @@ func TestRemoteFreeSessionReply(t *testing.T) {
 	expect(t, a.run(t, "org", "--refresh"), 0, "refresh roster")
 
 	const sid = "0d5e1f2a-3b4c-4d5e-8f60-718293a4b5c6"
-	r := sh(t, a.home, append(a.env, "CLAUDE_CODE_SESSION_ID="+sid), "send", "server:shop/builder.alice", "ready?", "--type", "question")
+	// Another host is outside the session's own ground: it asks under a
+	// grant the user gave it for that host.
+	me := append(append([]string{}, a.env...), "CLAUDE_CODE_SESSION_ID="+sid)
+	r := sh(t, a.home, me, "send", "server:shop/builder.alice", "ready?", "--type", "question")
+	if r.code != 4 || !strings.Contains(r.stderr, "no_grant") || !strings.Contains(r.stderr, "--to host:server --kinds send") {
+		t.Fatalf("a send to another host with no grant: exit %d %s", r.code, r.stderr)
+	}
+	claudeList(t, a.env, map[string]any{"pid": os.Getpid(), "sessionId": sid, "cwd": a.home, "kind": "interactive", "status": "idle"})
+	r = a.run(t, "grant", sid, "--task", "ask the shop", "--to", "host:server", "--kinds", "send", "--json")
+	expect(t, r, 0, "the user gives a grant for that host")
+	var g struct{ ID string }
+	must(t, json.Unmarshal([]byte(r.out), &g))
+	r = sh(t, a.home, me, "send", "server:shop/builder.alice", "ready?", "--type", "question", "--grant", g.ID)
 	expect(t, r, 0, "send from a free session")
 	stop, _ := b.connector(t)
 	defer stop()

@@ -65,3 +65,17 @@ func ProcStart(pid int) string {
 	}
 	return strings.Join(strings.Fields(string(out)), "_")
 }
+
+// procGone reports whether the process pid, started at start (ProcStart),
+// no longer runs: it is gone, or its pid now belongs to a later process.
+// Unknown is not gone.
+func procGone(pid int, start string) bool {
+	if pid <= 0 {
+		return false
+	}
+	if syscall.Kill(pid, 0) == syscall.ESRCH {
+		return true
+	}
+	now := ProcStart(pid)
+	return start != "" && now != "" && now != start
+}

@@ -32,6 +32,11 @@ type DriveOptions struct {
 	// Command: Text is one built-in slash command line. It is typed as it
 	// is, and no reply is waited for (command.go).
 	Command bool
+	// Asker: the calling CLI session, when the caller is one and not the
+	// user in a terminal. It needs a grant (Grant names it) to drive a
+	// session outside its own team and folder that it did not start.
+	// AskerDir is the folder it runs in.
+	Asker, AskerDir, Grant string
 	// AllowAgent lets sunstack wait look at an agent session; drive never types into one.
 	AllowAgent bool
 	// Timeout bounds the wait for the turn's end; 0 is driveTimeout.
@@ -601,6 +606,21 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 	timeout := o.Timeout
 	if timeout <= 0 {
 		timeout = driveTimeout
+	}
+	if o.Asker != "" && (o.Text != "" || o.Cancel || o.Resume) {
+		dir := ""
+		if out, err := quickTmux(socket, "display-message", "-p", "-t", pane, "#{pane_current_path}"); err == nil {
+			dir = strings.TrimSpace(string(out))
+		}
+		sid := ""
+		if path := paneTranscript(socket, pane, tool); path != "" {
+			sid = transcriptID(tool, path)
+		}
+		if !InsideOwn(p, o.AskerDir, o.Asker, dir, "", sid, socket, pane) {
+			if err := UseGrant(o.Asker, o.Grant, "drive", LocalTarget(sid, dir)); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if o.Resume {
 		return resumeDrive(p, o, res, socket, pane, tool)

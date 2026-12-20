@@ -7,3 +7,6 @@ func ownerDead(owner []byte) bool { return false }
 
 // ProcStart is not available on Windows.
 func ProcStart(pid int) string { return "" }
+
+// procGone: unknown here, so never gone.
+func procGone(pid int, start string) bool { return false }

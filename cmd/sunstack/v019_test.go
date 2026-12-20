@@ -20,7 +20,7 @@ import (
 // did not start) and returns its pane, without waiting for it to be ready.
 func (s *tmuxFixture) worker(t *testing.T, tool, env string) string {
 	t.Helper()
-	pane := strings.TrimSpace(s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", s.pane, "/bin/sh"))
+	pane := strings.TrimSpace(s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "-c", "#{pane_current_path}", "-t", s.pane, "/bin/sh"))
 	s.tmux(t, "send-keys", "-t", pane, "-l", "SUNSTACK_TEST_MODE= "+env+" "+tool)
 	s.tmux(t, "send-keys", "-t", pane, "Enter")
 	return pane
@@ -183,7 +183,7 @@ func TestDriveTurn(t *testing.T) {
 		t.Parallel()
 		p := fixture(t)
 		s := privateTmux(t, p, isolatedEnv(t))
-		w := strings.TrimSpace(s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", s.pane, "/bin/sh"))
+		w := strings.TrimSpace(s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "-c", "#{pane_current_path}", "-t", s.pane, "/bin/sh"))
 		s.tmux(t, "send-keys", "-t", w, "-l", "SUNSTACK_TEST_MODE=menu SUNSTACK_TEST_DRIVE=1 codex")
 		s.tmux(t, "send-keys", "-t", w, "Enter")
 		r := sh(t, p, s.env, "drive", w, "hello")
@@ -255,7 +255,7 @@ func TestDriveRefuses(t *testing.T) {
 	expect(t, r, 2, "an agent session, from outside its team")
 	requireContains(t, r.stderr, "agent_session")
 	// A pane with no CLI.
-	sh2 := strings.TrimSpace(s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", s.pane, "/bin/sh"))
+	sh2 := strings.TrimSpace(s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "-c", "#{pane_current_path}", "-t", s.pane, "/bin/sh"))
 	expect(t, sh(t, p, s.env, "drive", sh2, "hello"), 1, "a shell")
 }
 

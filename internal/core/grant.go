@@ -1,0 +1,469 @@
+package core
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// A grant is the user's yes to one asking session for one task: inside its
+// scope that session resumes sessions, and sends to or drives sessions
+// outside its own team and folder, without asking again. The user gives it
+// with one terminal command; the core checks every use against the record
+// and judges nothing. Whether the work still fits the task label is the
+// agent's judgment (the skills).
+
+// GrantKinds are the actions a grant can cover.
+var GrantKinds = []string{"send", "drive", "resume"}
+
+const (
+	grantDefault = 8 * time.Hour
+	grantMax     = 24 * time.Hour
+)
+
+// Grant is one record, in <home>/grants/<id>.json.
+type Grant struct {
+	ID      string   `json:"id"`
+	Session string   `json:"session"` // the asking session; a grant never moves to another
+	Tool    string   `json:"tool,omitempty"`
+	Task    string   `json:"task"`
+	Targets []string `json:"targets"` // session:<id>, folder:<path>, team:<name>, host:<name>, all-hosts
+	Kinds   []string `json:"kinds"`
+	Since   string   `json:"since"`
+	Until   string   `json:"until"`
+	Uses    int      `json:"uses"`
+	LastUse string   `json:"last_use,omitempty"`
+	// The asking session's CLI process when the grant was given. The grant
+	// ends when that process is gone, and /clear in it ends it too.
+	PID     int    `json:"pid,omitempty"`
+	Started string `json:"started,omitempty"`
+	Ended   string `json:"ended,omitempty"`
+	Why     string `json:"why,omitempty"` // time, clear, process, user, holder
+}
+
+// GrantTarget is what a use acts on, as facts.
+type GrantTarget struct {
+	Session, Folder, Team, Host string
+}
+
+func (t GrantTarget) String() string {
+	var parts []string
+	for _, kv := range [][2]string{{"session", t.Session}, {"folder", t.Folder}, {"team", t.Team}, {"host", t.Host}} {
+		if kv[1] != "" {
+			parts = append(parts, kv[0]+":"+kv[1])
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func grantsDir() string          { return filepath.Join(Home(), "grants") }
+func grantPath(id string) string { return filepath.Join(grantsDir(), id+".json") }
+
+// GrantLogPath is where every giving, use, refusal and ending is written,
+// one JSON line each, with no message text.
+func GrantLogPath() string { return filepath.Join(Home(), "log", "grants.jsonl") }
+
+type grantLine struct {
+	At      string `json:"at"`
+	Event   string `json:"event"` // given, used, refused, ended
+	Grant   string `json:"grant,omitempty"`
+	Session string `json:"session,omitempty"`
+	Kind    string `json:"kind,omitempty"`
+	Target  string `json:"target,omitempty"`
+	Result  string `json:"result,omitempty"`
+}
+
+func grantLog(l grantLine) {
+	l.At = now()
+	b, err := json.Marshal(l)
+	if err != nil || os.MkdirAll(filepath.Dir(GrantLogPath()), 0o700) != nil {
+		return
+	}
+	unlock, err := LockDir(filepath.Join(filepath.Dir(GrantLogPath()), "grants.lock"), "the grant log")
+	if err != nil {
+		return
+	}
+	defer unlock()
+	if fi, err := os.Stat(GrantLogPath()); err == nil && fi.Size() > issueMax {
+		_ = os.Rename(GrantLogPath(), filepath.Join(filepath.Dir(GrantLogPath()), "grants.1.jsonl"))
+	}
+	if f, err := os.OpenFile(GrantLogPath(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+		_, _ = f.Write(append(b, '\n'))
+		f.Close()
+	}
+}
+
+// NormalTarget turns what the user typed after --to into a target: a session
+// ID, all-hosts, host:<name>, team:<name>, or a folder (folder:<path> or a
+// path, made absolute).
+func NormalTarget(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	kind, value, has := strings.Cut(s, ":")
+	switch {
+	case s == "all-hosts":
+		return s, nil
+	case IsSessionID(s):
+		return "session:" + s, nil
+	case has && kind == "session" && IsSessionID(value):
+		return s, nil
+	case has && (kind == "host" || kind == "team") && value != "" && !strings.ContainsAny(value, " /,"):
+		return s, nil
+	case has && kind == "folder":
+		s = value
+	case has || s == "":
+		return "", fail(ExitUsage, "usage", "--to takes a session ID, a folder, team:<name>, host:<name> or all-hosts; not %q", s)
+	}
+	abs, err := filepath.Abs(s)
+	if err != nil || abs == string(filepath.Separator) {
+		return "", fail(ExitUsage, "usage", "--to %s: not a folder a grant can name", s)
+	}
+	return "folder:" + realPath(abs), nil
+}
+
+// under reports whether dir is base or below it.
+func under(dir, base string) bool {
+	if dir == "" || base == "" {
+		return false
+	}
+	rel, err := filepath.Rel(realPath(base), realPath(dir))
+	return err == nil && filepath.IsLocal(rel)
+}
+
+func (g *Grant) covers(t GrantTarget) bool {
+	for _, want := range g.Targets {
+		kind, value, _ := strings.Cut(want, ":")
+		switch {
+		case want == "all-hosts" && t.Host != "",
+			kind == "session" && value == t.Session,
+			kind == "host" && t.Host != "" && strings.EqualFold(value, t.Host),
+			kind == "team" && t.Team != "" && value == t.Team,
+			kind == "folder" && under(t.Folder, value):
+			return true
+		}
+	}
+	return false
+}
+
+// live closes the grant when it has ended on its own (its time, or the
+// asking session's process), and reports whether it still holds.
+func (g *Grant) live() bool {
+	if g.Ended != "" {
+		return false
+	}
+	why := ""
+	if t, err := time.Parse(time.RFC3339, g.Until); err != nil || !time.Now().Before(t) {
+		why = "time"
+	} else if procGone(g.PID, g.Started) {
+		why = "process"
+	}
+	if why == "" {
+		return true
+	}
+	g.end(why)
+	return false
+}
+
+func (g *Grant) save() error {
+	b, err := json.MarshalIndent(g, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(grantsDir(), 0o700); err != nil {
+		return err
+	}
+	return writeAtomicMode(grantPath(g.ID), b, 0o600)
+}
+
+func (g *Grant) end(why string) {
+	g.Ended, g.Why = now(), why
+	_ = g.save()
+	grantLog(grantLine{Event: "ended", Grant: g.ID, Session: g.Session, Result: why})
+}
+
+func loadGrant(id string) *Grant {
+	if !opRe.MatchString(id) {
+		return nil
+	}
+	b, err := os.ReadFile(grantPath(id))
+	var g Grant
+	if err != nil || json.Unmarshal(b, &g) != nil || g.ID != id {
+		return nil
+	}
+	return &g
+}
+
+// Grants lists the grants, the live ones first and newest first; all adds
+// the ended ones of the last 7 days.
+func Grants(all bool) []*Grant {
+	out := []*Grant{}
+	files, _ := filepath.Glob(filepath.Join(grantsDir(), "*.json"))
+	for _, f := range files {
+		g := loadGrant(strings.TrimSuffix(filepath.Base(f), ".json"))
+		if g == nil {
+			continue
+		}
+		if !g.live() {
+			if t, err := time.Parse("2006-01-02T15:04:05Z", g.Ended); err == nil && time.Since(t) > 7*24*time.Hour {
+				os.Remove(f)
+				continue
+			}
+			if !all {
+				continue
+			}
+		}
+		out = append(out, g)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if (out[i].Ended == "") != (out[j].Ended == "") {
+			return out[i].Ended == ""
+		}
+		return out[i].Since > out[j].Since
+	})
+	return out
+}
+
+// GrantCommand is the one line the user runs to give a grant.
+func GrantCommand(session, task string, targets, kinds []string, length time.Duration) string {
+	cmd := fmt.Sprintf("sunstack grant %s --task %s --to %s --kinds %s", session, strconv.Quote(task), strings.Join(targets, ","), strings.Join(kinds, ","))
+	if length > 0 && length != grantDefault {
+		cmd += " --for " + strconv.Itoa(int(length/time.Hour)) + "h"
+	}
+	return cmd
+}
+
+// CheckGrantArgs validates what a grant names. Targets are normalized.
+func CheckGrantArgs(session, task string, targets, kinds []string, length time.Duration) ([]string, time.Duration, error) {
+	if !IsSessionID(session) {
+		return nil, 0, fail(ExitUsage, "usage", "a grant names the asking session by its session ID (sunstack sessions lists them)")
+	}
+	if task = strings.TrimSpace(task); task == "" || len([]rune(task)) > 40 || strings.ContainsAny(task, "\n\r\"") {
+		return nil, 0, fail(ExitUsage, "usage", "--task takes a label of 1 to 40 characters on one line, with no double quote")
+	}
+	if len(kinds) == 0 {
+		return nil, 0, fail(ExitUsage, "usage", "--kinds takes one or more of %s", strings.Join(GrantKinds, ", "))
+	}
+	for _, k := range kinds {
+		if !slices.Contains(GrantKinds, k) {
+			return nil, 0, fail(ExitUsage, "usage", "%s is not a kind a grant covers; only %s. Rule changes, org allow, deny, trust and update, and closing sessions stay outside any grant", k, strings.Join(GrantKinds, ", "))
+		}
+	}
+	if len(targets) == 0 {
+		return nil, 0, fail(ExitUsage, "usage", "--to names what the session may act on: a session ID, a folder, team:<name>, host:<name> or all-hosts")
+	}
+	var norm []string
+	for _, t := range targets {
+		n, err := NormalTarget(t)
+		if err != nil {
+			return nil, 0, err
+		}
+		if !slices.Contains(norm, n) {
+			norm = append(norm, n)
+		}
+	}
+	if length == 0 {
+		length = grantDefault
+	}
+	if length < time.Minute || length > grantMax {
+		return nil, 0, fail(ExitUsage, "usage", "--for takes 1h to 24h (8h when left out)")
+	}
+	return norm, length, nil
+}
+
+// GiveGrant records a grant for a session that runs now. The command that
+// calls it is the user's (core.UserOnly).
+func GiveGrant(session, task string, targets, kinds []string, length time.Duration) (*Grant, error) {
+	targets, length, err := CheckGrantArgs(session, task, targets, kinds, length)
+	if err != nil {
+		return nil, err
+	}
+	s, err := FindSession(session, "")
+	if err != nil {
+		return nil, fail(ExitFail, "not_found", "no running Claude Code or Codex session %s on this host: a grant is given to a session that runs", session)
+	}
+	raw := make([]byte, 4)
+	_, _ = rand.Read(raw)
+	g := &Grant{ID: "g" + hex.EncodeToString(raw), Session: session, Tool: s.Tool, Task: strings.TrimSpace(task), Targets: targets, Kinds: slices.Clone(kinds),
+		Since: time.Now().UTC().Format(time.RFC3339), Until: time.Now().Add(length).UTC().Format(time.RFC3339), PID: s.PID}
+	sort.Strings(g.Kinds)
+	if s.PID > 0 {
+		g.Started = ProcStart(s.PID)
+	}
+	if err := g.save(); err != nil {
+		return nil, fail(ExitFail, "fs", "%v", err)
+	}
+	grantLog(grantLine{Event: "given", Grant: g.ID, Session: session, Kind: strings.Join(g.Kinds, ","), Target: strings.Join(targets, " ")})
+	return g, nil
+}
+
+// EndGrant ends one grant. holder: the calling session, which may end only
+// its own; empty for the user.
+func EndGrant(id, holder string) (*Grant, error) {
+	g := loadGrant(id)
+	if g == nil {
+		return nil, fail(ExitFail, "not_found", "no grant %s (sunstack grant lists them)", id)
+	}
+	if holder != "" && g.Session != holder {
+		return nil, fail(ExitUsage, "user_only", "grant %s is another session's: only the user ends it, in a terminal", id)
+	}
+	if !g.live() {
+		return g, nil
+	}
+	why := "user"
+	if holder != "" {
+		why = "holder"
+	}
+	g.end(why)
+	return g, nil
+}
+
+// EndGrantsOfProcess ends the live grants given to a session of one of
+// these CLI processes: /clear starts a new conversation in the same process.
+func EndGrantsOfProcess(pids []int, why string) {
+	for _, g := range Grants(false) {
+		if g.PID > 0 && slices.Contains(pids, g.PID) {
+			g.end(why)
+		}
+	}
+}
+
+// Ancestors are the process IDs above this one, nearest first.
+func Ancestors() []int {
+	var out []int
+	for pid := os.Getppid(); pid > 1 && len(out) < 8; {
+		out = append(out, pid)
+		cmd, done := quick("ps", "-o", "ppid=", "-p", strconv.Itoa(pid))
+		b, err := cmd.Output()
+		done()
+		next, cerr := strconv.Atoi(strings.TrimSpace(string(b)))
+		if err != nil || cerr != nil {
+			break
+		}
+		pid = next
+	}
+	return out
+}
+
+// UseGrant checks one action of the asking session against the grant it
+// names, counts the use and writes it to the log. Refusals: no_grant,
+// out_of_scope, expired, each with the one command that fixes it.
+func UseGrant(session, id, kind string, t GrantTarget) error {
+	ask := func(targets []string) string {
+		if len(targets) == 0 {
+			targets = []string{"<target>"}
+		}
+		return "the user runs in a terminal: " + GrantCommand(session, "<what this is for>", targets, []string{kind}, 0)
+	}
+	want := []string{}
+	switch {
+	case t.Session != "":
+		want = []string{t.Session}
+	case t.Host != "":
+		want = []string{"host:" + t.Host}
+	case t.Team != "":
+		want = []string{"team:" + t.Team}
+	case t.Folder != "":
+		want = []string{"folder:" + t.Folder}
+	}
+	refuse := func(reason, format string, a ...any) error {
+		grantLog(grantLine{Event: "refused", Grant: id, Session: session, Kind: kind, Target: t.String(), Result: reason})
+		return fail(ExitClaim, reason, format, a...)
+	}
+	if id == "" {
+		for _, g := range Grants(false) {
+			if g.Session == session && slices.Contains(g.Kinds, kind) && g.covers(t) {
+				return refuse("no_grant", "this needs a grant, and grant %s (%q) covers it: name it with --grant %s", g.ID, g.Task, g.ID)
+			}
+		}
+		return refuse("no_grant", "this session has no grant to %s %s; %s", kind, t, ask(want))
+	}
+	g := loadGrant(id)
+	switch {
+	case g == nil:
+		return refuse("no_grant", "no grant %s; %s", id, ask(want))
+	case g.Session != session:
+		return refuse("no_grant", "grant %s was given to another session; a grant never moves. %s", id, ask(want))
+	case !g.live():
+		why := map[string]string{"time": "its time is over", "clear": "the session was cleared", "process": "the session it was given to ended", "user": "the user ended it", "holder": "the session ended it"}[g.Why]
+		return refuse("expired", "grant %s (%q) has ended: %s. For a new one, %s", id, g.Task, why, "the user runs in a terminal: "+GrantCommand(session, g.Task, g.Targets, g.Kinds, 0))
+	case !slices.Contains(g.Kinds, kind):
+		return refuse("out_of_scope", "grant %s (%q) covers %s, not %s. For a grant that does, %s", id, g.Task, strings.Join(g.Kinds, ", "), kind, "the user runs in a terminal: "+GrantCommand(session, g.Task, g.Targets, append(slices.Clone(g.Kinds), kind), 0))
+	case !g.covers(t):
+		return refuse("out_of_scope", "grant %s (%q) covers %s, not %s. For a grant that does, %s", id, g.Task, strings.Join(g.Targets, ", "), t, "the user runs in a terminal: "+GrantCommand(session, g.Task, append(slices.Clone(g.Targets), want...), g.Kinds, 0))
+	}
+	g.Uses, g.LastUse = g.Uses+1, now()
+	_ = g.save()
+	grantLog(grantLine{Event: "used", Grant: id, Session: session, Kind: kind, Target: t.String(), Result: "ok"})
+	return nil
+}
+
+// InsideOwn reports whether a target is the asking session's own ground,
+// where it acts with no grant as before: a session of its own team, one in
+// its folder or below, or one it started.
+func InsideOwn(p *Project, askerDir, asker, targetDir, targetTeamRoot, targetSession, socket, pane string) bool {
+	if p != nil && (targetTeamRoot != "" && realPath(targetTeamRoot) == realPath(p.Root) || under(targetDir, p.Root)) {
+		return true
+	}
+	if under(targetDir, askerDir) {
+		return true
+	}
+	if IsSessionID(asker) {
+		if r := readRan(targetSession); targetSession != "" && r.StartedBy != nil && r.StartedBy.SessionID == asker {
+			return true
+		}
+		if pane != "" {
+			if mark, err := quickTmux(socket, "display-message", "-p", "-t", pane, "#{@sunstack_started_by}"); err == nil && strings.Contains(string(mark), `"`+asker+`"`) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// LocalTarget is a session of this host as a grant target.
+func LocalTarget(session, dir string) GrantTarget {
+	t := GrantTarget{Session: session, Folder: dir, Host: localHostName()}
+	if p, err := FindProject(dir); err == nil && p != nil && dir != "" {
+		t.Team = p.Slug()
+	}
+	return t
+}
+
+// IsReply reports whether a send to recipient answers a message the caller
+// received from it: msgID is in the session's host inbox (pending, taken or
+// archived), or in the inbox of the agent it sends as, and it came from
+// that recipient. Answering what one was sent needs no grant.
+func IsReply(session string, p *Project, agent, msgID, recipient string) bool {
+	if !msgIDRe.MatchString(msgID) {
+		return false
+	}
+	var m *Message
+	if IsSessionID(session) {
+		for _, dir := range []string{hostInboxDir(session), hostTakenDir(session), hostArchive()} {
+			if got, err := parseMessage(filepath.Join(dir, msgID+".md")); err == nil && got.To == "session "+session {
+				m = got
+				break
+			}
+		}
+	}
+	if m == nil && p != nil && agent != "" {
+		if got := p.findMessage(msgID); got != nil && got.To == agent {
+			m = got
+		}
+	}
+	if m == nil {
+		return false
+	}
+	from := m.From
+	if m.FromHost != "" && !strings.HasPrefix(from, m.FromHost+":") {
+		from = m.FromHost + ":" + from
+	}
+	return recipient == m.From || recipient == from || m.FromSession != "" && (recipient == m.FromSession || recipient == m.FromHost+":"+m.FromSession)
+}

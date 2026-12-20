@@ -116,7 +116,7 @@ Sessions and messages:
   sunstack team --sessions [--json]               the sessions that hold an agent of this team: name, tool, host, tmux place,
                                                   last contact, resume command. Free sessions are not in it (sunstack sessions)
   sunstack send <id|title|id_task|team/id|pane-id|session-id> "<text>"|--file F [--type task|question|handoff|fyi|done|shutdown]
-                [--reply-to MSG] [--from ID --token T] [--nudge|--no-nudge|--wait [--timeout S]] [--op ID] [--follows TASK] [--replaces TASK] [--root DIR] [--json]
+                [--reply-to MSG] [--from ID --token T] [--nudge|--no-nudge|--wait [--timeout S]] [--op ID] [--follows TASK] [--replaces TASK] [--root DIR] [--json] [--grant ID]
                                                   a task carries a brief: Goal, Scope, Done when, Verify, Report
                                                   (Context, Timebox, Not optional); a brief missing one is refused;
                                                   --follows quotes an earlier task and its replies into the new one
@@ -129,7 +129,10 @@ Sessions and messages:
                                                   waits in the inbox: no session of that agent runs), stored (it
                                                   waits for the recipient's next check); to another host: queued,
                                                   at_hub, and sunstack tasks follows it. A session that does not run
-                                                  is refused not_found
+                                                  is refused not_found. From a Claude Code or Codex session, a recipient
+                                                  outside its own team and folder that it did not start (another team's
+                                                  agent, a session elsewhere, another host) needs --grant <id> that
+                                                  covers send (sunstack grant)
                                                   --wait (this host, an agent session or a session without an agent
                                                   in a pane): type the check command as drive types a prompt,
                                                   wait for that turn to end and print its reply (600 s by default);
@@ -303,6 +306,23 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack launch unset NAME | default claude|codex NAME | use NAME --project
                                                   remove one; make one this host's default (claude/codex: the plain CLI);
                                                   name one in this project's sunstack.json (an agent: launcher: in role.md)
+  sunstack grant <session id> --task "<label>" --to <target>[,<target>] --kinds send,drive,resume [--for 8h]
+                                                  the user's yes to one running session for one task, given in a terminal
+                                                  (user-only): inside it that session sends to and drives sessions outside
+                                                  its own team and folder, and resumes sessions, without asking again. It
+                                                  names the grant on each use (--grant <id>). Targets: a session ID, a
+                                                  folder (and below), team:<name>, host:<name>, all-hosts. It lasts 8 hours
+                                                  (--for, 24h at most) and ends on /clear in that session, when that
+                                                  session's process ends, or with grant end; a compaction keeps it, and a
+                                                  fork has none. Another host still decides what it accepts. Rule changes,
+                                                  org allow, deny, trust and update, and closing sessions are in no grant.
+                                                  Refusals of a use: no_grant, out_of_scope, expired, each with the line
+                                                  that fixes it. The user in a terminal needs no grant
+  sunstack grant --ask --task ... --to ... --kinds ...   for the asking session: writes nothing, prints that line
+  sunstack grant [--all] [--json]                 the live grants: session, task, targets, kinds, since, until, uses
+                                                  (--all: also the ones that ended in the last 7 days, with why)
+  sunstack grant end <id>                         end one: the user, or the session that holds it. Every giving, use,
+                                                  refusal and ending is a line in ~/.sunstack/log/grants.jsonl, with no text
   sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask]
                                                   whether Codex's hook review ("Trust all") is answered, in any tmux pane,
                                                   and Claude Code's folder trust check in a team folder, at spawn or reopen;
@@ -324,7 +344,10 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack name [<session>] <name> [--title T]    give this session, or another one in a tmux pane, a new name: the task
                                                   label of an agent session (<id>_<name>, titled <project>/<id>:<name>), else a
                                                   label (titled <project>/<name>, or --title as given); the pane title follows
-  sunstack drive <session> "<prompt>" | --file F  give a session that works as no agent a prompt, wait for its turn to end and
+  sunstack drive <session> "<prompt>" | --file F [--grant ID]
+                                                  (--grant: from a Claude Code or Codex session, a target outside its own
+                                                  team and folder that it did not start needs a grant that covers drive)
+                                                  give a session that works as no agent a prompt, wait for its turn to end and
                                                   print the reply (from its transcript); --file - reads the prompt from stdin
       [--no-wait] [--timeout SECONDS] [--json]    --no-wait returns once the session took the prompt; the wait is 600 s by default
   sunstack drive <session> --wait|--reply|--cancel  wait for the running turn and print its reply; print the last reply again;
@@ -1174,6 +1197,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 	case "launch":
 		return launchCommand(rest, stdout)
 
+	case "grant":
+		return grantCommand(rest, stdout)
+
 	case "prompts":
 		// Trust screens a started session may stop at (§37): the user's
 		// one-time choice, shown with no options and set only by the user.
@@ -1396,7 +1422,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "send":
-		a, err := parse(rest, "root type reply-to from token op file follows replaces timeout", "no-nudge nudge wait json")
+		a, err := parse(rest, "root type reply-to from token op file follows replaces timeout grant", "no-nudge nudge wait json")
 		if err == nil {
 			err = a.atMost(2, "send")
 		}
@@ -1452,7 +1478,31 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if opts.Nudge || a.has("wait") {
 				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--nudge and --wait work within this host; a reply from another host comes as a message"}
 			}
+			if who, _ := asker(); who != "" && !core.IsReply(who, p, opts.From, opts.ReplyTo, to) {
+				// Another host is never the asking session's own ground. An
+				// answer to what it sent this session needs no grant.
+				h, addr, _ := hub.SplitAddress(to)
+				t := core.GrantTarget{Host: h}
+				if core.IsSessionID(addr) {
+					t.Session = addr
+				}
+				if err := core.UseGrant(who, a.flags["grant"], "send", t); err != nil {
+					return err
+				}
+			}
 			return sendRemote(p, opts, a.has("json"), stdout)
+		}
+		who, whoDir := asker()
+		if core.IsReply(who, p, opts.From, opts.ReplyTo, to) {
+			who = "" // an answer to a message this session received
+		}
+		// outside checks a session of this host against the caller's own
+		// ground, and its grant when it is outside.
+		outside := func(s *core.HostSession) error {
+			if who == "" || core.InsideOwn(p, whoDir, who, s.Cwd, s.TeamRoot, s.SessionID, tmuxSocket(), s.Pane) {
+				return nil
+			}
+			return core.UseGrant(who, a.flags["grant"], "send", core.LocalTarget(s.SessionID, s.Cwd))
 		}
 		opts.Sender = sessionLink()
 		external := strings.HasPrefix(to, "%") || core.IsSessionID(to) || strings.Contains(to, "/")
@@ -1480,6 +1530,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if err != nil {
 				return err
 			}
+			if err := outside(s); err != nil {
+				return err
+			}
 			if s.Agent != "" {
 				// It works as an agent: deliver to that agent's session inbox.
 				dst, err := core.FindProject(s.TeamRoot)
@@ -1504,6 +1557,11 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if err != nil {
 				return err
 			}
+			if who != "" && (p == nil || dst.Root != p.Root) && !core.InsideOwn(p, whoDir, who, dst.Root, dst.Root, "", "", "") {
+				if err := core.UseGrant(who, a.flags["grant"], "send", core.GrantTarget{Team: dst.Slug(), Folder: dst.Root, Host: core.LocalHostName()}); err != nil {
+					return err
+				}
+			}
 			opts.To, opts.From = agent, ""
 			r, err2 = dst.Send(opts)
 			dstTeam = dst
@@ -1516,6 +1574,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 				}
 				s, err := core.FindSession(pane, tmuxSocket())
 				if err != nil {
+					return err
+				}
+				if err := outside(s); err != nil {
 					return err
 				}
 				r, err2 = core.SendToSession(s, opts)
@@ -1562,7 +1623,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 				// A session without an agent, in a pane: the check line is
 				// typed as drive types a prompt, and its turn is followed.
 				dr, err = core.Drive(p, core.DriveOptions{Target: free.Pane, Text: core.NudgePrompt(free.Tool, &core.Message{Type: typ}),
-					Timeout: waitFor, Pane: tmuxPane(), Socket: tmuxSocket(), Driver: sessionLink()})
+					Timeout: waitFor, Pane: tmuxPane(), Socket: tmuxSocket(), Driver: sessionLink()}) // the grant was checked above
 			default:
 				return &core.Error{Code: core.ExitWait, Reason: "not_reached", Msg: "the message is stored and shows at that session's next prompt; it runs in no tmux pane, so there is no turn to wait for (sunstack session " + shown + " says how to reach it)"}
 			}
@@ -2033,7 +2094,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "drive":
-		a, err := parse(rest, "root file timeout", "no-wait wait reply cancel resume command json")
+		a, err := parse(rest, "root file timeout grant", "no-wait wait reply cancel resume command json")
 		if err != nil {
 			return err
 		}
@@ -2041,7 +2102,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return missing("the session (a label, a session ID or a tmux pane)")
 		}
 		o := core.DriveOptions{Target: a.pos[0], NoWait: a.has("no-wait"), Wait: a.has("wait"), Reply: a.has("reply"), Cancel: a.has("cancel"),
-			Resume: a.has("resume"), Command: a.has("command"), Pane: tmuxPane(), Socket: tmuxSocket()}
+			Resume: a.has("resume"), Command: a.has("command"), Pane: tmuxPane(), Socket: tmuxSocket(), Grant: a.flags["grant"]}
+		o.Asker, o.AskerDir = asker()
 		usage := func(msg string) error { return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: msg} }
 		o.Text = strings.Join(a.pos[1:], " ")
 		if f, ok := a.flags["file"]; ok {
@@ -2466,6 +2528,11 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			Prompt    string `json:"prompt"`
 		}
 		_ = json.NewDecoder(stdin).Decode(&in)
+		if in.Event == "SessionStart" && in.Source == "clear" {
+			// A cleared session starts another task: the grants given to the
+			// conversation that ran in this CLI process end with it.
+			core.EndGrantsOfProcess(core.Ancestors(), "clear")
+		}
 		if in.Event == "SessionStart" && in.Source == "fork" {
 			// A copied conversation can contain the parent's state and even
 			// run in the same pane. Do not recover its claim by pane.
@@ -3603,6 +3670,21 @@ func claimTitles(p *core.Project, sid string) []string {
 
 // sessionLink uses the caller's own claim or pane, never a destination
 // supplied by --root. A plain terminal has no session to link.
+// asker is the calling CLI session when the caller is one: it acts outside
+// its own team and folder only under a grant. Empty for the user in a
+// terminal. A CLI session whose ID is not known yet is "-", which no grant
+// names.
+func asker() (session, dir string) {
+	if core.UserOnly("") == nil {
+		return "", ""
+	}
+	dir, _ = os.Getwd()
+	if _, sid := detectTool(); core.IsSessionID(sid) {
+		return sid, dir
+	}
+	return "-", dir
+}
+
 func sessionLink() *core.SessionLink {
 	tool, sid := detectTool()
 	if !core.IsSessionID(sid) {
