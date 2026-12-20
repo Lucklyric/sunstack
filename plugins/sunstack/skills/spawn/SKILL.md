@@ -16,6 +16,10 @@ Command: `sunstack spawn` (also `team --sessions`, `name`, `dismiss`, `kill`). C
   acting in it yourself needs the user's explicit yes (`sunstack/PROTOCOL.md`, "Work only in
   your own team").
 - Run every `sunstack` command on its own, with nothing chained after it.
+- Run `sunstack spawn` yourself, in this session. Never type it, or any command, into
+  another pane's shell with tmux keys, and never open a plain shell pane to have it taken
+  for the user (the org skill's rule "Never get a command run as the user"). When spawn
+  refuses or cannot open the place the user wants, tell the user the reason and the fix.
 - Read first. Before you start a session for a piece of work, look at what the folder already
   holds: `sunstack sessions --folder <dir> --detail` (the org skill, "Read first: start wide,
   then narrow"). A question about state needs no session at all, and work a session there
@@ -84,6 +88,18 @@ and an agent's `launchers:` list are in `references/launchers.md`. Read it befor
      tmux server) and `no_room` (its pane is too small to split, or its window is zoomed) open
      nothing. Tell the user the reason and offer the default place. It does not go with
      `--place`, and it takes a session, not a tmux pane ID.
+   - `--place session:<name>`, when the user wants it in a tmux session of its own or in
+     another tmux session of theirs: a new window in the tmux session `<name>` on this tmux
+     server, which is made when there is none. `--window-name <name>` names the window.
+     Names take letters, digits, `-` and `_`. It refuses and opens nothing with `usage` (the
+     name), `reserved` (a name that starts with `ss-`), `caller_unknown` (this command does
+     not run in a pane inside tmux) or `other_server` (a free session off the default tmux
+     server): tell the user the reason.
+   - A place spawn cannot open (an existing window, a pane beside something that is not a
+     session): start it at the default place, then preview and run `sunstack tmux move
+     <session> --to <window>` and, for a name, `sunstack tmux rename-window` (the org
+     skill's `references/workspace.md`). Never build the place with plain tmux and type the
+     command there.
    If the new session is for a piece of work with a result, write a task brief (the send
    skill's template: Goal, Scope, Done when, Verify, Report) to a file and pass it with
    `--brief`; the session finds it in its inbox as its first task.
@@ -99,7 +115,7 @@ and an agent's `launchers:` list are in `references/launchers.md`. Read it befor
    sunstack spawn "<id>" --tool <tool> --task "<task>" --note "<first instruction>"
    ```
 
-   Add `--place window`, `--place team` or `--near <session>` for another place the user chose in the plan, and then
+   Add `--place window`, `--place team`, `--place session:<name>` or `--near <session>` for another place the user chose in the plan, and then
    add `--yes`, which says the user asked for that place: without it the CLI refuses another
    place from an agent session. Add `--brief "<brief file>"` for a task brief. It opens a pane
    in the project root, reports its location, claims the agent and starts the CLI
@@ -153,7 +169,7 @@ To give it work, send a message (send skill) to the new session name.
 A plain Claude or Codex session that holds no agent, for work outside the team's roles:
 
 ```sh
-sunstack spawn --free --tool <tool> [--name <label>] [--title "<title>"] [--note "<first prompt>"] [--dir <folder> | --beside <session>] [--place <place> | --near <session>] [--read-only | --full-auto] [--model <model>] [--effort <effort>] [--launcher <name>] [--over-cap]
+sunstack spawn --free --tool <tool> [--name <label>] [--title "<title>"] [--note "<first prompt>"] [--dir <folder> | --beside <session>] [--place <place> [--window-name <name>] | --near <session>] [--read-only | --full-auto] [--model <model>] [--effort <effort>] [--launcher <name>] [--over-cap]
 ```
 
 For a free Codex session, `--read-only` passes `-s read-only` without enabling network access.

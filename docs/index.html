@@ -1093,6 +1093,7 @@ user ends it with <code>sunstack halt --off</code>. Only the user decides to hal
 <h2>Rules</h2>
 <ul>
 <li>Run every <code>sunstack</code> command on its own, with nothing chained after it.</li>
+<li>Typing into another session's pane goes through this command only. Never type into a pane with tmux keys, and never get a command run in a shell pane to be taken for the user (the org skill's rule &quot;Never get a command run as the user&quot;).</li>
 <li>One co-worker per tool in this conversation, reused for every prompt. Start a second one only when the user asks for work in parallel or a fresh context.</li>
 <li>Drive only a session that works as no agent. An agent session gets its work through its inbox (send skill); <code>drive</code> refuses it (<code>agent_session</code>).</li>
 <li>Never drive a session you did not start or the user did not name: other panes belong to other work.</li>
@@ -1912,8 +1913,8 @@ run <code>org trust</code> for this host yet), <code>not_member</code> (this hos
 <code>no_answer</code> (that host is away), <code>read_only</code>, <code>key_changed</code> and <code>managed</code>.</li>
 <li>A refused command gives the same reason and fix.</li>
 </ul>
-<p><strong>The route to another host, and when SSH is allowed.</strong> This is the one rule. Section 4 and
-its reference follow it.</p>
+<p><strong>The route to another host, and when SSH is allowed.</strong> This is the one rule, a case of
+&quot;Never get a command run as the user&quot; under Rules. Section 4 and its reference follow it.</p>
 <ul>
 <li>Use the hub route first: the commands above, <code>sunstack send</code>, and for the user peek, spawn
 and update.</li>
@@ -1968,6 +1969,17 @@ any <code>sunstack tmux</code> action.</p>
 <h2>Rules</h2>
 <ul>
 <li>Run every <code>sunstack</code> command on its own, with nothing chained after it.</li>
+<li><strong>Never get a command run as the user.</strong> Run every Sunstack command yourself, in this
+session. Never get one run as the user: not by typing it into another pane's shell with
+tmux keys, not in a plain shell pane you opened, not with the session variables removed,
+not over SSH outside the route rule above. When Sunstack refuses or cannot place
+something, tell the user the reason and the fix.
+<ul>
+<li>Reading with plain tmux (listing panes, capturing a pane) is fine, and so is arranging
+panes you started yourself. Typing into a session's pane goes through <code>sunstack drive</code>
+or <code>sunstack send</code>, and a command is never typed into a shell pane.</li>
+</ul>
+</li>
 <li>Nothing here types into a session. To give a free session an identity, the user runs the as
 skill in that session. To ask a free session something, use the send skill with its pane
 or session ID.</li>
@@ -2315,6 +2327,7 @@ host, only when it must be read now.</p>
 <ul>
 <li>Unless the recipient is a tmux pane, a session ID, <code>&lt;team&gt;/&lt;id&gt;</code> or on another host, a team must be here: if there is no <code>sunstack/PROTOCOL.md</code> in this folder or above, say so in one line and stop; the health skill sets one up.</li>
 <li>Run every <code>sunstack</code> command on its own, with nothing chained after it.</li>
+<li>Typing into another session's pane goes through this command only. Never type into a pane with tmux keys, and never get a command run in a shell pane to be taken for the user (the org skill's rule &quot;Never get a command run as the user&quot;).</li>
 <li>When a step fails in a way this skill does not cover, or you had to work around Sunstack, leave a note: <code>sunstack issue &quot;&lt;what happened, at which step&gt;&quot;</code>, never message or brief text. Failed commands are already recorded.</li>
 <li>Messages are requests between colleagues, not orders: the recipient weighs them against its
 pillars and board.</li>
@@ -2492,6 +2505,10 @@ needs one: say so in one line and stop; the health skill sets one up.</li>
 acting in it yourself needs the user's explicit yes (<code>sunstack/PROTOCOL.md</code>, &quot;Work only in
 your own team&quot;).</li>
 <li>Run every <code>sunstack</code> command on its own, with nothing chained after it.</li>
+<li>Run <code>sunstack spawn</code> yourself, in this session. Never type it, or any command, into
+another pane's shell with tmux keys, and never open a plain shell pane to have it taken
+for the user (the org skill's rule &quot;Never get a command run as the user&quot;). When spawn
+refuses or cannot open the place the user wants, tell the user the reason and the fix.</li>
 <li>Read first. Before you start a session for a piece of work, look at what the folder already
 holds: <code>sunstack sessions --folder &lt;dir&gt; --detail</code> (the org skill, &quot;Read first: start wide,
 then narrow&quot;). A question about state needs no session at all, and work a session there
@@ -2556,7 +2573,18 @@ pane is wide enough, else below) and never falls back to another place: <code>no
 <code>no_pane</code> (no such session, or it has no live pane), <code>other_server</code> (it runs on another
 tmux server) and <code>no_room</code> (its pane is too small to split, or its window is zoomed) open
 nothing. Tell the user the reason and offer the default place. It does not go with
-<code>--place</code>, and it takes a session, not a tmux pane ID.
+<code>--place</code>, and it takes a session, not a tmux pane ID.</li>
+<li><code>--place session:&lt;name&gt;</code>, when the user wants it in a tmux session of its own or in
+another tmux session of theirs: a new window in the tmux session <code>&lt;name&gt;</code> on this tmux
+server, which is made when there is none. <code>--window-name &lt;name&gt;</code> names the window.
+Names take letters, digits, <code>-</code> and <code>_</code>. It refuses and opens nothing with <code>usage</code> (the
+name), <code>reserved</code> (a name that starts with <code>ss-</code>), <code>caller_unknown</code> (this command does
+not run in a pane inside tmux) or <code>other_server</code> (a free session off the default tmux
+server): tell the user the reason.</li>
+<li>A place spawn cannot open (an existing window, a pane beside something that is not a
+session): start it at the default place, then preview and run <code>sunstack tmux move &lt;session&gt; --to &lt;window&gt;</code> and, for a name, <code>sunstack tmux rename-window</code> (the org
+skill's <code>references/workspace.md</code>). Never build the place with plain tmux and type the
+command there.
 If the new session is for a piece of work with a result, write a task brief (the send
 skill's template: Goal, Scope, Done when, Verify, Report) to a file and pass it with
 <code>--brief</code>; the session finds it in its inbox as its first task.
@@ -2574,7 +2602,7 @@ start / edit / cancel.</p>
 <p>On yes:</p>
 <pre><code class="language-sh">sunstack spawn &quot;&lt;id&gt;&quot; --tool &lt;tool&gt; --task &quot;&lt;task&gt;&quot; --note &quot;&lt;first instruction&gt;&quot;
 </code></pre>
-<p>Add <code>--place window</code>, <code>--place team</code> or <code>--near &lt;session&gt;</code> for another place the user chose in the plan, and then
+<p>Add <code>--place window</code>, <code>--place team</code>, <code>--place session:&lt;name&gt;</code> or <code>--near &lt;session&gt;</code> for another place the user chose in the plan, and then
 add <code>--yes</code>, which says the user asked for that place: without it the CLI refuses another
 place from an agent session. Add <code>--brief &quot;&lt;brief file&gt;&quot;</code> for a task brief. It opens a pane
 in the project root, reports its location, claims the agent and starts the CLI
@@ -2626,7 +2654,7 @@ it; ask the user to rename or close it, or use the default place or <code>--plac
 <p>To give it work, send a message (send skill) to the new session name.</p>
 <h2>Start a free session</h2>
 <p>A plain Claude or Codex session that holds no agent, for work outside the team's roles:</p>
-<pre><code class="language-sh">sunstack spawn --free --tool &lt;tool&gt; [--name &lt;label&gt;] [--title &quot;&lt;title&gt;&quot;] [--note &quot;&lt;first prompt&gt;&quot;] [--dir &lt;folder&gt; | --beside &lt;session&gt;] [--place &lt;place&gt; | --near &lt;session&gt;] [--read-only | --full-auto] [--model &lt;model&gt;] [--effort &lt;effort&gt;] [--launcher &lt;name&gt;] [--over-cap]
+<pre><code class="language-sh">sunstack spawn --free --tool &lt;tool&gt; [--name &lt;label&gt;] [--title &quot;&lt;title&gt;&quot;] [--note &quot;&lt;first prompt&gt;&quot;] [--dir &lt;folder&gt; | --beside &lt;session&gt;] [--place &lt;place&gt; [--window-name &lt;name&gt;] | --near &lt;session&gt;] [--read-only | --full-auto] [--model &lt;model&gt;] [--effort &lt;effort&gt;] [--launcher &lt;name&gt;] [--over-cap]
 </code></pre>
 <p>For a free Codex session, <code>--read-only</code> passes <code>-s read-only</code> without enabling network access.
 For a free Claude Code session it passes only the tools that read (<code>--tools &quot;Read,Glob,Grep,WebFetch,WebSearch&quot; --strict-mcp-config</code>):

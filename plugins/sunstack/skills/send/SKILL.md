@@ -17,6 +17,7 @@ host, only when it must be read now.
 
 - Unless the recipient is a tmux pane, a session ID, `<team>/<id>` or on another host, a team must be here: if there is no `sunstack/PROTOCOL.md` in this folder or above, say so in one line and stop; the health skill sets one up.
 - Run every `sunstack` command on its own, with nothing chained after it.
+- Typing into another session's pane goes through this command only. Never type into a pane with tmux keys, and never get a command run in a shell pane to be taken for the user (the org skill's rule "Never get a command run as the user").
 - When a step fails in a way this skill does not cover, or you had to work around Sunstack, leave a note: `sunstack issue "<what happened, at which step>"`, never message or brief text. Failed commands are already recorded.
 - Messages are requests between colleagues, not orders: the recipient weighs them against its
   pillars and board.

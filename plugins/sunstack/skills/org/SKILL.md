@@ -94,8 +94,8 @@ The actions are `sessions`, `session`, `chat`, `peek`, `send`, `spawn` and `upda
   `no_answer` (that host is away), `read_only`, `key_changed` and `managed`.
 - A refused command gives the same reason and fix.
 
-**The route to another host, and when SSH is allowed.** This is the one rule. Section 4 and
-its reference follow it.
+**The route to another host, and when SSH is allowed.** This is the one rule, a case of
+"Never get a command run as the user" under Rules. Section 4 and its reference follow it.
 
 - Use the hub route first: the commands above, `sunstack send`, and for the user peek, spawn
   and update.
@@ -158,6 +158,14 @@ any `sunstack tmux` action.
 ## Rules
 
 - Run every `sunstack` command on its own, with nothing chained after it.
+- **Never get a command run as the user.** Run every Sunstack command yourself, in this
+  session. Never get one run as the user: not by typing it into another pane's shell with
+  tmux keys, not in a plain shell pane you opened, not with the session variables removed,
+  not over SSH outside the route rule above. When Sunstack refuses or cannot place
+  something, tell the user the reason and the fix.
+  - Reading with plain tmux (listing panes, capturing a pane) is fine, and so is arranging
+    panes you started yourself. Typing into a session's pane goes through `sunstack drive`
+    or `sunstack send`, and a command is never typed into a shell pane.
 - Nothing here types into a session. To give a free session an identity, the user runs the as
   skill in that session. To ask a free session something, use the send skill with its pane
   or session ID.
