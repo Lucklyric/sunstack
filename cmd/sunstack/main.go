@@ -233,7 +233,8 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack pair <pane> <thread id> [--json]        state that the Codex window in <pane> shows that thread, for a window
                                                   tmux tree lists as unlisted (ambiguous_thread). Checked: the pane runs
                                                   Codex, the thread is of the pane's folder, and no pane is proven to hold
-                                                  it (refused no_cli, other_folder, held, not_found). The pairing is shown
+                                                  it (refused no_cli, other_folder, held, not_found, or proven when the
+                                                  pane's thread is already proven). The pairing is shown
                                                   as stated, not verified (pane_proof), names who stated it, and is dropped
                                                   when that CLI exits or a pane's screen contradicts it
   sunstack pair <pane> --clear                    remove the pairing stated for that pane
