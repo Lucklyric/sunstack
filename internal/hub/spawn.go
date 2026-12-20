@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
@@ -22,6 +23,10 @@ type SpawnArgs struct {
 	Name   string `json:"name,omitempty"`
 	Note   string `json:"note,omitempty"`
 	Brief  string `json:"brief,omitempty"`
+	// Resume: a session ID of that host that does not run. It is started
+	// again in its folder's home and given Note. A host before this field
+	// reads the request as a spawn with no team and refuses it.
+	Resume string `json:"resume,omitempty"`
 }
 
 // SpawnResult is what a remote spawn reports: never the claim token.
@@ -38,6 +43,20 @@ func spawnHandler(from, id string, raw json.RawMessage) (any, error) {
 	var a SpawnArgs
 	if json.Unmarshal(raw, &a) != nil {
 		return nil, errors.New("bad spawn request")
+	}
+	if a.Resume != "" {
+		if !core.IsSessionID(a.Resume) || a.Note == "" || a.Team != "" || a.Agent != "" || a.Free {
+			return nil, errors.New("a resume names a session ID and the text for it, nothing else")
+		}
+		// No caller pane here: reopen puts it in its team's or folder's home.
+		r, err := core.Reopen(core.ReopenOptions{SessionID: a.Resume})
+		if err != nil {
+			return nil, err
+		}
+		if _, _, err := core.ResumeDeliver(r, core.SendOptions{Body: a.Note, FromHost: from}, false, 0, "", "", nil); err != nil {
+			return nil, errors.New(err.Error() + "; the session was resumed in pane " + r.Pane + " and stays there")
+		}
+		return SpawnResult{Label: a.Resume, Place: r.Where, Pane: r.Pane, Running: true}, nil
 	}
 	if a.Free {
 		o := core.FreeOptions{Tool: a.Tool, Name: a.Name, Note: a.Note, Dir: a.Dir, Remote: true, Request: id}
@@ -95,6 +114,29 @@ func Spawn(hostName string, a SpawnArgs) (*SpawnResult, error) {
 	var r SpawnResult
 	if json.Unmarshal(c.Result, &r) != nil {
 		return nil, failErr("bad_reply", "the spawn reply cannot be read")
+	}
+	return &r, nil
+}
+
+// Resume asks another host to start one of its sessions again and give it
+// text. An answer from a host before the request says so (old_version).
+func Resume(hostName, session, text string) (*SpawnResult, error) {
+	id, err := Request(hostName, "spawn", SpawnArgs{Resume: session, Note: text}, 10*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	_ = FlushOnce()
+	c, err := Await(id, 150*time.Second)
+	if err != nil {
+		var e *core.Error
+		if errors.As(err, &e) && e.Reason == "refused" && strings.Contains(e.Msg, "name a team and an agent") {
+			e.Reason, e.Msg = "old_version", hostName+" runs a version before resume requests: upgrade it (on "+hostName+", sunstack update)"
+		}
+		return nil, err
+	}
+	var r SpawnResult
+	if json.Unmarshal(c.Result, &r) != nil {
+		return nil, failErr("bad_reply", "the resume reply cannot be read")
 	}
 	return &r, nil
 }

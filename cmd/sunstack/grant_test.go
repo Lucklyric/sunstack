@@ -189,3 +189,64 @@ func TestSendResume(t *testing.T) {
 		t.Errorf("reopen --near with a pane ID: exit %d %s", r.code, r.stderr)
 	}
 }
+
+// A session on another host that does not run is resumed there and given
+// the text, as a spawn request: that host accepts it only from a host its
+// user trusted and did not restrict, and a Claude Code or Codex session
+// asks only under a grant that covers resume for that host.
+func TestRemoteResume(t *testing.T) {
+	t.Parallel()
+	events := t.TempDir()
+	// The CLI that the hub-host starts and the hub-host itself share one home,
+	// so its records are found where it writes them.
+	home := t.TempDir()
+	agents := filepath.Join(home, "agents.json")
+	must(t, os.WriteFile(agents, []byte("[]"), 0o600))
+	s := privateTmux(t, t.TempDir(), []string{"HOME=" + home, "SUNSTACK_CLAUDE_AGENTS=" + agents, "SUNSTACK_TEST_EVENTS=" + events, "SUNSTACK_TEST_DRIVE=1", "SUNSTACK_TEST_TURN_MS=100"})
+	hubHost, addr, hosts := newOrgEnv(t, []string{"SUNSTACK_TMUX_SOCKET=" + s.socket, "HOME=" + home, "SUNSTACK_CLAUDE_AGENTS=" + agents}, "laptop")
+	laptop := hosts[0]
+	laptop.join(t, hubHost, addr)
+	laptop.connector(t)
+	const sid = "00000000-0000-4000-8000-0000000000e7"
+	work := filepath.Join(home, "billing")
+	must(t, os.MkdirAll(work, 0o755))
+	transcript(t, hubHost.env, "claude", sid, work)
+	soon(t, "both hosts pinned", func() bool {
+		return strings.Contains(laptop.run(t, "org", "keys").out, "hub-host") && strings.Contains(hubHost.run(t, "org", "keys").out, "laptop")
+	})
+	to := "hub-host:" + sid
+	// A host that joined is not trusted for it yet.
+	r := laptop.run(t, "send", to, "count the orders", "--resume")
+	if r.code == 0 || !strings.Contains(r.stderr, "untrusted") || !strings.Contains(r.stderr, "sunstack org trust laptop") {
+		t.Fatalf("a resume from a host not trusted: exit %d %s", r.code, r.stderr)
+	}
+	// A session of the asking host needs the user's grant for that host.
+	agent := &orgHost{name: laptop.name, home: laptop.home, env: append(append([]string{}, laptop.env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=00000000-0000-4000-8000-0000000000e8")}
+	r = agent.run(t, "send", to, "count the orders", "--resume")
+	if r.code != 4 || !strings.Contains(r.stderr, "no_grant") || !strings.Contains(r.stderr, "--kinds resume") {
+		t.Fatalf("a resume on another host from a session with no grant: exit %d %s", r.code, r.stderr)
+	}
+	expect(t, laptop.run(t, "send", to, "count the orders", "--resume", "--wait"), 2, "--wait across hosts")
+	if len(launches(t, []string{"SUNSTACK_TEST_EVENTS=" + events})) != 0 {
+		t.Fatal("a refused resume started a session on the other host")
+	}
+
+	expect(t, hubHost.run(t, "org", "trust", "laptop"), 0, "trust the laptop")
+	r = laptop.run(t, "send", to, "count the orders", "--resume")
+	expect(t, r, 0, "a resume on another host")
+	requireContains(t, r.stderr, "this starts a paid model session there")
+	requireContains(t, r.out, "resumed session "+sid+" on hub-host", "delivery: after_resume")
+	got := launches(t, []string{"SUNSTACK_TEST_EVENTS=" + events})
+	if len(got) != 1 || strings.Join(got[0].Args, " ") != "--resume "+sid {
+		t.Fatalf("the session started on the other host: %+v", got)
+	}
+	soon(t, "the resumed session got the text", func() bool {
+		return strings.Contains(strings.Join(submitted(t, []string{"SUNSTACK_TEST_EVENTS=" + events}), "\n"), "count the orders")
+	})
+	// Taken back for that host: refused with the reason and the fix.
+	expect(t, hubHost.run(t, "org", "deny", "laptop", "spawn"), 0, "deny spawn")
+	r = laptop.run(t, "send", "hub-host:00000000-0000-4000-8000-0000000000e6", "again", "--resume")
+	if r.code == 0 || !strings.Contains(r.stderr, "restricted") || !strings.Contains(r.stderr, "sunstack org allow laptop spawn") {
+		t.Errorf("a resume after deny spawn: exit %d %s", r.code, r.stderr)
+	}
+}

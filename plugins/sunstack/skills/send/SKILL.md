@@ -136,6 +136,11 @@ sunstack send "<session id>" "<text>" --resume [--near "<session>" | --place her
 - **`running`**: it runs; send without `--resume`. A session that runs outside tmux is never
   resumed a second time: tell the user to exit it there first.
 - The result gives `delivery: after_resume` and the pane: tell the user where it is.
+- On another host: `sunstack send "<host>:<session id>" "<text>" --resume --grant "<grant id>"`
+  (a grant that covers `resume` for that host). It is resumed in its folder's home there, with
+  no `--wait`, `--temp`, `--near` or `--place`; read its reply with `sunstack session
+  <host>:<id> --chat`. That host accepts it only from a host its user trusted: `untrusted` or
+  `restricted` name the fix for the user, and you never use SSH for it then.
 
 ## Wait for the reply
 

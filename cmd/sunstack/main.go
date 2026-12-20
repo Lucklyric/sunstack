@@ -145,7 +145,13 @@ Sessions and messages:
                                                   an agent session), and says closed or why it stays. delivery:
                                                   after_resume, with the pane. Refused running when it runs; a session
                                                   that still runs outside tmux is never given a second process. From a
-                                                  Claude Code or Codex session it needs a grant that covers resume
+                                                  Claude Code or Codex session it needs a grant that covers resume.
+                                                  <host>:<session id> --resume asks another host to do the same in the
+                                                  session's folder home there (no --wait, --temp, --near or --place:
+                                                  sunstack session <host>:<id> --chat reads the reply). It travels as a
+                                                  spawn request, so that host accepts it only after its user ran
+                                                  sunstack org trust for this host (untrusted, restricted, each with
+                                                  the fix; old_version for a host before it)
                                                   --wait (this host, an agent session or a session without an agent
                                                   in a pane): type the check command as drive types a prompt,
                                                   wait for that turn to end and print its reply (600 s by default);
@@ -1499,6 +1505,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			}
 			if opts.Nudge || a.has("wait") {
 				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--nudge and --wait work within this host; a reply from another host comes as a message"}
+			}
+			if a.has("resume") {
+				return resumeRemote(a, to, opts.Body, stdout, stderr)
 			}
 			if who, _ := asker(); who != "" && !core.IsReply(who, p, opts.From, opts.ReplyTo, to) {
 				// Another host is never the asking session's own ground. An
@@ -3775,27 +3784,10 @@ func resumeSend(a *args, sid string, opts core.SendOptions, who string, waitFor 
 		}
 		return nil
 	}
-	drive := core.DriveOptions{Target: r.Pane, Text: opts.Body, NoWait: !wait, Timeout: waitFor, Socket: r.Socket, Driver: sessionLink()}
-	if r.Socket == tmuxSocket() {
-		drive.Pane = tmuxPane()
+	id, dr, err := core.ResumeDeliver(r, opts, wait, waitFor, tmuxSocket(), tmuxPane(), sessionLink())
+	if id != "" {
+		result["id"] = id
 	}
-	var team *core.Project
-	if r.Agent != "" {
-		// An agent session: the message goes through its inbox as always,
-		// and the check line is what is typed.
-		if team, err = core.FindProject(r.TeamRoot); err != nil {
-			return finish(err)
-		}
-		opts.To, opts.NoNudge, opts.From = r.Agent, true, ""
-		sent, err := team.Send(opts)
-		if err != nil {
-			return finish(err)
-		}
-		typ := orDefault(opts.Type, "fyi")
-		result["id"] = sent.ID
-		drive.Text, drive.AllowAgent = core.NudgePrompt(r.Tool, &core.Message{Type: typ}), true
-	}
-	dr, err := core.Drive(team, drive)
 	if dr != nil && dr.Note != "" {
 		fmt.Fprintf(stderr, "sunstack: %s\n", dr.Note)
 	}
@@ -3815,6 +3807,40 @@ func resumeSend(a *args, sid string, opts core.SendOptions, who string, waitFor 
 		}
 	}
 	return finish(nil)
+}
+
+// resumeRemote is sunstack send <host>:<session id> --resume: the other
+// host resumes the session in its folder's home there and gives it the
+// text. It travels as a spawn request, so that host accepts it only from a
+// host its user trusted (org trust) and did not restrict.
+func resumeRemote(a *args, to, body string, stdout, stderr io.Writer) error {
+	host, sid, _ := hub.SplitAddress(to)
+	if !core.IsSessionID(sid) {
+		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--resume on another host takes <host>:<session ID> (sunstack sessions --host " + host + " lists them)"}
+	}
+	if a.has("wait") || a.has("temp") || a.has("near") || a.has("place") {
+		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "on another host a session is resumed in its folder's home there, with no --wait, --temp, --near or --place: read its reply with sunstack session " + to + " --chat"}
+	}
+	if strings.TrimSpace(body) == "" {
+		return &core.Error{Code: core.ExitUsage, Reason: "missing_arguments", Msg: "the message text is empty"}
+	}
+	// The user's yes: a grant for a Claude Code or Codex session, the
+	// command itself for the user in a terminal.
+	if who, _ := asker(); who != "" {
+		if err := core.UseGrant(who, a.flags["grant"], "resume", core.GrantTarget{Host: host, Session: sid}); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(stderr, "sunstack: resuming session %s on %s: this starts a paid model session there\n", sid, host)
+	r, err := hub.Resume(host, sid, body)
+	if err != nil {
+		return err
+	}
+	if a.has("json") {
+		return json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "to": to, "delivery": "after_resume", "pane": r.Pane, "where": r.Place})
+	}
+	fmt.Fprintf(stdout, "sunstack: resumed session %s on %s in %s, pane %s\ndelivery: after_resume (sunstack session %s --chat reads its reply)\n", sid, host, r.Place, r.Pane, to)
+	return nil
 }
 
 // asker is the calling CLI session when the caller is one: it acts outside
