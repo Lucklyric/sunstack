@@ -512,6 +512,21 @@ const none: Rect = { x: 0, y: 0, columns: 0, rows: 0 }
 let local: Org | null = null
 let others = new Map<string, Snapshot>()
 let hostNames = new Map<string, string>()
+// Another host's stopped sessions, by host ID. Its snapshot counts them and lists none, so the
+// rows are asked for (`sunstack sessions --host`), at most once a minute a host.
+const STOPPED_EVERY = 60_000
+const stopped = new Map<string, Session[]>()
+const stoppedAsked = new Map<string, { at: number; args: string; open: boolean }>()
+/** A row of `sunstack sessions --json`, as far as the closed list reads it. */
+interface StoppedRow {
+  id: string
+  tool: string
+  folder?: string
+  last_active?: string
+  name?: string
+  title?: string
+  agent?: string
+}
 // The folder of the pane the dashboard was opened from, or "" when there is none.
 let currentDir = arg("--dir")
 // The pane it was opened from: its session is selected at the start and tagged "you are here".
@@ -1234,7 +1249,7 @@ function addClosed(host: Host, data: Snapshot, folders: Map<string, Folder>, fol
     checkShell(one)
     return one.shell === "gone" ? "" : (one.session.pane ?? "")
   }
-  for (const ended of data.closed ?? []) {
+  for (const ended of data.closed ?? (host.local ? [] : (stopped.get(host.id) ?? []))) {
     const id = ended.session_id ?? ""
     if (!id) {
       continue
@@ -2055,6 +2070,7 @@ function apply(raw: string) {
         others.set(other.host.id || other.host.name, other)
       }
     }
+    loadStopped()
     rebuild()
     failure = ""
   } catch (error) {
@@ -2150,6 +2166,7 @@ function loadOthers() {
             const snapshot = (JSON.parse(text) as Cache).snapshot
             if (snapshot && typeof snapshot.host?.name === "string" && typeof snapshot.at === "string") {
               others.set(snapshot.host.id || name.slice(0, -5), snapshot)
+              loadStopped()
               rebuild()
               current?.redraw()
             }
@@ -2160,6 +2177,57 @@ function loadOthers() {
       }
     })
   })
+}
+
+/**
+ * Asks each other host for its sessions that do not run, for its closed rows. Read only: the
+ * CLI answers from its cache or asks that host through the hub, and a host that does not
+ * answer keeps the rows it had.
+ */
+function loadStopped() {
+  if (file) {
+    return
+  }
+  for (const [id, snapshot] of others) {
+    const name = hostNames.get(id) ?? snapshot.host.name
+    const args = ["sessions", "--host", name, "--state", "not_running", "--days", String(order.settings.closedDays), "--limit", String(order.settings.closedMax), "--detail", "--json"]
+    const key = args.join(" ")
+    const last = stoppedAsked.get(id)
+    // One ask of a host at a time, so an older answer never comes in after a newer one.
+    if (last && (last.open || (last.args === key && Date.now() - last.at < STOPPED_EVERY))) {
+      continue
+    }
+    const asked = { at: Date.now(), args: key, open: true }
+    stoppedAsked.set(id, asked)
+    // scriptc wants the options written here, as an object literal.
+    execFile("sunstack", args, { maxBuffer: BUFFER }, (error, stdout) => {
+      asked.open = false
+      if (error) {
+        return
+      }
+      try {
+        const rows = (JSON.parse(stdout) as { sessions?: StoppedRow[] | null }).sessions ?? []
+        stopped.set(
+          id,
+          rows
+            .filter((row) => typeof row.id === "string" && typeof row.tool === "string")
+            .map((row) => ({
+              tool: row.tool,
+              status: CLOSED,
+              session_id: row.id,
+              cwd: row.folder,
+              ended_at: row.last_active,
+              agent: row.agent,
+              name: row.name || row.title,
+            })),
+        )
+        rebuild()
+        current?.redraw()
+      } catch {
+        // An answer in another shape: the host keeps the rows it had.
+      }
+    })
+  }
 }
 
 /** Reads the data without holding the screen: from the saved file, or from sunstack. */

@@ -182,6 +182,10 @@ org)
   if [ -e "$dir/org-fail" ]; then echo "sunstack: error: the scan failed" >&2; exit 1; fi
   cat "$dir/org.json"
   ;;
+sessions)
+  # Another host's sessions that do not run (sessions --host NAME ...), when a file gives them.
+  if [ -e "$dir/sessions-$3.json" ]; then cat "$dir/sessions-$3.json"; else echo '{"schema":1,"sessions":[]}'; fi
+  ;;
 launch)
   [ "$3" = "--json" ] || exit 2
   echo '{"schema":1,"defaults":{"claude":"claude","codex":"codex"},"launchers":[{"name":"account2","tool":"claude","command":"cswap run 2 --","models":["opus","sonnet","haiku","fable"]},{"name":"deepseek","tool":"claude","command":"cc-mux ocgo-deepseek --","models":["deepseek-v4.1-flash","deepseek-v4-pro"]},{"name":"kimi","tool":"claude","command":"cc-mux kimi-k3.1-pro --","model":"kimi-k3.1-pro"}]}'
@@ -1196,6 +1200,38 @@ if (lookRun) {
   const remote12 = (app.screen()[P().card.y] ?? "").slice(P().card.x + 2, P().card.x + P().card.columns)
   const quarry = remote12.indexOf("Quarry")
   must(/^\S+ studio-mini › Quarry › builder\.data › nightly-import/.test(remote12) && String(app.cell(P().card.x + 2 + quarry, P().card.y).fg) !== String(app.cell(P().card.x + 4, P().card.y).fg), `a session on another host: its host comes first, then the project in its color (${app.cell(P().card.x + 2 + quarry, P().card.y).fg}): "${remote12.split(" ─")[0]}"`)
+
+  // Another host's snapshot lists no session that does not run: the app asks for them with
+  // sunstack sessions --host, and shows each as a closed row in its folder, with no Resume.
+  const asks12 = () => lines(sunLog).filter((line) => line.includes("sunstack sessions --host studio-mini --state not_running")).length
+  const asked12 = asks12()
+  writeFileSync(join(scratch, "sessions-studio-mini.json"), JSON.stringify({ schema: 1, host: "studio-mini", sessions: [{ id: "s-quarry-old", tool: "codex", host: "studio-mini", folder: "/Users/demo/quarry", state: "not_running", last_active: "2026-12-08T18:00:00Z", name: "old-export" }] }))
+  advance(61_000)
+  apply(sample)
+  // The row is in the folder's Free Sessions group, which an earlier run may have left closed.
+  const group12 = () => {
+    const rows = app.screen()
+    const host = rows.findIndex((line) => line.includes("studio-mini ("))
+    for (let y = host < 0 ? rows.length : host; y < rows.length; y++) {
+      const x = (rows[y] ?? "").slice(0, P().divider < 0 ? 999 : P().divider).indexOf("Free Sessions")
+      if (x >= 0) {
+        return { x, y }
+      }
+    }
+    return null
+  }
+  await until(() => asks12() > asked12 && group12() !== null, "the other host's stopped session is in its folder")
+  // The group is new: Quarry had no session outside its roles. Open, it shows the row by name.
+  const row12 = (app.screen()[group12()?.y ?? 0] ?? "").slice(0, P().divider < 0 ? 999 : P().divider)
+  const named12 = app.find("old-export") !== null
+  must(asks12() > asked12 && (group12()?.y ?? 0) > nightly.y && (row12.includes("▸") || named12), `studio-mini's stopped session is asked for with sunstack sessions --host studio-mini --state not_running and listed under Quarry, in "${row12.trim()}"${named12 ? ", as old-export closed" : " (the group is folded)"}`)
+  // Back to the data as it was, for the rounds below.
+  rmSync(join(scratch, "sessions-studio-mini.json"))
+  advance(61_000)
+  apply(sample)
+  await until(() => group12() === null, "the stopped session leaves with the data")
+  app.click(nightly.x + 2, nightly.y)
+  app.settle()
 
   // ---- Round 12b: the Pinned area
   // The first build of the tiles puts each project's sessions together. For schema-migration
