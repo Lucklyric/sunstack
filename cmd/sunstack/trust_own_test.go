@@ -46,13 +46,21 @@ func TestPromptsTrustOwn(t *testing.T) {
 
 	type hook struct{ Event, Source, Command, Status string }
 	const own = "Plugin - sunstack@sunstack"
-	hooks, _ := json.Marshal([]hook{
+	// The pages are Codex's real ones: an Issues block above the table of
+	// events, a Review column, and lists that show 8 rows at most, so the
+	// last event and its last hook are reached only by moving down.
+	list := []hook{
 		{"UserPromptSubmit", own, core.OwnHookCommand, "new"},
 		{"SessionStart", own, core.OwnHookCommand, "modified"},
 		{"PreToolUse", "User config - ~/hooks.json", "~/bin/check.sh", "modified"},
 		{"UserPromptSubmit", own, "sunstack hook; ~/bin/other.sh", "new"},
 		{"SessionStart", "Plugin - kite@demo", core.OwnHookCommand, "new"},
-	})
+	}
+	for range 9 {
+		list = append(list, hook{"Stop", "Plugin - kite@demo", "~/bin/done.sh", "trusted"})
+	}
+	list = append(list, hook{"Stop", own, core.OwnHookCommand, "new"})
+	hooks, _ := json.Marshal(list)
 	p := fixture(t)
 	s := privateTmux(t, p, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1", "SUNSTACK_TEST_HOOKS="+string(hooks)))
 	w := s.worker(t, "codex", "SUNSTACK_TEST_MODE=codexhooks")
@@ -80,7 +88,8 @@ func TestPromptsTrustOwn(t *testing.T) {
 		"UserPromptSubmit " + own + " sunstack hook; ~/bin/other.sh": "left its command is not Sunstack's hook command",
 		"SessionStart Plugin - kite@demo " + core.OwnHookCommand:     "left its source is not the Sunstack plugin",
 	}
-	if got.Trusted != 2 || got.Left != 3 || !got.Closed || len(got.Hooks) != 5 {
+	want["Stop "+own+" "+core.OwnHookCommand] = "trusted "
+	if got.Trusted != 3 || got.Left != 3 || !got.Closed || len(got.Hooks) != 6 {
 		t.Fatalf("trust-own: %s", r.out)
 	}
 	for k, v := range want {
@@ -91,13 +100,13 @@ func TestPromptsTrustOwn(t *testing.T) {
 	// What was pressed in the pane: the two trusts, never "trust all", never
 	// a toggle, and the review was closed.
 	keys := submitted(t, s.env)
-	for _, line := range []string{"choice:Review hooks", "hooks:trusted UserPromptSubmit 1 " + core.OwnHookCommand, "hooks:trusted SessionStart 1 " + core.OwnHookCommand, "hooks:closed"} {
+	for _, line := range []string{"choice:Review hooks", "hooks:trusted UserPromptSubmit 1 " + core.OwnHookCommand, "hooks:trusted SessionStart 1 " + core.OwnHookCommand, "hooks:trusted Stop 10 " + core.OwnHookCommand, "hooks:closed"} {
 		if !slices.Contains(keys, line) {
 			t.Errorf("the pane did not get %q: %v", line, keys)
 		}
 	}
 	for _, line := range keys {
-		if strings.HasPrefix(line, "hooks:trust-all") || strings.HasPrefix(line, "hooks:toggled") || strings.Count(strings.Join(keys, "\n"), "hooks:trusted") != 2 {
+		if strings.HasPrefix(line, "hooks:trust-all") || strings.HasPrefix(line, "hooks:toggled") || strings.Count(strings.Join(keys, "\n"), "hooks:trusted") != 3 {
 			t.Fatalf("the pane got a key it must not get: %v", keys)
 		}
 	}

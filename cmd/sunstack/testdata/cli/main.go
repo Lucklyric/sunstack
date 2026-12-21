@@ -708,7 +708,16 @@ func interactive(tool string, args []string) {
 	type hookRow struct{ Event, Source, Command, Status string }
 	var hooks []hookRow
 	_ = json.Unmarshal([]byte(os.Getenv("SUNSTACK_TEST_HOOKS")), &hooks)
-	hookEvents := []string{"PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "SessionStart", "SessionEnd", "UserPromptSubmit"}
+	hookEvents := []string{"PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "SessionStart", "SessionEnd", "UserPromptSubmit", "Stop"}
+	hookAbout := map[string]string{"PreToolUse": "Before a tool executes", "PermissionRequest": "When permission is requested", "PostToolUse": "After a tool executes", "PreCompact": "Before context compaction", "PostCompact": "After context compaction", "SessionStart": "When a new session starts", "SessionEnd": "Right before a session ends", "UserPromptSubmit": "When the user submits a prompt", "Stop": "Right before the turn ends"}
+	// A list shows 8 rows at most, as Codex's does: the window follows the
+	// selected row, with an arrow line where rows are hidden.
+	hookWindow := func(n, sel int) (from, to int) {
+		if from = sel - 7; from < 0 {
+			from = 0
+		}
+		return from, min(n, from+8)
+	}
 	hookPage, hookEv, hookSel := "", 0, 0
 	needsReview := func(h hookRow) bool { return h.Status == "new" || h.Status == "modified" }
 	hooksOf := func(event string) (out []int) {
@@ -745,23 +754,37 @@ func interactive(tool string, args []string) {
 			total := reviewTotal()
 			if total > 0 {
 				fmt.Printf("  ⚠ %s\r\n\r\n", reviewLine(total))
+			}
+			// A plugin whose hooks file Codex could not load, as it lists one.
+			fmt.Print("  Issues\r\n  ⚠ failed to parse plugin hooks config\r\n  ~/plugins/demo/kite/1.0.0/hooks/hooks.json: unknown field `modules`,\r\n  expected `description` or `hooks` at line 1 column 11\r\n\r\n")
+			if total > 0 {
 				fmt.Printf("  %-22s%-12s%-12s%-12s%s\r\n\r\n", "Event", "Installed", "Active", "Review", "Description")
 			} else {
 				fmt.Printf("  %-22s%-12s%-12s%s\r\n\r\n", "Event", "Installed", "Active", "Description")
 			}
-			for i, e := range hookEvents {
+			from, to := hookWindow(len(hookEvents), hookEv)
+			if from > 0 {
+				fmt.Print("↑\r\n")
+			}
+			for i, e := range hookEvents[:to] {
+				if i < from {
+					continue
+				}
 				m := "  "
 				if i == hookEv {
 					m = "› "
 				}
 				ids := hooksOf(e)
 				if total > 0 {
-					fmt.Printf("%s%-22s%-12d%-12d%-12d%s\r\n", m, e, len(ids), len(ids)-reviewOf(e), reviewOf(e), "About "+e)
+					fmt.Printf("%s%-22s%-12d%-12d%-12d%s\r\n", m, e, len(ids), len(ids)-reviewOf(e), reviewOf(e), hookAbout[e])
 				} else {
-					fmt.Printf("%s%-22s%-12d%-12d%s\r\n", m, e, len(ids), len(ids), "About "+e)
+					fmt.Printf("%s%-22s%-12d%-12d%s\r\n", m, e, len(ids), len(ids), hookAbout[e])
 				}
 			}
-			fmt.Print("↓\r\n\r\n")
+			if to < len(hookEvents) {
+				fmt.Print("↓")
+			}
+			fmt.Print("\r\n\r\n")
 			if total > 0 {
 				fmt.Print("  t trust all · enter review · esc close")
 			} else {
@@ -777,7 +800,14 @@ func interactive(tool string, args []string) {
 		} else {
 			fmt.Print("  Turn hooks on or off. Your changes are saved automatically.\r\n\r\n")
 		}
-		for i, id := range ids {
+		from, to := hookWindow(len(ids), hookSel)
+		if from > 0 {
+			fmt.Print("↑\r\n")
+		}
+		for i, id := range ids[:to] {
+			if i < from {
+				continue
+			}
 			m, mark, suffix := "  ", "x", ""
 			if i == hookSel {
 				m = "› "
@@ -786,6 +816,9 @@ func interactive(tool string, args []string) {
 				mark, suffix = "!", " · "+hooks[id].Status
 			}
 			fmt.Printf("%s[%s] %2d  Unnamed hook%s\r\n", m, mark, i+1, suffix)
+		}
+		if to < len(ids) {
+			fmt.Print("↓\r\n")
 		}
 		h := hooks[ids[hookSel]]
 		trustLabel := map[string]string{"new": "New hook - review required", "modified": "Modified hook - review required"}[h.Status]

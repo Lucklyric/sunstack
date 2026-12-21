@@ -117,11 +117,16 @@ func parseHookEvents(screen string) (*hookEvents, bool) {
 		want, head = append(want, "⚠ "), "Event Installed Active Review Description"
 	}
 	p := &hookEvents{sel: -1}
-	step := 0
+	step, issues := 0, false
 	for _, l := range lines[1:] {
 		t := strings.TrimSpace(l)
 		switch {
 		case t == "":
+		case step == len(want) && !issues && t == "Issues":
+			// Codex lists the hook files it could not load above the table,
+			// as free text that may run over several lines.
+			issues = true
+		case issues && step == len(want) && strings.Join(strings.Fields(t), " ") != head:
 		case step < len(want):
 			if want[step] == "⚠ " {
 				if !strings.HasPrefix(t, "⚠ ") || !hookReviewRe.MatchString(strings.TrimPrefix(t, "⚠ ")) {
