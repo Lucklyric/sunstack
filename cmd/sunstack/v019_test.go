@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Lucklyric/sunstack/internal/core"
 )
 
 // v0.19.0 (design §47): drive a session: prompt, wait, read the reply.
@@ -128,6 +130,10 @@ func TestDriveTurn(t *testing.T) {
 			hold := envValue(s.env, "SUNSTACK_TEST_EVENTS")
 			release := func(n int) { must(t, os.WriteFile(filepath.Join(hold, "release-"+strconv.Itoa(n)), nil, 0o600)) }
 			w := s.worker(t, tool, "SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_HOLD="+hold+" SUNSTACK_TEST_DRIVE=1")
+			// The stand-in is up, with its transcript, once its input box shows.
+			eventually(t, "the session shows its input box", func() bool {
+				return core.ReadyForInput(tool, s.tmux(t, "capture-pane", "-p", "-t", w))
+			})
 			expect(t, sh(t, p, s.env, "drive", w, "--reply"), 1, "no transcript or no turn yet")
 
 			r := sh(t, p, s.env, "drive", w, "first", "--no-wait")
