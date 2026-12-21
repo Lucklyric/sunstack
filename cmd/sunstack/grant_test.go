@@ -415,6 +415,9 @@ func TestGrantFromAnotherConversation(t *testing.T) {
 	// The line entered into A's pane by sunstack is not the user's word:
 	// typed there by the user's own drive, and by B's.
 	w := s.worker(t, "claude", "")
+	eventually(t, "the pane of A shows its input box", func() bool {
+		return core.ReadyForInput("claude", s.tmux(t, "capture-pane", "-p", "-t", w))
+	})
 	paneEnv := []string{"TMUX=" + envValue(s.env, "TMUX"), "TMUX_PANE=" + w, "SUNSTACK_TMUX_SOCKET=" + s.socket}
 	for _, who := range []string{"", b} {
 		reply = ask()
@@ -425,9 +428,8 @@ func TestGrantFromAnotherConversation(t *testing.T) {
 		expect(t, sh(t, p, driver, "drive", w, reply, "--no-wait"), 0, "the line is driven into the pane of A")
 		requireContains(t, hook(a, reply, paneEnv...), "no grant: that line was entered into this pane by sunstack")
 		requireContains(t, hook(a, reply), "no grant: no pending request has that code on this host")
-		eventually(t, "the driven turn ends", func() bool {
-			return core.ReadyForInput("claude", s.tmux(t, "capture-pane", "-p", "-t", w))
-		})
+		// The driven turn ends before the next line is driven.
+		expect(t, sh(t, p, s.env, "drive", w, "--wait"), 0, "wait for the driven turn")
 	}
 	// A hook call that the asking session makes itself, naming session A.
 	reply = ask()
