@@ -61,5 +61,7 @@ The skill says what needs a grant and gives the `--ask` line. The steps:
 6. Another host still decides what it accepts: a grant for `host:<name>` lets you ask, and
    that host's own check answers (`restricted`, `untrusted`).
 
-Never in any grant: `org allow`, `deny`, `trust` and `update`, rule and pillar changes, and
-closing sessions you did not start.
+Never in any grant: `org allow`, `deny`, `trust` and `update`, and rule and pillar changes.
+
+Closing a session has no kind of its own: a grant that covers `resume` for that session covers
+the close (`sunstack kill ... --grant <id>`), and the user still confirms it first.

@@ -357,7 +357,7 @@ scripts/build-dashboard.sh dist/sunstack-dashboard   # Node 24 and yarn; see das
     <div class="cmd" id="c-launch" data-text="sunstack launch [list] [--json] this host&#39;s launchers (how it starts claude code or codex: a command, env and options), its defaults, and which one a session started here would use and why; names this project uses that this host lacks versions of plain clis and launchers, when safe to probe"><pre>sunstack launch [list] [--json]</pre><p>this host&#39;s launchers (how it starts Claude Code or Codex: a command, env and options), its defaults, and which one a session started here would use and why; names this project uses that this host lacks versions of plain CLIs and launchers, when safe to probe</p></div>
     <div class="cmd" id="c-launch-2" data-text="sunstack launch set name --tool claude|codex [--cmd &#34;words&#34;] [--args &#34;words&#34;] [--env &#34;k=v ...&#34;] [--model m | --models &#34;m1,m2&#34;] define a launcher on this host (words split on spaces; quote one with spaces); never put secrets in it; --model: the model its own command already runs (sessions get no --model); --models: the models it runs when given --model; neither: any model"><pre>sunstack launch set NAME --tool claude|codex [--cmd &#34;WORDS&#34;] [--args &#34;WORDS&#34;] [--env &#34;K=V ...&#34;] [--model M | --models &#34;M1,M2&#34;]</pre><p>define a launcher on this host (words split on spaces; quote one with spaces); never put secrets in it; --model: the model its own command already runs (sessions get no --model); --models: the models it runs when given --model; neither: any model</p></div>
     <div class="cmd" id="c-launch-3" data-text="sunstack launch unset name | default claude|codex name | use name --project remove one; make one this host&#39;s default (claude/codex: the plain cli); name one in this project&#39;s sunstack.json (an agent: launcher: in role.md)"><pre>sunstack launch unset NAME | default claude|codex NAME | use NAME --project</pre><p>remove one; make one this host&#39;s default (claude/codex: the plain CLI); name one in this project&#39;s sunstack.json (an agent: launcher: in role.md)</p></div>
-    <div class="cmd" id="c-grant" data-text="sunstack grant &lt;session id&gt; --task &#34;&lt;label&gt;&#34; --to &lt;target&gt;[,&lt;target&gt;] --kinds send,drive,resume [--for 8h] the user&#39;s yes to one running session for one task, given in a terminal (user-only): inside it that session sends to and drives sessions outside its own team and folder, and resumes sessions, without asking again. it names the grant on each use (--grant &lt;id&gt;). targets: a session id, a folder (and below), team:&lt;name&gt;, host:&lt;name&gt;, all-hosts. it lasts 8 hours (--for, 24h at most) and ends on /clear in that session, when that session&#39;s process ends, or with grant end; a compaction keeps it, and a fork has none. another host still decides what it accepts. rule changes, org allow, deny, trust and update, and closing sessions are in no grant. refusals of a use: no_grant, out_of_scope, expired, each with the line that fixes it. the user in a terminal needs no grant"><pre>sunstack grant &lt;session id&gt; --task &#34;&lt;label&gt;&#34; --to &lt;target&gt;[,&lt;target&gt;] --kinds send,drive,resume [--for 8h]</pre><p>the user&#39;s yes to one running session for one task, given in a terminal (user-only): inside it that session sends to and drives sessions outside its own team and folder, and resumes sessions, without asking again. It names the grant on each use (--grant &lt;id&gt;). Targets: a session ID, a folder (and below), team:&lt;name&gt;, host:&lt;name&gt;, all-hosts. It lasts 8 hours (--for, 24h at most) and ends on /clear in that session, when that session&#39;s process ends, or with grant end; a compaction keeps it, and a fork has none. Another host still decides what it accepts. Rule changes, org allow, deny, trust and update, and closing sessions are in no grant. Refusals of a use: no_grant, out_of_scope, expired, each with the line that fixes it. The user in a terminal needs no grant</p></div>
+    <div class="cmd" id="c-grant" data-text="sunstack grant &lt;session id&gt; --task &#34;&lt;label&gt;&#34; --to &lt;target&gt;[,&lt;target&gt;] --kinds send,drive,resume [--for 8h] the user&#39;s yes to one running session for one task, given in a terminal (user-only): inside it that session sends to and drives sessions outside its own team and folder, and resumes sessions, without asking again. it names the grant on each use (--grant &lt;id&gt;). targets: a session id, a folder (and below), team:&lt;name&gt;, host:&lt;name&gt;, all-hosts. it lasts 8 hours (--for, 24h at most) and ends on /clear in that session, when that session&#39;s process ends, or with grant end; a compaction keeps it, and a fork has none. another host still decides what it accepts. rule changes, org allow, deny, trust and update are in no grant. closing a session has no kind of its own: a grant that covers resume for that session covers the close, and the user still confirms it. refusals of a use: no_grant, out_of_scope, expired, each with the line that fixes it. the user in a terminal needs no grant"><pre>sunstack grant &lt;session id&gt; --task &#34;&lt;label&gt;&#34; --to &lt;target&gt;[,&lt;target&gt;] --kinds send,drive,resume [--for 8h]</pre><p>the user&#39;s yes to one running session for one task, given in a terminal (user-only): inside it that session sends to and drives sessions outside its own team and folder, and resumes sessions, without asking again. It names the grant on each use (--grant &lt;id&gt;). Targets: a session ID, a folder (and below), team:&lt;name&gt;, host:&lt;name&gt;, all-hosts. It lasts 8 hours (--for, 24h at most) and ends on /clear in that session, when that session&#39;s process ends, or with grant end; a compaction keeps it, and a fork has none. Another host still decides what it accepts. Rule changes, org allow, deny, trust and update are in no grant. Closing a session has no kind of its own: a grant that covers resume for that session covers the close, and the user still confirms it. Refusals of a use: no_grant, out_of_scope, expired, each with the line that fixes it. The user in a terminal needs no grant</p></div>
     <div class="cmd" id="c-grant-2" data-text="sunstack grant --ask --task ... --to ... --kinds ... for the asking session: grants nothing. it records the request for 10 minutes and prints the two ways the user says yes: a message that is exactly &#34;grant &lt;code&gt;&#34; (any letter case), in that conversation or in any other claude code or codex conversation of the user on this host (the prompt hook there sees it and makes the grant for the session that asked, marked chat, with the session the reply was typed in; its answer names the asking session, the scope, the kinds and the end time, and the asking session is told at its next prompt), or the terminal line above (marked terminal). &#34;grant no&#34; there, or &#34;grant no &lt;code&gt;&#34; in any conversation, drops the request. a wrong or unknown code, an old request, a line that sunstack drive, a nudge or a resume entered into that pane, and a hook call made by the session that asked give no grant"><pre>sunstack grant --ask --task ... --to ... --kinds ...</pre><p>for the asking session: grants nothing. It records the request for 10 minutes and prints the two ways the user says yes: a message that is exactly &#34;grant &lt;code&gt;&#34; (any letter case), in that conversation or in any other Claude Code or Codex conversation of the user on this host (the prompt hook there sees it and makes the grant for the session that asked, marked chat, with the session the reply was typed in; its answer names the asking session, the scope, the kinds and the end time, and the asking session is told at its next prompt), or the terminal line above (marked terminal). &#34;grant no&#34; there, or &#34;grant no &lt;code&gt;&#34; in any conversation, drops the request. A wrong or unknown code, an old request, a line that sunstack drive, a nudge or a resume entered into that pane, and a hook call made by the session that asked give no grant</p></div>
     <div class="cmd" id="c-grant-3" data-text="sunstack grant [--all] [--json] the live grants: session, task, targets, kinds, since, until, uses (--all: also the ones that ended in the last 7 days, with why)"><pre>sunstack grant [--all] [--json]</pre><p>the live grants: session, task, targets, kinds, since, until, uses (--all: also the ones that ended in the last 7 days, with why)</p></div>
     <div class="cmd" id="c-grant-4" data-text="sunstack grant end &lt;id&gt; end one: the user, or the session that holds it. every giving, use, refusal and ending is a line in ~/.sunstack/log/grants.jsonl, with no text"><pre>sunstack grant end &lt;id&gt;</pre><p>end one: the user, or the session that holds it. Every giving, use, refusal and ending is a line in ~/.sunstack/log/grants.jsonl, with no text</p></div>
@@ -976,7 +976,7 @@ agent sender is told.</p>
 <p>Tell the user in a line or two what came in and what you did or queued.</p>
 </div>
   </details>
-  <details class="skill" id="s-clean" data-text="clean close the sunstack team&#39;s unused sessions and leftover panes in one go (agent and free sessions idle at their prompt with nothing unfinished, spawned sessions that released their agent, panes whose claude or codex exited, and claims whose pane is closed), after one confirmation. use for &#34;sunstack clean&#34;, &#34;/sunstack:clean&#34;, &#34;clean up sessions&#34;, &#34;clean up panes&#34;, &#34;close idle sessions&#34;, &#34;close unused sessions&#34;, &#34;close finished sessions&#34;, &#34;close exited panes&#34;, &#34;too many sessions&#34;, &#34;sunstack kill --idle&#34;. closing one named session is the spawn skill. outside a team, it closes this folder&#39;s idle or exited free sessions.">
+  <details class="skill" id="s-clean" data-text="clean close the sunstack team&#39;s unused sessions and leftover panes in one go (agent and free sessions idle at their prompt with nothing unfinished, spawned sessions that released their agent, panes whose claude or codex exited, and claims whose pane is closed), after one confirmation. use for &#34;sunstack clean&#34;, &#34;/sunstack:clean&#34;, &#34;sunstack kill --idle&#34;, or any request to clean up or close idle, unused, finished or exited sessions or panes, or when there are too many sessions. closing one named session is the spawn skill. outside a team, it closes this folder&#39;s idle or exited free sessions.">
     <summary><span class="name">clean</span><span class="inv">/sunstack:clean</span><p>Close the Sunstack team&#39;s unused sessions and leftover panes in one go (agent and free sessions idle at their prompt with nothing unfinished, spawned sessions that released their agent, panes whose Claude or Codex exited, and claims whose pane is closed), after one confirmation.</p></summary>
     <div class="body"><p>Command: <code>sunstack clean</code> (also <code>kill --idle</code>). Skill: <code>/sunstack:clean</code> in Claude Code, <code>$sunstack:clean</code> in Codex.</p>
 <h2>Rules</h2>
@@ -1660,8 +1660,7 @@ results and useful context, wait for its <code>done</code> reply, then follow th
     <summary><span class="name">issues</span><span class="inv">/sunstack:issues</span><p>Triage this host&#39;s Sunstack issue log (failed commands, connector failures, agents&#39; workaround notes) and propose a fix for each repeating cause, acting only on the user&#39;s yes.</p></summary>
     <div class="body"><p>Command: <code>sunstack issues</code> (also <code>issue</code>). Skill: <code>/sunstack:issues</code> in Claude Code, <code>$sunstack:issues</code> in Codex.</p>
 <p>Every failed <code>sunstack</code> command, connector failure and <code>sunstack issue</code> note lands in this
-host's issue log. This skill reads it, sorts each cause and proposes the fix. Adapted from
-pstack's issue triage.</p>
+host's issue log. This skill reads it, sorts each cause and proposes the fix.</p>
 <h2>Rules</h2>
 <ul>
 <li>Run every <code>sunstack</code> command on its own, with nothing chained after it.</li>
@@ -2059,7 +2058,9 @@ and update once its user trusted this host (<code>sunstack org trust</code> ther
 in <code>can</code>. It does what kill does on this host: the pane closes at once, whatever the
 session is doing, and unsaved work in it is lost. So first read its state
 (<code>sunstack session &lt;host&gt;:&lt;id&gt;</code>) and its reply, tell the user what will close, and ask:
-close / cancel. Close only one you started or resumed there, or one the user names. From
+close / cancel. The one exception: the pane your own <code>send --resume --temp</code> opened there
+and left open (<code>temp: false</code>), once its reply is read, since <code>--temp</code> already said it
+closes. Close only one you started or resumed there, or one the user names. From
 a Claude Code or Codex session add <code>--grant &lt;id&gt;</code>: a grant that covers <code>resume</code> for that
 host covers the close (<code>no_grant</code>, <code>out_of_scope</code> and <code>expired</code> name the fix). That host
 runs the checks and answers <code>closed</code> with the pane, or closes nothing and gives the reason
@@ -2088,8 +2089,7 @@ inventory to save what is not written down yet, before a compaction.</p>
 <li>Run every <code>sunstack</code> command on its own, with nothing chained after it.</li>
 <li>Every line comes from a source you read. Never invent progress, and never count work as done
 without its evidence (a commit, a passing check, the user's yes).</li>
-<li>No <code>pickup</code> command (an older binary: exit 2 with an unknown command): try
-<code>sunstack checkpoint</code>, its name in v0.19.9. If that fails too, read git
+<li>No <code>pickup</code> command (an older binary: exit 2 with an unknown command): read git
 (<code>git log</code>, <code>git status</code>) and the docs below yourself and say the CLI part is missing.</li>
 </ul>
 <h2>1. Read</h2>
@@ -2492,10 +2492,12 @@ the user answers there unless their <code>--codex-hooks</code> setting is on), e
 The text was not delivered and no message is stored. Do not run the same resume again
 while that pane is there: with <code>--temp</code> that host already closed the pane, otherwise close
 it with the kill command the refusal prints and tell the user. Send the text again once
-the session runs. A resume on this host refused <code>unconfirmed</code> is the same: the pane stays,
-the text was not delivered, and <code>sunstack kill &lt;session id&gt; --yes</code> closes the pane. That host
+the session runs. That host
 accepts all of this only from a host its user trusted: <code>untrusted</code> or
 <code>restricted</code> name the fix for the user, and you never use SSH for it then.</li>
+<li>A resume on this host refused <code>unconfirmed</code>: the same, and the pane stays.
+<code>sunstack kill &quot;&lt;session id&gt;&quot; --yes --grant &quot;&lt;grant id&gt;&quot;</code> closes it, under the grant you
+resumed it with.</li>
 </ul>
 <h2>Wait for the reply</h2>
 <p>When the user wants the answer now (a quick question, a relayed decision, the user waiting on
@@ -2766,11 +2768,15 @@ session had taken go back to the inbox.</p>
 </ol>
 <p>From a terminal, the user can run <code>sunstack kill &lt;id_task&gt;</code> directly; it asks for
 confirmation.</p>
-<p><strong>In a folder with no team:</strong> <code>sunstack kill &quot;&lt;session id, name or pane&gt;&quot; --yes</code> closes any
-session of this host that works as no agent, also one Sunstack did not start (for example
-one a resume left at a first screen and the user then answered). For a session Sunstack did
-not start, a Claude Code or Codex session adds <code>--grant &quot;&lt;grant id&gt;&quot;</code> (a grant that covers
-<code>resume</code> for it).</p>
+<p><strong>A session that is not the team's:</strong> <code>sunstack kill &quot;&lt;session id, name or pane&gt;&quot; --yes</code>
+closes any session of this host that works as no agent, also one Sunstack did not start (for
+example one a resume left at a first screen and the user then answered). A Claude Code or
+Codex session adds <code>--grant &quot;&lt;grant id&gt;&quot;</code> (a grant that covers <code>resume</code> for it). The team's
+own sessions and free sessions win when a name fits both, and an agent session of another
+team is refused <code>agent_session</code>.</p>
+<p><strong>The one close that needs no question:</strong> the pane your own <code>send --resume --temp</code> opened
+and left open (<code>temp: false</code>), once its reply is read: <code>--temp</code> already said it closes.
+Every other close asks close / cancel first.</p>
 <p><strong>A session on another host:</strong> <code>sunstack kill &quot;&lt;host&gt;:&lt;session id&gt;&quot; --yes</code>, with
 <code>--grant &quot;&lt;grant id&gt;&quot;</code> from a Claude Code or Codex session (a grant that covers <code>resume</code> for
 that host). Read <code>sunstack org --by host</code> first: <code>close</code> must be in <code>can</code>. It closes the
@@ -2997,7 +3003,7 @@ skill's folder, with <code>references/document.md</code> and <code>references/ex
 shapes it names. Do not run the numbered steps above.</p>
 </div>
   </details>
-  <details class="skill" id="s-wrap" data-text="wrap before a compaction, /clear or the end of a session, write this session&#39;s progress back into the project&#39;s docs and leave a resume note, so the next session (or this one after compacting) gets the latest state back in a minute. works in any claude code or codex session, with or without a sunstack team. use for &#34;sunstack wrap&#34;, &#34;/sunstack:wrap&#34;, &#34;wrap up before compacting&#34;, &#34;before i compact&#34;, &#34;prepare for compaction&#34;, &#34;we are about to compact&#34;, &#34;update the docs before compact&#34;, &#34;save everything before compacting&#34;. not the save skill, which saves one sunstack agent&#39;s board and context (wrap runs it when the session holds an agent).">
+  <details class="skill" id="s-wrap" data-text="wrap before a compaction, /clear or the end of a session, write this session&#39;s progress back into the project&#39;s docs and leave a resume note, so the next session (or this one after compacting) gets the latest state back in a minute. works in any claude code or codex session, with or without a sunstack team. use for &#34;sunstack wrap&#34;, &#34;/sunstack:wrap&#34;, or any request to wrap up, save everything or update the docs before a compaction. not the save skill, which saves one sunstack agent&#39;s board and context (wrap runs it when the session holds an agent).">
     <summary><span class="name">wrap</span><span class="inv">/sunstack:wrap</span><p>Before a compaction, /clear or the end of a session, write this session&#39;s progress back into the project&#39;s docs and leave a resume note, so the next session (or this one after compacting) gets the latest state back in a minute. Works in any Claude Code or Codex session, with or without a Sunstack team.</p></summary>
     <div class="body"><p>Skill only: <code>/sunstack:wrap</code> in Claude Code, <code>$sunstack:wrap</code> in Codex. It runs <code>sunstack pickup</code>.</p>
 <p>Run it on purpose before <code>/compact</code> or <code>/clear</code>: a hook fires only once compaction has started,
@@ -3013,8 +3019,7 @@ too late for this. After the compaction, the SessionStart hook says a wrap note 
 evidence), inferred or a guess.</li>
 <li>Ask with AskUserQuestion if you have it, otherwise as numbered options in the conversation;
 then end your turn and wait. No answer, a cancel, or the user moving on is not approval.</li>
-<li>No <code>pickup</code> command (an older binary): use <code>sunstack checkpoint</code>, its name in v0.19.9.
-If that fails too, do steps 1 to 4 from git and the conversation,
+<li>No <code>pickup</code> command (an older binary): do steps 1 to 4 from git and the conversation,
 then show the wrap note in the conversation instead of saving it, and say so.</li>
 </ul>
 <h2>1. Inventory</h2>

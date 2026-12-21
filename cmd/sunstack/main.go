@@ -415,7 +415,9 @@ Org (every team and Claude Code or Codex session on this host):
                                                   (--for, 24h at most) and ends on /clear in that session, when that
                                                   session's process ends, or with grant end; a compaction keeps it, and a
                                                   fork has none. Another host still decides what it accepts. Rule changes,
-                                                  org allow, deny, trust and update, and closing sessions are in no grant.
+                                                  org allow, deny, trust and update are in no grant. Closing a session
+                                                  has no kind of its own: a grant that covers resume for that session
+                                                  covers the close, and the user still confirms it.
                                                   Refusals of a use: no_grant, out_of_scope, expired, each with the line
                                                   that fixes it. The user in a terminal needs no grant
   sunstack grant --ask --task ... --to ... --kinds ...   for the asking session: grants nothing. It records the request

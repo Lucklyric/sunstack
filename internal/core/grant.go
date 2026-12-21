@@ -261,7 +261,7 @@ func CheckGrantArgs(session, task string, targets, kinds []string, length time.D
 	}
 	for _, k := range kinds {
 		if !slices.Contains(GrantKinds, k) {
-			return nil, 0, fail(ExitUsage, "usage", "%s is not a kind a grant covers; only %s. Rule changes, org allow, deny, trust and update, and closing sessions stay outside any grant", k, strings.Join(GrantKinds, ", "))
+			return nil, 0, fail(ExitUsage, "usage", "%s is not a kind a grant covers; only %s. Rule changes, org allow, deny, trust and update stay outside any grant. Closing a session has no kind of its own: a grant that covers resume for it covers the close", k, strings.Join(GrantKinds, ", "))
 		}
 	}
 	if len(targets) == 0 {
