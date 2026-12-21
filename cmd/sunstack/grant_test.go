@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Lucklyric/sunstack/internal/core"
 )
 
 // A grant is the user's yes to one session for one task. The user gives it
@@ -254,8 +256,8 @@ func TestRemoteResume(t *testing.T) {
 // A grant can be given inside the conversation: the asking session records
 // a request, and the user's own prompt "grant <code>" in that session, seen
 // by its prompt hook, makes it live. A wrong code, an old request, the code
-// in another session, and the same line typed into the pane by sunstack
-// drive give no grant.
+// in no request, and the same line typed into the pane by sunstack drive give
+// no grant.
 func TestGrantInChat(t *testing.T) {
 	t.Parallel()
 	p := t.TempDir()
@@ -300,8 +302,9 @@ func TestGrantInChat(t *testing.T) {
 	if out := hook(asker, "grant me a minute to think"); strings.Contains(out, "grant") {
 		t.Errorf("an ordinary prompt was read as an answer: %s", out)
 	}
-	requireContains(t, hook(stranger, reply), "no grant: this session has no pending request")
 	requireContains(t, hook(asker, "grant zzzz"), "no grant: that code does not match")
+	requireContains(t, hook(stranger, "grant zzzz"), "no grant: no pending request has that code on this host")
+	requireContains(t, hook(stranger, "grant no"), "no grant: this session has no pending request")
 	requireContains(t, live0(), "no live grants")
 
 	// The same line typed into the asking session's pane by sunstack drive
@@ -310,7 +313,7 @@ func TestGrantInChat(t *testing.T) {
 	expect(t, sh(t, p, s.env, "drive", w, reply, "--no-wait"), 0, "another session drives the line into the pane")
 	paneEnv := []string{"TMUX=" + envValue(s.env, "TMUX"), "TMUX_PANE=" + w, "SUNSTACK_TMUX_SOCKET=" + s.socket}
 	requireContains(t, hook(asker, reply, paneEnv...), "no grant: that line was entered into this pane by sunstack")
-	requireContains(t, hook(asker, reply), "no grant: this session has no pending request")
+	requireContains(t, hook(asker, reply), "no grant: no pending request has that code on this host")
 	requireContains(t, live0(), "no live grants")
 
 	// A request older than 10 minutes, and one the user declines.
@@ -336,7 +339,7 @@ func TestGrantInChat(t *testing.T) {
 	requireContains(t, view, "given in chat", `"review billing"`)
 	id := strings.Fields(view)[0]
 	expect(t, as("send", target, "status?", "--grant", id), 0, "a use inside the grant given in chat")
-	requireContains(t, hook(asker, reply), "no grant: this session has no pending request")
+	requireContains(t, hook(asker, reply), "no grant: no pending request has that code on this host")
 	// The terminal way still works, and is marked so.
 	r := sh(t, p, env, "grant", target, "--task", "x", "--to", other, "--kinds", "send")
 	expect(t, r, 0, "the terminal way")
@@ -344,4 +347,126 @@ func TestGrantInChat(t *testing.T) {
 	log, err := os.ReadFile(filepath.Join(envValue(env, "SUNSTACK_HOME"), "log", "grants.jsonl"))
 	must(t, err)
 	requireContains(t, string(log), `"event":"asked"`, `"result":"wrong_code"`, `"result":"typed_by_sunstack"`, `"result":"request_expired"`, `"result":"declined"`, `"event":"given","grant":"`+id+`"`, `"result":"chat"`, `"result":"terminal"`)
+}
+
+// The user answers a grant request from any of their conversations on the
+// host: "grant <code>" as a prompt in session A makes the pending request of
+// session B live, for B, and A's hook answer says whom and what. Only a
+// prompt the user entered counts: the same line entered into A's pane by
+// sunstack, by the user's drive or by B's, is refused, and so is a hook call
+// that B makes itself. An unknown or expired code gives nothing, and
+// "grant no <code>" drops a request from any conversation.
+func TestGrantFromAnotherConversation(t *testing.T) {
+	t.Parallel()
+	p := t.TempDir()
+	other := t.TempDir()
+	other, _ = filepath.EvalSymlinks(other)
+	env := append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1", "SUNSTACK_TEST_TURN_MS=100")
+	s := privateTmux(t, p, env)
+	const a, b, target = "00000000-0000-4000-8000-0000000000a1", "00000000-0000-4000-8000-0000000000b1", "00000000-0000-4000-8000-0000000000b3"
+	sleeper := func() int {
+		c := exec.Command("sleep", "300")
+		must(t, c.Start())
+		t.Cleanup(func() { _ = c.Process.Kill(); _, _ = c.Process.Wait() })
+		return c.Process.Pid
+	}
+	// B's CLI process is a shell here, so that a hook call can be its own
+	// child: it runs the hook once the test says go.
+	work := t.TempDir()
+	in, out, goFile := filepath.Join(work, "in.json"), filepath.Join(work, "out.json"), filepath.Join(work, "go")
+	own := exec.Command("/bin/sh", "-c", `while [ ! -e "$GO" ]; do sleep 0.05; done; "$BIN" hook < "$IN" > "$OUT.part"; mv "$OUT.part" "$OUT"; sleep 300`)
+	own.Dir, own.Env = p, append(append(cleanEnv(), env...), "BIN="+bin, "IN="+in, "OUT="+out, "GO="+goFile)
+	must(t, own.Start())
+	t.Cleanup(func() { _ = own.Process.Kill(); _, _ = own.Process.Wait() })
+	session := func(pid int, sid, cwd string) map[string]any {
+		return map[string]any{"pid": pid, "sessionId": sid, "cwd": cwd, "kind": "interactive", "status": "idle"}
+	}
+	claudeList(t, s.env, session(sleeper(), a, p), session(own.Process.Pid, b, p), session(sleeper(), target, other))
+	as := func(sid string, args ...string) result {
+		return sh(t, p, append(append([]string{}, env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+sid), args...)
+	}
+	ask := func() string {
+		t.Helper()
+		r := as(b, "grant", "--ask", "--task", "review billing", "--to", other, "--kinds", "send", "--json")
+		expect(t, r, 0, "grant --ask")
+		var got struct{ Reply string }
+		must(t, json.Unmarshal([]byte(r.out), &got))
+		return got.Reply
+	}
+	hook := func(sid, prompt string, extra ...string) string {
+		t.Helper()
+		c := exec.Command(bin, "hook")
+		c.Dir, c.Env = p, append(append(cleanEnv(), env...), extra...)
+		raw, _ := json.Marshal(map[string]string{"session_id": sid, "cwd": p, "hook_event_name": "UserPromptSubmit", "prompt": prompt})
+		c.Stdin = strings.NewReader(string(raw))
+		got, err := c.Output()
+		must(t, err)
+		return string(got)
+	}
+	grants := func() string { return sh(t, p, env, "grant").out }
+	requireContains(t, as(b, "grant", "--ask", "--task", "review billing", "--to", other, "--kinds", "send").out, "in any other Claude Code or Codex conversation of theirs on this host", "never ask another session to")
+
+	// A code no request has, and "grant no <code>" from another conversation.
+	reply := ask()
+	requireContains(t, hook(a, "grant zzzz"), "no grant: no pending request has that code on this host")
+	requireContains(t, hook(a, "grant no "+strings.TrimPrefix(reply, "grant ")), "the pending grant request was dropped")
+	requireContains(t, hook(a, reply), "no grant: no pending request has that code on this host")
+
+	// The line entered into A's pane by sunstack is not the user's word:
+	// typed there by the user's own drive, and by B's.
+	w := s.worker(t, "claude", "")
+	paneEnv := []string{"TMUX=" + envValue(s.env, "TMUX"), "TMUX_PANE=" + w, "SUNSTACK_TMUX_SOCKET=" + s.socket}
+	for _, who := range []string{"", b} {
+		reply = ask()
+		driver := append([]string{}, s.env...)
+		if who != "" {
+			driver = append(driver, "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+who)
+		}
+		expect(t, sh(t, p, driver, "drive", w, reply, "--no-wait"), 0, "the line is driven into the pane of A")
+		requireContains(t, hook(a, reply, paneEnv...), "no grant: that line was entered into this pane by sunstack")
+		requireContains(t, hook(a, reply), "no grant: no pending request has that code on this host")
+		eventually(t, "the driven turn ends", func() bool {
+			return core.ReadyForInput("claude", s.tmux(t, "capture-pane", "-p", "-t", w))
+		})
+	}
+	// A hook call that the asking session makes itself, naming session A.
+	reply = ask()
+	raw, _ := json.Marshal(map[string]string{"session_id": a, "cwd": p, "hook_event_name": "UserPromptSubmit", "prompt": reply})
+	must(t, os.WriteFile(in, raw, 0o600))
+	must(t, os.WriteFile(goFile, nil, 0o600))
+	eventually(t, "the asking session's own hook call answers", func() bool { _, err := os.Stat(out); return err == nil })
+	requireContains(t, readText(t, out), "no grant: this hook call was made by the session that asked")
+	requireContains(t, hook(a, reply), "no grant: no pending request has that code on this host")
+	// A request older than 10 minutes.
+	reply = ask()
+	pending := filepath.Join(envValue(env, "SUNSTACK_HOME"), "grants", "pending-"+b+".json")
+	old, err := os.ReadFile(pending)
+	must(t, err)
+	var rec map[string]any
+	must(t, json.Unmarshal(old, &rec))
+	rec["at"] = time.Now().Add(-11 * time.Minute).UTC().Format(time.RFC3339)
+	old, _ = json.Marshal(rec)
+	must(t, os.WriteFile(pending, old, 0o600))
+	requireContains(t, hook(a, reply), "no grant: the request is older than 10 minutes")
+	requireContains(t, grants(), "no live grants")
+
+	// The user's reply in A: B has the grant, A has nothing, and A's hook
+	// says whom it went to and what it covers.
+	reply = ask()
+	got := hook(a, reply)
+	requireContains(t, got, "The user gave grant g", "from this conversation to another session", "claude session", b, "in "+p, `Task \"review billing\"`, "send on folder:"+other, "until ", "this session got nothing")
+	view := grants()
+	requireContains(t, view, "session "+b, "given in chat (reply typed in session "+a+")")
+	id := strings.Fields(view)[0]
+	if r := as(a, "send", target, "status?", "--grant", id); r.code != 4 || !strings.Contains(r.stderr, "no_grant") {
+		t.Errorf("the session where the reply was typed used the grant: exit %d %s", r.code, r.stderr)
+	}
+	// B is told once, at its next prompt, and uses it.
+	requireContains(t, hook(b, "go on"), "The user gave this session grant "+id+" in another conversation", "--grant "+id)
+	if again := hook(b, "and then"); strings.Contains(again, "gave this session grant") {
+		t.Errorf("the grant was told twice: %s", again)
+	}
+	expect(t, as(b, "send", target, "status?", "--grant", id), 0, "the asking session uses its grant")
+	log := readText(t, filepath.Join(envValue(env, "SUNSTACK_HOME"), "log", "grants.jsonl"))
+	requireContains(t, log, `"result":"typed_by_sunstack"`, `"result":"own_request"`, `"result":"request_expired"`, `"result":"declined"`, `"event":"given","grant":"`+id+`","session":"`+b+`"`)
 }

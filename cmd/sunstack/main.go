@@ -401,12 +401,18 @@ Org (every team and Claude Code or Codex session on this host):
                                                   Refusals of a use: no_grant, out_of_scope, expired, each with the line
                                                   that fixes it. The user in a terminal needs no grant
   sunstack grant --ask --task ... --to ... --kinds ...   for the asking session: grants nothing. It records the request
-                                                  for 10 minutes and prints the two ways the user says yes: a message in
-                                                  that same conversation that is exactly "grant <code>" (any letter case;
-                                                  the session's prompt hook sees it and makes the grant, marked chat), or
-                                                  the terminal line above (marked terminal). "grant no" drops the request.
-                                                  A wrong code, an old request, the code in another session, and a line
-                                                  that sunstack drive or a nudge entered into that pane give no grant
+                                                  for 10 minutes and prints the two ways the user says yes: a message
+                                                  that is exactly "grant <code>" (any letter case), in that conversation
+                                                  or in any other Claude Code or Codex conversation of the user on this
+                                                  host (the prompt hook there sees it and makes the grant for the session
+                                                  that asked, marked chat, with the session the reply was typed in; its
+                                                  answer names the asking session, the scope, the kinds and the end
+                                                  time, and the asking session is told at its next prompt), or the
+                                                  terminal line above (marked terminal). "grant no" there, or
+                                                  "grant no <code>" in any conversation, drops the request. A wrong or
+                                                  unknown code, an old request, a line that sunstack drive, a nudge or a
+                                                  resume entered into that pane, and a hook call made by the session
+                                                  that asked give no grant
   sunstack grant [--all] [--json]                 the live grants: session, task, targets, kinds, since, until, uses
                                                   (--all: also the ones that ended in the last 7 days, with why)
   sunstack grant end <id>                         end one: the user, or the session that holds it. Every giving, use,
@@ -2716,10 +2722,14 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		hint := core.PromptNudge(in.Prompt)
 		if in.Event != "SessionStart" {
-			// The user's answer to a grant request of this session, typed in
-			// this conversation (core.ChatGrant decides; anything else is "").
+			// The user's answer to a grant request, typed in this
+			// conversation (core.ChatGrant decides; anything else is "").
 			tool, _ := detectTool()
 			if note := core.ChatGrant(in.SessionID, in.Prompt, tmuxSocket(), tmuxPane(), core.CLIAncestor(), tool); note != "" {
+				hint = " " + note + hint
+			}
+			// A grant the user gave this session from another conversation.
+			if note := core.GrantNotice(in.SessionID); note != "" {
 				hint = " " + note + hint
 			}
 		}

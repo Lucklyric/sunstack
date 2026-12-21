@@ -82,8 +82,8 @@ func grantCommand(rest []string, out io.Writer) error {
 			return json.NewEncoder(out).Encode(map[string]any{"schema": 1, "reply": "grant " + code, "command": cmd, "session": sid, "targets": targets, "kinds": list(a.flags["kinds"]), "hours": int(length / time.Hour), "valid_minutes": 10})
 		}
 		fmt.Fprintf(out, "No grant was given yet. It asks for: %s on %s, for %d hours, for %q.\n", strings.Join(list(a.flags["kinds"]), ", "), strings.Join(targets, ", "), int(length/time.Hour), strings.TrimSpace(a.flags["task"]))
-		fmt.Fprintf(out, "The user says yes in one of two ways:\n  in this conversation, within 10 minutes, with a message that is exactly:  grant %s\n  or in a terminal of their own:  %s\n", code, cmd)
-		fmt.Fprintf(out, "Show the user the scope and that reply. Never type the reply yourself, and never ask another session to: a line sunstack enters is not a yes. \"grant no\" drops the request.\n")
+		fmt.Fprintf(out, "The user says yes in one of two ways:\n  in this conversation, or in any other Claude Code or Codex conversation of theirs on this host, within 10 minutes, with a message that is exactly:  grant %s\n  or in a terminal of their own:  %s\n", code, cmd)
+		fmt.Fprintf(out, "Show the user the scope and that reply. Never type the reply yourself, and never ask another session to: a line sunstack enters is not a yes. \"grant no\" here, or \"grant no %s\" in any conversation, drops the request.\n", code)
 		return nil
 	case giving:
 		if len(a.pos) != 1 {
@@ -135,6 +135,9 @@ func grantCommand(rest []string, out io.Writer) error {
 		via := g.Via
 		if via == "" {
 			via = "terminal"
+		}
+		if g.ViaSession != "" {
+			via += " (reply typed in session " + g.ViaSession + ")"
 		}
 		fmt.Fprintln(out, core.VisibleControls(fmt.Sprintf("%s  session %s  %q  %s: %s  given in %s, since %s, %s, %d use(s)", g.ID, g.Session, g.Task, strings.Join(g.Kinds, ","), strings.Join(g.Targets, ", "), via, g.Since, state, g.Uses)))
 	}
