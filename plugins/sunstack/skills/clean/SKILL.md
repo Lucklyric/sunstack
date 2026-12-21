@@ -1,6 +1,6 @@
 ---
 name: clean
-description: Close the Sunstack team's unused sessions and leftover panes in one go (agent and free sessions idle at their prompt with nothing unfinished, spawned sessions that released their agent, panes whose Claude or Codex exited, and claims whose pane is closed), after one confirmation. Use for "sunstack clean", "/sunstack:clean", "clean up sessions", "clean up panes", "close idle sessions", "close unused sessions", "close finished sessions", "close exited panes", "too many sessions", "sunstack kill --idle". Closing one named session is the spawn skill. Outside a team, it closes this folder's idle or exited free sessions.
+description: Close the Sunstack team's unused sessions and leftover panes in one go (agent and free sessions idle at their prompt with nothing unfinished, spawned sessions that released their agent, panes whose Claude or Codex exited, and claims whose pane is closed), after one confirmation. Use for "sunstack clean", "/sunstack:clean", "sunstack kill --idle", or any request to clean up or close idle, unused, finished or exited sessions or panes, or when there are too many sessions. Closing one named session is the spawn skill. Outside a team, it closes this folder's idle or exited free sessions.
 ---
 
 # Sunstack: clean

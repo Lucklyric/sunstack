@@ -8,8 +8,7 @@ description: Triage this host's Sunstack issue log (failed commands, connector f
 Command: `sunstack issues` (also `issue`). Skill: `/sunstack:issues` in Claude Code, `$sunstack:issues` in Codex.
 
 Every failed `sunstack` command, connector failure and `sunstack issue` note lands in this
-host's issue log. This skill reads it, sorts each cause and proposes the fix. Adapted from
-pstack's issue triage.
+host's issue log. This skill reads it, sorts each cause and proposes the fix.
 
 ## Rules
 

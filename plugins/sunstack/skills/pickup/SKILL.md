@@ -16,8 +16,7 @@ inventory to save what is not written down yet, before a compaction.
 - Run every `sunstack` command on its own, with nothing chained after it.
 - Every line comes from a source you read. Never invent progress, and never count work as done
   without its evidence (a commit, a passing check, the user's yes).
-- No `pickup` command (an older binary: exit 2 with an unknown command): try
-  `sunstack checkpoint`, its name in v0.19.9. If that fails too, read git
+- No `pickup` command (an older binary: exit 2 with an unknown command): read git
   (`git log`, `git status`) and the docs below yourself and say the CLI part is missing.
 
 ## 1. Read

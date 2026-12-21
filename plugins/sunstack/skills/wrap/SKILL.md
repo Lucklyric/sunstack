@@ -1,6 +1,6 @@
 ---
 name: wrap
-description: Before a compaction, /clear or the end of a session, write this session's progress back into the project's docs and leave a resume note, so the next session (or this one after compacting) gets the latest state back in a minute. Works in any Claude Code or Codex session, with or without a Sunstack team. Use for "sunstack wrap", "/sunstack:wrap", "wrap up before compacting", "before I compact", "prepare for compaction", "we are about to compact", "update the docs before compact", "save everything before compacting". Not the save skill, which saves one Sunstack agent's board and context (wrap runs it when the session holds an agent).
+description: Before a compaction, /clear or the end of a session, write this session's progress back into the project's docs and leave a resume note, so the next session (or this one after compacting) gets the latest state back in a minute. Works in any Claude Code or Codex session, with or without a Sunstack team. Use for "sunstack wrap", "/sunstack:wrap", or any request to wrap up, save everything or update the docs before a compaction. Not the save skill, which saves one Sunstack agent's board and context (wrap runs it when the session holds an agent).
 ---
 
 # Sunstack: wrap
@@ -21,8 +21,7 @@ too late for this. After the compaction, the SessionStart hook says a wrap note 
   evidence), inferred or a guess.
 - Ask with AskUserQuestion if you have it, otherwise as numbered options in the conversation;
   then end your turn and wait. No answer, a cancel, or the user moving on is not approval.
-- No `pickup` command (an older binary): use `sunstack checkpoint`, its name in v0.19.9.
-  If that fails too, do steps 1 to 4 from git and the conversation,
+- No `pickup` command (an older binary): do steps 1 to 4 from git and the conversation,
   then show the wrap note in the conversation instead of saving it, and say so.
 
 ## 1. Inventory
