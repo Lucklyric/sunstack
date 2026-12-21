@@ -113,6 +113,9 @@ func Permits() *core.Permits {
 			for _, k := range GrantKinds {
 				m[k] = permit(h.ID, k)
 			}
+			// A close travels as a spawn request. Naming it tells the other
+			// hosts that this version answers one.
+			m["close"] = m["spawn"]
 			p.Hosts[h.ID] = m
 		}
 	}

@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -60,7 +61,7 @@ func TestHostsAbilitiesOldAndSilent(t *testing.T) {
 		t.Fatalf("hosts: %+v", got)
 	}
 	old, silent := got[0], got[1]
-	if !slices.Equal(old.Can, []string{"send"}) || !slices.Equal(old.Understands, []string{"peek", "send", "spawn", "update"}) || len(old.Cannot) != 6 {
+	if !slices.Equal(old.Can, []string{"send"}) || !slices.Equal(old.Understands, []string{"peek", "send", "spawn", "update"}) || len(old.Cannot) != 7 {
 		t.Errorf("an older host: %+v", old)
 	}
 	for _, no := range old.Cannot {
@@ -119,7 +120,7 @@ func TestTrustOnce(t *testing.T) {
 	want("a read-only host", quiet, "not_member", "not_member")
 	want("a managed host", pulled, "not_member", "not_member")
 	want("a host outside the org", outside, "not_member", "not_member")
-	if got := Permits().Hosts[fresh]; got["peek"] != "" || got["spawn"] != "untrusted" || len(got) != 3 {
+	if got := Permits().Hosts[fresh]; got["peek"] != "" || got["spawn"] != "untrusted" || got["close"] != "untrusted" || len(got) != 4 {
 		t.Errorf("what the snapshot says of kite: %v", got)
 	}
 	if note := MemberNote(); !strings.Contains(note, "as hosts this one already knew: desk.") || strings.Contains(note, "kite") || MemberNote() != "" {
@@ -141,4 +142,70 @@ func TestTrustOnce(t *testing.T) {
 	must(saveRoster(r, ""))
 	must(pinRoster(r))
 	want("a changed key", fresh, "restricted", "restricted")
+}
+
+// A host before close requests reads one as a spawn with no team: the
+// caller says old_version with the fix. A refusal the other host decided
+// keeps its reason code. The view shows close only for a host whose permits
+// name it, and old_version for one that publishes permits without it.
+func TestCloseOldVersion(t *testing.T) {
+	t.Setenv("SUNSTACK_HOME", t.TempDir())
+	t.Setenv("SUNSTACK_HOST_NAME", "demo")
+	raw, _ := json.Marshal(SpawnArgs{Close: "00000000-0000-4000-8000-0000000000d1", By: "claude session x"})
+	var old struct { // the request as a host before the field reads it
+		Team, Agent, Resume string
+		Free                bool
+	}
+	if err := json.Unmarshal(raw, &old); err != nil || old.Team != "" || old.Agent != "" || old.Resume != "" || old.Free {
+		t.Fatalf("an older host reads the request as something to start: %v %+v", err, old)
+	}
+	for msg, want := range map[string]string{
+		"kite: name a team and an agent":                             "old_version",
+		"kite: no_pane: session x is in no tmux pane sunstack knows": "no_pane",
+		"kite: not_running: session x does not run on kite":          "not_running",
+		"kite: agent_session: session x works as builder.alice":      "agent_session",
+		"kite: this host is busy with other requests; try again":     "refused",
+		"kite: something: that is not a reason a close answers with": "refused",
+	} {
+		err := closeRefusal("kite", failErr("refused", "%s", msg))
+		var e *core.Error
+		if !errors.As(err, &e) || e.Reason != want {
+			t.Errorf("%q: %v, want %s", msg, err, want)
+		}
+		if want == "old_version" && !strings.Contains(e.Msg, "on kite, sunstack update") {
+			t.Errorf("the fix for an older host: %s", e.Msg)
+		}
+	}
+	permits := func(kinds ...string) *core.Org {
+		m := map[string]string{}
+		for _, k := range kinds {
+			m[k] = ""
+		}
+		return &core.Org{Permits: &core.Permits{Hosts: map[string]map[string]string{"aaaaaaaaaaaaaaaa": m}}}
+	}
+	v := &OrgView{Hosts: []*HostView{
+		{ID: "aaaaaaaaaaaaaaaa", Name: "demo", You: true, CanSend: true, State: "live"},
+		{ID: "bbbbbbbbbbbbbbbb", Name: "billing", CanSend: true, State: "live", Org: permits("peek", "spawn", "update", "close")},
+		{ID: "cccccccccccccccc", Name: "kite", CanSend: true, State: "live", Org: permits("peek", "spawn", "update")},
+	}}
+	got := HostsAbilities(v, true)
+	if len(got) != 2 {
+		t.Fatalf("hosts: %+v", got)
+	}
+	if now := got[0]; !slices.Contains(now.Can, "close") || !slices.Contains(now.Understands, "close") {
+		t.Errorf("a host that names close: %+v", now)
+	}
+	before := got[1]
+	if slices.Contains(before.Can, "close") || slices.Contains(before.Understands, "close") {
+		t.Errorf("a host before close: %+v", before)
+	}
+	found := false
+	for _, no := range before.Cannot {
+		if no.Kind == "close" {
+			found = no.Reason == "old_version" && strings.Contains(no.Fix, "upgrade kite: on kite, sunstack update")
+		}
+	}
+	if !found {
+		t.Errorf("a host before close, its reason: %+v", before.Cannot)
+	}
 }

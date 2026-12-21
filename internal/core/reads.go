@@ -7,15 +7,16 @@ import (
 )
 
 // The read log: every session list, facts, chat or transcript call another
-// host made on this one, one JSON line each, in ~/.sunstack/log/reads.jsonl
-// (the file before it in reads.1.jsonl). Never a prompt or a reply.
+// host made on this one, and every pane it asked this host to close, one
+// JSON line each, in ~/.sunstack/log/reads.jsonl (the file before it in
+// reads.1.jsonl). Never a prompt or a reply.
 
 // ReadEntry is one call.
 type ReadEntry struct {
 	At      string `json:"at"`
 	From    string `json:"from"`              // the asking host
 	By      string `json:"by,omitempty"`      // its session, as it said; absent: a terminal there
-	Kind    string `json:"kind"`              // sessions, session, chat or transcript
+	Kind    string `json:"kind"`              // sessions, session, chat, transcript, or close (a pane closed for that host)
 	Session string `json:"session,omitempty"` // the session read, or what was asked for when none was found
 	Result  string `json:"result"`            // ok, or the reason code of the refusal
 }

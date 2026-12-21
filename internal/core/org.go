@@ -20,7 +20,8 @@ const OrgSchema = 1
 // Permits is what a host lets the other hosts of its org ask for: the
 // answer of the check it runs on a request, for each host of its roster.
 type Permits struct {
-	// Hosts: by host ID, each request kind (peek, spawn, update) with ""
+	// Hosts: by host ID, each request kind (peek, spawn, update, and close,
+	// which a host that closes sessions for others names beside spawn) with ""
 	// when that host may ask for it, else the reason code of the refusal.
 	// A host or kind that is absent is unknown, never allowed.
 	Hosts map[string]map[string]string `json:"hosts"`

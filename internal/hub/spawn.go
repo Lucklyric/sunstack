@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,15 @@ type SpawnArgs struct {
 	// again in its folder's home and given Note. A host before this field
 	// reads the request as a spawn with no team and refuses it.
 	Resume string `json:"resume,omitempty"`
+	// Temp, with Resume: this host closes the pane it opened once the reply
+	// is in and the input box is empty. A host before the field leaves the
+	// pane open, and its reply does not say temp.
+	Temp bool `json:"temp,omitempty"`
+	// Close: a session ID of that host whose pane it closes (core.CloseSession).
+	// A host before this field refuses it as a spawn with no team.
+	Close string `json:"close,omitempty"`
+	// By: the asking session, as it said, for this host's log.
+	By string `json:"by,omitempty"`
 }
 
 // SpawnResult is what a remote spawn reports: never the claim token.
@@ -35,6 +45,24 @@ type SpawnResult struct {
 	Place   string `json:"place"`
 	Pane    string `json:"pane"`
 	Running bool   `json:"running"`
+	// Temp: this host closes the pane after the reply (a resume with Temp).
+	Temp bool `json:"temp,omitempty"`
+}
+
+// tempWait is how long a temporary resume's turn is waited for before its
+// pane is left open.
+var tempWait = 30 * time.Minute
+
+// logClose writes one close asked by another host to this host's log of
+// what other hosts did here: the asking host, its session, and the result.
+func logClose(from, by, session, result string, err error) {
+	var e *core.Error
+	if errors.As(err, &e) {
+		result = e.Reason
+	} else if err != nil {
+		result = "error"
+	}
+	core.RecordRead(core.ReadEntry{From: from, By: by, Kind: "close", Session: session, Result: result})
 }
 
 var teamRe = regexp.MustCompile(`^[A-Za-z0-9._ -]{1,80}$`)
@@ -44,9 +72,26 @@ func spawnHandler(from, id string, raw json.RawMessage) (any, error) {
 	if json.Unmarshal(raw, &a) != nil {
 		return nil, errors.New("bad spawn request")
 	}
+	if a.Close != "" {
+		if !core.IsSessionID(a.Close) || a.Resume != "" || a.Note != "" || a.Team != "" || a.Agent != "" || a.Free {
+			return nil, errors.New("usage: a close names a session ID, nothing else")
+		}
+		r, err := core.CloseSession(a.Close)
+		logClose(from, a.By, a.Close, "closed", err)
+		if err != nil {
+			return nil, err
+		}
+		return r, nil
+	}
 	if a.Resume != "" {
 		if !core.IsSessionID(a.Resume) || a.Note == "" || a.Team != "" || a.Agent != "" || a.Free {
 			return nil, errors.New("a resume names a session ID and the text for it, nothing else")
+		}
+		if a.Temp {
+			// Before anything starts: an agent session is never temporary.
+			if d, err := core.SessionRead(a.Resume, false, true); err == nil && d.Agent != "" {
+				return nil, errors.New("agent_session: session " + a.Resume + " works as " + d.Agent + ": --temp is for a session with no agent. Resume it without --temp")
+			}
 		}
 		// No caller pane here: reopen puts it in its team's or folder's home.
 		r, err := core.Reopen(core.ReopenOptions{SessionID: a.Resume})
@@ -56,7 +101,23 @@ func spawnHandler(from, id string, raw json.RawMessage) (any, error) {
 		if _, _, err := core.ResumeDeliver(r, core.SendOptions{Body: a.Note, FromHost: from}, false, 0, "", "", nil); err != nil {
 			return nil, errors.New(err.Error() + "; the session was resumed in pane " + r.Pane + " and stays there")
 		}
-		return SpawnResult{Label: a.Resume, Place: r.Where, Pane: r.Pane, Running: true}, nil
+		// The pane this request opened is closed by this host once the turn
+		// ends. A managed host's pull does not outlive the request, so it
+		// leaves the pane and says so.
+		temp := a.Temp && r.Agent == "" && !pulling()
+		if temp {
+			go func() {
+				_, err := core.Drive(nil, core.DriveOptions{Target: r.Pane, Socket: r.Socket, Wait: true, Timeout: tempWait})
+				result := "left_open"
+				if err == nil {
+					if closed, _ := core.CloseTempPane(r.Socket, r.Pane, r.Tool); closed {
+						result = "closed"
+					}
+				}
+				logClose(from, a.By, a.Resume, result, nil)
+			}()
+		}
+		return SpawnResult{Label: a.Resume, Place: r.Where, Pane: r.Pane, Running: true, Temp: temp}, nil
 	}
 	if a.Free {
 		o := core.FreeOptions{Tool: a.Tool, Name: a.Name, Note: a.Note, Dir: a.Dir, Remote: true, Request: id}
@@ -120,8 +181,8 @@ func Spawn(hostName string, a SpawnArgs) (*SpawnResult, error) {
 
 // Resume asks another host to start one of its sessions again and give it
 // text. An answer from a host before the request says so (old_version).
-func Resume(hostName, session, text string) (*SpawnResult, error) {
-	id, err := Request(hostName, "spawn", SpawnArgs{Resume: session, Note: text}, 10*time.Minute)
+func Resume(hostName, session, text string, temp bool) (*SpawnResult, error) {
+	id, err := Request(hostName, "spawn", SpawnArgs{Resume: session, Note: text, Temp: temp, By: askedBy()}, 10*time.Minute)
 	if err != nil {
 		return nil, err
 	}
@@ -132,11 +193,64 @@ func Resume(hostName, session, text string) (*SpawnResult, error) {
 		if errors.As(err, &e) && e.Reason == "refused" && strings.Contains(e.Msg, "name a team and an agent") {
 			e.Reason, e.Msg = "old_version", hostName+" runs a version before resume requests: upgrade it (on "+hostName+", sunstack update)"
 		}
+		keepReason(e, "agent_session")
 		return nil, err
 	}
 	var r SpawnResult
 	if json.Unmarshal(c.Result, &r) != nil {
 		return nil, failErr("bad_reply", "the resume reply cannot be read")
+	}
+	return &r, nil
+}
+
+// CloseReasons are the refusals of a close that the other host decides, each
+// with its fix in the message.
+var CloseReasons = []string{"not_found", "ambiguous", "no_record", "not_running", "agent_session", "no_pane", "two_panes", "pane_not_proven", "changed", "self", "tmux", "usage"}
+
+// keepReason gives a refusal by the other host its own reason code again:
+// it arrives as "<host>: <reason>: <text>" under refused.
+func keepReason(e *core.Error, reasons ...string) {
+	if e == nil || e.Reason != "refused" {
+		return
+	}
+	host, text, ok := strings.Cut(e.Msg, ": ")
+	if !ok {
+		return
+	}
+	if reason, rest, ok := strings.Cut(text, ": "); ok && slices.Contains(reasons, reason) {
+		e.Reason, e.Msg = reason, host+": "+rest
+	}
+}
+
+// closeRefusal gives a failed close its reason code: the other host's own,
+// or old_version for a host that read the request as a spawn with no team.
+func closeRefusal(hostName string, err error) error {
+	var e *core.Error
+	if errors.As(err, &e) {
+		if e.Reason == "refused" && strings.Contains(e.Msg, "name a team and an agent") {
+			e.Reason, e.Msg = "old_version", hostName+" runs a version before close requests: upgrade it (on "+hostName+", sunstack update)"
+		}
+		keepReason(e, CloseReasons...)
+	}
+	return err
+}
+
+// Close asks another host to close the pane of one of its sessions. That
+// host runs every check and answers closed, or the reason it closed
+// nothing. A host before the request says so (old_version).
+func Close(hostName, session string) (*core.CloseResult, error) {
+	id, err := Request(hostName, "spawn", SpawnArgs{Close: session, By: askedBy()}, 2*time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	_ = FlushOnce()
+	c, err := Await(id, 45*time.Second)
+	if err != nil {
+		return nil, closeRefusal(hostName, err)
+	}
+	var r core.CloseResult
+	if json.Unmarshal(c.Result, &r) != nil || r.Result != "closed" {
+		return nil, failErr("bad_reply", "the close reply from %s cannot be read", hostName)
 	}
 	return &r, nil
 }

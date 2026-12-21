@@ -148,8 +148,11 @@ Sessions and messages:
                                                   that still runs outside tmux is never given a second process. From a
                                                   Claude Code or Codex session it needs a grant that covers resume.
                                                   <host>:<session id> --resume asks another host to do the same in the
-                                                  session's folder home there (no --wait, --temp, --near or --place:
-                                                  sunstack session <host>:<id> --chat reads the reply). It travels as a
+                                                  session's folder home there (no --wait, --near or --place:
+                                                  sunstack session <host>:<id> --chat reads the reply). With --temp
+                                                  that host closes the pane it opened once the reply is in and the
+                                                  box is empty (temp: true in --json; a host before it leaves the
+                                                  pane and the command says so). It travels as a
                                                   spawn request, so that host accepts it only after its user ran
                                                   sunstack org trust for this host (untrusted, restricted, each with
                                                   the fix; old_version for a host before it)
@@ -189,6 +192,19 @@ Sessions and messages:
                                                   and while the team is halted; the tool defaults to tool: in role.md
   sunstack dismiss <id|id_task>                   ask a session to finish (a shutdown message)
   sunstack kill <id_task|id> [--yes] [--expect SID] close one pane, optionally checking the session ID first
+  sunstack kill <host>:<session id> --yes [--json] [--grant ID]
+                                                  ask another host of the org to close that one session's pane, as
+                                                  kill closes one here: at once, whatever it is doing, so unsaved
+                                                  work in it is lost. That host runs the checks and answers closed
+                                                  with the pane, or closes nothing: not_running, no_pane (in no tmux
+                                                  pane it knows), changed (the pane no longer runs that session),
+                                                  not_found, agent_session (an agent session ends on its own host:
+                                                  sunstack dismiss), each with what changes it. The record stays, so
+                                                  it can be resumed again. It travels as a spawn request: untrusted
+                                                  or restricted with the fix, old_version for a host before it.
+                                                  From a Claude Code or Codex session it needs a grant that covers
+                                                  resume for that host. That host logs each close with the asking
+                                                  host and session in ~/.sunstack/log/reads.jsonl
   sunstack clean --json                          preview only: the list and the code needed to confirm it
   sunstack clean [--yes --plan <code>]            close agent and free sessions at their prompt over 24h with nothing taken
                                                   or staged, panes sunstack opened whose CLI exited, spawned sessions that
@@ -342,7 +358,7 @@ Org (every team and Claude Code or Codex session on this host):
                                                   --by host: every session including free ones; other hosts
                                                   of the org follow (--refresh fetches them from the hub first),
                                                   each with what this caller can do with it and what it can do
-                                                  here (sessions, session, chat, peek, send, spawn, update), and
+                                                  here (sessions, session, chat, peek, send, spawn, close, update), and
                                                   for each no its reason (restricted, untrusted, old_version,
                                                   user_only, no_answer, read_only, key_changed, managed) and the command
                                                   that changes it, who runs it and where; --json: hosts, with
@@ -1985,7 +2001,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "kill":
-		a, err := parse(rest, "root plan expect", "yes idle")
+		a, err := parse(rest, "root plan expect grant", "yes idle json")
 		if err == nil && a.has("expect") && (a.has("idle") || !core.IsSessionID(a.flags["expect"])) {
 			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--expect takes the session ID of one named session"}
 		}
@@ -2003,6 +2019,12 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		if len(a.pos) < 1 {
 			return missing("session name (sunstack team --sessions lists them)")
+		}
+		if host, sid, ok := hub.SplitAddress(a.pos[0]); ok {
+			return killRemote(a, host, sid, stdin, stdout)
+		}
+		if a.has("grant") || a.has("json") {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--grant and --json go with a session on another host (sunstack kill <host>:<session ID> --yes)"}
 		}
 		p, perr := core.FindProject(a.flags["root"])
 		if perr != nil && a.flags["root"] != "" {
@@ -3904,6 +3926,54 @@ func resumeSend(a *args, sid string, opts core.SendOptions, who string, waitFor 
 	return finish(nil)
 }
 
+// killRemote is sunstack kill <host>:<session id> --yes: the other host
+// closes that one session's pane, or says why it closed nothing. It travels
+// as a spawn request, so that host accepts it only from a host its user
+// trusted (org trust) and did not restrict, and it runs kill's own checks
+// itself (core.CloseSession). Like kill here, it closes the pane at once,
+// whatever the session is doing. A Claude Code or Codex session asks under a
+// grant that covers resume for that host: what may start a session there
+// may close one.
+func killRemote(a *args, host, sid string, stdin io.Reader, stdout io.Writer) error {
+	to := host + ":" + sid
+	if !core.IsSessionID(sid) {
+		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "kill on another host takes <host>:<session ID> (sunstack sessions --host " + host + " lists them)"}
+	}
+	if a.has("idle") || a.has("root") || a.has("plan") || a.has("expect") {
+		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "kill on another host takes --yes, and --grant from a Claude Code or Codex session: the address names the session, and " + host + " checks it"}
+	}
+	plan := "ask " + host + " to close the tmux pane of session " + sid + " at once (unsaved work in it is lost)"
+	if !a.has("yes") {
+		if !setup.IsTerminal(os.Stdin) {
+			return &core.Error{Code: core.ExitUsage, Reason: "confirm", Msg: "this will " + plan + "; rerun with --yes once the user has confirmed"}
+		}
+		if !setup.Confirm(stdin, stdout, "This will "+plan+". Continue?", false) {
+			fmt.Fprintln(stdout, "sunstack: nothing closed")
+			return nil
+		}
+	}
+	if who, _ := asker(); who != "" {
+		if err := core.UseGrant(who, a.flags["grant"], "resume", core.GrantTarget{Host: host, Session: sid}); err != nil {
+			if e, ok := err.(*core.Error); ok {
+				e.Msg = "closing a session on another host goes under a grant that covers resume for it. " + e.Msg
+			}
+			return err
+		}
+	}
+	r, err := hub.Close(host, sid)
+	if err != nil {
+		if e, ok := err.(*core.Error); ok && a.has("json") {
+			_ = json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "to": to, "result": "refused", "reason": e.Reason, "message": e.Msg})
+		}
+		return err
+	}
+	if a.has("json") {
+		return json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "to": to, "result": "closed", "session": r.Session, "tool": r.Tool, "pane": r.Pane, "where": r.Where})
+	}
+	fmt.Fprintf(stdout, "sunstack: closed session %s on %s (pane %s); its record stays, and it can be resumed again\n", sid, host, r.Pane)
+	return nil
+}
+
 // resumeRemote is sunstack send <host>:<session id> --resume: the other
 // host resumes the session in its folder's home there and gives it the
 // text. It travels as a spawn request, so that host accepts it only from a
@@ -3913,9 +3983,10 @@ func resumeRemote(a *args, to, body string, stdout, stderr io.Writer) error {
 	if !core.IsSessionID(sid) {
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--resume on another host takes <host>:<session ID> (sunstack sessions --host " + host + " lists them)"}
 	}
-	if a.has("wait") || a.has("temp") || a.has("near") || a.has("place") {
-		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "on another host a session is resumed in its folder's home there, with no --wait, --temp, --near or --place: read its reply with sunstack session " + to + " --chat"}
+	if a.has("wait") || a.has("near") || a.has("place") {
+		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "on another host a session is resumed in its folder's home there, with no --wait, --near or --place: read its reply with sunstack session " + to + " --chat (--temp makes that host close the pane after the reply)"}
 	}
+	temp := a.has("temp")
 	if strings.TrimSpace(body) == "" {
 		return &core.Error{Code: core.ExitUsage, Reason: "missing_arguments", Msg: "the message text is empty"}
 	}
@@ -3927,14 +3998,29 @@ func resumeRemote(a *args, to, body string, stdout, stderr io.Writer) error {
 		}
 	}
 	fmt.Fprintf(stderr, "sunstack: resuming session %s on %s: this starts a paid model session there\n", sid, host)
-	r, err := hub.Resume(host, sid, body)
+	r, err := hub.Resume(host, sid, body, temp)
 	if err != nil {
 		return err
 	}
+	// A host before --temp across hosts resumes and leaves the pane.
+	left := ""
+	if temp && !r.Temp {
+		left = host + " does not close the pane after the reply (a version before --temp across hosts, or a managed host): close it with sunstack kill " + to + " --yes once its reply is in"
+	}
 	if a.has("json") {
-		return json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "to": to, "delivery": "after_resume", "pane": r.Pane, "where": r.Place})
+		out := map[string]any{"schema": 1, "to": to, "delivery": "after_resume", "pane": r.Pane, "where": r.Place, "temp": r.Temp}
+		if left != "" {
+			out["pane_left"] = left
+		}
+		return json.NewEncoder(stdout).Encode(out)
 	}
 	fmt.Fprintf(stdout, "sunstack: resumed session %s on %s in %s, pane %s\ndelivery: after_resume (sunstack session %s --chat reads its reply)\n", sid, host, r.Place, r.Pane, to)
+	if r.Temp {
+		fmt.Fprintf(stdout, "sunstack: %s closes pane %s once the reply is in and its input box is empty; the session's record stays\n", host, r.Pane)
+	}
+	if left != "" {
+		fmt.Fprintf(stdout, "warning: %s\n", left)
+	}
 	return nil
 }
 

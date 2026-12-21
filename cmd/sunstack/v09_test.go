@@ -39,35 +39,45 @@ func newOrg(t *testing.T, names ...string) (hub *orgHost, addr string, hosts []*
 // before its connector starts.
 func newOrgEnv(t *testing.T, hubEnv []string, names ...string) (hub *orgHost, addr string, hosts []*orgHost) {
 	t.Helper()
-	mk := func(name string) *orgHost {
-		home := t.TempDir()
-		agents := filepath.Join(home, "agents.json")
-		must(t, os.WriteFile(agents, []byte("[]"), 0o600))
-		return &orgHost{name: name, home: home, env: []string{
-			"HOME=" + home, "USERPROFILE=" + home, "SUNSTACK_HOME=" + filepath.Join(home, ".sunstack"),
-			"SUNSTACK_HOST_NAME=" + name, "SUNSTACK_MACHINE_NAME=" + name, "SUNSTACK_CLAUDE_AGENTS=" + agents, "SUNSTACK_CODEX_SCAN=off",
-			"SUNSTACK_HUB_NO_LOAD=1", "SUNSTACK_HUB_SNAP_MS=300", "SUNSTACK_HUB_LISTEN=127.0.0.1:0",
-		}}
-	}
-	hub = mk("hub-host")
+	hub = mkOrgHost(t, "hub-host")
 	hub.env = append(hub.env, hubEnv...)
 	expect(t, hub.run(t, "hub", "init", "testorg"), 0, "hub init")
 	if len(names) == 0 {
 		return hub, "", nil // the caller starts the hub
 	}
-	hub.connector(t)
+	addr = hub.serve(t)
+	for _, n := range names {
+		hosts = append(hosts, mkOrgHost(t, n))
+	}
+	return hub, addr, hosts
+}
+
+// mkOrgHost is a host with its own home, in no org yet.
+func mkOrgHost(t *testing.T, name string) *orgHost {
+	t.Helper()
+	home := t.TempDir()
+	agents := filepath.Join(home, "agents.json")
+	must(t, os.WriteFile(agents, []byte("[]"), 0o600))
+	return &orgHost{name: name, home: home, env: []string{
+		"HOME=" + home, "USERPROFILE=" + home, "SUNSTACK_HOME=" + filepath.Join(home, ".sunstack"),
+		"SUNSTACK_HOST_NAME=" + name, "SUNSTACK_MACHINE_NAME=" + name, "SUNSTACK_CLAUDE_AGENTS=" + agents, "SUNSTACK_CODEX_SCAN=off",
+		"SUNSTACK_HUB_NO_LOAD=1", "SUNSTACK_HUB_SNAP_MS=300", "SUNSTACK_HUB_LISTEN=127.0.0.1:0",
+	}}
+}
+
+// serve starts the hub host's connector and returns where the hub listens.
+func (h *orgHost) serve(t *testing.T) (addr string) {
+	t.Helper()
+	h.connector(t)
 	soon(t, "the hub listener", func() bool {
-		m, _ := filepath.Glob(filepath.Join(hub.home, ".sunstack", "hub", "*", "listen.addr"))
+		m, _ := filepath.Glob(filepath.Join(h.home, ".sunstack", "hub", "*", "listen.addr"))
 		if len(m) == 1 {
 			b, _ := os.ReadFile(m[0])
 			addr = strings.TrimSpace(string(b))
 		}
 		return addr != ""
 	})
-	for _, n := range names {
-		hosts = append(hosts, mk(n))
-	}
-	return hub, addr, hosts
+	return addr
 }
 
 func (h *orgHost) run(t *testing.T, args ...string) result {
