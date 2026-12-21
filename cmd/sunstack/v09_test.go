@@ -26,6 +26,7 @@ import (
 type orgHost struct {
 	name, home string
 	env        []string
+	stop       func() // stops the connector serve started
 }
 
 // newOrg makes the hub (listening, with its connector running) and n hosts,
@@ -68,7 +69,7 @@ func mkOrgHost(t *testing.T, name string) *orgHost {
 // serve starts the hub host's connector and returns where the hub listens.
 func (h *orgHost) serve(t *testing.T) (addr string) {
 	t.Helper()
-	h.connector(t)
+	h.stop, _ = h.connector(t)
 	soon(t, "the hub listener", func() bool {
 		m, _ := filepath.Glob(filepath.Join(h.home, ".sunstack", "hub", "*", "listen.addr"))
 		if len(m) == 1 {

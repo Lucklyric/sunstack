@@ -74,16 +74,28 @@ func newManaged(t *testing.T, hubEnv []string) (hubHost, laptop, gcloud *orgHost
 	r = hubHost.run(t, "hub", "manage", "gcloud", "--ssh", "gcloud")
 	expect(t, r, 0, "hub manage")
 	requireContains(t, r.out, "gcloud is managed")
-	// Killing the hub's connector leaves a running pull's managed-serve
-	// behind, still writing into gcloud's home while it is removed. Shut
-	// the hub out first and let the last serve finish.
+	// Killing the hub's connector leaves a running pull behind: its ssh,
+	// which writes the call into the events folder, and its managed-serve,
+	// which writes into gcloud's home, both while the folders are removed.
+	// Shut the hub out, stop its connector so no new pull starts, and let
+	// the last one finish.
 	t.Cleanup(func() {
 		os.WriteFile(auth, nil, 0o600)
+		if hubHost.stop != nil {
+			hubHost.stop()
+		}
 		lock := gcloud.file(filepath.Join("locks", "_hub_connect_"))
-		free := 0
+		calls := func() int64 {
+			fi, err := os.Stat(filepath.Join(events, "ssh.log"))
+			if err != nil {
+				return 0
+			}
+			return fi.Size()
+		}
+		free, size := 0, calls()
 		for i := 0; i < 300 && free < 10; i++ {
-			if _, err := os.Stat(lock); err == nil {
-				free = 0
+			if _, err := os.Stat(lock); err == nil || calls() != size {
+				free, size = 0, calls()
 			} else {
 				free++
 			}
