@@ -594,7 +594,11 @@ func TestRemoteSessions(t *testing.T) {
 	requireContains(t, hubHost.run(t, "org", "allow").out, "Every host of the org may peek here", "laptop: peek, key", "reads.jsonl")
 	// A message sent from a folder with no team is still followed with
 	// sunstack tasks: what this host sent to other hosts, and its state.
-	r = laptop.run(t, "tasks")
+	// The last read's request is closed a moment after its answer is printed.
+	soon(t, "the reads above are closed", func() bool {
+		r = laptop.run(t, "tasks")
+		return strings.Contains(r.out, "nothing sent to another host in the last 7 days is open")
+	})
 	expect(t, r, 0, "tasks with no team and nothing sent")
 	requireContains(t, r.out, "no team in this folder", "nothing sent to another host in the last 7 days is open")
 	r = laptop.run(t, "send", "hub-host:"+running, "where does the export stand?", "--type", "question")
