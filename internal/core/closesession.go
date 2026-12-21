@@ -2,6 +2,8 @@ package core
 
 import (
 	"os/exec"
+	"strconv"
+	"strings"
 )
 
 // CloseResult is a session's pane closed for another host's request.
@@ -30,6 +32,11 @@ func CloseSession(sid string) (*CloseResult, error) {
 	}
 	host := LocalHostName()
 	d, err := SessionRead(sid, false, true)
+	if err != nil || d.State == "not_running" || d.Pane == "" {
+		if r, e := closeUnconfirmed(sid); r != nil || e != nil {
+			return r, e
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -56,6 +63,45 @@ func CloseSession(sid string) (*CloseResult, error) {
 	}
 	return &CloseResult{Schema: 1, Result: "closed", Session: d.ID, Tool: d.Tool, Pane: d.Pane, Where: d.Where}, nil
 }
+
+// unconfirmedMark is set on a pane a resume opened when the session was not
+// confirmed there: the session ID and the process ID of the CLI in it.
+const unconfirmedMark = "@sunstack_unconfirmed"
+
+// closeUnconfirmed closes the pane a resume of sid opened and could not
+// confirm, for a session that shows as not running: for example one that
+// waits at a first screen. The pane is the one with the mark for sid whose
+// CLI process is still the marked one, and never the caller's own. No such
+// pane: nil, nil.
+func closeUnconfirmed(sid string) (*CloseResult, error) {
+	socket, _ := DefaultSocket()
+	out, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pane_id} #{"+unconfirmedMark+"}")
+	if err != nil {
+		return nil, nil
+	}
+	for _, row := range paneRows(out) {
+		f := strings.Fields(row)
+		if len(f) != 3 || f[1] != sid {
+			continue
+		}
+		for _, tool := range []string{"codex", "claude"} {
+			if pid, _, ok := paneToolProc(socket, f[0], tool); !ok || strconv.Itoa(pid) != f[2] {
+				continue
+			}
+			if selfPane() == f[0] {
+				return nil, fail(ExitUsage, "self", "session %s runs the command that closes it; nothing closed", sid)
+			}
+			if err := exec.Command("tmux", TmuxArgs(socket, "kill-pane", "-t", f[0])...).Run(); err != nil {
+				return nil, fail(ExitFail, "tmux", "could not close pane %s: %v", f[0], err)
+			}
+			return &CloseResult{Schema: 1, Result: "closed", Session: sid, Tool: tool, Pane: f[0], Where: "the pane a resume opened and did not confirm"}, nil
+		}
+	}
+	return nil, nil
+}
+
+// CloseUnconfirmed is closeUnconfirmed for the host that ran the resume.
+func CloseUnconfirmed(sid string) (*CloseResult, error) { return closeUnconfirmed(sid) }
 
 func orElse(s, d string) string {
 	if s != "" {

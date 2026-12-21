@@ -3,10 +3,12 @@ package core
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -420,5 +422,21 @@ func finishReopen(o ReopenOptions, res *ReopenResult, tool, cmd, pane string) (*
 		return nil, fail(ExitFail, "tmux", "could not start %s in the new pane: %v", tool, err)
 	}
 	res.Pane, res.Socket = pane, o.Socket
-	return finishVerified(o, res, time.Now().Add(8*time.Second))
+	done, err := finishVerified(o, res, time.Now().Add(8*time.Second))
+	var e *Error
+	if errors.As(err, &e) && e.Reason == "unconfirmed" && o.Pane == "" {
+		// The pane this resume opened stays, with what stops the session
+		// there when its screen says so, and a mark that lets a close for
+		// this session find the pane (CloseSession).
+		screen := paneScreen(o.Socket, pane)
+		for _, ts := range trustScreens {
+			if ts.tool == tool && strings.Contains(screen, ts.title) {
+				e.Msg += ". The pane shows " + ts.mark + ": the session starts once that is answered there"
+			}
+		}
+		if pid, _, ok := paneToolProc(o.Socket, pane, tool); ok && res.claim == nil {
+			quickTmux(o.Socket, "set-option", "-p", "-t", pane, unconfirmedMark, o.SessionID+" "+strconv.Itoa(pid))
+		}
+	}
+	return done, err
 }

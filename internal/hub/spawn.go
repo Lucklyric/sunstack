@@ -95,6 +95,18 @@ func spawnHandler(from, id string, raw json.RawMessage) (any, error) {
 		}
 		// No caller pane here: reopen puts it in its team's or folder's home.
 		r, err := core.Reopen(core.ReopenOptions{SessionID: a.Resume})
+		var ce *core.Error
+		if errors.As(err, &ce) && ce.Reason == "unconfirmed" {
+			// The pane this request opened: closed here for --temp, else
+			// the asker may close it under the grant that covered the resume.
+			if !a.Temp {
+				return nil, errors.New(err.Error() + ". To close the pane: sunstack kill " + core.LocalHostName() + ":" + a.Resume + " --yes")
+			}
+			if c, _ := core.CloseUnconfirmed(a.Resume); c != nil {
+				logClose(from, a.By, a.Resume, "closed", nil)
+				return nil, errors.New(err.Error() + ". The pane was closed (--temp)")
+			}
+		}
 		if err != nil {
 			return nil, err
 		}

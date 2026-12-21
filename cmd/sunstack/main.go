@@ -152,7 +152,11 @@ Sessions and messages:
                                                   sunstack session <host>:<id> --chat reads the reply). With --temp
                                                   that host closes the pane it opened once the reply is in and the
                                                   box is empty (temp: true in --json; a host before it leaves the
-                                                  pane and the command says so). It travels as a
+                                                  pane and the command says so). Refused unconfirmed: the session
+                                                  did not start in the pane that host opened; the refusal says what
+                                                  the pane shows at a first screen (Codex's hook review) and prints
+                                                  the kill command that closes it, or with --temp that the pane was
+                                                  closed. It travels as a
                                                   spawn request, so that host accepts it only after its user ran
                                                   sunstack org trust for this host (untrusted, restricted, each with
                                                   the fix; old_version for a host before it)
@@ -199,7 +203,9 @@ Sessions and messages:
                                                   with the pane, or closes nothing: not_running, no_pane (in no tmux
                                                   pane it knows), changed (the pane no longer runs that session),
                                                   not_found, agent_session (an agent session ends on its own host:
-                                                  sunstack dismiss), each with what changes it. The record stays, so
+                                                  sunstack dismiss), each with what changes it. A session that does
+                                                  not run: the pane a resume from another host opened for it and could
+                                                  not confirm is closed, when there is one. The record stays, so
                                                   it can be resumed again. It travels as a spawn request: untrusted
                                                   or restricted with the fix, old_version for a host before it.
                                                   From a Claude Code or Codex session it needs a grant that covers

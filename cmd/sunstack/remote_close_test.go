@@ -199,6 +199,48 @@ func TestRemoteClose(t *testing.T) {
 		return strings.Contains(readText(t, hubHost.file("log/reads.jsonl")), `"kind":"close","session":"`+stopped+`","result":"closed"`)
 	})
 
+	// A resume that stops at Codex's hook review is not confirmed: the
+	// refusal says what the pane shows and how to close it, and the asker
+	// closes that pane under the grant that covered the resume. With --temp
+	// that host closes the pane itself.
+	const waits, waitsTemp = "00000000-0000-4000-8000-0000000000c3", "00000000-0000-4000-8000-0000000000c4"
+	for _, id := range []string{waits, waitsTemp} {
+		transcript(t, shared, "codex", id, work)
+	}
+	s.tmux(t, "set-environment", "-g", "SUNSTACK_TEST_MODE", "codexhooks")
+	s.tmux(t, "set-environment", "-g", "SUNSTACK_TEST_HOOKS_WAIT", "1")
+	grant := give("--to", "host:hub-host", "--kinds", "resume")
+	temp := make(chan result, 1)
+	go func() {
+		temp <- agent.run(t, "send", "hub-host:"+waitsTemp, "count the orders", "--resume", "--temp", "--grant", grant)
+	}()
+	r = agent.run(t, "send", "hub-host:"+waits, "count the orders", "--resume", "--grant", grant)
+	if r.code == 0 || !strings.Contains(r.stderr, "unconfirmed") || !strings.Contains(r.stderr, "The pane shows Codex's hook review") || !strings.Contains(r.stderr, "sunstack kill hub-host:"+waits+" --yes") {
+		t.Fatalf("a resume that stops at the hook review: exit %d %s%s", r.code, r.out, r.stderr)
+	}
+	r = <-temp
+	if r.code == 0 || !strings.Contains(r.stderr, "unconfirmed") || !strings.Contains(r.stderr, "The pane shows Codex's hook review") || !strings.Contains(r.stderr, "The pane was closed (--temp)") {
+		t.Fatalf("a temporary resume that stops at the hook review: exit %d %s%s", r.code, r.out, r.stderr)
+	}
+	if panes() != before-2 {
+		t.Fatalf("after two resumes that did not confirm: %d panes, want %d (one left, the temporary one closed)", panes(), before-2)
+	}
+	r = agent.run(t, "kill", "hub-host:"+waits, "--yes", "--grant", grant)
+	expect(t, r, 0, "close the pane of a resume that did not confirm")
+	requireContains(t, r.out, "closed session "+waits+" on hub-host")
+	if panes() != before-3 {
+		t.Fatalf("after closing the unconfirmed pane: %d panes, want %d", panes(), before-3)
+	}
+	log = readText(t, hubHost.file("log/reads.jsonl"))
+	requireContains(t, log,
+		`"by":"claude session `+asker+`","kind":"close","session":"`+waits+`","result":"closed"`,
+		`"by":"claude session `+asker+`","kind":"close","session":"`+waitsTemp+`","result":"closed"`)
+	if got := strings.Join(submitted(t, []string{"SUNSTACK_TEST_EVENTS=" + events}), "\n"); strings.Contains(got, "choice:") {
+		t.Fatalf("a key was pressed at the hook review: %s", got)
+	}
+	s.tmux(t, "set-environment", "-gu", "SUNSTACK_TEST_MODE")
+	s.tmux(t, "set-environment", "-gu", "SUNSTACK_TEST_HOOKS_WAIT")
+
 	// Taken back for that host: refused with the reason and the fix.
 	expect(t, hubHost.run(t, "org", "deny", "laptop", "spawn"), 0, "deny spawn")
 	r = laptop.run(t, "kill", to("agent"), "--yes")

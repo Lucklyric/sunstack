@@ -531,7 +531,9 @@ func interactive(tool string, args []string) {
 		if other := os.Getenv("SUNSTACK_TEST_RESUMED_ID"); other != "" {
 			id = other
 		}
-		if socket, _, _ := strings.Cut(os.Getenv("TMUX"), ","); privateSocket(socket) {
+		// SUNSTACK_TEST_HOOKS_WAIT: the CLI's hooks wait for review, so
+		// none runs at the start and the resume is not reported.
+		if socket, _, _ := strings.Cut(os.Getenv("TMUX"), ","); privateSocket(socket) && os.Getenv("SUNSTACK_TEST_HOOKS_WAIT") == "" {
 			if err := exec.Command("tmux", "-S", socket, "set-option", "-p", "-t", os.Getenv("TMUX_PANE"), "@sunstack_resume", id+" "+strconv.Itoa(os.Getpid())).Run(); err != nil {
 				panic(err)
 			}
