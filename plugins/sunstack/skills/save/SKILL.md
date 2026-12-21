@@ -23,7 +23,8 @@ Every entry you write starts with today's date: `- <YYYY-MM-DD> ...`.
 - You need the root, id and token from the `session state` block that `sunstack as` printed in
   this session. If you do not have them (for example after compaction or `/clear`),
   recover them as the as skill says (Recover this session's identity). Never guess.
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - When a step fails in a way this skill does not cover, or you had to work around Sunstack, leave a note: `sunstack issue "<what happened, at which step>"`, never message or brief text. Failed commands are already recorded.
 - If a `sunstack` command exits non-zero in a way not handled below, show the error and stop.
   Do not go on to release or to removing a thread.

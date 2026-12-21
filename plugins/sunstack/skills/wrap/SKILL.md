@@ -13,7 +13,8 @@ too late for this. After the compaction, the SessionStart hook says a wrap note 
 
 ## Rules
 
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - Update existing docs only. Create none, except the wrap note.
 - Never edit an agreed `## Expected results` section (verify skill).
 - Follow the project's own commit rules. Commit nothing yourself: list what is left to commit.

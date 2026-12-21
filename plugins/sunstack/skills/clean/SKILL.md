@@ -11,7 +11,8 @@ Command: `sunstack clean` (also `kill --idle`). Skill: `/sunstack:clean` in Clau
 
 - If there is no Sunstack team here (no `sunstack/PROTOCOL.md` in this folder or above), `sunstack clean`
   covers only this folder's free sessions ("Outside a team" below).
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - Closing sessions needs the user's yes, once for the whole list.
 
 ## What it closes

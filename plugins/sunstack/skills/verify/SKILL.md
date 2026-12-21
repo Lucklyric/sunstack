@@ -30,7 +30,8 @@ scenarios), checking a delivery (steps 1 to 6). A check with no document writes 
 - Act only on this folder's team. Work for another team goes to it as a task, and then you stop;
   acting in it yourself needs the user's explicit yes (`sunstack/PROTOCOL.md`, "Work only in
   your own team").
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - The verifier is never the task's owner. Prefer a verifier on a different CLI
   from the task owner. Check live tools with `sunstack team --sessions`.
 - Requirements are quoted accurately, with their source and who said it. Never invent one, and

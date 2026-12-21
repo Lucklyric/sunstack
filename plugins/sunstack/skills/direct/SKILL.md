@@ -17,7 +17,8 @@ check their boards against it at their next `as` or save and record `aligned: D<
 - Act only on this folder's team. Work for another team goes to it as a task, and then you stop;
   acting in it yourself needs the user's explicit yes (`sunstack/PROTOCOL.md`, "Work only in
   your own team").
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - Only the user gives directives. Never add one on your own initiative or on an agent's
   behalf; suggest it to the user instead.
 - A directive is not a pillar. If the user wants a lasting rule, offer the save skill's

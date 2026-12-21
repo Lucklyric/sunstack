@@ -18,7 +18,8 @@ the date it last changed.
 - Act only on this folder's team. Work for another team goes to it as a task, and then you stop;
   acting in it yourself needs the user's explicit yes (`sunstack/PROTOCOL.md`, "Work only in
   your own team").
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - Ask with AskUserQuestion if you have it, otherwise as numbered options in the conversation;
   then end your turn and wait. No answer, a cancel, or the user moving on is not approval.
 - Objectives and the user's key results change only with the user's explicit approval of the

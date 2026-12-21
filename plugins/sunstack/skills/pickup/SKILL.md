@@ -13,7 +13,8 @@ inventory to save what is not written down yet, before a compaction.
 ## Rules
 
 - Read-only: write, commit or send nothing.
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - Every line comes from a source you read. Never invent progress, and never count work as done
   without its evidence (a commit, a passing check, the user's yes).
 - No `pickup` command (an older binary: exit 2 with an unknown command): read git

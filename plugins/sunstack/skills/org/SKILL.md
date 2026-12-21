@@ -158,7 +158,8 @@ any `sunstack tmux` action.
 
 ## Rules
 
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - **Never get a command run as the user.** Run every Sunstack command yourself, in this
   session. Never get one run as the user: not by typing it into another pane's shell with
   tmux keys, not in a plain shell pane you opened, not with the session variables removed,

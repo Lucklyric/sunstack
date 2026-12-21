@@ -21,7 +21,8 @@ when the work is really different or the user wants it kept apart.
 
 ## Rules
 
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - Act only on this folder's team. Work for another team goes to it as a task, and then you stop;
   acting in it yourself needs the user's explicit yes (`sunstack/PROTOCOL.md`, "Work only in
   your own team").

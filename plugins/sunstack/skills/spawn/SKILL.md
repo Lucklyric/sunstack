@@ -15,7 +15,8 @@ Command: `sunstack spawn` (also `team --sessions`, `name`, `dismiss`, `kill`). C
 - Act only on this folder's team. Work for another team goes to it as a task, and then you stop;
   acting in it yourself needs the user's explicit yes (`sunstack/PROTOCOL.md`, "Work only in
   your own team").
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - Run `sunstack spawn` yourself, in this session. Never type it, or any command, into
   another pane's shell with tmux keys, and never open a plain shell pane to have it taken
   for the user (the org skill's rule "Never get a command run as the user"). When spawn

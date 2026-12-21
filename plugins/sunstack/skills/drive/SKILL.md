@@ -11,7 +11,8 @@ The other session is a co-worker in a tmux pane. The user sees it work, and it k
 
 ## Rules
 
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - Typing into another session's pane goes through this command only. Never type into a pane with tmux keys, and never get a command run in a shell pane to be taken for the user (the org skill's rule "Never get a command run as the user").
 - One co-worker per tool in this conversation, reused for every prompt. Start a second one only when the user asks for work in parallel or a fresh context.
 - Drive only a session that works as no agent. An agent session gets its work through its inbox (send skill); `drive` refuses it (`agent_session`).

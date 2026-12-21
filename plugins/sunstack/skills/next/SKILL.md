@@ -34,7 +34,8 @@ Command: `sunstack next`. Skill: `/sunstack:next` in Claude Code, `$sunstack:nex
   - `--all`: every item instead of the top five, for any of the above.
 - The default never widens on its own: this host and the org show only with `--host` or
   `sunstack org --attention`, when the user asked for them.
-- Run every `sunstack` command on its own, with nothing chained after it.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches.
 - Act on one item per yes. Never run an approval-gated command (`amend`, `hire`, `rename`,
   `fire`, `kill`, `clean --yes`, `direct`, `answer`, `halt`) without the user's explicit choice for that item.
 

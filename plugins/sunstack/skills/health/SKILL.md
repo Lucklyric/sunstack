@@ -11,8 +11,9 @@ Find out where this project stands and walk the user through the next steps, one
 
 ## Rules
 
-- Run every `sunstack` command on its own, with nothing chained after it, from the folder the
-  user is working in. Sunstack uses the current folder, never the git repository root.
+- Run every `sunstack` command on its own, with nothing chained after it, so the user's
+  permission rule for `sunstack` matches, and from the folder the user is working in. Sunstack
+  uses the current folder, never the git repository root.
 - If the shell says `sunstack` is not found, tell the user to install it
   (`curl -fsSL https://raw.githubusercontent.com/Lucklyric/sunstack/main/install.sh | sh`,
   then `sunstack install`) and stop.
