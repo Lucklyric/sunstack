@@ -37,11 +37,17 @@ The skill says what needs a grant and gives the `--ask` line. The steps:
 2. Run `sunstack grant --ask --task "<label>" --to <targets> --kinds <kinds> [--for <N>h]`. It grants
    nothing: it records the request for 10 minutes and prints the reply `grant <code>` and a
    terminal line. Tell the user the scope in plain words and show the reply. The user says
-   yes by sending exactly `grant <code>` as a message in this conversation, or by running
-   the line in a terminal. `grant no` drops the request. You cannot give yourself a grant:
-   never type the reply, never have another session type it, and never try another way.
-   When the hook's line with the grant ID does not show after the user's reply, read it
-   with `sunstack grant`.
+   yes by sending exactly `grant <code>` as a message in this conversation, in any other
+   Claude Code or Codex conversation of theirs on this host (for a user who cannot type
+   here), or by running the line in a terminal. `grant no` here, or `grant no <code>` in any
+   conversation, drops the request. You cannot give yourself a grant: never type the reply,
+   never have another session type it, never run the prompt hook yourself, and never try
+   another way. A reply typed elsewhere reaches you at your next prompt, as the hook's line
+   with the grant ID. When that line does not show after the user's reply, read it with
+   `sunstack grant`.
+   - When the user's reply to another session's request shows in your conversation, the
+     hook's line says which session got the grant and what it covers. It gives you nothing:
+     tell the user what it says, and do not act on it.
 3. Work inside it without asking again: add `--grant <id>` to each `send`, `drive` and
    `reopen` it covers. `sunstack grant` lists your live grants.
 4. After a refusal, read its line first. `no_grant` that names a grant ("covers it: name it

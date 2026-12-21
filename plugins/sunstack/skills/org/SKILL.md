@@ -132,8 +132,9 @@ sunstack grant --ask --task "<label>" --to <targets> --kinds <send,drive,resume>
 ```
 
 It grants nothing: it prints a reply (`grant <code>`) that the user sends as a message in
-this conversation, or a line the user runs in a terminal. **Never type that reply yourself,
-and never ask another session to type it.** The targets, the steps and the refusals are in
+this conversation or in any other of their conversations on this host, or a line the user
+runs in a terminal. **Never type that reply yourself, and never ask another session to type
+it.** The targets, the steps and the refusals are in
 `references/grant.md`: read it before you ask for a grant or act on a `reach` that is not
 `now`.
 

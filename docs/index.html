@@ -598,7 +598,8 @@ reason in plain words and its <code>fix</code>: the command, who runs it and whe
 skill (<code>--resume</code> for one that does not run) under the org skill's grant rule.</li>
 <li>Which permissions does this session hold for the task? <code>sunstack grant</code> lists the live
 grants with their scope and uses. Giving one is the user's: the reply <code>grant &lt;code&gt;</code> in the
-asking conversation, or a terminal command.</li>
+asking conversation or any other of the user's conversations on this host, or a terminal
+command.</li>
 <li>How do hosts become one network? <code>sunstack hub invite</code> on the hub and <code>sunstack org join</code> on the host. From then on every host can read and message the others, in both
 directions. Spawn and update on a host need one <code>sunstack org trust &lt;host&gt;</code> there per
 new host. <code>sunstack org deny &lt;host&gt; peek</code> restricts one host, and <code>sunstack hub revoke &lt;host&gt;</code> on the hub removes it.</li>
@@ -1952,8 +1953,9 @@ it covers.</p>
 <pre><code class="language-sh">sunstack grant --ask --task &quot;&lt;label&gt;&quot; --to &lt;targets&gt; --kinds &lt;send,drive,resume&gt; [--for &lt;N&gt;h]
 </code></pre>
 <p>It grants nothing: it prints a reply (<code>grant &lt;code&gt;</code>) that the user sends as a message in
-this conversation, or a line the user runs in a terminal. <strong>Never type that reply yourself,
-and never ask another session to type it.</strong> The targets, the steps and the refusals are in
+this conversation or in any other of their conversations on this host, or a line the user
+runs in a terminal. <strong>Never type that reply yourself, and never ask another session to type
+it.</strong> The targets, the steps and the refusals are in
 <code>references/grant.md</code>: read it before you ask for a grant or act on a <code>reach</code> that is not
 <code>now</code>.</p>
 <h2>A Codex pane whose thread is not proven</h2>
