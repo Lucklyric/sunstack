@@ -421,6 +421,14 @@ Org (every team and Claude Code or Codex session on this host):
                                                   whether Codex's hook review ("Trust all") is answered, in any tmux pane,
                                                   and Claude Code's folder trust check in a team folder, at spawn or reopen;
                                                   ask (the default) leaves them for you and says which pane; you set it
+  sunstack prompts trust-own <pane> [--json]      at Codex's hook review in that one tmux pane: open "Review hooks", trust
+                                                  only the hooks whose source is the Sunstack plugin and whose command is
+                                                  Sunstack's own hook command, leave every other hook untrusted, close the
+                                                  review, and print each hook as trusted or left with the reason. It never
+                                                  presses "trust all". Refused not_hook_review when the pane does not show
+                                                  the review, not_codex, changed (the screen was not the expected one:
+                                                  nothing more is pressed). It changes no setting. For the case where the
+                                                  user asked for it for that pane
   sunstack prompts sweep                          answer Codex's hook review in every tmux pane that shows it now, whoever
                                                   started the session (only with --codex-hooks on; else it lists the panes);
                                                   the hub connector does this every few seconds
@@ -1328,17 +1336,24 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 	case "prompts":
 		// Trust screens a started session may stop at (§37): the user's
 		// one-time choice, shown with no options and set only by the user.
-		a, err := parse(rest, "codex-hooks claude-folders", "")
-		if err == nil {
-			err = a.atMost(1, "prompts")
+		a, err := parse(rest, "codex-hooks claude-folders", "json")
+		if err == nil && (len(a.pos) == 0 || a.pos[0] != "trust-own") {
+			if a.has("json") {
+				err = &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--json goes with sunstack prompts trust-own <pane>"}
+			} else {
+				err = a.atMost(1, "prompts")
+			}
 		}
 		if err != nil {
 			return err
 		}
+		if len(a.pos) > 0 && a.pos[0] == "trust-own" {
+			return trustOwn(a, stdout)
+		}
 		if len(a.pos) == 1 {
 			// Every Codex pane at the hook review, answered if the user chose on (§46.4).
 			if a.pos[0] != "sweep" || len(a.flags) > 0 {
-				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack prompts [sweep] | [--codex-hooks on|off|ask] [--claude-folders on|off|ask]"}
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack prompts [sweep] | trust-own <pane> | [--codex-hooks on|off|ask] [--claude-folders on|off|ask]"}
 			}
 			lines := core.SweepHookReviews()
 			if len(lines) == 0 {
@@ -3934,6 +3949,35 @@ func resumeSend(a *args, sid string, opts core.SendOptions, who string, waitFor 
 		}
 	}
 	return finish(nil)
+}
+
+// trustOwn is sunstack prompts trust-own <pane>: at Codex's hook review in
+// that one pane of the caller's tmux server, trust Sunstack's own hooks and
+// leave every other hook as it is (core.TrustOwnHooks). It changes no host
+// setting: --codex-hooks stays the user's.
+func trustOwn(a *args, stdout io.Writer) error {
+	if len(a.pos) != 2 || !strings.HasPrefix(a.pos[1], "%") || a.has("codex-hooks") || a.has("claude-folders") {
+		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack prompts trust-own <pane> [--json], with the tmux pane ID (%N) of the Codex session at its hook review"}
+	}
+	r, err := core.TrustOwnHooks(tmuxSocket(), a.pos[1])
+	if r != nil {
+		if a.has("json") {
+			_ = json.NewEncoder(stdout).Encode(r)
+		} else {
+			for _, h := range r.Hooks {
+				line := fmt.Sprintf("%-7s %s %d  %s  %s", h.Result, h.Event, h.Index, h.Source, h.Command)
+				if h.Why != "" {
+					line += "  (" + h.Why + ")"
+				}
+				fmt.Fprintln(stdout, core.VisibleControls(line))
+			}
+			fmt.Fprintf(stdout, "sunstack: %d hook(s) trusted, %d left untrusted in pane %s\n", r.Trusted, r.Left, r.Pane)
+			if r.Closed {
+				fmt.Fprintln(stdout, "sunstack: the hook review was closed, so the session goes on. A hook left untrusted does not run until the user reviews it there (/hooks)")
+			}
+		}
+	}
+	return err
 }
 
 // killRemote is sunstack kill <host>:<session id> --yes: the other host

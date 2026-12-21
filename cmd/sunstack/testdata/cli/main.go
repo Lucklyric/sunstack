@@ -703,6 +703,102 @@ func interactive(tool string, args []string) {
 		draft = []rune("would you like to explain this code? Enter to confirm")
 	}
 	sel := 0
+	// Codex's hooks browser, behind "Review hooks" (SUNSTACK_TEST_HOOKS: a
+	// JSON list of hooks). Drawn as Codex draws its two pages.
+	type hookRow struct{ Event, Source, Command, Status string }
+	var hooks []hookRow
+	_ = json.Unmarshal([]byte(os.Getenv("SUNSTACK_TEST_HOOKS")), &hooks)
+	hookEvents := []string{"PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "SessionStart", "SessionEnd", "UserPromptSubmit"}
+	hookPage, hookEv, hookSel := "", 0, 0
+	needsReview := func(h hookRow) bool { return h.Status == "new" || h.Status == "modified" }
+	hooksOf := func(event string) (out []int) {
+		for i, h := range hooks {
+			if h.Event == event {
+				out = append(out, i)
+			}
+		}
+		return out
+	}
+	reviewOf := func(event string) (n int) {
+		for _, i := range hooksOf(event) {
+			if needsReview(hooks[i]) {
+				n++
+			}
+		}
+		return n
+	}
+	reviewTotal := func() (n int) {
+		for _, e := range hookEvents {
+			n += reviewOf(e)
+		}
+		return n
+	}
+	reviewLine := func(n int) string {
+		if n == 1 {
+			return "1 hook needs review before it can run."
+		}
+		return fmt.Sprintf("%d hooks need review before they can run.", n)
+	}
+	drawHooks := func() {
+		if hookPage == "events" {
+			fmt.Print("\r\n  Hooks\r\n  Lifecycle hooks from config and enabled plugins.\r\n\r\n")
+			total := reviewTotal()
+			if total > 0 {
+				fmt.Printf("  ⚠ %s\r\n\r\n", reviewLine(total))
+				fmt.Printf("  %-22s%-12s%-12s%-12s%s\r\n\r\n", "Event", "Installed", "Active", "Review", "Description")
+			} else {
+				fmt.Printf("  %-22s%-12s%-12s%s\r\n\r\n", "Event", "Installed", "Active", "Description")
+			}
+			for i, e := range hookEvents {
+				m := "  "
+				if i == hookEv {
+					m = "› "
+				}
+				ids := hooksOf(e)
+				if total > 0 {
+					fmt.Printf("%s%-22s%-12d%-12d%-12d%s\r\n", m, e, len(ids), len(ids)-reviewOf(e), reviewOf(e), "About "+e)
+				} else {
+					fmt.Printf("%s%-22s%-12d%-12d%s\r\n", m, e, len(ids), len(ids), "About "+e)
+				}
+			}
+			fmt.Print("↓\r\n\r\n")
+			if total > 0 {
+				fmt.Print("  t trust all · enter review · esc close")
+			} else {
+				fmt.Print("  enter details · esc close")
+			}
+			return
+		}
+		event := hookEvents[hookEv]
+		ids := hooksOf(event)
+		fmt.Printf("\r\n  %s hooks\r\n", event)
+		if n := reviewOf(event); n > 0 {
+			fmt.Printf("  %s\r\n\r\n", reviewLine(n))
+		} else {
+			fmt.Print("  Turn hooks on or off. Your changes are saved automatically.\r\n\r\n")
+		}
+		for i, id := range ids {
+			m, mark, suffix := "  ", "x", ""
+			if i == hookSel {
+				m = "› "
+			}
+			if needsReview(hooks[id]) {
+				mark, suffix = "!", " · "+hooks[id].Status
+			}
+			fmt.Printf("%s[%s] %2d  Unnamed hook%s\r\n", m, mark, i+1, suffix)
+		}
+		h := hooks[ids[hookSel]]
+		trustLabel := map[string]string{"new": "New hook - review required", "modified": "Modified hook - review required"}[h.Status]
+		if trustLabel == "" {
+			trustLabel = "Trusted"
+		}
+		fmt.Printf("\r\n  %-10s%s\r\n  %-10s%s\r\n  %-10s%s\r\n  %-10s%s\r\n  %-10s%s\r\n  %-10s%s\r\n\r\n\r\n", "Event", event, "Source", h.Source, "Command", h.Command, "Mode", "Sync", "Timeout", "5s", "Trust", trustLabel)
+		if needsReview(h) {
+			fmt.Print("  t trust · esc back")
+		} else {
+			fmt.Print("  space/enter toggle · esc back")
+		}
+	}
 	// Built-in slash commands, as both CLIs complete them: a bare command
 	// word opens a popup above the input box, Enter runs its highlighted
 	// (first) row, and /new opens a dialog instead of a turn.
@@ -749,6 +845,10 @@ func interactive(tool string, args []string) {
 		fmt.Print("\x1b[2J\x1b[H")
 		if dialog {
 			fmt.Print("Where should the new conversation run?\r\n› 1. Use the current folder\r\n  2. Create a new folder\r\nenter select · esc back\r\n")
+			return
+		}
+		if hookPage != "" {
+			drawHooks()
 			return
 		}
 		if trust != nil {
@@ -979,6 +1079,57 @@ func interactive(tool string, args []string) {
 		if _, err := fmt.Fprint(keys, string(ch)); err != nil {
 			panic(err)
 		}
+		if hookPage != "" {
+			// The hooks browser's keys, as Codex takes them: every one is
+			// written down, so a test sees what was and was not pressed.
+			note := func(line string) { json.NewEncoder(log).Encode(struct{ Line string }{line}) }
+			ids := hooksOf(hookEvents[hookEv])
+			switch ch {
+			case '\x1b':
+				time.Sleep(30 * time.Millisecond)
+				if rd.Buffered() == 0 { // Esc alone
+					if hookPage == "handlers" {
+						hookPage = "events"
+					} else {
+						hookPage, trust, mode = "", nil, ""
+						note("hooks:closed")
+					}
+					break
+				}
+				if b, _, _ := rd.ReadRune(); b == '[' {
+					d, _, _ := rd.ReadRune()
+					n, at := len(hookEvents), &hookEv
+					if hookPage == "handlers" {
+						n, at = len(ids), &hookSel
+					}
+					if d == 'B' {
+						*at = (*at + 1) % n
+					} else if d == 'A' {
+						*at = (*at + n - 1) % n
+					}
+				}
+			case 't':
+				if hookPage == "events" {
+					note("hooks:trust-all")
+					for i := range hooks {
+						hooks[i].Status = "trusted"
+					}
+				} else if needsReview(hooks[ids[hookSel]]) {
+					note(fmt.Sprintf("hooks:trusted %s %d %s", hookEvents[hookEv], hookSel+1, hooks[ids[hookSel]].Command))
+					hooks[ids[hookSel]].Status = "trusted"
+				}
+			case '\r', '\n', ' ':
+				if hookPage == "events" && ch != ' ' {
+					if len(ids) > 0 {
+						hookPage, hookSel = "handlers", 0
+					}
+				} else if hookPage == "handlers" {
+					note(fmt.Sprintf("hooks:toggled %s %d", hookEvents[hookEv], hookSel+1))
+				}
+			}
+			draw()
+			continue
+		}
 		if trust != nil {
 			switch ch {
 			case '\x1b':
@@ -998,6 +1149,18 @@ func interactive(tool string, args []string) {
 				json.NewEncoder(log).Encode(struct{ Line string }{"choice:" + trust[sel]})
 				if strings.HasPrefix(trust[sel], "No") {
 					return
+				}
+				if trust[sel] == "Review hooks" && len(hooks) > 0 {
+					// The browser opens on the first event that needs review.
+					hookPage, hookEv = "events", 0
+					for i, e := range hookEvents {
+						if reviewOf(e) > 0 {
+							hookEv = i
+							break
+						}
+					}
+					draw()
+					continue
 				}
 				trust, mode = nil, ""
 			}
