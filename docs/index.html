@@ -1203,6 +1203,8 @@ sunstack drive &lt;name&gt; --file &lt;brief file&gt;
 <p>Leave the co-worker open while the user may want more from it. Close it when the user says so, or when the work it was started for is finished and the user agrees:</p>
 <pre><code class="language-sh">sunstack kill &lt;name&gt; --yes
 </code></pre>
+<p>A session you resumed on another host is closed with <code>sunstack kill &quot;&lt;host&gt;:&lt;session id&gt;&quot; --yes</code>
+(the spawn skill, Close a session now): it closes at once, as here, so read its reply first.</p>
 <h2>Reviews</h2>
 <p>For &quot;have codex review this&quot;: write the brief to a file (what changed and why, the commit range or the files, what kind of findings to report and where to write them), send it with <code>--file</code>, and ask for the findings in a file when they may be long. Read that file, check each finding against the code, and report what holds.</p>
 </div>
@@ -1837,8 +1839,8 @@ message, the check skill</li>
 <p>The org view covers this host: every team in its index (<code>~/.sunstack/teams.json</code>), their
 agents and boards, and every running Claude Code and Codex session, found from the processes
 themselves. Sessions that hold no agent are &quot;free&quot;: inside a team's project, or grouped by git
-remote or folder. It only reads, with four exceptions: starting work on another host
-(section 4), stating which thread a Codex pane shows (<code>sunstack pair</code>), changing tmux
+remote or folder. It only reads, with five exceptions: starting work on another host and
+closing a session there (section 4), stating which thread a Codex pane shows (<code>sunstack pair</code>), changing tmux
 windows and panes (Change tmux windows and panes), and asking the user for a grant
 (<code>sunstack grant --ask</code>, which grants nothing itself).</p>
 <p>When this host is in an org (several hosts connected through one hub), <code>sunstack org</code> also
@@ -1904,7 +1906,7 @@ are in <code>references/sessions.md</code>.</p>
 or <code>hosts</code> in <code>sunstack org --json</code>. For each other host it gives its state, version and the
 actions its version understands, what this caller can do with it (<code>can</code>), what it cannot
 (<code>cannot</code>, each with <code>reason</code> and <code>fix</code>), and the same for what that host can do here (<code>here</code>).
-The actions are <code>sessions</code>, <code>session</code>, <code>chat</code>, <code>peek</code>, <code>send</code>, <code>spawn</code> and <code>update</code>.</p>
+The actions are <code>sessions</code>, <code>session</code>, <code>chat</code>, <code>peek</code>, <code>send</code>, <code>spawn</code>, <code>close</code> and <code>update</code>.</p>
 <ul>
 <li>Do what is in <code>can</code>.</li>
 <li>For a <code>cannot</code>, tell the user the <code>fix</code>: it is the command, who runs it and where. The
@@ -2049,6 +2051,19 @@ rule above: the hub route first, SSH only where that rule allows it.</p>
 <li><strong>Sunstack</strong> covers seeing the host's teams and sessions, listing and reading its sessions,
 and messaging an agent or session there. The user also runs peek on that host, and spawn
 and update once its user trusted this host (<code>sunstack org trust</code> there).</li>
+<li><strong>Close a session there</strong> with <code>sunstack kill &lt;host&gt;:&lt;session id&gt; --yes</code>, when <code>close</code> is
+in <code>can</code>. It does what kill does on this host: the pane closes at once, whatever the
+session is doing, and unsaved work in it is lost. So first read its state
+(<code>sunstack session &lt;host&gt;:&lt;id&gt;</code>) and its reply, tell the user what will close, and ask:
+close / cancel. Close only one you started or resumed there, or one the user names. From
+a Claude Code or Codex session add <code>--grant &lt;id&gt;</code>: a grant that covers <code>resume</code> for that
+host covers the close (<code>no_grant</code>, <code>out_of_scope</code> and <code>expired</code> name the fix). That host
+runs the checks and answers <code>closed</code> with the pane, or closes nothing and gives the reason
+with the fix: <code>not_running</code>, <code>no_pane</code> (it is in no tmux pane that host knows), <code>changed</code>,
+<code>not_found</code>, <code>agent_session</code> (an agent session ends on its own host: <code>sunstack dismiss</code>
+there). Never retry a refused close another way, and never close it over SSH. The record
+stays, so it can be resumed again. That host logs each close with the asking host and
+session.</li>
 <li><strong>SSH</strong> is for host administration Sunstack does not do, when the user asks for it or
 approves it, and for starting work there where the route rule allows it.</li>
 <li><code>sunstack ssh check</code>, <code>start</code> and <code>stop</code>, <code>org allow</code>, <code>deny</code> and <code>trust</code>, <code>org update</code>,
@@ -2462,7 +2477,12 @@ is not known (<code>ambiguous_thread</code>, <code>held_no_window</code>): the s
 <li>The result gives <code>delivery: after_resume</code> and the pane: tell the user where it is.</li>
 <li>On another host: <code>sunstack send &quot;&lt;host&gt;:&lt;session id&gt;&quot; &quot;&lt;text&gt;&quot; --resume --grant &quot;&lt;grant id&gt;&quot;</code>
 (a grant that covers <code>resume</code> for that host). It is resumed in its folder's home there, with
-no <code>--wait</code>, <code>--temp</code>, <code>--near</code> or <code>--place</code>; read its reply with <code>sunstack session &lt;host&gt;:&lt;id&gt; --chat</code>. That host accepts it only from a host its user trusted: <code>untrusted</code> or
+no <code>--wait</code>, <code>--near</code> or <code>--place</code>; read its reply with <code>sunstack session &lt;host&gt;:&lt;id&gt; --chat</code>. For a one-off question add <code>--temp</code>: that host closes the pane it
+opened once the reply is in and the input box is empty. If the result says the pane is
+left (<code>temp: false</code>), close it yourself once the reply is read: <code>sunstack kill &quot;&lt;host&gt;:&lt;session id&gt;&quot; --yes --grant &quot;&lt;grant id&gt;&quot;</code>. Without <code>--temp</code> the session stays
+open there: close it the same way when the work is done and the user agrees. A kill
+closes the pane at once, also in a turn, so read the reply first. That host
+accepts all of this only from a host its user trusted: <code>untrusted</code> or
 <code>restricted</code> name the fix for the user, and you never use SSH for it then.</li>
 </ul>
 <h2>Wait for the reply</h2>
@@ -2721,6 +2741,15 @@ session had taken go back to the inbox.</p>
 </ol>
 <p>From a terminal, the user can run <code>sunstack kill &lt;id_task&gt;</code> directly; it asks for
 confirmation.</p>
+<p><strong>A session on another host:</strong> <code>sunstack kill &quot;&lt;host&gt;:&lt;session id&gt;&quot; --yes</code>, with
+<code>--grant &quot;&lt;grant id&gt;&quot;</code> from a Claude Code or Codex session (a grant that covers <code>resume</code> for
+that host). Read <code>sunstack org --by host</code> first: <code>close</code> must be in <code>can</code>. It closes the
+pane at once, as kill does here, so steps 1 and 2 above apply: read the session's state
+first (<code>sunstack session &lt;host&gt;:&lt;id&gt;</code>) and ask the user. The result is <code>closed</code> with the
+pane (<code>--json</code> too), and the record stays. A refusal closes nothing and names the fix:
+<code>not_running</code>, <code>no_pane</code>, <code>changed</code>, <code>not_found</code>, <code>agent_session</code>, <code>untrusted</code>, <code>restricted</code>,
+<code>old_version</code>. Tell the user the reason and the fix, and do not try another way. The org
+skill (section 4) has each reason.</p>
 </div>
   </details>
   <details class="skill" id="s-verify" data-text="verify check the active task against user and team requirements. clarify open points and have a verifier drive the real app and report evidence per requirement, with or without a team. use for &#34;sunstack verify&#34;, &#34;/sunstack:verify&#34;, &#34;verify this&#34;, &#34;check it does what i asked&#34;, &#34;acceptance check&#34;, &#34;is every requirement of this delivery covered&#34;, &#34;write the expected results first&#34;, &#34;agree the results before we build&#34;, &#34;write the verification document&#34;, &#34;write the scenarios for this feature&#34;, &#34;write the run map&#34;, &#34;is the verification document still true&#34;, &#34;keep checking deliveries&#34; or &#34;does the verifier need an update&#34;. also use to launch or drive the app from its run map, freeze agreed results or maintain the map. a verifier receiving a task follows references/verifier.md.">

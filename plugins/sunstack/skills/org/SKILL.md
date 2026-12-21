@@ -10,8 +10,8 @@ Command: `sunstack org` (also `sessions`, `session`, `grant`, `pair`, `teams`, `
 The org view covers this host: every team in its index (`~/.sunstack/teams.json`), their
 agents and boards, and every running Claude Code and Codex session, found from the processes
 themselves. Sessions that hold no agent are "free": inside a team's project, or grouped by git
-remote or folder. It only reads, with four exceptions: starting work on another host
-(section 4), stating which thread a Codex pane shows (`sunstack pair`), changing tmux
+remote or folder. It only reads, with five exceptions: starting work on another host and
+closing a session there (section 4), stating which thread a Codex pane shows (`sunstack pair`), changing tmux
 windows and panes (Change tmux windows and panes), and asking the user for a grant
 (`sunstack grant --ask`, which grants nothing itself).
 
@@ -84,7 +84,7 @@ are in `references/sessions.md`.
 or `hosts` in `sunstack org --json`. For each other host it gives its state, version and the
 actions its version understands, what this caller can do with it (`can`), what it cannot
 (`cannot`, each with `reason` and `fix`), and the same for what that host can do here (`here`).
-The actions are `sessions`, `session`, `chat`, `peek`, `send`, `spawn` and `update`.
+The actions are `sessions`, `session`, `chat`, `peek`, `send`, `spawn`, `close` and `update`.
 
 - Do what is in `can`.
 - For a `cannot`, tell the user the `fix`: it is the command, who runs it and where. The
@@ -242,6 +242,19 @@ rule above: the hub route first, SSH only where that rule allows it.
 - **Sunstack** covers seeing the host's teams and sessions, listing and reading its sessions,
   and messaging an agent or session there. The user also runs peek on that host, and spawn
   and update once its user trusted this host (`sunstack org trust` there).
+- **Close a session there** with `sunstack kill <host>:<session id> --yes`, when `close` is
+  in `can`. It does what kill does on this host: the pane closes at once, whatever the
+  session is doing, and unsaved work in it is lost. So first read its state
+  (`sunstack session <host>:<id>`) and its reply, tell the user what will close, and ask:
+  close / cancel. Close only one you started or resumed there, or one the user names. From
+  a Claude Code or Codex session add `--grant <id>`: a grant that covers `resume` for that
+  host covers the close (`no_grant`, `out_of_scope` and `expired` name the fix). That host
+  runs the checks and answers `closed` with the pane, or closes nothing and gives the reason
+  with the fix: `not_running`, `no_pane` (it is in no tmux pane that host knows), `changed`,
+  `not_found`, `agent_session` (an agent session ends on its own host: `sunstack dismiss`
+  there). Never retry a refused close another way, and never close it over SSH. The record
+  stays, so it can be resumed again. That host logs each close with the asking host and
+  session.
 - **SSH** is for host administration Sunstack does not do, when the user asks for it or
   approves it, and for starting work there where the route rule allows it.
 - `sunstack ssh check`, `start` and `stop`, `org allow`, `deny` and `trust`, `org update`,

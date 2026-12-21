@@ -138,6 +138,9 @@ Leave the co-worker open while the user may want more from it. Close it when the
 sunstack kill <name> --yes
 ```
 
+A session you resumed on another host is closed with `sunstack kill "<host>:<session id>" --yes`
+(the spawn skill, Close a session now): it closes at once, as here, so read its reply first.
+
 ## Reviews
 
 For "have codex review this": write the brief to a file (what changed and why, the commit range or the files, what kind of findings to report and where to write them), send it with `--file`, and ask for the findings in a file when they may be long. Read that file, check each finding against the code, and report what holds.

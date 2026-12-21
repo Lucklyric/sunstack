@@ -244,3 +244,13 @@ one session's tmux pane at once; unsaved work in it is lost.
 
 From a terminal, the user can run `sunstack kill <id_task>` directly; it asks for
 confirmation.
+
+**A session on another host:** `sunstack kill "<host>:<session id>" --yes`, with
+`--grant "<grant id>"` from a Claude Code or Codex session (a grant that covers `resume` for
+that host). Read `sunstack org --by host` first: `close` must be in `can`. It closes the
+pane at once, as kill does here, so steps 1 and 2 above apply: read the session's state
+first (`sunstack session <host>:<id>`) and ask the user. The result is `closed` with the
+pane (`--json` too), and the record stays. A refusal closes nothing and names the fix:
+`not_running`, `no_pane`, `changed`, `not_found`, `agent_session`, `untrusted`, `restricted`,
+`old_version`. Tell the user the reason and the fix, and do not try another way. The org
+skill (section 4) has each reason.
