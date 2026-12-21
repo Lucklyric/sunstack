@@ -201,11 +201,13 @@ Sessions and messages:
   sunstack dismiss <id|id_task>                   ask a session to finish (a shutdown message)
   sunstack kill <id_task|id> [--yes] [--expect SID] close one pane, optionally checking the session ID first
   sunstack kill <session id|name|pane> [--yes] [--grant ID]
-                                                  in a folder with no team: close the pane of any session of this
-                                                  host that works as no agent, also one sunstack did not start, and
-                                                  the pane a resume left unconfirmed (by session ID). The checks are
-                                                  those of a close for another host; a Claude Code or Codex session
-                                                  needs a grant that covers resume for a session sunstack did not start
+                                                  close the pane of any session of this host that works as no agent,
+                                                  also one sunstack did not start, and the pane a resume left
+                                                  unconfirmed (by session ID). A team's own sessions and free sessions
+                                                  win when a name fits both, and --root keeps it inside that team.
+                                                  The checks are those of a close for another host (an agent session
+                                                  of another team is refused agent_session); a Claude Code or Codex
+                                                  session needs a grant that covers resume for the session
   sunstack kill <host>:<session id> --yes [--json] [--grant ID]
                                                   ask another host of the org to close that one session's pane, as
                                                   kill closes one here: at once, whatever it is doing, so unsaved
@@ -2066,7 +2068,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if a.has("json") {
 			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--json goes with a session on another host (sunstack kill <host>:<session ID> --yes)"}
 		}
-		noGrant := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--grant goes with a session on another host (sunstack kill <host>:<session ID> --yes), or with one sunstack did not start, outside a team"}
+		noGrant := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--grant goes with a session on another host (sunstack kill <host>:<session ID> --yes), or with one sunstack did not start"}
 		p, perr := core.FindProject(a.flags["root"])
 		if perr != nil && a.flags["root"] != "" {
 			return perr // never widen a named team's kill to the whole host
@@ -2103,9 +2105,19 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			fmt.Fprintf(stdout, "sunstack: %s\n", msg)
 			return nil
 		}
-		if perr != nil {
-			// No team here: any session of this host with no agent, by its
-			// session ID, name or pane, with the checks of a close.
+		// The team's own sessions win. Else, unless --root named the team,
+		// any session of this host with no agent, by its session ID, name
+		// or pane, with the checks of a close.
+		var terr error
+		plan := ""
+		if perr == nil {
+			plan, terr = p.KillPlan(a.pos[0])
+		}
+		byRef := core.IsSessionID(a.pos[0]) || strings.HasPrefix(a.pos[0], "%") // never a team session's name
+		if e, ok := terr.(*core.Error); perr != nil || ok && (e.Reason == "not_found" || byRef) && a.flags["root"] == "" {
+			if perr == nil {
+				perr = terr
+			}
 			sid := a.pos[0]
 			if strings.HasPrefix(sid, "%") {
 				if s, err := core.FindSession(sid, tmuxSocket()); err == nil {
@@ -2149,12 +2161,11 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			fmt.Fprintf(stdout, "sunstack: closed %s session %s (pane %s)\n", c.Tool, c.Session, c.Pane)
 			return nil
 		}
+		if terr != nil {
+			return terr
+		}
 		if a.has("grant") {
 			return noGrant
-		}
-		plan, err := p.KillPlan(a.pos[0])
-		if err != nil {
-			return err
 		}
 		if !a.has("yes") {
 			if !setup.IsTerminal(os.Stdin) {
