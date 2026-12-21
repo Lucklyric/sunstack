@@ -215,11 +215,11 @@ func TestRemoteClose(t *testing.T) {
 		temp <- agent.run(t, "send", "hub-host:"+waitsTemp, "count the orders", "--resume", "--temp", "--grant", grant)
 	}()
 	r = agent.run(t, "send", "hub-host:"+waits, "count the orders", "--resume", "--grant", grant)
-	if r.code == 0 || !strings.Contains(r.stderr, "unconfirmed") || !strings.Contains(r.stderr, "The pane shows Codex's hook review") || !strings.Contains(r.stderr, "sunstack kill hub-host:"+waits+" --yes") {
+	if r.code == 0 || !strings.Contains(r.stderr, "unconfirmed") || !strings.Contains(r.stderr, "The pane shows Codex's hook review") || !strings.Contains(r.stderr, "The text was not delivered") || !strings.Contains(r.stderr, "sunstack kill hub-host:"+waits+" --yes") {
 		t.Fatalf("a resume that stops at the hook review: exit %d %s%s", r.code, r.out, r.stderr)
 	}
 	r = <-temp
-	if r.code == 0 || !strings.Contains(r.stderr, "unconfirmed") || !strings.Contains(r.stderr, "The pane shows Codex's hook review") || !strings.Contains(r.stderr, "The pane was closed (--temp)") {
+	if r.code == 0 || !strings.Contains(r.stderr, "unconfirmed") || !strings.Contains(r.stderr, "The pane shows Codex's hook review") || !strings.Contains(r.stderr, "The text was not delivered") || !strings.Contains(r.stderr, "The pane was closed (--temp)") {
 		t.Fatalf("a temporary resume that stops at the hook review: exit %d %s%s", r.code, r.out, r.stderr)
 	}
 	if panes() != before-2 {

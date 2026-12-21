@@ -97,6 +97,7 @@ func spawnHandler(from, id string, raw json.RawMessage) (any, error) {
 		r, err := core.Reopen(core.ReopenOptions{SessionID: a.Resume})
 		var ce *core.Error
 		if errors.As(err, &ce) && ce.Reason == "unconfirmed" {
+			ce.Msg += ". " + core.ResumeTextLost
 			// The pane this request opened: closed here for --temp, else
 			// the asker may close it under the grant that covered the resume.
 			if !a.Temp {

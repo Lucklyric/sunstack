@@ -2,6 +2,10 @@ package core
 
 import "time"
 
+// ResumeTextLost ends the refusal of a resume that was not confirmed when a
+// text came with it: no message is stored before the session runs.
+const ResumeTextLost = "The text was not delivered and no message was stored: send it again once the session runs"
+
 // ResumeDeliver gives a session that Reopen just started its message. A
 // session with no agent gets the text as drive types a prompt. An agent
 // session keeps its identity: the message goes into its inbox as always,

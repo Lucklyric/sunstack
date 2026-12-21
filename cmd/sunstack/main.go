@@ -144,7 +144,10 @@ Sessions and messages:
                                                   inbox and the check line. --wait prints the reply; --temp also closes
                                                   the pane it opened once the reply is in and the box is empty (not for
                                                   an agent session), and says closed or why it stays. delivery:
-                                                  after_resume, with the pane. Refused running when it runs; a session
+                                                  after_resume, with the pane. Refused unconfirmed when the session
+                                                  did not start in the pane (the refusal says what the pane shows):
+                                                  the text was not delivered and no message is stored, so send it
+                                                  again once the session runs. Refused running when it runs; a session
                                                   that still runs outside tmux is never given a second process. From a
                                                   Claude Code or Codex session it needs a grant that covers resume.
                                                   <host>:<session id> --resume asks another host to do the same in the
@@ -155,9 +158,9 @@ Sessions and messages:
                                                   pane and the command says so). Refused unconfirmed: the session
                                                   did not start in the pane that host opened; the refusal says what
                                                   the pane shows (a first screen such as Codex's hook review, else
-                                                  the pane's size and that no known screen shows) and prints the
-                                                  kill command that closes the pane, or with --temp that the pane
-                                                  was closed. It travels as a
+                                                  the pane's size and that no known screen shows), that the text was
+                                                  not delivered, and prints the kill command that closes the pane,
+                                                  or with --temp that the pane was closed. It travels as a
                                                   spawn request, so that host accepts it only after its user ran
                                                   sunstack org trust for this host (untrusted, restricted, each with
                                                   the fix; old_version for a host before it)
@@ -3973,6 +3976,9 @@ func resumeSend(a *args, sid string, opts core.SendOptions, who string, waitFor 
 	// Never silent: it says what it starts before it starts it.
 	fmt.Fprintf(stderr, "sunstack: resuming %s session %s (%s): this starts a paid model session\n", d.Tool, d.ID, d.Folder)
 	r, err := core.Reopen(core.ReopenOptions{SessionID: d.ID, Socket: tmuxSocket(), Server: tmuxServer(), Caller: tmuxPane(), Place: a.flags["place"], Near: a.flags["near"]})
+	if e, ok := err.(*core.Error); ok && e.Reason == "unconfirmed" {
+		e.Msg += ". " + core.ResumeTextLost
+	}
 	if err != nil {
 		return err
 	}

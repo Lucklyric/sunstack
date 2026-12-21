@@ -10,7 +10,9 @@ import (
 	"github.com/Lucklyric/sunstack/internal/core"
 )
 
-// In a folder with no team, a session that runs in a pane sunstack did not
+// In a folder with no team: a resume that stops at a first screen says that
+// the text was not delivered, and sunstack kill closes the pane it left by
+// the session ID. A session that runs there in a pane sunstack did not
 // launch is closed by session ID or pane: from a terminal after a yes, from
 // a Claude Code or Codex session only under a grant that covers resume.
 func TestKillOutsideTeam(t *testing.T) {
@@ -27,6 +29,21 @@ func TestKillOutsideTeam(t *testing.T) {
 			t.Fatalf("pane %s is still there", pane)
 		}
 	}
+	t.Run("resume not confirmed", func(t *testing.T) {
+		t.Parallel()
+		const sid = "00000000-0000-4000-8000-0000000000e1"
+		dir, s := start(t, "SUNSTACK_TEST_MODE=claudetrust", "SUNSTACK_TEST_HOOKS_WAIT=1")
+		transcript(t, s.env, "claude", sid, dir)
+		r := sh(t, dir, s.env, "send", sid, "count the orders", "--resume", "--place", "here")
+		if r.code == 0 {
+			t.Fatalf("the resume was confirmed: %s%s", r.out, r.stderr)
+		}
+		requireContains(t, r.stderr, "unconfirmed", "The pane shows Claude Code's folder trust check", "The text was not delivered", "send it again once the session runs")
+		pane := field(paneRe, r.stderr)
+		r = sh(t, dir, s.env, "kill", sid, "--yes")
+		expect(t, r, 0, "close the pane a resume left")
+		gone(t, s, pane)
+	})
 	t.Run("running", func(t *testing.T) {
 		t.Parallel()
 		dir, s := start(t)
