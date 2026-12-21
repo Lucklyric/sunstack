@@ -401,6 +401,27 @@ func emptyShellPrompt(socket, pane string) bool {
 	return shellPrompt.MatchString(line) && x == len(line)+1
 }
 
+// unconfirmedScreen says what the pane of a resume that was not confirmed
+// shows, from one read: a first screen by its title, read with the pane's
+// history because a short pane scrolls the title off its screen (the pane is
+// new, so its history is this launch alone); else the size of the pane and
+// whether the CLI's input box shows, so the refusal always carries the read.
+func unconfirmedScreen(socket, pane, tool string) string {
+	hist, _ := quickTmux(socket, "capture-pane", "-p", "-J", "-S", "-200", "-t", pane)
+	ready := ReadyForInput(tool, paneScreen(socket, pane))
+	for _, ts := range trustScreens {
+		if ts.tool == tool && !ready && strings.Contains(string(hist), ts.title) {
+			return "The pane shows " + ts.mark + ": the session starts once that is answered there"
+		}
+	}
+	size, _ := quickTmux(socket, "display-message", "-p", "-t", pane, "#{pane_width}x#{pane_height}")
+	what := "no first screen sunstack knows"
+	if ready {
+		what = toolName(tool) + "'s input box, and nothing there says it is this session"
+	}
+	return "The pane (" + strings.TrimSpace(string(size)) + ") shows " + what + ": look at it on its host (sunstack peek " + pane + ")"
+}
+
 // finishReopen resumes the session in its new pane and moves a claim that
 // recorded it there.
 func finishReopen(o ReopenOptions, res *ReopenResult, tool, cmd, pane string) (*ReopenResult, error) {
@@ -428,12 +449,7 @@ func finishReopen(o ReopenOptions, res *ReopenResult, tool, cmd, pane string) (*
 		// The pane this resume opened stays, with what stops the session
 		// there when its screen says so, and a mark that lets a close for
 		// this session find the pane (CloseSession).
-		screen := paneScreen(o.Socket, pane)
-		for _, ts := range trustScreens {
-			if ts.tool == tool && strings.Contains(screen, ts.title) {
-				e.Msg += ". The pane shows " + ts.mark + ": the session starts once that is answered there"
-			}
-		}
+		e.Msg += ". " + unconfirmedScreen(o.Socket, pane, tool)
 		if pid, _, ok := paneToolProc(o.Socket, pane, tool); ok && res.claim == nil {
 			quickTmux(o.Socket, "set-option", "-p", "-t", pane, unconfirmedMark, o.SessionID+" "+strconv.Itoa(pid))
 		}

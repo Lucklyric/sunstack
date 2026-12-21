@@ -62,6 +62,22 @@ func TestHookReviewAnsweredOwnOnly(t *testing.T) {
 		expect(t, r, 0, "a spawn behind the hook review")
 		answered(t, s, r.out+r.stderr)
 	})
+	// A pane too short to show the review's title: the refusal still names
+	// the screen, from the pane's history.
+	t.Run("short pane", func(t *testing.T) {
+		t.Parallel()
+		p, s := start(t, "off")
+		// Too small to split, and the window opened instead is short.
+		s.tmux(t, "set-option", "-t", "tests", "default-size", "80x6")
+		s.tmux(t, "resize-window", "-t", s.pane, "-x", "80", "-y", "6")
+		r := sh(t, p, s.env, "reopen", sid, "--place", "here")
+		if r.code == 0 || !strings.Contains(r.stderr, "unconfirmed") || !strings.Contains(r.stderr, "The pane shows Codex's hook review") {
+			t.Fatalf("a resume behind the hook review in a short pane: exit %d %s%s", r.code, r.out, r.stderr)
+		}
+		if screen := s.tmux(t, "capture-pane", "-p", "-t", field(paneRe, r.stderr)); strings.Contains(screen, "Hooks need review") {
+			t.Fatalf("the pane shows the title, so the check above proved nothing: %s\n%s", s.tmux(t, "list-panes", "-a", "-F", "#{pane_id} #{pane_width}x#{pane_height}"), screen)
+		}
+	})
 	t.Run("off", func(t *testing.T) {
 		t.Parallel()
 		p, s := start(t, "off")
