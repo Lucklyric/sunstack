@@ -1200,7 +1200,7 @@ sunstack drive &lt;name&gt; --file &lt;brief file&gt;
 </ul>
 </li>
 </ol>
-<p><code>sunstack wait &lt;name&gt;</code> waits for the input box without sending a work prompt. It can answer a recognized trust screen under the user's existing <code>sunstack prompts</code> settings.</p>
+<p><code>sunstack wait &lt;name&gt;</code> waits for the input box without sending a work prompt. It can answer a recognized trust screen under the user's existing <code>sunstack prompts</code> settings. When the user asks you in this conversation to get one pane past Codex's hook review, <code>sunstack prompts trust-own &lt;pane&gt;</code> trusts only Sunstack's own hooks there (the spawn skill has the rule): never run it on your own.</p>
 <h2>4. When the work is done</h2>
 <p>Leave the co-worker open while the user may want more from it. Close it when the user says so, or when the work it was started for is finished and the user agrees:</p>
 <pre><code class="language-sh">sunstack kill &lt;name&gt; --yes
@@ -2652,6 +2652,17 @@ the panes that wait); for Claude, it answers
 &quot;Yes, I trust this folder&quot; only in a team folder, in sessions Sunstack starts. To choose, the user runs
 <code>sunstack prompts --codex-hooks &lt;on|off&gt;</code> or <code>--claude-folders &lt;on|off&gt;</code> in their own
 terminal (on: answer it from now on, off: never); it is refused from this session.</li>
+<li><strong>Only when the user asks for it, for that pane:</strong> <code>sunstack prompts trust-own &lt;pane&gt;</code>.
+At Codex's hook review in that one pane it opens &quot;Review hooks&quot;, trusts only Sunstack's
+own hooks (source the Sunstack plugin, command Sunstack's hook command), leaves every
+other hook untrusted, closes the review and prints each hook as <code>trusted</code> or <code>left</code> with
+the reason. Run it only on the user's explicit request in this conversation for that
+pane (for example a user who cannot type into it), never on your own and never for a
+pane the user did not name. Tell the user each line it printed: a hook that was left
+does not run until they review it there (<code>/hooks</code>). Exit 1 <code>not_hook_review</code>: the pane
+does not show the review, nothing was pressed. Exit 1 <code>changed</code>: the screen was not the
+expected one and nothing more was pressed; tell the user to look at the pane. It changes
+no setting, and <code>--codex-hooks</code> stays the user's.</li>
 <li>A window Sunstack opens is named for the project (a window holds several sessions and
 tasks, so never one task's name); the tmux session is the user's own. A <code>sunstack: this tmux window is named after its program</code> line means the session was split into a window
 tmux still names after <code>zsh</code> or a CLI version: use the org skill to preview a checked window rename,

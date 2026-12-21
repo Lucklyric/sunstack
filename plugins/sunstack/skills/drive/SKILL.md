@@ -128,7 +128,7 @@ A command cannot show you anything while it runs, so a block takes two steps:
    - **5 `still_blocked`**: nobody has answered yet. Remind the user once, in one line, then run `--resume` again. After two reminders (about 10 minutes), stop and tell the user the prompt waits until they answer.
    - Any other result reads as in Results.
 
-`sunstack wait <name>` waits for the input box without sending a work prompt. It can answer a recognized trust screen under the user's existing `sunstack prompts` settings.
+`sunstack wait <name>` waits for the input box without sending a work prompt. It can answer a recognized trust screen under the user's existing `sunstack prompts` settings. When the user asks you in this conversation to get one pane past Codex's hook review, `sunstack prompts trust-own <pane>` trusts only Sunstack's own hooks there (the spawn skill has the rule): never run it on your own.
 
 ## 4. When the work is done
 

@@ -140,6 +140,17 @@ and an agent's `launchers:` list are in `references/launchers.md`. Read it befor
      "Yes, I trust this folder" only in a team folder, in sessions Sunstack starts. To choose, the user runs
      `sunstack prompts --codex-hooks <on|off>` or `--claude-folders <on|off>` in their own
      terminal (on: answer it from now on, off: never); it is refused from this session.
+   - **Only when the user asks for it, for that pane:** `sunstack prompts trust-own <pane>`.
+     At Codex's hook review in that one pane it opens "Review hooks", trusts only Sunstack's
+     own hooks (source the Sunstack plugin, command Sunstack's hook command), leaves every
+     other hook untrusted, closes the review and prints each hook as `trusted` or `left` with
+     the reason. Run it only on the user's explicit request in this conversation for that
+     pane (for example a user who cannot type into it), never on your own and never for a
+     pane the user did not name. Tell the user each line it printed: a hook that was left
+     does not run until they review it there (`/hooks`). Exit 1 `not_hook_review`: the pane
+     does not show the review, nothing was pressed. Exit 1 `changed`: the screen was not the
+     expected one and nothing more was pressed; tell the user to look at the pane. It changes
+     no setting, and `--codex-hooks` stays the user's.
    - A window Sunstack opens is named for the project (a window holds several sessions and
      tasks, so never one task's name); the tmux session is the user's own. A `sunstack: this
      tmux window is named after its program` line means the session was split into a window
