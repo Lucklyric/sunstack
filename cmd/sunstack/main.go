@@ -3019,6 +3019,13 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 			if setup.CodexRulesState() == "outdated" {
 				step("codex rule", setup.SetCodexRules(true))
 			}
+			// Codex binds a plugin hook's trust to the plugin's files, so a
+			// new plugin version brings its hook review back.
+			how := "answer it in each pane, run sunstack prompts --codex-hooks on so sunstack answers it (it trusts only Sunstack's own hooks), or ask a session for sunstack prompts trust-own <pane>"
+			if core.LoadPrompts().CodexHooks == "on" {
+				how = "sunstack answers it and trusts only Sunstack's own hooks (sunstack prompts --codex-hooks is on)"
+			}
+			fmt.Fprintf(out, "Codex asks for its hook review at the next start of each session when the plugin changed. On this host: %s\n", how)
 		}
 		// The side panel is gone: an older install's tmux file and hooks go too.
 		tmuxMigrate(out)

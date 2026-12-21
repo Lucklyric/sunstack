@@ -142,7 +142,7 @@ func TestUpdateFinishRestartsService(t *testing.T) {
 	must(t, os.WriteFile(svc, []byte("service"), 0o644))
 	bin := t.TempDir()
 	marker := filepath.Join(bin, "calls")
-	for _, name := range []string{"launchctl", "systemctl", "claude"} {
+	for _, name := range []string{"launchctl", "systemctl", "claude", "codex"} {
 		must(t, os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho "+name+" \"$@\" >> "+marker+"\n"), 0o755))
 	}
 	env = append(env, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -151,6 +151,16 @@ func TestUpdateFinishRestartsService(t *testing.T) {
 	r := sh(t, p, env, "update", "--skip-binary", "--claude")
 	expect(t, r, 0, "update --skip-binary")
 	requireContains(t, r.out, "restarted the hub connector")
+	// The line about Codex's hook review shows only when Codex is updated,
+	// and says how the review is answered on this host.
+	if strings.Contains(r.out, "hook review") {
+		t.Fatalf("an update without Codex names its hook review: %s", r.out)
+	}
+	rc := sh(t, p, env, "update", "--skip-binary", "--codex")
+	requireContains(t, rc.out, "Codex asks for its hook review at the next start of each session", "sunstack prompts trust-own <pane>")
+	expect(t, sh(t, p, env, "prompts", "--codex-hooks", "on"), 0, "the setting")
+	rc = sh(t, p, env, "update", "--skip-binary", "--codex")
+	requireContains(t, rc.out, "sunstack answers it and trusts only Sunstack's own hooks")
 	b, _ := os.ReadFile(marker)
 	if !strings.Contains(string(b), "launchctl kickstart -k") && !strings.Contains(string(b), "systemctl --user restart") {
 		t.Fatalf("no restart:\n%s", b)
