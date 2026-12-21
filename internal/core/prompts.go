@@ -216,8 +216,12 @@ func AnswerTrust(socket, pane, tool string, inTeam, running bool) string {
 				}
 				return "waiting at " + ts.mark + " in pane " + pane + ": " + why
 			}
-			if selectAnswer(socket, pane, ts) {
-				return selectionStatus(socket, pane, ts) + " (sunstack prompts)"
+			if ts.setting == "codex" {
+				if line, ok := answerHookReview(socket, pane, ts); ok {
+					return line + " (sunstack prompts)"
+				}
+			} else if selectAnswer(socket, pane, ts) {
+				return selectionStatus(ts) + " (sunstack prompts)"
 			}
 			return "waiting at " + ts.mark + " in pane " + pane + ": the screen changed while answering; answer it there"
 		}
@@ -252,22 +256,7 @@ func narrowReview(screen string, ts trustScreen) bool {
 	return ts.tool == "codex" && strings.Contains(screen, "3. Continue without trusting (hooks\n") && strings.Contains(screen, "won't run)")
 }
 
-func selectionStatus(socket, pane string, ts trustScreen) string {
-	if ts.tool == "codex" {
-		// tmux can acknowledge Enter before the CLI repaints the menu.
-		// Only read again. Never retry the selection or send a second key.
-		deadline := time.Now().Add(250 * time.Millisecond)
-		for {
-			screen := paneScreen(socket, pane)
-			if screen != "" && !strings.Contains(screen, ts.title) {
-				break
-			}
-			if screen == "" || !time.Now().Before(deadline) {
-				return "selection sent for " + ts.mark + "; check the pane"
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-	}
+func selectionStatus(ts trustScreen) string {
 	return "answered " + ts.mark + ": " + ts.options[ts.answer]
 }
 
@@ -341,9 +330,11 @@ func SweepHookReviews() []string {
 			lines = append(lines, where+" waits at what looks like "+ts.mark+", but the screen is not the known one; answer it there")
 		case !on:
 			lines = append(lines, where+" waits at "+ts.mark+": answer it there, or let sunstack answer it: sunstack prompts "+ts.flag+" on")
-		case selectAnswer(p.socket, p.id, ts):
-			lines = append(lines, where+": "+selectionStatus(p.socket, p.id, ts))
 		default:
+			if line, ok := answerHookReview(p.socket, p.id, ts); ok {
+				lines = append(lines, where+": "+line)
+				continue
+			}
 			lines = append(lines, where+" waits at "+ts.mark+": the screen changed while answering; answer it there")
 		}
 	}

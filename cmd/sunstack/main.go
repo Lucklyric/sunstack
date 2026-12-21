@@ -424,8 +424,11 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack grant end <id>                         end one: the user, or the session that holds it. Every giving, use,
                                                   refusal and ending is a line in ~/.sunstack/log/grants.jsonl, with no text
   sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask]
-                                                  whether Codex's hook review ("Trust all") is answered, in any tmux pane,
-                                                  and Claude Code's folder trust check in a team folder, at spawn or reopen;
+                                                  whether Codex's hook review is answered, in any tmux pane (on: only
+                                                  Sunstack's own hooks are trusted, as trust-own does; other hooks are
+                                                  left and "Trust all" is never picked; a resume gets the answer before
+                                                  the wait for the session), and Claude Code's folder trust check in a
+                                                  team folder, at spawn or reopen;
                                                   ask (the default) leaves them for you and says which pane; you set it
   sunstack prompts trust-own <pane> [--json]      at Codex's hook review in that one tmux pane: open "Review hooks", trust
                                                   only the hooks whose source is the Sunstack plugin and whose command is
@@ -1390,7 +1393,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 				return err
 			}
 		}
-		fmt.Fprintf(stdout, "codex hooks: %s (Codex's hook review; on picks \"Trust all and continue\" in every Codex pane in tmux, which trusts every pending hook in Codex's list, not only Sunstack's)\nclaude folders: %s (Claude Code's folder trust check in a team folder; on answers \"Yes, I trust this folder\")\n", pr.CodexHooks, pr.ClaudeFolders)
+		fmt.Fprintf(stdout, "codex hooks: %s (Codex's hook review; on goes through \"Review hooks\" in every Codex pane in tmux and trusts only Sunstack's own hooks; every other hook is left untrusted and \"Trust all\" is never picked)\nclaude folders: %s (Claude Code's folder trust check in a team folder; on answers \"Yes, I trust this folder\")\n", pr.CodexHooks, pr.ClaudeFolders)
 		return nil
 
 	case "halt":

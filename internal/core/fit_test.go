@@ -172,26 +172,13 @@ func TestCodexHookReviewStatus(t *testing.T) {
 	wide := strings.Replace(narrow, "(hooks\n     won't", "(hooks won't", 1)
 	wide = strings.Replace(strings.Replace(wide, "› 1.", "  1.", 1), "  2. Trust", "› 2. Trust", 1)
 	t.Setenv("SCREEN", wide)
-	if got = AnswerTrust("socket", "%1", "codex", false, true); !strings.Contains(got, "selection sent") {
-		t.Errorf("still on screen: %q", got)
+	// A review that does not follow the keys: one move towards "Review
+	// hooks" at most, never Enter on "Trust all", and the line says it waits.
+	if got = AnswerTrust("socket", "%1", "codex", false, true); !strings.HasPrefix(got, "waiting at Codex's hook review") {
+		t.Errorf("a screen that does not move: %q", got)
 	}
-	// Reproduce a stale first capture after Enter. The next read sees
-	// the fresh input box, without sending the approval a second time.
-	t.Setenv("KEYS", filepath.Join(dir, "delayed"))
-	fitCommand(t, dir, "tmux", `case "$*" in
-		*display-message*) echo tty1;;
-		*capture-pane*)
-			if [ -e "$KEYS.seen" ]; then echo "Ready"; else
-				printf '%s' "$SCREEN"
-				if [ -e "$KEYS" ]; then : > "$KEYS.seen"; fi
-			fi;;
-		*send-keys*) echo key >> "$KEYS";;
-	esac`)
-	if got = AnswerTrust("socket", "%1", "codex", false, true); !strings.Contains(got, "answered Codex's hook review") {
-		t.Errorf("delayed repaint: %q", got)
-	}
-	if keys, err := os.ReadFile(os.Getenv("KEYS")); err != nil || string(keys) != "key\n" {
-		t.Fatalf("expected exactly one key, got %q (%v)", keys, err)
+	if keys, _ := os.ReadFile(os.Getenv("KEYS")); string(keys) != "key\n" {
+		t.Fatalf("expected the one move and nothing else, got %q", keys)
 	}
 }
 

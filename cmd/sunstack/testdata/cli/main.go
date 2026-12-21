@@ -524,6 +524,7 @@ func (d *driver) submit(prompt string, redraw func()) {
 }
 
 func interactive(tool string, args []string) {
+	reportResume := func() {}
 	// Emulate the identity the CLI reports at SessionStart, including a
 	// mismatched ID for the negative reopen test.
 	if len(args) >= 2 && (args[len(args)-2] == "--resume" || args[len(args)-2] == "resume") {
@@ -532,11 +533,18 @@ func interactive(tool string, args []string) {
 			id = other
 		}
 		// SUNSTACK_TEST_HOOKS_WAIT: the CLI's hooks wait for review, so
-		// none runs at the start and the resume is not reported.
-		if socket, _, _ := strings.Cut(os.Getenv("TMUX"), ","); privateSocket(socket) && os.Getenv("SUNSTACK_TEST_HOOKS_WAIT") == "" {
-			if err := exec.Command("tmux", "-S", socket, "set-option", "-p", "-t", os.Getenv("TMUX_PANE"), "@sunstack_resume", id+" "+strconv.Itoa(os.Getpid())).Run(); err != nil {
-				panic(err)
+		// none runs at the start: the resume is reported once the review
+		// ends with Sunstack's start hook trusted.
+		reportResume = func() {
+			if socket, _, _ := strings.Cut(os.Getenv("TMUX"), ","); privateSocket(socket) {
+				if err := exec.Command("tmux", "-S", socket, "set-option", "-p", "-t", os.Getenv("TMUX_PANE"), "@sunstack_resume", id+" "+strconv.Itoa(os.Getpid())).Run(); err != nil {
+					panic(err)
+				}
 			}
+		}
+		if os.Getenv("SUNSTACK_TEST_HOOKS_WAIT") == "" {
+			reportResume()
+			reportResume = func() {}
 		}
 	}
 	dir := os.Getenv("SUNSTACK_TEST_EVENTS")
@@ -705,11 +713,26 @@ func interactive(tool string, args []string) {
 		draft = []rune("would you like to explain this code? Enter to confirm")
 	}
 	sel := 0
+	if twist == "unsafechange" {
+		sel = 1 // the menu opens on "Trust all", so the first key is a move
+	}
 	// Codex's hooks browser, behind "Review hooks" (SUNSTACK_TEST_HOOKS: a
 	// JSON list of hooks). Drawn as Codex draws its two pages.
 	type hookRow struct{ Event, Source, Command, Status string }
 	var hooks []hookRow
-	_ = json.Unmarshal([]byte(os.Getenv("SUNSTACK_TEST_HOOKS")), &hooks)
+	const ownSource, ownCommand = "Plugin - sunstack@sunstack", "command -v sunstack >/dev/null 2>&1 && sunstack hook || true"
+	if json.Unmarshal([]byte(os.Getenv("SUNSTACK_TEST_HOOKS")), &hooks) != nil {
+		// The two hooks the Sunstack plugin installs, as after an update.
+		hooks = []hookRow{{"SessionStart", ownSource, ownCommand, "modified"}, {"UserPromptSubmit", ownSource, ownCommand, "modified"}}
+	}
+	// reviewDone: the review ended, so the start hook runs if it is trusted.
+	reviewDone := func() {
+		for _, h := range hooks {
+			if h.Event == "SessionStart" && h.Source == ownSource && h.Command == ownCommand && h.Status == "trusted" {
+				reportResume()
+			}
+		}
+	}
 	hookEvents := []string{"PreToolUse", "PermissionRequest", "PostToolUse", "PreCompact", "PostCompact", "SessionStart", "SessionEnd", "UserPromptSubmit", "Stop"}
 	hookAbout := map[string]string{"PreToolUse": "Before a tool executes", "PermissionRequest": "When permission is requested", "PostToolUse": "After a tool executes", "PreCompact": "Before context compaction", "PostCompact": "After context compaction", "SessionStart": "When a new session starts", "SessionEnd": "Right before a session ends", "UserPromptSubmit": "When the user submits a prompt", "Stop": "Right before the turn ends"}
 	// A list shows 8 rows at most, as Codex's does: the window follows the
@@ -1128,6 +1151,7 @@ func interactive(tool string, args []string) {
 					} else {
 						hookPage, trust, mode = "", nil, ""
 						note("hooks:closed")
+						reviewDone()
 					}
 					break
 				}
@@ -1171,13 +1195,13 @@ func interactive(tool string, args []string) {
 				if b, _, _ := rd.ReadRune(); b == '[' {
 					if d, _, _ := rd.ReadRune(); d == 'B' && sel < len(trust)-1 {
 						sel++
+					} else if d == 'A' && sel > 0 {
+						sel--
 						if twist == "unsafechange" {
-							trust, mode, draft = nil, "", []rune("Trust all and continue")
+							trust, mode, draft = nil, "", []rune("Review hooks")
 							draw()
 							continue
 						}
-					} else if d == 'A' && sel > 0 {
-						sel--
 					}
 				}
 			case '\r', '\n':
@@ -1196,6 +1220,12 @@ func interactive(tool string, args []string) {
 					}
 					draw()
 					continue
+				}
+				if trust[sel] == "Trust all and continue" {
+					for i := range hooks {
+						hooks[i].Status = "trusted"
+					}
+					reviewDone()
 				}
 				trust, mode = nil, ""
 			}

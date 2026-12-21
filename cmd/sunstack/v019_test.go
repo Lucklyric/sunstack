@@ -405,6 +405,9 @@ func TestDriveLateHookReview(t *testing.T) {
 	}
 	// With consent, the review is answered and the prompt goes through.
 	expect(t, sh(t, p, s.env, "prompts", "--codex-hooks", "on"), 0, "consent")
+	// The first pane goes, so the next one is tall enough for the whole
+	// page of hook events (the stand-in scrolls a page that does not fit).
+	s.tmux(t, "kill-pane", "-t", w)
 	w2 := s.worker(t, "codex", "SUNSTACK_TEST_LATEHOOKS=900 SUNSTACK_TEST_DRIVE=1")
 	r = sh(t, p, s.env, "drive", w2, "hello")
 	expect(t, r, 0, "drive after consent")

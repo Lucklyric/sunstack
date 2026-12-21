@@ -161,7 +161,7 @@ sunstack send "<session id>" "<text>" --resume [--near "<session>" | --place her
   closes the pane at once, also in a turn, so read the reply first. Refused
   `unconfirmed`: that host opened a pane and the session did not start in it. The refusal
   says what the pane shows when it is a first screen (for example Codex's hook review, which
-  only the user answers there). Never resend it: with `--temp` that host already closed the
+  the user answers there unless their `--codex-hooks` setting is on). Never resend it: with `--temp` that host already closed the
   pane, otherwise close it with the kill command the refusal prints and tell the user. That host
   accepts all of this only from a host its user trusted: `untrusted` or
   `restricted` name the fix for the user, and you never use SSH for it then.

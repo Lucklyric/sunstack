@@ -132,9 +132,11 @@ and an agent's `launchers:` list are in `references/launchers.md`. Read it befor
      (`sunstack attach <name>`), then run `sunstack wait <pane>` (in the background if you can).
      Exit 5 `still_blocked` after 300 seconds: remind the user once, then run it again; after
      two reminders, stop and say the session waits for them.
-     When it suggests `sunstack prompts`, tell the user once, plainly: for Codex, "Trust all"
-     trusts every pending hook in Codex's list, not only Sunstack's, and with on it is picked
-     in every Codex pane in tmux that shows the review, also ones Sunstack did not start
+     When it suggests `sunstack prompts`, tell the user once, plainly: for Codex, with on
+     Sunstack goes through "Review hooks" and trusts only its own hooks (source the Sunstack
+     plugin, command Sunstack's hook command); every other hook is left untrusted and does
+     not run until the user reviews it (`/hooks`), and "Trust all" is never picked. It does
+     this in every Codex pane in tmux that shows the review, also ones Sunstack did not start
      (the hub connector looks every few seconds; `sunstack prompts sweep` looks now and lists
      the panes that wait); for Claude, it answers
      "Yes, I trust this folder" only in a team folder, in sessions Sunstack starts. To choose, the user runs

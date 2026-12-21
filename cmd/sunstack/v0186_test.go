@@ -147,9 +147,9 @@ func TestSweepHookReviews(t *testing.T) {
 				}
 				return
 			}
-			requireContains(t, r.out, "answered Codex's hook review: Trust all and continue")
+			requireContains(t, r.out, "answered Codex's hook review: 2 of Sunstack's own hooks trusted")
 			eventually(t, "the answer", func() bool { return len(choices174(t, s.env)) == 1 })
-			if got = choices174(t, s.env); got[0] != "Trust all and continue" {
+			if got = choices174(t, s.env); got[0] != "Review hooks" {
 				t.Errorf("choices %v", got)
 			}
 			requireContains(t, sh(t, p, s.env, "prompts", "sweep").out, "no Codex session waits")

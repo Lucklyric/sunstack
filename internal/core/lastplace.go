@@ -61,11 +61,23 @@ func ResumeHook(socket, pane, sid string) {
 	}
 }
 
-func confirmedReopen(o ReopenOptions, tool, pane string, deadline time.Time) (int, error) {
+// The session cannot start behind Codex's hook review, so with the user's
+// --codex-hooks on that screen is answered here, once, before the wait
+// goes on: prompt gets the line for the user.
+func confirmedReopen(o ReopenOptions, tool, pane string, deadline time.Time, prompt *string) (int, error) {
+	answer := tool == "codex" && LoadPrompts().CodexHooks == "on"
 	for ; time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
 		pid, _, ok := paneToolProc(o.Socket, pane, tool)
 		if !ok {
 			continue
+		}
+		if answer {
+			for _, ts := range trustScreens {
+				if _, shows := parseMenu(paneScreen(o.Socket, pane), ts); shows && ts.setting == "codex" {
+					*prompt, answer = AnswerTrust(o.Socket, pane, tool, false, true), false
+					deadline = time.Now().Add(8 * time.Second)
+				}
+			}
 		}
 		b, _ := quickTmux(o.Socket, "show-options", "-p", "-qv", "-t", pane, "@sunstack_resume")
 		if id, s, ok := strings.Cut(strings.TrimSpace(string(b)), " "); ok && s == strconv.Itoa(pid) {
@@ -161,7 +173,8 @@ func reconcileReopen(o ReopenOptions, res *ReopenResult, sessions []*HostSession
 }
 
 func finishVerified(o ReopenOptions, res *ReopenResult, deadline time.Time) (*ReopenResult, error) {
-	pid, err := confirmedReopen(o, res.Tool, res.Pane, deadline)
+	var prompt string
+	pid, err := confirmedReopen(o, res.Tool, res.Pane, deadline, &prompt)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +192,9 @@ func finishVerified(o ReopenOptions, res *ReopenResult, deadline time.Time) (*Re
 	}
 	RecordRan(o.SessionID, Ran{Pane: res.Pane, Launcher: res.Launch.Name, Place: panePlace(o.Socket, res.Pane, res.Tool)})
 	_, notTeam := FindProject(res.Cwd)
-	res.Prompt = StartPrompt(o.Socket, res.Pane, res.Tool, notTeam == nil, true)
+	if res.Prompt = prompt; prompt == "" {
+		res.Prompt = StartPrompt(o.Socket, res.Pane, res.Tool, notTeam == nil, true)
+	}
 	res.LaunchLocation = launchLocation(o.Socket, res.Pane, res.Reason)
 	return res, nil
 }

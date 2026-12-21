@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -238,6 +239,27 @@ func TrustOwnHooks(socket, pane string) (*TrustOwnResult, error) {
 		return nil, fail(ExitClaim, "busy", "another sunstack command is typing into pane %s", pane)
 	}
 	defer unlock()
+	return trustOwnHooks(socket, pane)
+}
+
+// answerHookReview answers Codex's hook review for the user who turned
+// --codex-hooks on: the trust-own way, so only Sunstack's own hooks are
+// trusted and "Trust all" is never picked. ok is false when the review was
+// not gone through to its end.
+func answerHookReview(socket, pane string, ts trustScreen) (line string, ok bool) {
+	r, err := trustOwnHooks(socket, pane)
+	if err != nil || !r.Closed {
+		return "", false
+	}
+	line = fmt.Sprintf("answered %s: %d of Sunstack's own hooks trusted", ts.mark, r.Trusted)
+	if r.Left > 0 {
+		line += fmt.Sprintf(", %d other left untrusted (they do not run until reviewed there: /hooks)", r.Left)
+	}
+	return line, true
+}
+
+// trustOwnHooks is TrustOwnHooks for a caller that may type into the pane.
+func trustOwnHooks(socket, pane string) (*TrustOwnResult, error) {
 	var review trustScreen
 	for _, ts := range trustScreens {
 		if ts.setting == "codex" {
