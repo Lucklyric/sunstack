@@ -165,10 +165,12 @@ sunstack send "<session id>" "<text>" --resume [--near "<session>" | --place her
   The text was not delivered and no message is stored. Do not run the same resume again
   while that pane is there: with `--temp` that host already closed the pane, otherwise close
   it with the kill command the refusal prints and tell the user. Send the text again once
-  the session runs. A resume on this host refused `unconfirmed` is the same: the pane stays,
-  the text was not delivered, and `sunstack kill <session id> --yes` closes the pane. That host
+  the session runs. That host
   accepts all of this only from a host its user trusted: `untrusted` or
   `restricted` name the fix for the user, and you never use SSH for it then.
+- A resume on this host refused `unconfirmed`: the same, and the pane stays.
+  `sunstack kill "<session id>" --yes --grant "<grant id>"` closes it, under the grant you
+  resumed it with.
 
 ## Wait for the reply
 

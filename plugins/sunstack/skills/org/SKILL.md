@@ -247,7 +247,9 @@ rule above: the hub route first, SSH only where that rule allows it.
   in `can`. It does what kill does on this host: the pane closes at once, whatever the
   session is doing, and unsaved work in it is lost. So first read its state
   (`sunstack session <host>:<id>`) and its reply, tell the user what will close, and ask:
-  close / cancel. Close only one you started or resumed there, or one the user names. From
+  close / cancel. The one exception: the pane your own `send --resume --temp` opened there
+  and left open (`temp: false`), once its reply is read, since `--temp` already said it
+  closes. Close only one you started or resumed there, or one the user names. From
   a Claude Code or Codex session add `--grant <id>`: a grant that covers `resume` for that
   host covers the close (`no_grant`, `out_of_scope` and `expired` name the fix). That host
   runs the checks and answers `closed` with the pane, or closes nothing and gives the reason
