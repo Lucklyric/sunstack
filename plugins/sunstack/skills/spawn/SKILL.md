@@ -258,6 +258,12 @@ one session's tmux pane at once; unsaved work in it is lost.
 From a terminal, the user can run `sunstack kill <id_task>` directly; it asks for
 confirmation.
 
+**In a folder with no team:** `sunstack kill "<session id, name or pane>" --yes` closes any
+session of this host that works as no agent, also one Sunstack did not start (for example
+one a resume left at a first screen and the user then answered). For a session Sunstack did
+not start, a Claude Code or Codex session adds `--grant "<grant id>"` (a grant that covers
+`resume` for it).
+
 **A session on another host:** `sunstack kill "<host>:<session id>" --yes`, with
 `--grant "<grant id>"` from a Claude Code or Codex session (a grant that covers `resume` for
 that host). Read `sunstack org --by host` first: `close` must be in `can`. It closes the

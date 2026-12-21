@@ -154,9 +154,10 @@ Sessions and messages:
                                                   box is empty (temp: true in --json; a host before it leaves the
                                                   pane and the command says so). Refused unconfirmed: the session
                                                   did not start in the pane that host opened; the refusal says what
-                                                  the pane shows at a first screen (Codex's hook review) and prints
-                                                  the kill command that closes it, or with --temp that the pane was
-                                                  closed. It travels as a
+                                                  the pane shows (a first screen such as Codex's hook review, else
+                                                  the pane's size and that no known screen shows) and prints the
+                                                  kill command that closes the pane, or with --temp that the pane
+                                                  was closed. It travels as a
                                                   spawn request, so that host accepts it only after its user ran
                                                   sunstack org trust for this host (untrusted, restricted, each with
                                                   the fix; old_version for a host before it)
@@ -196,6 +197,12 @@ Sessions and messages:
                                                   and while the team is halted; the tool defaults to tool: in role.md
   sunstack dismiss <id|id_task>                   ask a session to finish (a shutdown message)
   sunstack kill <id_task|id> [--yes] [--expect SID] close one pane, optionally checking the session ID first
+  sunstack kill <session id|name|pane> [--yes] [--grant ID]
+                                                  in a folder with no team: close the pane of any session of this
+                                                  host that works as no agent, also one sunstack did not start, and
+                                                  the pane a resume left unconfirmed (by session ID). The checks are
+                                                  those of a close for another host; a Claude Code or Codex session
+                                                  needs a grant that covers resume for a session sunstack did not start
   sunstack kill <host>:<session id> --yes [--json] [--grant ID]
                                                   ask another host of the org to close that one session's pane, as
                                                   kill closes one here: at once, whatever it is doing, so unsaved
@@ -2053,9 +2060,10 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if host, sid, ok := hub.SplitAddress(a.pos[0]); ok {
 			return killRemote(a, host, sid, stdin, stdout)
 		}
-		if a.has("grant") || a.has("json") {
-			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--grant and --json go with a session on another host (sunstack kill <host>:<session ID> --yes)"}
+		if a.has("json") {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--json goes with a session on another host (sunstack kill <host>:<session ID> --yes)"}
 		}
+		noGrant := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--grant goes with a session on another host (sunstack kill <host>:<session ID> --yes), or with one sunstack did not start, outside a team"}
 		p, perr := core.FindProject(a.flags["root"])
 		if perr != nil && a.flags["root"] != "" {
 			return perr // never widen a named team's kill to the whole host
@@ -2066,6 +2074,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		// A free session (§20.2), by its label or session ID.
 		if pane, sock, label, ferr := core.FindFree(a.pos[0], scope); ferr == nil {
+			if a.has("grant") {
+				return noGrant
+			}
 			if !a.has("yes") {
 				plan := "close tmux pane " + pane + " running the free session " + label
 				if !setup.IsTerminal(os.Stdin) {
@@ -2090,7 +2101,53 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return nil
 		}
 		if perr != nil {
-			return perr
+			// No team here: any session of this host with no agent, by its
+			// session ID, name or pane, with the checks of a close.
+			sid := a.pos[0]
+			if strings.HasPrefix(sid, "%") {
+				if s, err := core.FindSession(sid, tmuxSocket()); err == nil {
+					sid = s.SessionID
+				}
+			}
+			d, derr := core.SessionFacts(sid, false)
+			if derr != nil {
+				return perr
+			}
+			if e := a.flags["expect"]; e != "" && e != d.ID {
+				return &core.Error{Code: core.ExitClaim, Reason: "changed", Msg: "the session changed; nothing closed"}
+			}
+			// Sunstack did not start it: a Claude Code or Codex session
+			// closes it under what would let it start it, as on another host.
+			if who, _ := asker(); who != "" {
+				if err := core.UseGrant(who, a.flags["grant"], "resume", core.LocalTarget(d.ID, d.Folder)); err != nil {
+					if e, ok := err.(*core.Error); ok {
+						e.Msg = "closing a session sunstack did not start goes under a grant that covers resume for it. " + e.Msg
+					}
+					return err
+				}
+			}
+			if !a.has("yes") {
+				plan := "close tmux pane " + d.Pane + " running " + d.Tool + " session " + d.ID
+				if d.Pane == "" {
+					plan = "close the pane a resume of session " + d.ID + " left, if there is one"
+				}
+				if !setup.IsTerminal(os.Stdin) {
+					return &core.Error{Code: core.ExitUsage, Reason: "confirm", Msg: "this will " + plan + "; rerun with --yes once the user has confirmed"}
+				}
+				if !setup.Confirm(stdin, stdout, "This will "+plan+". Unsaved work in that session is lost. Continue?", false) {
+					fmt.Fprintln(stdout, "sunstack: nothing closed")
+					return nil
+				}
+			}
+			c, err := core.CloseSession(d.ID)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "sunstack: closed %s session %s (pane %s)\n", c.Tool, c.Session, c.Pane)
+			return nil
+		}
+		if a.has("grant") {
+			return noGrant
 		}
 		plan, err := p.KillPlan(a.pos[0])
 		if err != nil {
