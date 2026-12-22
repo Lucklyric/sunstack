@@ -1,0 +1,29 @@
+{
+  "description": "Sunstack, Claude Code only: before and after its question tool, so that the user's pick can answer a grant request (off until sunstack prompts --claude-picks on).",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v sunstack >/dev/null 2>&1 && sunstack hook || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v sunstack >/dev/null 2>&1 && sunstack hook || true",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

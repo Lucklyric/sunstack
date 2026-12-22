@@ -18,6 +18,9 @@ import (
 type Prompts struct {
 	CodexHooks    string `json:"codex_hooks"`
 	ClaudeFolders string `json:"claude_folders"`
+	// ClaudePicks: whether a pick in Claude Code's question tool may give a
+	// grant (grantpick.go). Anything but on is off.
+	ClaudePicks string `json:"claude_picks,omitempty"`
 }
 
 func promptsPath() string { return filepath.Join(Home(), "prompts.json") }
@@ -34,7 +37,10 @@ func LoadPrompts() Prompts {
 		}
 		return "ask"
 	}
-	return Prompts{norm(p.CodexHooks), norm(p.ClaudeFolders)}
+	if p.ClaudePicks != "on" {
+		p.ClaudePicks = "off"
+	}
+	return Prompts{norm(p.CodexHooks), norm(p.ClaudeFolders), p.ClaudePicks}
 }
 
 // SavePrompts records the user's choices.

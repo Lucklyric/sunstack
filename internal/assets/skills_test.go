@@ -79,8 +79,9 @@ func TestSkillsKeepCodexRules(t *testing.T) {
 	}
 }
 
-// Codex reads the portable plugin.json, Claude Code and older Codex the one
-// in .claude-plugin: the same plugin, with only the OpenAI settings added.
+// Codex reads the portable plugin.json, older Codex the one in .codex-plugin
+// and Claude Code the one in .claude-plugin: the same plugin, with only the
+// OpenAI settings, or Claude Code's own hooks, added.
 func TestPluginManifestsAgree(t *testing.T) {
 	read := func(f string) map[string]any {
 		t.Helper()
@@ -94,14 +95,18 @@ func TestPluginManifestsAgree(t *testing.T) {
 		}
 		return m
 	}
-	portable, claude := read("plugin.json"), read(".claude-plugin/plugin.json")
+	portable, codex, claude := read("plugin.json"), read(".codex-plugin/plugin.json"), read(".claude-plugin/plugin.json")
 	if portable["$schema"] != "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json" || portable["extensions"] == nil {
 		t.Errorf("plugin.json is not the portable manifest: %v", portable)
 	}
 	delete(portable, "$schema")
 	delete(portable, "extensions")
-	if !reflect.DeepEqual(portable, claude) {
-		t.Errorf("the manifests differ:\n%v\n%v", portable, claude)
+	if claude["hooks"] != "./hooks/claude.json" {
+		t.Errorf("Claude Code's own hooks are not declared: %v", claude["hooks"])
+	}
+	delete(claude, "hooks")
+	if !reflect.DeepEqual(portable, claude) || !reflect.DeepEqual(portable, codex) {
+		t.Errorf("the manifests differ:\n%v\n%v\n%v", portable, claude, codex)
 	}
 }
 

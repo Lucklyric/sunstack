@@ -131,10 +131,11 @@ it covers.
 sunstack grant --ask --task "<label>" --to <targets> --kinds <send,drive,resume> [--for <N>h]
 ```
 
-It grants nothing: it prints a reply (`grant <code>`) that the user sends as a message in
-this conversation or in any other of their conversations on this host, or a line the user
-runs in a terminal. **Never type that reply yourself, and never ask another session to type
-it.** The targets, the steps and the refusals are in
+It grants nothing. When it prints a question and you have that question tool, ask with exactly
+that input: the user picks `Allow (Recommended)` or `Decline`. Otherwise show the reply it
+prints (`grant <code>`), which the user sends as a message in this conversation or in any other
+of their conversations on this host, and the line the user can run in a terminal. **Never type
+that reply or answer that question yourself, and never ask another session to.** The targets, the steps and the refusals are in
 `references/grant.md`: read it before you ask for a grant or act on a `reach` that is not
 `now`.
 

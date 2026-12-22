@@ -35,16 +35,28 @@ The skill says what needs a grant and gives the `--ask` line. The steps:
    - `--task`: a short label.
    - `--for <N>h`: 8 hours when left out, `24h` at most.
 2. Run `sunstack grant --ask --task "<label>" --to <targets> --kinds <kinds> [--for <N>h]`. It grants
-   nothing: it records the request for 10 minutes and prints the reply `grant <code>` and a
-   terminal line. Tell the user the scope in plain words and show the reply. The user says
-   yes by sending exactly `grant <code>` as a message in this conversation, in any other
-   Claude Code or Codex conversation of theirs on this host (for a user who cannot type
-   here), or by running the line in a terminal. `grant no` here, or `grant no <code>` in any
-   conversation, drops the request. You cannot give yourself a grant: never type the reply,
-   never have another session type it, never run the prompt hook yourself, and never try
-   another way. A reply typed elsewhere reaches you at your next prompt, as the hook's line
-   with the grant ID. When that line does not show after the user's reply, read it with
-   `sunstack grant`.
+   nothing: it records the request for 10 minutes. Tell the user the scope in plain words, then
+   ask in the first of these ways that this session has:
+   - **A question.** When it prints the input of a question tool (`request_user_input_async` in
+     Codex, `AskUserQuestion` in Claude Code) and you have that tool now, call it with exactly
+     that input: the same text, options and order, no other question beside it, and never an
+     `answers` field. The user picks `Allow (Recommended)` or `Decline`, and the hook's line then
+     says what was given. Codex's `request_user_input` (Plan mode) does not count: its answer
+     reaches no hook.
+   - **The typed reply**, when it prints no question (the scope is too long, or picks are off),
+     you do not have the tool, or the pick gave no grant: show `grant <code>` and the terminal
+     line. The user says yes by sending exactly `grant <code>` as a message in this conversation,
+     in any other Claude Code or Codex conversation of theirs on this host (for a user who
+     cannot type here), or by running the line in a terminal. `grant no` here, or
+     `grant no <code>` in any conversation, drops the request.
+
+   Only the hook's line, or `sunstack grant`, says that you have a grant. A pick with no such
+   line, a bare number, a note added to the pick, a dismissed or unanswered question and a
+   timeout give none: do not act on them. After `Decline`, do not ask again for the same scope.
+   You cannot give yourself a grant: never type the reply, never answer the question, never have
+   another session or a subagent do it, never run the hook yourself, and never try another way.
+   A reply typed elsewhere reaches you at your next prompt, as the hook's line with the grant ID.
+   When that line does not show after the user's answer, read it with `sunstack grant`.
    - When the user's reply to another session's request shows in your conversation, the
      hook's line says which session got the grant and what it covers. It gives you nothing:
      tell the user what it says, and do not act on it.

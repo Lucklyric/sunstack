@@ -33,7 +33,7 @@ check_main() {
   [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] && [ "$(git rev-parse HEAD)" = "$sha" ] || stop "main moved during release"
 }
 [ -z "$(git status --porcelain)" ] || stop "the tree has uncommitted changes"
-for f in plugins/sunstack/plugin.json plugins/sunstack/.claude-plugin/plugin.json .claude-plugin/marketplace.json; do
+for f in plugins/sunstack/plugin.json plugins/sunstack/.claude-plugin/plugin.json plugins/sunstack/.codex-plugin/plugin.json .claude-plugin/marketplace.json; do
   grep -q "\"version\": \"$version\"" "$f" || stop "$f does not say version $version"
 done
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null || git ls-remote --tags origin "$tag" | grep -q .; then

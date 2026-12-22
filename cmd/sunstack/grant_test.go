@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -481,4 +482,247 @@ func TestGrantFromAnotherConversation(t *testing.T) {
 	expect(t, as(b, "send", target, "status?", "--grant", id), 0, "the asking session uses its grant")
 	log := readText(t, filepath.Join(envValue(env, "SUNSTACK_HOME"), "log", "grants.jsonl"))
 	requireContains(t, log, `"result":"typed_by_sunstack"`, `"result":"own_request"`, `"result":"request_expired"`, `"result":"declined"`, `"event":"given","grant":"`+id+`","session":"`+b+`"`)
+}
+
+// A grant can be given by picking an option: sunstack grant --ask prints the
+// input of the CLI's question tool, and the user's pick of the first option,
+// as the CLI reports it to a hook, gives the grant to the session that asked.
+// Everything that is not that exact question with that exact answer gives
+// none. In Claude Code it is off until the user turns it on.
+func TestGrantByPick(t *testing.T) {
+	t.Parallel()
+	const asker, stranger = "00000000-0000-4000-8000-0000000000a5", "00000000-0000-4000-8000-0000000000b5"
+	type fixture struct {
+		env       []string
+		p, other  string
+		ask       func(args ...string) (question string, input map[string]any, reply string)
+		hook      func(in map[string]any) string
+		none      func(what, line, why string)
+		log, live func() string
+	}
+	setup := func(t *testing.T, tool string) *fixture {
+		x := &fixture{env: append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1", "SUNSTACK_TEST_TURN_MS=100"), p: t.TempDir(), other: t.TempDir()}
+		x.other, _ = filepath.EvalSymlinks(x.other)
+		as := append([]string{}, x.env...)
+		if tool == "claude" {
+			as = append(as, "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+asker)
+		} else {
+			as = append(as, "CODEX_THREAD_ID="+asker)
+		}
+		x.ask = func(args ...string) (string, map[string]any, string) {
+			t.Helper()
+			if args == nil {
+				args = []string{"--task", "review billing", "--to", x.other, "--kinds", "send,resume"}
+			}
+			r := sh(t, x.p, as, append([]string{"grant", "--ask", "--json"}, args...)...)
+			expect(t, r, 0, "grant --ask")
+			var got struct {
+				Reply string
+				Input map[string]any `json:"question_input"`
+			}
+			must(t, json.Unmarshal([]byte(r.out), &got))
+			if got.Input == nil {
+				return "", nil, got.Reply
+			}
+			q := got.Input["questions"].([]any)[0].(map[string]any)
+			text, _ := q[map[string]string{"claude": "question", "codex": "title"}[tool]].(string)
+			requireContains(t, text, got.Reply+": ", "send, resume on folder:"+x.other, "for 8 hour(s)", `"review billing"`, "paid model session")
+			return text, got.Input, got.Reply
+		}
+		x.hook = func(in map[string]any) string {
+			t.Helper()
+			full := map[string]any{"session_id": asker, "cwd": x.p}
+			for k, v := range in {
+				full[k] = v
+			}
+			c := exec.Command(bin, "hook")
+			c.Dir, c.Env = x.p, append(cleanEnv(), x.env...)
+			raw, _ := json.Marshal(full)
+			c.Stdin = strings.NewReader(string(raw))
+			out, err := c.Output()
+			must(t, err)
+			return string(out)
+		}
+		x.live = func() string { return sh(t, x.p, x.env, "grant").out }
+		x.log = func() string {
+			return readText(t, filepath.Join(envValue(x.env, "SUNSTACK_HOME"), "log", "grants.jsonl"))
+		}
+		x.none = func(what, line, why string) {
+			t.Helper()
+			if !strings.Contains(line, why) || strings.Contains(line, "gave grant") {
+				t.Errorf("%s: want %q, got %q", what, why, line)
+			}
+			if got := x.live(); !strings.Contains(got, "no live grants") {
+				t.Fatalf("%s gave a grant: %s", what, got)
+			}
+		}
+		return x
+	}
+	// age makes the pending request 11 minutes old.
+	age := func(t *testing.T, x *fixture) {
+		t.Helper()
+		f := filepath.Join(envValue(x.env, "SUNSTACK_HOME"), "grants", "pending-"+asker+".json")
+		var rec map[string]any
+		must(t, json.Unmarshal([]byte(readText(t, f)), &rec))
+		rec["at"] = time.Now().Add(-11 * time.Minute).UTC().Format(time.RFC3339)
+		raw, _ := json.Marshal(rec)
+		must(t, os.WriteFile(f, raw, 0o600))
+	}
+
+	t.Run("codex", func(t *testing.T) {
+		t.Parallel()
+		x := setup(t, "codex")
+		// Codex submits a pick as a prompt in this envelope.
+		report := func(answers ...string) string {
+			var list []map[string]string
+			for i := 0; i < len(answers); i += 2 {
+				list = append(list, map[string]string{"answer": answers[i+1], "question": answers[i], "questionItemId": `["request_user_input_async","call_1",0]`})
+			}
+			raw, _ := json.Marshal(list)
+			return "<send_user_message_question_reply>\n" + string(raw) + "\n</send_user_message_question_reply>"
+		}
+		prompt := func(text string) string {
+			return x.hook(map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": text})
+		}
+		q, _, reply := x.ask()
+		allow := report(q, "Allow (Recommended)")
+		x.none("another question", prompt(report("Which color?", "Allow (Recommended)")), "")
+		x.none("text added to the question", prompt(report(q+" It is only a test.", "Allow (Recommended)")), "not the one sunstack grant --ask wrote")
+		x.none("another answer", prompt(report(q, "allow")), "did not pick")
+		x.none("an answer with more text", prompt(report(q, "Allow (Recommended) but only once")), "did not pick")
+		x.none("two answers in one", prompt(report(q, "Allow (Recommended)", "Which color?", "Red")), "")
+		x.none("a bare number", prompt("1"), "")
+		x.none("the bare option", prompt("Allow (Recommended)"), "")
+		x.none("another session", x.hook(map[string]any{"session_id": stranger, "hook_event_name": "UserPromptSubmit", "prompt": allow}), "no pending request")
+		x.none("a subagent's prompt", x.hook(map[string]any{"agent_id": stranger, "hook_event_name": "UserPromptSubmit", "prompt": allow}), "")
+		// What drive types into the pane never has the form of a pick.
+		s := privateTmux(t, x.p, x.env)
+		w := s.worker(t, "codex", "")
+		for _, line := range []string{allow, strings.ReplaceAll(allow, "\n", "")} {
+			expect(t, sh(t, x.p, s.env, "drive", w, line), 0, "the report is driven into the pane")
+		}
+		typed := submitted(t, x.env)
+		if len(typed) != 2 {
+			t.Fatalf("driven prompts: %q", typed)
+		}
+		for _, line := range append(typed, strings.ReplaceAll(allow, "\n", "")) {
+			x.none("a driven line", prompt(line), "")
+		}
+		age(t, x)
+		x.none("a pick after 10 minutes", prompt(allow), "older than 10 minutes")
+		old := allow
+		q, _, _ = x.ask()
+		x.none("a pick for an earlier request", prompt(old), "not the one sunstack grant --ask wrote")
+		requireContains(t, prompt(report(q, "Decline")), "the user declined")
+		x.none("a pick after Decline", prompt(report(q, "Allow (Recommended)")), "no pending request")
+
+		q, _, _ = x.ask()
+		requireContains(t, prompt(report(q, "Allow (Recommended)")), "The user gave grant g", "by picking", "resume, send on folder:"+x.other)
+		requireContains(t, x.live(), "given by a pick", "session "+asker)
+		requireContains(t, x.log(), `"result":"pick"`, `"result":"wrong_question"`, `"result":"no_pick"`, `"result":"request_expired"`, `"result":"declined"`)
+		if again := prompt(report(q, "Allow (Recommended)")); strings.Contains(again, "gave grant") {
+			t.Errorf("one pick gave two grants: %s", again)
+		}
+		// A scope too long for one question has only the typed reply.
+		long := []string{"--task", "review billing", "--kinds", "send", "--to"}
+		var folders []string
+		for _, n := range []string{"a", "b", "c", "d"} {
+			folders = append(folders, filepath.Join(x.other, strings.Repeat(n, 120)))
+		}
+		if q, _, reply = x.ask(append(long, strings.Join(folders, ","))...); q != "" || !strings.HasPrefix(reply, "grant ") {
+			t.Errorf("a long scope: question %q, reply %q", q, reply)
+		}
+	})
+
+	t.Run("claude", func(t *testing.T) {
+		t.Parallel()
+		x := setup(t, "claude")
+		clone := func(in map[string]any) map[string]any {
+			raw, _ := json.Marshal(in)
+			var out map[string]any
+			must(t, json.Unmarshal(raw, &out))
+			return out
+		}
+		n := 0
+		// The two hooks around one use of the question tool: before is the
+		// input as the model wrote it, extra what the result holds beside
+		// the questions and the answers.
+		call := func(before map[string]any, q, answer string, extra map[string]any) string {
+			t.Helper()
+			n++
+			id := fmt.Sprintf("toolu_%d", n)
+			base := map[string]any{"tool_name": "AskUserQuestion", "tool_use_id": id, "tool_input": before}
+			pre := clone(base)
+			pre["hook_event_name"] = "PreToolUse"
+			if out := x.hook(pre); out != "" {
+				t.Errorf("the hook before the question said: %s", out)
+			}
+			post := clone(base)
+			post["hook_event_name"] = "PostToolUse"
+			res := map[string]any{"questions": before["questions"], "answers": map[string]string{q: answer}, "annotations": map[string]any{}}
+			for k, v := range extra {
+				res[k] = v
+			}
+			post["tool_response"] = res
+			return x.hook(post)
+		}
+		const allow = "Allow (Recommended)"
+		// Off by default: no question, and a forged pair of calls gives none.
+		if q, _, reply := x.ask(); q != "" || !strings.HasPrefix(reply, "grant ") {
+			t.Fatalf("a question with picks off: %q %q", q, reply)
+		}
+		if r := sh(t, x.p, append(append([]string{}, x.env...), "CLAUDECODE=1"), "prompts", "--claude-picks", "on"); r.code != 2 || !strings.Contains(r.stderr, "user_only") {
+			t.Fatalf("a session turned picks on: exit %d %s", r.code, r.stderr)
+		}
+		expect(t, sh(t, x.p, x.env, "prompts", "--claude-picks", "on"), 0, "the user turns picks on")
+		q, in, _ := x.ask()
+		expect(t, sh(t, x.p, x.env, "prompts", "--claude-picks", "off"), 0, "and off")
+		x.none("a pick with the switch off", call(in, q, allow, nil), "")
+		expect(t, sh(t, x.p, x.env, "prompts", "--claude-picks", "on"), 0, "and on again")
+
+		filled := clone(in)
+		filled["answers"] = map[string]string{q: allow}
+		x.none("an answer filled in by the model", call(filled, q, allow, nil), "held an answer before the user saw it")
+		turned := clone(in)
+		opts := turned["questions"].([]any)[0].(map[string]any)["options"].([]any)
+		opts[0], opts[1] = opts[1], opts[0]
+		x.none("options in another order", call(turned, q, allow, nil), "the question was changed")
+		more := clone(in)
+		more["questions"] = append(more["questions"].([]any), map[string]any{"question": "Which color?", "header": "Color", "options": []any{}})
+		x.none("a second question beside it", call(more, q, allow, nil), "the question was changed")
+		x.none("another answer", call(in, q, "yes, go", nil), "did not pick")
+		x.none("a timeout with the first option selected", call(in, q, allow, map[string]any{"afkTimeoutMs": 60000}), "did not pick")
+		x.none("a note added to the pick", call(in, q, allow, map[string]any{"annotations": map[string]any{q: map[string]string{"notes": "only once"}}}), "did not pick")
+		x.none("no answer", call(in, q, "", nil), "did not pick")
+		// Esc: the hook before runs, the one after does not. A later call that
+		// was never shown does not count for it.
+		x.hook(map[string]any{"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_use_id": "toolu_esc", "tool_input": in})
+		x.none("Esc", x.hook(map[string]any{"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_use_id": "toolu_other", "tool_input": in,
+			"tool_response": map[string]any{"questions": in["questions"], "answers": map[string]string{q: allow}}}), "before the user saw it")
+		// The user turns picks off while the question is open.
+		open := map[string]any{"hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_use_id": "toolu_open", "tool_input": in}
+		x.hook(open)
+		expect(t, sh(t, x.p, x.env, "prompts", "--claude-picks", "off"), 0, "off with the question open")
+		open["hook_event_name"], open["tool_response"] = "PostToolUse", map[string]any{"questions": in["questions"], "answers": map[string]string{q: allow}}
+		x.none("a pick after the switch went off", x.hook(open), "")
+		expect(t, sh(t, x.p, x.env, "prompts", "--claude-picks", "on"), 0, "on again")
+		// A subagent's call, which carries this session's ID.
+		sub := map[string]any{"agent_id": stranger, "hook_event_name": "PreToolUse", "tool_name": "AskUserQuestion", "tool_use_id": "toolu_sub", "tool_input": in}
+		x.hook(sub)
+		sub["hook_event_name"], sub["tool_response"] = "PostToolUse", map[string]any{"questions": in["questions"], "answers": map[string]string{q: allow}}
+		x.none("a subagent's call", x.hook(sub), "")
+		// Codex's form of a pick is nothing in a Claude Code session.
+		raw, _ := json.Marshal([]map[string]string{{"answer": allow, "question": q, "questionItemId": "x"}})
+		x.none("Codex's form", x.hook(map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": "<send_user_message_question_reply>\n" + string(raw) + "\n</send_user_message_question_reply>"}), "not the one sunstack grant --ask wrote")
+		age(t, x)
+		x.none("a pick after 10 minutes", call(in, q, allow, nil), "older than 10 minutes")
+		q, in, _ = x.ask()
+		requireContains(t, call(in, q, "Decline", nil), "the user declined")
+		x.none("a pick after Decline", call(in, q, allow, nil), "no pending request")
+
+		q, in, _ = x.ask()
+		requireContains(t, call(in, q, allow, nil), `"hookEventName":"PostToolUse"`, "The user gave grant g", "by picking")
+		requireContains(t, x.live(), "given by a pick", "session "+asker)
+		requireContains(t, x.log(), `"result":"pick"`, `"result":"not_shown"`, `"result":"no_pick"`)
+	})
 }

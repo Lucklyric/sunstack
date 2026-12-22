@@ -48,8 +48,9 @@ type Grant struct {
 	Started string `json:"started,omitempty"`
 	Ended   string `json:"ended,omitempty"`
 	Why     string `json:"why,omitempty"` // time, clear, process, user, holder
-	// Via: how the user gave it: terminal (the grant command) or chat (the
-	// reply "grant <code>" in a conversation, seen by its prompt hook).
+	// Via: how the user gave it: terminal (the grant command), chat (the
+	// reply "grant <code>" in a conversation, seen by its prompt hook) or
+	// pick (the first option of the question that asked, grantpick.go).
 	Via string `json:"via,omitempty"`
 	// ViaSession: for a chat grant whose reply was typed in another
 	// conversation than the asking one, that session. Untold: the asking
@@ -327,6 +328,11 @@ type pendingGrant struct {
 	Hours   int      `json:"hours"`
 	Code    string   `json:"code"`
 	At      string   `json:"at"`
+	// The question that may give it by a pick, the CLI that shows it, and
+	// the call of Claude Code's question tool that showed it unanswered.
+	Tool     string `json:"tool,omitempty"`
+	Question string `json:"question,omitempty"`
+	Shown    string `json:"shown,omitempty"`
 }
 
 const pendingFor = 10 * time.Minute
@@ -336,39 +342,41 @@ func pendingPath(session string) string {
 }
 
 // AskGrant records the asking session's request and returns the short code
-// of the reply that gives it. Nothing is granted.
-func AskGrant(session, task string, targets, kinds []string, length time.Duration) (string, error) {
-	targets, length, err := CheckGrantArgs(session, task, targets, kinds, length)
+// of the reply that gives it, and the question whose first option gives it
+// ("" when only the reply does). Nothing is granted.
+func AskGrant(session, tool, task string, targets, kinds []string, length time.Duration) (code, question string, err error) {
+	targets, length, err = CheckGrantArgs(session, task, targets, kinds, length)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	const letters = "abcdefghjkmnpqrstuvwxyz" // no i, l, o: read aloud and typed by hand
 	// Unique among the pending requests of this host: the reply may be typed
 	// in any conversation, so the code alone names the request.
-	code := make([]byte, 4)
+	letter := make([]byte, 4)
 	for try := 0; ; try++ {
 		raw := make([]byte, 4)
 		_, _ = rand.Read(raw)
 		for i, b := range raw {
-			code[i] = letters[int(b)%len(letters)]
+			letter[i] = letters[int(b)%len(letters)]
 		}
-		if other := pendingByCode(string(code)); other == nil || other.Session == session {
+		if other := pendingByCode(string(letter)); other == nil || other.Session == session {
 			break
 		}
 		if try > 50 {
-			return "", fail(ExitFail, "busy", "no free reply code: too many grant requests wait on this host; try again in 10 minutes")
+			return "", "", fail(ExitFail, "busy", "no free reply code: too many grant requests wait on this host; try again in 10 minutes")
 		}
 	}
-	p := pendingGrant{Session: session, Task: strings.TrimSpace(task), Targets: targets, Kinds: kinds, Hours: int(length / time.Hour), Code: string(code), At: time.Now().UTC().Format(time.RFC3339)}
+	p := pendingGrant{Session: session, Task: strings.TrimSpace(task), Targets: targets, Kinds: kinds, Hours: int(length / time.Hour), Code: string(letter), At: time.Now().UTC().Format(time.RFC3339), Tool: tool}
+	p.Question = grantQuestion(&p)
 	b, _ := json.Marshal(p)
 	if err := os.MkdirAll(grantsDir(), 0o700); err != nil {
-		return "", fail(ExitFail, "fs", "%v", err)
+		return "", "", fail(ExitFail, "fs", "%v", err)
 	}
 	if err := writeAtomicMode(pendingPath(session), b, 0o600); err != nil {
-		return "", fail(ExitFail, "fs", "%v", err)
+		return "", "", fail(ExitFail, "fs", "%v", err)
 	}
 	grantLog(grantLine{Event: "asked", Session: session, Kind: strings.Join(kinds, ","), Target: strings.Join(targets, " ")})
-	return p.Code, nil
+	return p.Code, p.Question, nil
 }
 
 var chatGrantRe = regexp.MustCompile(`^grant\s+(?:(no)\s+)?([a-z]{2,8})$`)
@@ -416,6 +424,9 @@ func (p *pendingGrant) expired() bool {
 // that pane (a drive prompt, a nudge, a resume) is never a yes, and neither
 // is a hook call made by the session that asked.
 func ChatGrant(session, prompt, socket, pane string, pid int, tool string) string {
+	if q, answer, ok := codexPick(prompt); ok && IsSessionID(session) {
+		return grantPick(session, "codex", q, answer, "", pid)
+	}
 	text := strings.ToLower(strings.TrimSpace(prompt))
 	m := chatGrantRe.FindStringSubmatch(text)
 	if m == nil || !IsSessionID(session) {
@@ -467,8 +478,7 @@ func ChatGrant(session, prompt, socket, pane string, pid int, tool string) strin
 		if err != nil {
 			return "[sunstack] no grant: it could not be recorded."
 		}
-		return fmt.Sprintf("[sunstack] The user gave grant %s in this conversation for %q: %s on %s, until %s. Name it on each use (--grant %s). It ends at that time, on /clear, when this session ends, or with sunstack grant end %s.",
-			g.ID, g.Task, strings.Join(g.Kinds, ", "), strings.Join(g.Targets, ", "), g.Until, g.ID, g.ID)
+		return givenLine(g, "in this conversation")
 	}
 	// Another session asked. It must run, so the grant can end with it, and
 	// this hook call must not be its own doing.
@@ -492,6 +502,12 @@ func ChatGrant(session, prompt, socket, pane string, pid int, tool string) strin
 	}
 	return VisibleControls(fmt.Sprintf("[sunstack] The user gave grant %s from this conversation to another session: %s in %s. Task %q: %s on %s, until %s. That session is told at its next prompt; this session got nothing. End it with sunstack grant end %s (the user, in a terminal).",
 		g.ID, who, orElse(asked.Cwd, "an unknown folder"), g.Task, strings.Join(g.Kinds, ", "), strings.Join(g.Targets, ", "), g.Until, g.ID))
+}
+
+// givenLine tells the asking session of the grant it just got.
+func givenLine(g *Grant, how string) string {
+	return fmt.Sprintf("[sunstack] The user gave grant %s %s for %q: %s on %s, until %s. Name it on each use (--grant %s). It ends at that time, on /clear, when this session ends, or with sunstack grant end %s.",
+		g.ID, how, g.Task, strings.Join(g.Kinds, ", "), strings.Join(g.Targets, ", "), g.Until, g.ID, g.ID)
 }
 
 // newGrantFrom records the grant of a request answered in another
