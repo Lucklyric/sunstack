@@ -134,8 +134,13 @@ func main() {
 		}
 		return
 	case "ps":
-		if rows := os.Getenv("SUNSTACK_TEST_CODEX_WINDOWS"); rows != "" && len(args) == 2 && args[0] == "-axo" && args[1] == "pid=,tty=,lstart=,comm=" {
+		if rows := fixtureText("SUNSTACK_TEST_CODEX_WINDOWS"); rows != "" && len(args) == 2 && args[0] == "-axo" && args[1] == "pid=,tty=,lstart=,comm=" {
 			fmt.Print(rows)
+			return
+		}
+		// The command line of a listed Codex window: read-only, so the real ps.
+		if os.Getenv("SUNSTACK_TEST_CODEX_WINDOWS") != "" && len(args) == 5 && args[0] == "-ww" && args[1] == "-o" && args[2] == "command=" && args[3] == "-p" {
+			run(os.Getenv("SUNSTACK_TEST_REAL_PS"), args...)
 			return
 		}
 		// The process list for a pane's child check: read-only, so the real ps.
@@ -222,10 +227,10 @@ func main() {
 		}
 		os.Exit(1)
 	case "lsof":
-		if rows := os.Getenv("SUNSTACK_TEST_CODEX_WINDOWS"); rows != "" && len(args) == 3 && args[0] == "-p" {
+		if rows := fixtureText("SUNSTACK_TEST_CODEX_WINDOWS"); rows != "" && len(args) == 3 && args[0] == "-p" {
 			fmt.Printf("fcwd\nn%s\n", os.Getenv("SUNSTACK_TEST_SHARED_DIR"))
 			if args[1] == os.Getenv("SUNSTACK_TEST_WRITER") {
-				fmt.Print(os.Getenv("SUNSTACK_TEST_SHARED_FILES"))
+				fmt.Print(fixtureText("SUNSTACK_TEST_SHARED_FILES"))
 			}
 			return
 		}
@@ -269,6 +274,17 @@ func main() {
 	}
 }
 
+// fixtureText is a variable's value, or, for "@<path>", what that file holds
+// now: for what changes while one command runs.
+func fixtureText(name string) string {
+	v := os.Getenv(name)
+	if path, ok := strings.CutPrefix(v, "@"); ok {
+		b, _ := os.ReadFile(path)
+		return string(b)
+	}
+	return v
+}
+
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 // driver plays the parts of a real CLI that sunstack drive reads (§47): a
@@ -276,7 +292,9 @@ func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 // ways a prompt gets lost. SUNSTACK_TEST_DRIVE turns it on; its value picks
 // a twist: late (no transcript before the first prompt), approval (the turn
 // stops at a menu), dropenter (the first Enter is lost), notranscript,
-// noduration (Claude Code ends a turn with no turn_duration record).
+// noduration (Claude Code ends a turn with no turn_duration record), shared
+// (Codex: the shared process writes the thread, so this one holds no file, and
+// its start hook cannot tell which pane resumed).
 type driver struct {
 	mu       sync.Mutex
 	tool     string
@@ -324,6 +342,20 @@ func newDriver(tool, dir string) *driver {
 			b, _ = json.Marshal(list)
 			os.WriteFile(agents, b, 0o600)
 		}
+	}
+	if tw == "shared" && tool == "codex" {
+		record := func(id string) string {
+			return filepath.Join(dir, "sessions", "2026", "12", "07", "rollout-2026-12-07T11-02-00-"+id+".jsonl")
+		}
+		if n := len(os.Args); n > 2 && os.Args[n-2] == "resume" {
+			d.path = record(os.Args[n-1])
+			return d
+		}
+		d.path = record(sid)
+		os.MkdirAll(filepath.Dir(d.path), 0o755)
+		cwd, _ := os.Getwd()
+		d.emit(map[string]any{"type": "session_meta", "payload": map[string]any{"id": sid, "cwd": cwd, "source": "cli", "timestamp": time.Now().UTC().Format(time.RFC3339Nano)}})
+		return d
 	}
 	if tw != "late" && tw != "notranscript" && tool == "codex" {
 		d.emit(map[string]any{"type": "session_meta", "payload": map[string]any{"id": sid}})
@@ -403,6 +435,10 @@ func (d *driver) emit(rec map[string]any) {
 			}
 		}
 		trace("record %s written, transcript ends at offset %d", kind, end)
+	}
+	if d.twist == "shared" {
+		d.f.Close()
+		d.f = nil
 	}
 }
 
@@ -543,7 +579,9 @@ func interactive(tool string, args []string) {
 			}
 		}
 		if os.Getenv("SUNSTACK_TEST_HOOKS_WAIT") == "" {
-			reportResume()
+			if os.Getenv("SUNSTACK_TEST_DRIVE") != "shared" {
+				reportResume()
+			}
 			reportResume = func() {}
 		}
 	}

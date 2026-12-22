@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Codex 0.172 and later write the threads of every window from one shared
@@ -78,12 +79,15 @@ func threadByPrompt(socket, pane string, tr *transcript) *transcript {
 
 // A shared writer can keep a thread open after its window has closed.
 // Resolve positive matches first, then let pair consider only unclaimed
-// threads. A stale binding can exclude a path but never identify a new CLI.
+// threads. A stale binding or place can exclude a path but never identify a
+// new CLI. It stops excluding once a window with no thread of its own claims
+// the path (claimsThread): the path is then a candidate like any other.
 func (pool *codexPool) matchRecorded(panes map[string]paneInfo) {
 	if len(pool.shared) == 0 {
 		return
 	}
 	reserved := map[string]bool{}
+	held := map[string]bool{} // reserved for a window that runs now
 	entries, _ := os.ReadDir(driveDir())
 	for _, e := range entries {
 		if !strings.HasPrefix(e.Name(), "thread-") || !strings.HasSuffix(e.Name(), ".json") {
@@ -93,12 +97,19 @@ func (pool *codexPool) matchRecorded(panes map[string]paneInfo) {
 		data, err := os.ReadFile(filepath.Join(driveDir(), e.Name()))
 		if err == nil && json.Unmarshal(data, &b) == nil && b.PID > 0 {
 			reserved[b.Path] = true
+			for _, w := range pool.windows {
+				// A process that started after the binding was written only
+				// reuses the number.
+				if st, err := e.Info(); w.pid == b.PID && (err != nil || !w.started.After(st.ModTime())) {
+					held[b.Path] = true
+				}
+			}
 		}
 	}
 	for i := range pool.windows {
 		w := &pool.windows[i]
 		if w.rollout != "" {
-			reserved[w.rollout] = true
+			reserved[w.rollout], held[w.rollout] = true, true
 			continue
 		}
 		p, ok := panes[w.tty]
@@ -130,7 +141,7 @@ func (pool *codexPool) matchRecorded(panes map[string]paneInfo) {
 				}
 			}
 			if match {
-				reserved[path] = true
+				reserved[path], held[path] = true, true
 				if w.rollout != "" {
 					w.conflict = true
 				}
@@ -141,6 +152,18 @@ func (pool *codexPool) matchRecorded(panes map[string]paneInfo) {
 			w.rollout = ""
 		}
 	}
+	for _, w := range pool.windows {
+		p, ok := panes[w.tty]
+		if !ok || w.cwd == "" || w.rollout != "" || w.conflict {
+			continue
+		}
+		paths, _ := sharedThreads(pool.shared, w.cwd, w.started, pool.homes...)
+		for _, path := range paths {
+			if reserved[path] && !held[path] && claimsThread(w.pid, p, path) {
+				delete(reserved, path)
+			}
+		}
+	}
 	free := pool.shared[:0]
 	for _, path := range pool.shared {
 		if !reserved[path] {
@@ -148,4 +171,34 @@ func (pool *codexPool) matchRecorded(panes map[string]paneInfo) {
 		}
 	}
 	pool.shared = free
+}
+
+// claimsThread reports whether the window itself points at the thread: its
+// process was started as codex resume <id>, or its pane shows a prompt of the
+// thread. The window may have changed threads since its start, so this never
+// pairs the two. It only lets pair and matchScreens weigh the thread, and
+// they prefer one that began after the window.
+func claimsThread(pid int, p paneInfo, path string) bool {
+	cmd, done := quick("ps", "-ww", "-o", "command=", "-p", strconv.Itoa(pid))
+	defer done()
+	out, _ := cmd.Output()
+	id := transcriptID("codex", path)
+	args := strings.Fields(string(out))
+	for i := 1; i < len(args); i++ {
+		if args[i-1] == "resume" && args[i] == id && IsSessionID(id) {
+			return true
+		}
+	}
+	prompts := threadPrompts(path)
+	for _, b := range codexPromptBlocks(paneScreen(p.socket, p.id)) {
+		if utf8.RuneCountInString(strings.Join(b, " ")) < screenPromptMin {
+			continue
+		}
+		for _, prompt := range prompts {
+			if blockIs(b, prompt) {
+				return true
+			}
+		}
+	}
+	return false
 }
