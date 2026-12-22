@@ -48,9 +48,9 @@ there is nothing to go on, leave it out. The session is then named `<id>_<task>`
 `<project>/<id>:<task>` so it reads the same in any list.
 
 When the session later moves to different work (a new task taken from the inbox, the user
-switching topic), give it a label for that work: `sunstack name <new-label>`. Pass the
-`/rename <title>` step it prints on to the user, in one line; only they can retitle this
-session in its CLI.
+switching topic), give it a label for that work: `sunstack name <new-label>`. Then show the
+`/rename <title>` line it prints and offer to type it, as the spawn skill says ("Suggest a
+name").
 
 ## Run
 
@@ -76,8 +76,8 @@ the token.
   Then, in this order:
   1. **Name the session.** The tmux pane is already titled. If the output has a `rename`
      block, this session's title in Claude Code or Codex differs from the one Sunstack gives
-     it: pass its `/rename` step on to the user in one line, since you cannot rename the
-     session yourself. With no `rename` block, say nothing about naming.
+     it: show its `/rename` line and offer it as the spawn skill says ("Suggest a name"; the
+     label is the task). With no `rename` block, say nothing about naming.
   2. **Directives.** If the output lists directives not aligned yet, check your board against
      each and propose the board changes they need; they are written at the next save (the save
      skill sets `aligned:`). If a directive conflicts with a pillar or another directive, ask.

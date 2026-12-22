@@ -41,7 +41,7 @@ func TestNextSuggestsName(t *testing.T) {
 	// No title at all: the same, without the title.
 	claudeTitle176(t, s.env, sid, `{"type":"user","message":{"role":"user","content":"hello"}}`)
 	out := next(outside)
-	requireContains(t, out, "This session: this session has no Sunstack name\n", "do: sunstack name <label>")
+	requireContains(t, out, "This session: this session has no Sunstack name; its title in the CLI is then set with /rename "+core.FolderSlug(outside)+"/<label>\n", "do: sunstack name <label>")
 
 	// A label another pane holds is never suggested.
 	claudeTitle176(t, s.env, sid, titleLine176(sid, "web"))
@@ -171,12 +171,13 @@ func TestSendWaitBusyRecipient(t *testing.T) {
 func TestNameInCodexSandbox(t *testing.T) {
 	p := fixture(t)
 	env := append(isolatedEnv(t), "CODEX_THREAD_ID=019a0000-0000-7000-8000-000000001917", "CODEX_SANDBOX=seatbelt", "TMUX_TMPDIR="+t.TempDir())
-	r := sh(t, t.TempDir(), env, "next")
+	dir := t.TempDir()
+	r := sh(t, dir, env, "next")
 	expect(t, r, 0, "next")
-	requireContains(t, r.out, "the Codex sandbox hides this session's tmux pane", "outside the sandbox")
+	requireContains(t, r.out, "could not be read", "the Codex sandbox hides its tmux pane", "was not checked", "do: /rename "+core.FolderSlug(dir)+"/<label>")
 	r = sh(t, p, env, "name", "review")
 	expect(t, r, 1, "name in the sandbox")
-	requireContains(t, r.stderr, "sandbox", "outside the sandbox")
+	requireContains(t, r.stderr, "sandbox", "outside the sandbox", "by typing /rename "+core.FolderSlug(p)+"/review")
 }
 
 // An agent session whose pane cannot be found (a Codex command runs away

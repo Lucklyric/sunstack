@@ -69,14 +69,14 @@ It prints the top five for the scope above, ranked, each with a `do:` line:
 After the list, a `This session:` line may name a step for this session's name:
 
 - It has a Sunstack name (its agent's `<project>/<id>:<task>`, or a free session's title) and
-  its Claude Code or Codex title differs: `do: /rename <title>`. Only the user types it; you
-  cannot rename the session yourself.
+  its Claude Code or Codex title differs: `do: /rename <title>`.
 - It has no Sunstack name, in tmux: `do: sunstack name <label>`, with the CLI title as the
-  label when it can be one, else `<label>` for you to pick (step 2).
-- It has no name anywhere, outside tmux: `do: /rename <name>`, with the name for you to pick.
+  label when it can be one, else `<label>` for you to pick (step 2). The line also gives the
+  `/rename <project>/<label>` that goes with it.
+- No pane can be seen (outside tmux, or in the Codex sandbox): `do: /rename <project>/<label>`,
+  and the line says what was not checked.
 - Nothing to do: the line has no `do:` and only names the session (`named <name> (the CLI
-  title matches)`, or `titled "<title>"` outside tmux or in the Codex sandbox). Step 2 still
-  checks that name.
+  title matches)`, or `titled "<project>/<label>"`). Step 2 still checks that name.
 
 ## 2. Report
 
@@ -96,8 +96,7 @@ Then the session's name:
 - **The naming standard**: a short label for the work, not the tool (`release-v0-19`,
   `fix-auth`): lowercase letters, digits and `-`, up to 20 characters. Titles and the rest
   are in the spawn skill ("Name a session").
-- A `<label>` or `<name>` placeholder: pick a name by the standard for what this conversation
-  is doing and show the line with it filled in.
+- A `<label>` placeholder: pick a label by the standard for what this conversation is doing.
 - Every other name the line shows, check against the standard and against what the last few
   turns of this conversation work on (not how it started). Suggest a new name when:
   - it breaks the standard: a tool or filler word (`claude`, `codex`, `worker`, `session`,
@@ -105,18 +104,10 @@ Then the session's name:
     or a label that says nothing about the work;
   - it no longer fits: the work moved on (a session named `review` that now fixes the login).
     Keep it when the new work follows on from the same task.
-- How the new name is set: in tmux, `sunstack name <new label>` (for an agent session, its task
-  label), then `/rename` as below. Outside tmux, only the user's `/rename <new name>`.
+- How to show and offer the name, and what a pick runs: the spawn skill, "Suggest a name" (two
+  options, the full `/rename` line alone in its own code block). Follow it every time.
 - Offer one rename per conversation: if the user declines it, do not suggest it again until the
   work changes. Only you judge the standard and the fit; the CLI never does.
-- `sunstack name` for this session runs on the user's yes, like any offered item. It titles
-  the pane `<project>/<label>` (the project or folder name in front), but this session is busy
-  running it, so its Claude Code or Codex title stays: say that the user then runs
-  `/rename <project>/<label>` as `sunstack name` prints it, which the next `sunstack next` shows
-  too. Never tell the user the titles will match without it.
-- In Codex, the sandbox blocks tmux: run `sunstack next` and `sunstack name` outside the
-  sandbox (with escalated permissions), or the session's pane cannot be found. A
-  `This session:` line about the sandbox means exactly that.
 
 ## 3. Offer the first item
 

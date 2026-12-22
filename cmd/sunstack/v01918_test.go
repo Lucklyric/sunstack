@@ -33,16 +33,3 @@ func TestNextNamesSessionWhenTitleMatches(t *testing.T) {
 		t.Errorf("a matching name still asks for a step:\n%s", r.out)
 	}
 }
-
-func TestNextNamesTitleOutsideTmux(t *testing.T) {
-	env := isolatedEnv(t)
-	sid := "00000000-0000-4000-8000-000000001919"
-	cenv := append(append([]string{}, env...), "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+sid)
-	claudeTitle176(t, env, sid, titleLine176(sid, "Fix the Login"))
-	r := sh(t, t.TempDir(), cenv, "next")
-	expect(t, r, 0, "next")
-	requireContains(t, r.out, `This session: titled "Fix the Login" (outside tmux, so only the CLI title names it)`)
-	if strings.Contains(r.out, "   do: ") && strings.Contains(r.out, "/rename") {
-		t.Errorf("the CLI judged the title:\n%s", r.out)
-	}
-}

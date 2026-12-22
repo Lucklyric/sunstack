@@ -1260,6 +1260,23 @@ func PromptNudge(prompt string) string {
 	return " [sunstack] This prompt names " + who + ". If it asks " + who + " to do something, load the Sunstack drive skill first: the co-worker runs in a tmux pane beside this one (sunstack spawn --free, sunstack drive), never headless. Skip this when the skill is already loaded, or " + who + " is only the topic."
 }
 
+var (
+	sessionWord = `(session|conversation|thread|chat)`
+	nudgeName   = regexp.MustCompile(`(?i)\b(name|title|rename|retitle|call)\b[^.?!\n]{0,40}\b(this|my|our|current) ` + sessionWord + `\b` +
+		`|\b(suggest|pick|give|choose|propose|need|want|good|better|new)\b[^.?!\n]{0,40}\b` + sessionWord + ` (name|title)\b` +
+		`|\b(this|my|our|current) ` + sessionWord + `\b[^.?!\n]{0,20}\b(called|named)\b`)
+)
+
+// NameNudge puts the naming rules before the model when a prompt asks for a
+// name for its session: Codex shows it only the names of the skills. line
+// gives the /rename line with <label> for the label.
+func NameNudge(prompt string, line func() string) string {
+	if !nudgeName.MatchString(prompt) {
+		return ""
+	}
+	return " [sunstack] If this asks for a name for this session, load the Sunstack spawn skill and follow its \"Suggest a name\": a label for the work (a-z, 0-9 and -, at most 20 characters), two options (\"<label> (Recommended)\", then \"Keep the current name\"), and always this line with the label filled in, alone in its own code block: " + line() + ". Skip this if a session's name is only the topic."
+}
+
 // vimInsert matches the mode word Codex shows on its status line with vim keys.
 var vimInsert = regexp.MustCompile(`(^|\s)INSERT(\s|$)`)
 

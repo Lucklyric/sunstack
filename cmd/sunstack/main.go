@@ -97,7 +97,8 @@ Boards:
                                                   this session's inbox and open tasks only. --host adds this host's
                                                   own items (install, issue log, updates, mail held on the hub).
                                                   A last "This session:" line names the session: sunstack name <label>
-                                                  when Sunstack has no name for it, /rename when its CLI title differs,
+                                                  when Sunstack has no name for it (outside tmux or in the Codex sandbox
+                                                  /rename <project>/<label>), /rename when its CLI title differs,
                                                   else its name, for the next skill to check against the work
   sunstack pickup [--root DIR]                where this folder's work stands, with or without a team: the last
                                                   wrap note, git in this folder and its submodules (commits since the
@@ -469,9 +470,13 @@ Org (every team and Claude Code or Codex session on this host):
                                                   --model selects the model. Support for --effort depends on the model.
                                                   The pane title is <project>/<label> or --title. Codex /rename is best effort.
   sunstack doing <id> "<line>" --token T [--root DIR]  one line on what this session is doing now ("" clears)
-  sunstack name [<session>] <name> [--title T]    give this session, or another one in a tmux pane, a new name: the task
+  sunstack name [<session>] <name> [--title T] [--retitle]
+                                                  give this session, or another one in a tmux pane, a new name: the task
                                                   label of an agent session (<id>_<name>, titled <project>/<id>:<name>), else a
-                                                  label (titled <project>/<name>, or --title as given); the pane title follows
+                                                  label (titled <project>/<name>, or --title as given); the pane title follows.
+                                                  --retitle, for this session, once the user picked the name: after this
+                                                  turn it also types /rename <title> in this session's own pane, once, only
+                                                  with the pane proven and its input box empty, for at most 2 minutes
   sunstack drive <session> "<prompt>" | --file F [--grant ID]
                                                   (--grant: from a Claude Code or Codex session, a target outside its own
                                                   team and folder that it did not start needs a grant that covers drive)
@@ -2491,17 +2496,28 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "name":
-		a, err := parse(rest, "root title", "")
+		a, err := parse(rest, "root title typing", "retitle")
 		if err == nil {
 			err = a.atMost(2, "name")
 		}
 		if err != nil {
 			return err
 		}
-		if len(a.pos) < 1 {
+		if len(a.pos) < 1 && a.flags["typing"] == "" {
 			return missing("the new name (or a session, then the new name)")
 		}
 		pane, socket := callerPlace()
+		if a.flags["typing"] != "" {
+			// The detached step of --retitle.
+			p, _ := core.FindProject(a.flags["root"])
+			tool, sid := detectTool()
+			title := a.flags["typing"]
+			core.TypeOwnTitle(sid, pane, socket, tool, title, func() bool { return sunstackTitle(p, sid, pane, socket) == title })
+			return nil
+		}
+		if a.has("retitle") && len(a.pos) == 2 {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--retitle types into this session's own pane only; leave the other session out"}
+		}
 		o := core.NameOptions{Name: a.pos[len(a.pos)-1], Title: a.flags["title"], Pane: pane, Socket: socket}
 		_, o.Session = detectTool()
 		if len(a.pos) == 2 {
@@ -2510,6 +2526,11 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		p, _ := core.FindProject(a.flags["root"])
 		r, err := core.NameSession(p, o)
 		if err != nil {
+			var e *core.Error
+			if errors.As(err, &e) && o.Target == "" && (e.Reason == "sandbox" || e.Reason == "no_pane") && core.ValidLabel(o.Name) {
+				dir, _ := os.Getwd()
+				e.Msg += ". The user can title the session without it, by typing " + renameLine(p, o.Session, dir, o.Name)
+			}
 			return err
 		}
 		who := "this session"
@@ -2535,8 +2556,24 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		if who == "this session" {
 			// The title Claude Code or Codex shows is the user's to change (§38).
-			if is, ok := renameIssue(p); ok {
+			is, ok := renameIssue(p)
+			ok = ok && is.Do != ""
+			if ok {
 				fmt.Fprintf(stdout, "%s\n   do: %s\n", is.Text, is.Do)
+			}
+			if a.has("retitle") {
+				tool, sid := detectTool()
+				if title, known := core.SessionTitle(tool, sid); known && title == r.Title {
+					return nil
+				}
+				if !ok {
+					fmt.Fprintf(stdout, "   do: /rename %s\n", r.Title)
+				}
+				if err := retitleLater(p, sid, pane, socket, r.Title); err != nil {
+					fmt.Fprintf(stdout, "sunstack: it cannot type that line here (%v): the user types it\n", err)
+				} else {
+					fmt.Fprintln(stdout, "sunstack: it types that line in this pane once this turn has ended, only at an empty input box, within 2 minutes; the user can also type it")
+				}
 			}
 		}
 		return nil
@@ -2817,7 +2854,10 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if in.Event != "SessionStart" {
 			recordRan(in.SessionID)
 		}
-		hint := core.PromptNudge(in.Prompt)
+		hint := core.PromptNudge(in.Prompt) + core.NameNudge(in.Prompt, func() string {
+			p, _ := core.FindProject(in.Cwd)
+			return renameLine(p, in.SessionID, in.Cwd, "<label>")
+		})
 		if in.Event != "SessionStart" {
 			// The user's answer to a grant request, typed in this
 			// conversation (core.ChatGrant decides; anything else is "").
@@ -4313,36 +4353,85 @@ func renameIssue(p *core.Project) (core.Issue, bool) {
 	return core.Issue{Kind: "yours", Owner: "user", Text: text, Do: do}, true
 }
 
+// sunstackTitle is the title Sunstack gives this session: its claim's, else
+// its pane's.
+func sunstackTitle(p *core.Project, sid, pane, socket string) string {
+	if p != nil {
+		if titles := claimTitles(p, sid); len(titles) > 0 {
+			return titles[0]
+		}
+	}
+	return paneTitle(pane, socket)
+}
+
+// renameLine is the /rename line that titles this session as Sunstack would
+// with that label: <project>/<id>:<label> for an agent session, else
+// <project>/<label>, the project being that of dir.
+func renameLine(p *core.Project, sid, dir, label string) string {
+	if p != nil {
+		if titles := claimTitles(p, sid); len(titles) > 0 {
+			who, _, _ := strings.Cut(titles[0], ":")
+			return "/rename " + who + ":" + label
+		}
+	}
+	return "/rename " + core.Title(core.FolderSlug(dir), label, "")
+}
+
+// retitleLater starts the detached step that types /rename <title> in this
+// session's own pane after its turn, once the pane is proven to be its own.
+func retitleLater(p *core.Project, sid, pane, socket, title string) error {
+	if err := core.OwnPane(sid, pane, socket, title); err != nil {
+		var e *core.Error
+		if errors.As(err, &e) {
+			return errors.New(e.Msg)
+		}
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	args := []string{"name", "--typing", title}
+	if p != nil {
+		args = append(args, "--root", p.Root)
+	}
+	cmd := exec.Command(self, args...)
+	detach(cmd)
+	return cmd.Start()
+}
+
 // nameIssue suggests a name for a Claude Code or Codex session Sunstack has
 // no name for. In tmux that is sunstack name, with the CLI title when it is
-// a free label, else a <label> for the next skill to pick from the session's
-// work. Outside tmux Sunstack cannot keep a name, so only a session with no
-// title is asked to take one with /rename.
+// a free label, else a <label> for the model to pick from the session's
+// work. Where no pane can be seen Sunstack cannot keep a name, so only the
+// /rename line is given, and the text says what was not checked.
 func nameIssue(tool, sid string) (core.Issue, bool) {
 	if tool == "" {
 		return core.Issue{}, false
 	}
 	title, known := core.SessionTitle(tool, sid)
 	pane, socket := callerPlace()
-	// In Codex's sandbox the pane cannot be seen. A thread with a title is
-	// left alone (it cannot be checked, and asking on every next costs an
-	// approval); one with none is told how to check.
-	if pane == "" && tool == "codex" && core.CodexSandboxed() {
-		if title != "" {
-			return core.Issue{Kind: "info", Owner: "user", Text: fmt.Sprintf("titled %q (the Codex sandbox hides its pane)", title)}, true
-		}
-		return core.Issue{Kind: "yours", Owner: "user", Text: "the Codex sandbox hides this session's tmux pane, so its name is not checked", Do: "run sunstack next outside the sandbox (with escalated permissions)"}, true
-	}
+	dir, _ := os.Getwd()
 	if pane == "" {
-		if !known {
-			return core.Issue{}, false
+		where := "no tmux pane of it was found, so only the CLI title names it"
+		if tool == "codex" && core.CodexSandboxed() {
+			where = "the Codex sandbox hides its tmux pane, so whether sunstack has a name for it was not checked"
 		}
-		if title != "" {
-			// Outside tmux only the CLI title names it; the next skill
-			// checks it against the work and the naming standard.
-			return core.Issue{Kind: "info", Owner: "user", Text: fmt.Sprintf("titled %q (outside tmux, so only the CLI title names it)", title)}, true
+		if core.OwnTitle(core.FolderSlug(dir), title) {
+			return core.Issue{Kind: "info", Owner: "user", Text: fmt.Sprintf("titled %q (%s)", title, where)}, true
 		}
-		return core.Issue{Kind: "yours", Owner: "user", Text: "this session has no title", Do: "/rename <name>"}, true
+		text := "this session has no title"
+		switch {
+		case title != "":
+			text = fmt.Sprintf("this session is titled %q", title)
+		case !known:
+			text = "this session's title could not be read"
+		}
+		label := "<label>"
+		if core.ValidLabel(title) {
+			label = title
+		}
+		return core.Issue{Kind: "yours", Owner: "user", Text: text + " (" + where + ")", Do: renameLine(nil, "", dir, label)}, true
 	}
 	if paneOptionAt(pane, socket, "@sunstack") != "" {
 		return core.Issue{}, false // an agent's pane, named in its own team
@@ -4355,7 +4444,7 @@ func nameIssue(tool, sid string) (core.Issue, bool) {
 	if title != "" {
 		text += fmt.Sprintf(" (titled %q)", title)
 	}
-	return core.Issue{Kind: "yours", Owner: "user", Text: text, Do: "sunstack name " + label}, true
+	return core.Issue{Kind: "yours", Owner: "user", Text: text + "; its title in the CLI is then set with " + renameLine(nil, "", dir, label), Do: "sunstack name " + label}, true
 }
 
 // renameStep says how the user renames the CLI session sid to name, when

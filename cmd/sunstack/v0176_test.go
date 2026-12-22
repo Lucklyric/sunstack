@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Lucklyric/sunstack/internal/core"
 )
 
 func claudeTitle176(t *testing.T, env []string, sid string, lines ...string) {
@@ -36,7 +38,7 @@ func TestNextSuggestsRename(t *testing.T) {
 	// No Sunstack name and not in tmux (v0.19.17): a session with no title is
 	// asked to take one.
 	claudeTitle176(t, env, sid, `{"type":"user","message":{"role":"user","content":"hello"}}`)
-	requireContains(t, next(), "this session has no title", "/rename <name>")
+	requireContains(t, next(), "this session has no title", "do: /rename "+core.FolderSlug(p)+"/<label>")
 	expect(t, sh(t, p, cenv, "as", "reviewer", "--task", "web"), 0, "claim")
 
 	// Never renamed: the item.

@@ -225,7 +225,37 @@ Claude Code, Codex) says the project: `<project>/<id>:<task>` for an agent sessi
 team, else the folder as `spawn --free` names it), never the caller's. Only when the user asks for a title of their own,
 pass it with `--title "<title>"` (on `spawn --free` or `sunstack name`); it is kept as given. The
 title Claude Code or Codex shows is the user's: when the command prints a `do:` line
-(`/rename <title>`), pass it on. Codex `/rename` is best effort. Sunstack tries it for a free Codex session started without a first prompt.
+(`/rename <title>`), show it as "Suggest a name" says. Codex `/rename` is best effort. Sunstack tries it for a free Codex session started without a first prompt.
+
+### Suggest a name
+
+The one way to suggest a name for this session, the same in Claude Code and Codex, whichever
+skill or plain request led here:
+
+1. Pick a label by the rules above for what this conversation works on. Count it: 20
+   characters at most. The project part comes from Sunstack, never from you: the `/rename` line
+   of the prompt hook or of `sunstack next` (which also works in the Codex sandbox).
+2. Show the full line, filled in, alone in its own code block, for the user to copy:
+
+   ```text
+   /rename kite/login-timeout
+   ```
+
+   For an agent session it is `/rename <project>/<id>:<label>`. Never show a placeholder, and
+   never put the line inside a sentence.
+3. Ask with two options, in this order: `<label> (Recommended)`, "Sunstack names the session
+   and types the line here after this turn", then `Keep the current name`. Use the question
+   tool this session has now: AskUserQuestion in Claude Code, `request_user_input_async` in
+   Codex (or `request_user_input`, which Codex offers in Plan mode). With none, write the same
+   two as a numbered list, 1 and 2, and the user answers with the number. No answer, or a
+   dismissed question, keeps the current name.
+4. On the first option run `sunstack name <label> --retitle`: it names the session (pane title,
+   org view, `attach`, `kill`) and types that `/rename` line in this session's own pane once
+   the turn has ended. In Codex run it outside the sandbox (with escalated permissions). End
+   the turn soon after: it waits 2 minutes at most. The pick covers this one rename.
+5. When the command says it cannot type the line (outside tmux, in the Codex sandbox, a pane it
+   cannot prove), show the code block again: the user types it. `sunstack next` shows the line
+   again whenever the title still differs.
 
 ## Ask a session to finish
 
