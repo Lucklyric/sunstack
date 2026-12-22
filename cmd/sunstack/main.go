@@ -432,8 +432,8 @@ Org (every team and Claude Code or Codex session on this host):
                                                   terminal line above (marked terminal). "grant no" there, or
                                                   "grant no <code>" in any conversation, drops the request. A wrong or
                                                   unknown code, an old request, a line that sunstack drive, a nudge or a
-                                                  resume entered into that pane, and a hook call made by the session
-                                                  that asked give no grant
+                                                  resume entered into that pane, a prompt a model gave its subagent, and
+                                                  a hook call made by the session that asked give no grant
   sunstack grant [--all] [--json]                 the live grants: session, task, targets, kinds, since, until, uses
                                                   (--all: also the ones that ended in the last 7 days, with why)
   sunstack grant end <id>                         end one: the user, or the session that holds it. Every giving, use,
@@ -2836,6 +2836,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			Event     string `json:"hook_event_name"`
 			Source    string `json:"source"`
 			Prompt    string `json:"prompt"`
+			AgentID   string `json:"agent_id"`
 		}
 		_ = json.NewDecoder(stdin).Decode(&in)
 		if in.Event == "SessionStart" && in.Source == "clear" {
@@ -2862,8 +2863,12 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if in.Event != "SessionStart" {
 			// The user's answer to a grant request, typed in this
 			// conversation (core.ChatGrant decides; anything else is "").
+			// A subagent's prompt is written by a model, and Codex reports it
+			// under the session ID of the whole tree: never the user's word.
 			tool, _ := detectTool()
-			if note := core.ChatGrant(in.SessionID, in.Prompt, tmuxSocket(), tmuxPane(), core.CLIAncestor(), tool); note != "" {
+			if in.AgentID != "" {
+				// no answer to a grant request
+			} else if note := core.ChatGrant(in.SessionID, in.Prompt, tmuxSocket(), tmuxPane(), core.CLIAncestor(), tool); note != "" {
 				hint = " " + note + hint
 			}
 			// A grant the user gave this session from another conversation.

@@ -331,6 +331,16 @@ func TestGrantInChat(t *testing.T) {
 	requireContains(t, hook(asker, "grant no"), "the pending grant request was dropped")
 	requireContains(t, live0(), "no live grants")
 
+	// The same line as a prompt the model gave a subagent, which Codex
+	// reports under this session's ID.
+	reply = ask()
+	c := exec.Command(bin, "hook")
+	c.Dir, c.Env = p, append(cleanEnv(), env...)
+	sub, _ := json.Marshal(map[string]string{"session_id": asker, "agent_id": stranger, "cwd": p, "hook_event_name": "UserPromptSubmit", "prompt": reply})
+	c.Stdin = strings.NewReader(string(sub))
+	must(t, c.Run())
+	requireContains(t, live0(), "no live grants")
+
 	// The user's own reply, in any letter case and with spaces around it.
 	reply = ask()
 	out := hook(asker, "  "+strings.ToUpper(reply[:1])+reply[1:6]+strings.ToUpper(reply[6:])+" \n")
