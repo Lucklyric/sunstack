@@ -87,8 +87,8 @@ func PaneOfSession(id string) (pane, socket string) {
 	if !IsSessionID(id) || CodexSandboxed() {
 		return "", ""
 	}
-	sessions, err := ScanSessions()
-	if err != nil {
+	sessions, notes, issues := scanWithIssues(nil, nil)
+	if !ambiguousOnly(notes, issues) {
 		return "", ""
 	}
 	return paneFor(sessions, id)

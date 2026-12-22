@@ -215,8 +215,8 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	}
 	// Whether this session still runs is a question about its own tool: a
 	// window of the other tool that the scan cannot read does not block it.
-	sessions, notes, _ := scanSessionsOf(nil, nil, tool == "claude", tool == "codex", cfg.codexHomes()...)
-	if len(notes) > 0 {
+	sessions, notes, issues := scanSessionsOf(nil, nil, tool == "claude", tool == "codex", cfg.codexHomes()...)
+	if !ambiguousOnly(notes, issues) {
 		return nil, fail(ExitFail, "scan_failed", "could not check whether session %s is still open (%s); try again", o.SessionID, strings.Join(notes, "; "))
 	}
 	res := &ReopenResult{Tool: tool, Cwd: cwd, Command: cmd, Launch: launch, claim: original}
@@ -228,13 +228,6 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 			return res, err
 		}
 	}
-	if tool == "codex" && codexScanned() {
-		facts := codexFactsNow() // of the scan just made
-		o.unheld = !facts.blind
-		for path := range facts.open {
-			o.unheld = o.unheld && transcriptID("codex", path) != o.SessionID
-		}
-	}
 	for _, s := range sessions {
 		if s.SessionID == o.SessionID {
 			where := placeOf(s)
@@ -242,6 +235,16 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 				return nil, fail(ExitFail, "in_tmux", "session %s is already in tmux (%s)", o.SessionID, where)
 			}
 			return nil, fail(ExitFail, "running", "session %s is still open (%s); exit it there first (/exit), then rerun", o.SessionID, where)
+		}
+	}
+	if tool == "codex" && codexScanned() {
+		if err := mayRunUnproven(o.SessionID, issues); err != nil {
+			return nil, err
+		}
+		facts := codexFactsNow() // of the scan just made
+		o.unheld = !facts.blind
+		for path := range facts.open {
+			o.unheld = o.unheld && transcriptID("codex", path) != o.SessionID
 		}
 	}
 	if o.Pane != "" {

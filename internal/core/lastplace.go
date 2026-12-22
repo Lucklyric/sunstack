@@ -86,8 +86,8 @@ func confirmedReopen(o ReopenOptions, tool, pane string, deadline time.Time, pro
 			}
 			return pid, nil
 		}
-		ss, notes := ScanSessions()
-		if len(notes) == 0 && DuplicateSessions(ss)[o.SessionID] == nil {
+		ss, notes, issues := scanWithIssues(nil, nil)
+		if ambiguousOnly(notes, issues) && DuplicateSessions(ss)[o.SessionID] == nil {
 			for _, s := range ss {
 				if s.Tool == tool && s.PID == pid && s.SessionID == o.SessionID && s.Pane == pane && sameSocket(o.Socket, s.socket) {
 					return pid, nil

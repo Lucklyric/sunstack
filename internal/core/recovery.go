@@ -26,8 +26,8 @@ func RememberPanes(socket string, seed bool) error {
 		return fail(ExitFail, "tmux", "cannot read the tmux server")
 	}
 	if seed {
-		ss, notes := ScanSessions()
-		if len(notes) > 0 {
+		ss, notes, issues := scanWithIssues(nil, nil)
+		if !ambiguousOnly(notes, issues) {
 			return fail(ExitFail, "scan_failed", "%s", strings.Join(notes, "; "))
 		}
 		dup := DuplicateSessions(ss)

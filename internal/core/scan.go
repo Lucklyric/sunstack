@@ -424,6 +424,9 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 	var ambiguousPane bool
 	for _, w := range pool.windows {
 		rollout, ambiguous := pool.pair(w)
+		if rollout == "" {
+			facts.unpaired = append(facts.unpaired, w.pid)
+		}
 		if rollout == "" && w.cwd != "" {
 			facts.loose[realPath(w.cwd)] = true
 		}
@@ -478,6 +481,61 @@ type codexFacts struct {
 	blind bool
 	open  map[string]bool
 	loose map[string]bool
+	// unpaired are the windows with no proven thread.
+	unpaired []int
+}
+
+// ambiguousOnly reports whether the look at the processes was complete and
+// its notes only name Codex windows whose thread cannot be told: every
+// session the scan lists is then proven, and a window is left out only for
+// a thread that a Codex process holds. issues are those of the same scan.
+func ambiguousOnly(notes []string, issues []ScanIssue) bool {
+	if len(notes) == 0 {
+		return true
+	}
+	if len(notes) > 1 || len(issues) == 0 || !strings.HasPrefix(notes[0], "Codex sessions not listed") || codexFactsNow().blind {
+		return false
+	}
+	for _, i := range issues {
+		if i.Reason != "ambiguous_thread" {
+			return false
+		}
+	}
+	return true
+}
+
+// mayRunUnproven refuses a resume of a Codex session that a window with no
+// proven thread may already run: one started as codex resume <sid>, or, with
+// a Codex process holding the record, an ambiguous one. The last scan was
+// complete (ambiguousOnly).
+func mayRunUnproven(sid string, issues []ScanIssue) error {
+	facts := codexFactsNow()
+	at := map[int]string{}
+	var panes []string
+	for _, i := range issues {
+		if i.Pane != "" {
+			at[i.PID] = " in pane " + i.Pane
+			panes = append(panes, i.Pane)
+		}
+	}
+	for _, pid := range facts.unpaired {
+		if startedToResume(pid, sid) {
+			return fail(ExitFail, "ambiguous_thread", "Codex process %d%s was started to resume session %s, and its thread is not proven yet: look at that window, and answer or close it there. Nothing was started", pid, at[pid], sid)
+		}
+	}
+	if len(issues) == 0 {
+		return nil
+	}
+	for path := range facts.open {
+		if transcriptID("codex", path) != sid {
+			continue
+		}
+		if len(panes) == 0 {
+			return fail(ExitFail, "ambiguous_thread", "a Codex process holds the record of session %s, and a Codex window outside tmux may show it: close Codex where it runs. Nothing was started", sid)
+		}
+		return fail(ExitFail, "ambiguous_thread", "a Codex process holds the record of session %s, and a Codex window with no proven thread may show it: settle pane %s first (sunstack pair <pane> <session id> states its thread, a prompt sent with sunstack drive <pane> proves it, or close it). Nothing was started", sid, strings.Join(panes, ", "))
+	}
+	return nil
 }
 
 // codexLive is the last complete look, set by each scan. A command scans

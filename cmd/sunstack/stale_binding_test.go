@@ -69,8 +69,14 @@ func (d *sharedDaemon) show(windows []int, threads []string) error {
 	return nil
 }
 
-// takeUp has the daemon hold threads once the next window runs.
+// takeUp has the daemon hold threads once the next window runs, beside the
+// windows that run already.
 func (d *sharedDaemon) takeUp(t *testing.T, s *tmuxFixture, threads ...string) <-chan error {
+	t.Helper()
+	return d.takeUpBeside(t, s, nil, threads...)
+}
+
+func (d *sharedDaemon) takeUpBeside(t *testing.T, s *tmuxFixture, windows []int, threads ...string) <-chan error {
 	t.Helper()
 	seen := map[int]bool{}
 	for _, l := range launches(t, s.env) {
@@ -83,7 +89,7 @@ func (d *sharedDaemon) takeUp(t *testing.T, s *tmuxFixture, threads ...string) <
 			for _, f := range files {
 				n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "launch-"), ".json"))
 				if err == nil && !seen[n] {
-					up <- d.show([]int{n}, threads)
+					up <- d.show(append([]int{n}, windows...), threads)
 					return
 				}
 			}
@@ -293,4 +299,91 @@ func TestResumeAmongHeldThreads(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Two Codex windows of one folder that nothing tells apart (no prompt shows)
+// block a resume only of a session that a window may show. A session of
+// another folder that no process holds is resumed, confirmed and answered,
+// and later sends reach it.
+func TestResumeBesideAmbiguousWindows(t *testing.T) {
+	t.Parallel()
+	const sid = "00000000-0000-4000-8000-0000000000d1"
+	setup := func(t *testing.T) (billing string, s *tmuxFixture, d *sharedDaemon, panes []string, pids []int, held []string, record string) {
+		root := t.TempDir()
+		billing = filepath.Join(root, "billing")
+		kite := filepath.Join(root, "kite")
+		must(t, os.MkdirAll(billing, 0o755))
+		must(t, os.MkdirAll(kite, 0o755))
+		s = privateTmux(t, kite, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=shared", "SUNSTACK_TEST_TURN_MS=100"))
+		d = newSharedDaemon(t, s, kite)
+		dir := filepath.Join(d.events, "sessions", "2026", "12", "07")
+		for range 2 {
+			panes = append(panes, s.worker(t, "codex", ""))
+		}
+		for _, p := range panes {
+			eventually(t, "the Codex window shows its input box", func() bool {
+				return core.ReadyForInput("codex", s.tmux(t, "capture-pane", "-p", "-t", p))
+			})
+		}
+		for _, l := range launches(t, s.env) {
+			pids = append(pids, l.PID)
+			held = append(held, filepath.Join(dir, "rollout-2026-12-07T11-02-00-"+standInSID(l.PID)+".jsonl"))
+		}
+		record = filepath.Join(dir, "rollout-2026-12-07T11-02-00-"+sid+".jsonl")
+		b, err := json.Marshal(map[string]any{"type": "session_meta", "payload": map[string]any{"id": sid, "cwd": billing, "source": "cli", "timestamp": "2026-12-07T11:02:00Z"}})
+		must(t, err)
+		must(t, os.WriteFile(record, append(b, '\n'), 0o600))
+		must(t, d.show(pids, held))
+		r := sh(t, kite, s.env, "tmux", "tree", "--json")
+		requireContains(t, r.out, "ambiguous_thread")
+		return
+	}
+	t.Run("another folder", func(t *testing.T) {
+		t.Parallel()
+		billing, s, d, _, pids, held, record := setup(t)
+		up := d.takeUpBeside(t, s, pids, append(held, record)...)
+		r := sh(t, billing, s.env, "send", sid, "and the totals", "--resume", "--place", "window", "--wait")
+		if err := <-up; err != nil {
+			t.Fatalf("%v: %s%s", err, r.out, r.stderr)
+		}
+		expect(t, r, 0, "send --resume beside ambiguous windows")
+		requireContains(t, r.out, "delivery: after_resume", "reply: and the totals")
+		r = sh(t, billing, s.env, "drive", field(paneRe, r.out), "and the refunds")
+		expect(t, r, 0, "a later prompt")
+		requireContains(t, r.out, "reply: and the refunds")
+		r = sh(t, billing, s.env, "session", sid, "--fresh", "--json")
+		expect(t, r, 0, "session")
+		requireContains(t, r.out, `"reach": "now"`)
+	})
+	refused := func(t *testing.T, billing string, s *tmuxFixture, want ...string) {
+		t.Helper()
+		before := len(launches(t, s.env))
+		r := sh(t, billing, s.env, "reopen", sid, "--place", "window")
+		if r.code == 0 {
+			t.Fatalf("resumed: %s%s", r.out, r.stderr)
+		}
+		requireContains(t, r.stderr, append(want, "sunstack: ambiguous_thread", "Nothing was started")...)
+		if strings.Contains(r.stderr, "try again") || len(launches(t, s.env)) != before {
+			t.Fatalf("refusal: %s, launches %v", r.stderr, launches(t, s.env))
+		}
+	}
+	t.Run("record held", func(t *testing.T) {
+		t.Parallel()
+		billing, s, d, panes, pids, held, record := setup(t)
+		must(t, d.show(pids, append(held, record)))
+		refused(t, billing, s, "settle pane", panes[0], panes[1])
+	})
+	t.Run("a window just started to resume it", func(t *testing.T) {
+		t.Parallel()
+		billing, s, d, _, pids, held, _ := setup(t)
+		s.worker(t, "codex resume "+sid, "")
+		eventually(t, "the third window", func() bool { return len(launches(t, s.env)) == 3 })
+		for _, l := range launches(t, s.env) {
+			if len(l.Args) == 2 {
+				pids = append(pids, l.PID)
+			}
+		}
+		must(t, d.show(pids, held))
+		refused(t, billing, s, "was started to resume session "+sid)
+	})
 }

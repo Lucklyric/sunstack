@@ -1386,15 +1386,26 @@ func readNames(dir, suffix string) ([]string, error) {
 
 // scanCache holds one session scan for several checks.
 type scanCache struct {
-	done  bool
-	all   []*HostSession
-	notes []string
-	dup   map[string][]string
+	done bool
+	all  []*HostSession
+	// missed are the tools the scan could not list, unproven the panes whose
+	// Codex thread it could not tell.
+	missed   map[string]bool
+	unproven map[string]bool
+	dup      map[string][]string
 }
 
 func (sc *scanCache) get() *scanCache {
 	if !sc.done {
-		sc.all, sc.notes = ScanSessions()
+		all, notes, issues := scanWithIssues(nil, nil)
+		sc.all, sc.missed, sc.unproven = all, map[string]bool{}, map[string]bool{}
+		if ambiguousOnly(notes, issues) {
+			for _, i := range issues {
+				sc.unproven[i.Pane] = true
+			}
+		} else {
+			sc.missed["claude"], sc.missed["codex"] = scanMissed(notes, "claude"), scanMissed(notes, "codex")
+		}
 		sc.dup, sc.done = DuplicateSessions(sc.all), true
 	}
 	return sc
@@ -1406,7 +1417,7 @@ func (sc *scanCache) get() *scanCache {
 // claim from before v0.17.2 run the claimed session (§34.1, §34.10).
 func claimPaneHeld(c *Live, sc *scanCache) string {
 	s := sc.get()
-	if scanMissed(s.notes, c.Tool) {
+	if s.missed[c.Tool] || c.Tool == "codex" && s.unproven[c.TmuxPane] {
 		return "could not list " + c.Tool + " sessions to confirm its pane"
 	}
 	if c.Session != "" && s.dup[c.Session] != nil {

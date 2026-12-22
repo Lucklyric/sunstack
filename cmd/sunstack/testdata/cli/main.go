@@ -228,7 +228,13 @@ func main() {
 		os.Exit(1)
 	case "lsof":
 		if rows := fixtureText("SUNSTACK_TEST_CODEX_WINDOWS"); rows != "" && len(args) == 3 && args[0] == "-p" {
-			fmt.Printf("fcwd\nn%s\n", os.Getenv("SUNSTACK_TEST_SHARED_DIR"))
+			// A stand-in's own folder, when it has written it down.
+			var at struct{ Cwd string }
+			b, _ := os.ReadFile(filepath.Join(os.Getenv("SUNSTACK_TEST_EVENTS"), "launch-"+args[1]+".json"))
+			if json.Unmarshal(b, &at); at.Cwd == "" {
+				at.Cwd = os.Getenv("SUNSTACK_TEST_SHARED_DIR")
+			}
+			fmt.Printf("fcwd\nn%s\n", at.Cwd)
 			if args[1] == os.Getenv("SUNSTACK_TEST_WRITER") {
 				fmt.Print(fixtureText("SUNSTACK_TEST_SHARED_FILES"))
 			}
