@@ -41,7 +41,7 @@ Then, in Claude Code, `/sunstack:as builder.alice` (in Codex, `$sunstack:as buil
 
 ## Commands and skills
 
-Skills run as `/sunstack:<name>` in Claude Code and `$sunstack:<name>` in Codex. Each skill has the name of the command it runs and drives it with the right questions (`ask`, `save`, `wrap`, `verify` and `formal-verify` are skills only):
+Skills run as `/sunstack:<name>` in Claude Code and `$sunstack:<name>` in Codex. Each skill has the name of the command it runs and drives it with the right questions (`ask`, `save`, `wrap`, `verify` and `formal-verify` are skills only). Naming the skill is the sure way to get it: since 0.176, Codex first shows the model only the names of the skills, not what each is for, so it may choose another one for a request in plain words:
 
 - **Ask in plain words** — Try “ask Sunstack which sessions are open” or “let Sunstack start a Codex review”. The `ask` skill answers state questions and routes actions to the existing skills. An agent’s question on the board still goes through `board`.
 - **Set up and health:** `init`, `health`, `update`, `migrate` → skill `health` (also migrates an older project and suggests which agent fits the session)
