@@ -1,9 +1,11 @@
 package assets
 
 import (
+	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -74,6 +76,32 @@ func TestSkillsKeepCodexRules(t *testing.T) {
 		if n := len([]rune(d)); n == 0 || n > 1024 || strings.ContainsAny(d, "<>") || strings.HasPrefix(d, "|") {
 			t.Errorf("%s: the description needs 1 to 1024 characters (%d) on one line, with no angle brackets", f, n)
 		}
+	}
+}
+
+// Codex reads the portable plugin.json, Claude Code and older Codex the one
+// in .claude-plugin: the same plugin, with only the OpenAI settings added.
+func TestPluginManifestsAgree(t *testing.T) {
+	read := func(f string) map[string]any {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join("../../plugins/sunstack", f))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		return m
+	}
+	portable, claude := read("plugin.json"), read(".claude-plugin/plugin.json")
+	if portable["$schema"] != "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json" || portable["extensions"] == nil {
+		t.Errorf("plugin.json is not the portable manifest: %v", portable)
+	}
+	delete(portable, "$schema")
+	delete(portable, "extensions")
+	if !reflect.DeepEqual(portable, claude) {
+		t.Errorf("the manifests differ:\n%v\n%v", portable, claude)
 	}
 }
 
