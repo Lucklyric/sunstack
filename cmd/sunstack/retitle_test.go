@@ -160,6 +160,56 @@ func TestRetitleOwnPane(t *testing.T) {
 			})
 		}
 	}
+	// The step as real Codex runs it: with no tmux variables, not under the
+	// CLI, and beside two windows of another folder that nothing tells apart.
+	t.Run("codex step on its own", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		dir := filepath.Join(root, "kite")
+		must(t, os.MkdirAll(dir, 0o755))
+		must(t, os.MkdirAll(filepath.Join(root, "billing"), 0o755))
+		s := privateTmux(t, dir, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=shared"))
+		d := newSharedDaemon(t, s, dir)
+		pane := s.worker(t, "codex", "")
+		s.worker(t, "cd ../billing && codex", "")
+		s.worker(t, "cd ../billing && codex", "")
+		eventually(t, "the three windows", func() bool { return len(launches(t, s.env)) == 3 })
+		var pids []int
+		var held []string
+		pid := 0
+		for _, l := range launches(t, s.env) {
+			pids = append(pids, l.PID)
+			held = append(held, filepath.Join(d.events, "sessions", "2026", "12", "07", "rollout-2026-12-07T11-02-00-"+standInSID(l.PID)+".jsonl"))
+			if filepath.Base(l.Cwd) == "kite" {
+				pid = l.PID
+			}
+		}
+		eventually(t, "the input box", func() bool {
+			return core.CLIReady("codex", s.tmux(t, "capture-pane", "-p", "-t", pane))
+		})
+		must(t, d.show(pids, held))
+		requireContains(t, sh(t, dir, s.env, "tmux", "tree", "--json").out, "ambiguous_thread")
+		env := append(withTTYs(t, s.env), "CODEX_THREAD_ID="+standInSID(pid))
+		expect(t, sh(t, dir, append(env, "TMUX_PANE="+pane), "name", "login-timeout"), 0, "name")
+		var step []string
+		for _, e := range env {
+			if !strings.HasPrefix(e, "TMUX") {
+				step = append(step, e)
+			}
+		}
+		run := func(pid int) {
+			t.Helper()
+			expect(t, sh(t, dir, step, "name", "--typing", "kite/login-timeout", "--pane", pane, "--socket", s.socket, "--pid", strconv.Itoa(pid)), 0, "the step")
+		}
+		run(pid + 1)
+		if got := submitted(t, s.env); len(got) != 0 {
+			t.Fatalf("typed for another process: %q", got)
+		}
+		run(pid)
+		if got := submitted(t, s.env); len(got) != 1 || got[0] != "/rename kite/login-timeout" {
+			t.Fatalf("typed %q", got)
+		}
+	})
 	t.Run("pane not proven", func(t *testing.T) {
 		t.Parallel()
 		dir := filepath.Join(t.TempDir(), "kite")

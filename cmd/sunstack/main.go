@@ -2496,7 +2496,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "name":
-		a, err := parse(rest, "root title typing", "retitle")
+		a, err := parse(rest, "root title typing pane socket pid", "retitle")
 		if err == nil {
 			err = a.atMost(2, "name")
 		}
@@ -2506,15 +2506,16 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if len(a.pos) < 1 && a.flags["typing"] == "" {
 			return missing("the new name (or a session, then the new name)")
 		}
-		pane, socket := callerPlace()
 		if a.flags["typing"] != "" {
-			// The detached step of --retitle.
+			// The detached step of --retitle, with the pane that command proved.
 			p, _ := core.FindProject(a.flags["root"])
 			tool, sid := detectTool()
-			title := a.flags["typing"]
-			core.TypeOwnTitle(sid, pane, socket, tool, title, func() bool { return sunstackTitle(p, sid, pane, socket) == title })
+			title, pane, socket := a.flags["typing"], a.flags["pane"], a.flags["socket"]
+			pid, _ := strconv.Atoi(a.flags["pid"])
+			core.TypeOwnTitle(sid, pane, socket, tool, title, pid, func() bool { return sunstackTitle(p, sid, pane, socket) == title })
 			return nil
 		}
+		pane, socket := callerPlace()
 		if a.has("retitle") && len(a.pos) == 2 {
 			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--retitle types into this session's own pane only; leave the other session out"}
 		}
@@ -4380,7 +4381,8 @@ func renameLine(p *core.Project, sid, dir, label string) string {
 // retitleLater starts the detached step that types /rename <title> in this
 // session's own pane after its turn, once the pane is proven to be its own.
 func retitleLater(p *core.Project, sid, pane, socket, title string) error {
-	if err := core.OwnPane(sid, pane, socket, title); err != nil {
+	own, err := core.OwnPane(sid, pane, socket, title)
+	if err != nil {
 		var e *core.Error
 		if errors.As(err, &e) {
 			return errors.New(e.Msg)
@@ -4391,11 +4393,13 @@ func retitleLater(p *core.Project, sid, pane, socket, title string) error {
 	if err != nil {
 		return err
 	}
-	args := []string{"name", "--typing", title}
+	args := []string{"name", "--typing", title, "--pane", pane, "--socket", socket, "--pid", strconv.Itoa(own.PID)}
 	if p != nil {
 		args = append(args, "--root", p.Root)
 	}
 	cmd := exec.Command(self, args...)
+	// The step must not depend on this variable: Codex gives it to no command.
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "TMUX_PANE=") })
 	detach(cmd)
 	return cmd.Start()
 }
