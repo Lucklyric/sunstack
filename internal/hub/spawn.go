@@ -87,6 +87,9 @@ func spawnHandler(from, id string, raw json.RawMessage) (any, error) {
 		if !core.IsSessionID(a.Resume) || a.Note == "" || a.Team != "" || a.Agent != "" || a.Free {
 			return nil, errors.New("a resume names a session ID and the text for it, nothing else")
 		}
+		if err := core.RefuseGrantReply(a.Note); err != nil {
+			return nil, err
+		}
 		if a.Temp {
 			// Before anything starts: an agent session is never temporary.
 			if d, err := core.SessionRead(a.Resume, false, true); err == nil && d.Agent != "" {

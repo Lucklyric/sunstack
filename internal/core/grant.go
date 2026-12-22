@@ -381,6 +381,65 @@ func AskGrant(session, tool, task string, targets, kinds []string, length time.D
 
 var chatGrantRe = regexp.MustCompile(`^grant\s+(?:(no)\s+)?([a-z]{2,8})$`)
 
+// grantReply is the parts of a prompt that answers a grant request, nil for
+// any other prompt.
+func grantReply(prompt string) []string {
+	return chatGrantRe.FindStringSubmatch(strings.ToLower(strings.TrimSpace(prompt)))
+}
+
+// RefuseGrantReply refuses text that Sunstack is asked to type and that
+// answers a grant request: only the user types that.
+func RefuseGrantReply(text string) error {
+	if grantReply(text) == nil {
+		return nil
+	}
+	return fail(ExitUsage, "grant_reply", "%q is a reply to a grant request, and only the user gives it, by typing it. Sunstack did not enter it. If it is meant as an ordinary prompt, word it differently", strings.TrimSpace(text))
+}
+
+// enteredReply reports whether Sunstack entered the reply to this request
+// into any pane since the request was made (the code did not exist before).
+// A record that cannot be read is an error.
+func enteredReply(p *pendingGrant) (bool, error) {
+	at, err := time.Parse(time.RFC3339, p.At)
+	if err != nil {
+		return false, err
+	}
+	files, err := os.ReadDir(driveDir())
+	if os.IsNotExist(err) {
+		return false, nil // nothing was ever entered
+	} else if err != nil {
+		return false, err
+	}
+	for _, f := range files {
+		if !strings.HasPrefix(f.Name(), "sent-") && !strings.HasPrefix(f.Name(), "held-") || !strings.HasSuffix(f.Name(), ".json") {
+			continue
+		}
+		path := filepath.Join(driveDir(), f.Name())
+		st, err := os.Stat(path)
+		if err == nil && st.ModTime().Before(at) {
+			continue
+		}
+		var b []byte
+		if err == nil {
+			b, err = os.ReadFile(path)
+		}
+		if os.IsNotExist(err) {
+			continue // a record drive took away meanwhile
+		}
+		var h held
+		if err == nil {
+			err = json.Unmarshal(b, &h)
+		}
+		if err != nil {
+			return false, fmt.Errorf("%s: %w", f.Name(), err)
+		}
+		if m := grantReply(h.Line); m != nil && m[2] == p.Code {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func readPending(path string) *pendingGrant {
 	b, err := os.ReadFile(path)
 	var p pendingGrant
@@ -409,8 +468,7 @@ func (p *pendingGrant) expired() bool {
 
 // ChatGrant is the prompt hook's part: the user answered a grant request in
 // a conversation. session is the conversation the prompt was submitted in,
-// prompt what was submitted; socket and pane are that session's tmux pane,
-// if it has one. It returns the line the hook adds to the prompt, or "" when
+// prompt what was submitted. It returns the line the hook adds to the prompt, or "" when
 // the prompt is not an answer to a grant request.
 //
 // "grant <code>" turns the pending request with that code into a live grant
@@ -420,15 +478,14 @@ func (p *pendingGrant) expired() bool {
 // "grant no <code>" the request with that code.
 //
 // What counts as the user's word is decided here and nowhere else: the
-// prompt hook of a submitted prompt. A line Sunstack itself entered into
-// that pane (a drive prompt, a nudge, a resume) is never a yes, and neither
-// is a hook call made by the session that asked.
-func ChatGrant(session, prompt, socket, pane string, pid int, tool string) string {
+// prompt hook of a submitted prompt. A line Sunstack itself entered into any
+// pane of this host is never a yes, and neither is a hook call made by the
+// session that asked.
+func ChatGrant(session, prompt string, pid int, tool string) string {
 	if q, answer, ok := codexPick(prompt); ok && IsSessionID(session) {
 		return grantPick(session, "codex", q, answer, "", pid)
 	}
-	text := strings.ToLower(strings.TrimSpace(prompt))
-	m := chatGrantRe.FindStringSubmatch(text)
+	m := grantReply(prompt)
 	if m == nil || !IsSessionID(session) {
 		return ""
 	}
@@ -460,14 +517,13 @@ func ChatGrant(session, prompt, socket, pane string, pid int, tool string) strin
 		drop()
 		return note("refused", "declined", "the pending grant request was dropped. Nothing was granted.")
 	}
-	if pane != "" {
-		// What Sunstack typed there is not the user's word.
-		for _, h := range []*held{loadSent(socket, pane), loadHeld(socket, pane)} {
-			if h != nil && strings.ToLower(strings.TrimSpace(h.Line)) == text {
-				drop()
-				return note("refused", "typed_by_sunstack", "no grant: that line was entered into this pane by sunstack, not typed by the user. The request was dropped; ask again with sunstack grant --ask.")
-			}
-		}
+	// What Sunstack typed is not the user's word. The hook may run in a
+	// process that all Codex sessions share, which does not know the pane.
+	if entered, err := enteredReply(p); err != nil {
+		return note("refused", "record_unreadable", "no grant: sunstack cannot read its record of the lines it entered, so it cannot tell that the user typed this one ("+err.Error()+"). The user can run the line in a terminal instead. Nothing changed.")
+	} else if entered {
+		drop()
+		return note("refused", "typed_by_sunstack", "no grant: that line was entered into a pane by sunstack, not typed by the user. The request was dropped; ask again with sunstack grant --ask.")
 	}
 	if said != p.Code {
 		return note("refused", "wrong_code", "no grant: that code does not match the pending request. Nothing changed.")

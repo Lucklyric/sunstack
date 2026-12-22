@@ -108,6 +108,7 @@ A command may change a Codex window's thread (`/new`, `/resume`). After any comm
 - **5 `blocked`**: the session waits at a menu, an approval prompt or a trust screen; the screen's last lines are on stdout. Sunstack keeps the prompt where it stopped. Never send it again yourself: see Waiting through a block.
 - **5 `interrupted`**: someone stopped the turn. Ask the user before sending the prompt again.
 - **4 `no_grant`, `out_of_scope`, `expired`**: the session is outside your own folder and team and you did not start it. Driving it needs the user's grant: the org skill, "Reach a session, and the grant for it". Show the user the line the refusal prints; add `--grant <id>` once you have one.
+- **2 `grant_reply`**: the prompt is a reply to a grant request (`grant <code>`, `grant no`), and only the user types that. Nothing was entered. Do not try another way.
 - **1 `no_pane`**: it runs outside tmux, so nothing can be typed into it. A message waits for its next prompt (`sunstack send`). **1 `not_found`** for a session that does not run: `sunstack send <id> "<text>" --resume` starts it and gives it the prompt (the send skill).
 - **4 `busy`**: the session is in a turn. Wait for it (`--wait`) or, if the user wants it stopped, `sunstack drive <name> --cancel`.
 - `--command`: its result says whether the command started a turn (`turn: started`). Then wait for it with `--wait` before the next prompt, or stop it with `--cancel`; a prompt during it is refused `busy`.

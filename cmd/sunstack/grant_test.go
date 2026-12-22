@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/Lucklyric/sunstack/internal/core"
 )
 
 // A grant is the user's yes to one session for one task. The user gives it
@@ -256,9 +254,9 @@ func TestRemoteResume(t *testing.T) {
 
 // A grant can be given inside the conversation: the asking session records
 // a request, and the user's own prompt "grant <code>" in that session, seen
-// by its prompt hook, makes it live. A wrong code, an old request, the code
-// in no request, and the same line typed into the pane by sunstack drive give
-// no grant.
+// by its prompt hook, makes it live. A wrong code, an old request and the
+// code in no request give no grant (a line sunstack entered:
+// TestGrantReplyEntered).
 func TestGrantInChat(t *testing.T) {
 	t.Parallel()
 	p := t.TempDir()
@@ -308,15 +306,6 @@ func TestGrantInChat(t *testing.T) {
 	requireContains(t, hook(stranger, "grant no"), "no grant: this session has no pending request")
 	requireContains(t, live0(), "no live grants")
 
-	// The same line typed into the asking session's pane by sunstack drive
-	// is not the user's word: the request is dropped.
-	w := s.worker(t, "claude", "")
-	expect(t, sh(t, p, s.env, "drive", w, reply, "--no-wait"), 0, "another session drives the line into the pane")
-	paneEnv := []string{"TMUX=" + envValue(s.env, "TMUX"), "TMUX_PANE=" + w, "SUNSTACK_TMUX_SOCKET=" + s.socket}
-	requireContains(t, hook(asker, reply, paneEnv...), "no grant: that line was entered into this pane by sunstack")
-	requireContains(t, hook(asker, reply), "no grant: no pending request has that code on this host")
-	requireContains(t, live0(), "no live grants")
-
 	// A request older than 10 minutes, and one the user declines.
 	reply = ask()
 	pending := filepath.Join(envValue(env, "SUNSTACK_HOME"), "grants", "pending-"+asker+".json")
@@ -357,15 +346,13 @@ func TestGrantInChat(t *testing.T) {
 	requireContains(t, r.out, "given in a terminal")
 	log, err := os.ReadFile(filepath.Join(envValue(env, "SUNSTACK_HOME"), "log", "grants.jsonl"))
 	must(t, err)
-	requireContains(t, string(log), `"event":"asked"`, `"result":"wrong_code"`, `"result":"typed_by_sunstack"`, `"result":"request_expired"`, `"result":"declined"`, `"event":"given","grant":"`+id+`"`, `"result":"chat"`, `"result":"terminal"`)
+	requireContains(t, string(log), `"event":"asked"`, `"result":"wrong_code"`, `"result":"request_expired"`, `"result":"declined"`, `"event":"given","grant":"`+id+`"`, `"result":"chat"`, `"result":"terminal"`)
 }
 
 // The user answers a grant request from any of their conversations on the
 // host: "grant <code>" as a prompt in session A makes the pending request of
 // session B live, for B, and A's hook answer says whom and what. Only a
-// prompt the user entered counts: the same line entered into A's pane by
-// sunstack, by the user's drive or by B's, is refused, and so is a hook call
-// that B makes itself. An unknown or expired code gives nothing, and
+// prompt the user entered counts: a hook call that B makes itself is refused. An unknown or expired code gives nothing, and
 // "grant no <code>" drops a request from any conversation.
 func TestGrantFromAnotherConversation(t *testing.T) {
 	t.Parallel()
@@ -423,25 +410,6 @@ func TestGrantFromAnotherConversation(t *testing.T) {
 	requireContains(t, hook(a, "grant no "+strings.TrimPrefix(reply, "grant ")), "the pending grant request was dropped")
 	requireContains(t, hook(a, reply), "no grant: no pending request has that code on this host")
 
-	// The line entered into A's pane by sunstack is not the user's word:
-	// typed there by the user's own drive, and by B's.
-	w := s.worker(t, "claude", "")
-	eventually(t, "the pane of A shows its input box", func() bool {
-		return core.ReadyForInput("claude", s.tmux(t, "capture-pane", "-p", "-t", w))
-	})
-	paneEnv := []string{"TMUX=" + envValue(s.env, "TMUX"), "TMUX_PANE=" + w, "SUNSTACK_TMUX_SOCKET=" + s.socket}
-	for _, who := range []string{"", b} {
-		reply = ask()
-		driver := append([]string{}, s.env...)
-		if who != "" {
-			driver = append(driver, "CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID="+who)
-		}
-		expect(t, sh(t, p, driver, "drive", w, reply, "--no-wait"), 0, "the line is driven into the pane of A")
-		requireContains(t, hook(a, reply, paneEnv...), "no grant: that line was entered into this pane by sunstack")
-		requireContains(t, hook(a, reply), "no grant: no pending request has that code on this host")
-		// The driven turn ends before the next line is driven.
-		expect(t, sh(t, p, s.env, "drive", w, "--wait"), 0, "wait for the driven turn")
-	}
 	// A hook call that the asking session makes itself, naming session A.
 	reply = ask()
 	raw, _ := json.Marshal(map[string]string{"session_id": a, "cwd": p, "hook_event_name": "UserPromptSubmit", "prompt": reply})
@@ -481,7 +449,7 @@ func TestGrantFromAnotherConversation(t *testing.T) {
 	}
 	expect(t, as(b, "send", target, "status?", "--grant", id), 0, "the asking session uses its grant")
 	log := readText(t, filepath.Join(envValue(env, "SUNSTACK_HOME"), "log", "grants.jsonl"))
-	requireContains(t, log, `"result":"typed_by_sunstack"`, `"result":"own_request"`, `"result":"request_expired"`, `"result":"declined"`, `"event":"given","grant":"`+id+`","session":"`+b+`"`)
+	requireContains(t, log, `"result":"own_request"`, `"result":"request_expired"`, `"result":"declined"`, `"event":"given","grant":"`+id+`","session":"`+b+`"`)
 }
 
 // A grant can be given by picking an option: sunstack grant --ask prints the
@@ -725,4 +693,95 @@ func TestGrantByPick(t *testing.T) {
 		requireContains(t, x.live(), "given by a pick", "session "+asker)
 		requireContains(t, x.log(), `"result":"pick"`, `"result":"not_shown"`, `"result":"no_pick"`)
 	})
+}
+
+// A reply that sunstack enters is never the user's. The hook runs here as in
+// real Codex: in a process with no pane of its own, not under the CLI.
+// Sunstack refuses to type a reply at all, and a reply in its record of
+// entered lines (an older sunstack typed it), of whatever pane and for
+// whatever conversation, gives none. An unreadable record gives none either,
+// and an unrelated driven line does not stop the user's own reply.
+func TestGrantReplyEntered(t *testing.T) {
+	t.Parallel()
+	for _, tool := range []string{"claude", "codex"} {
+		t.Run(tool, func(t *testing.T) {
+			t.Parallel()
+			const asker, stopped = "00000000-0000-4000-8000-0000000000f5", "00000000-0000-4000-8000-0000000000f6"
+			p, other := t.TempDir(), t.TempDir()
+			env := append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=1", "SUNSTACK_TEST_TURN_MS=100")
+			s := privateTmux(t, p, env)
+			transcript(t, env, "claude", stopped, p)
+			id := map[string][]string{"codex": {"CODEX_THREAD_ID=" + asker}, "claude": {"CLAUDECODE=1", "CLAUDE_CODE_SESSION_ID=" + asker}}[tool]
+			ask := func() string {
+				t.Helper()
+				r := sh(t, p, append(append([]string{}, env...), id...), "grant", "--ask", "--task", "review billing", "--to", other, "--kinds", "send", "--json")
+				expect(t, r, 0, "grant --ask")
+				var got struct{ Reply string }
+				must(t, json.Unmarshal([]byte(r.out), &got))
+				return got.Reply
+			}
+			hook := func(prompt string, extra ...string) string {
+				t.Helper()
+				c := exec.Command(bin, "hook")
+				c.Dir, c.Env = p, append(append(cleanEnv(), env...), extra...)
+				in, _ := json.Marshal(map[string]string{"session_id": asker, "cwd": p, "hook_event_name": "UserPromptSubmit", "prompt": prompt})
+				c.Stdin = strings.NewReader(string(in))
+				out, err := c.Output()
+				must(t, err)
+				return string(out)
+			}
+			live := func() string { return sh(t, p, env, "grant").out }
+
+			// Refused before anything is typed or started.
+			w := s.worker(t, tool, "")
+			reply := ask()
+			code := strings.TrimPrefix(reply, "grant ")
+			for _, args := range [][]string{
+				{"drive", w, reply}, {"drive", w, " Grant  " + strings.ToUpper(code) + "\n"}, {"drive", w, "grant no"}, {"drive", w, "grant no " + code},
+				{"send", stopped, reply, "--resume"},
+			} {
+				if r := sh(t, p, s.env, args...); r.code != 2 || !strings.Contains(r.stderr, "grant_reply: ") || strings.Contains(r.stderr, "starts a paid model session") {
+					t.Errorf("%q: exit %d %s%s", args, r.code, r.out, r.stderr)
+				}
+			}
+			if r := sh(t, p, s.env, "drive", w, reply, "--command"); r.code == 0 {
+				t.Errorf("drive --command typed a reply: %s", r.out)
+			}
+			if got := submitted(t, env); len(got) != 0 || strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), code) {
+				t.Fatalf("a reply was typed: %q", got)
+			}
+
+			// A reply in the record of a pane, whether the hook knows no pane
+			// or, from the process that started first, another one.
+			expect(t, sh(t, p, s.env, "drive", w, "count the orders"), 0, "an unrelated line is driven")
+			records, _ := filepath.Glob(filepath.Join(envValue(env, "SUNSTACK_HOME"), "drive", "sent-*.json"))
+			if len(records) != 1 {
+				t.Fatalf("records of entered lines: %v", records)
+			}
+			record := readText(t, records[0])
+			for _, pane := range [][]string{nil, {"TMUX=" + envValue(s.env, "TMUX"), "TMUX_PANE=" + s.pane, "SUNSTACK_TMUX_SOCKET=" + s.socket}} {
+				reply = ask()
+				must(t, os.WriteFile(records[0], []byte(strings.ReplaceAll(record, "count the orders", reply)), 0o600))
+				requireContains(t, hook(reply, pane...), "no grant: that line was entered into a pane by sunstack")
+				requireContains(t, hook(reply), "no grant: no pending request has that code on this host")
+				requireContains(t, live(), "no live grants")
+			}
+			// A record that cannot be read: no grant, and the request stays.
+			reply = ask()
+			must(t, os.WriteFile(records[0], []byte(record[:len(record)/2]), 0o600))
+			requireContains(t, hook(reply), "no grant: sunstack cannot read its record", "in a terminal instead")
+			requireContains(t, live(), "no live grants")
+			must(t, os.WriteFile(records[0], []byte(record), 0o600))
+
+			// The user's own reply, just after an unrelated line was driven, and
+			// with a broken record from before the request.
+			old := filepath.Join(filepath.Dir(records[0]), "sent-old.json")
+			must(t, os.WriteFile(old, []byte("{"), 0o600))
+			must(t, os.Chtimes(old, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)))
+			expect(t, sh(t, p, s.env, "drive", w, "and the totals"), 0, "another unrelated line is driven")
+			requireContains(t, hook(reply), "The user gave grant g", "in this conversation")
+			requireContains(t, live(), "given in chat")
+			requireContains(t, readText(t, filepath.Join(envValue(env, "SUNSTACK_HOME"), "log", "grants.jsonl")), `"result":"typed_by_sunstack"`, `"result":"record_unreadable"`)
+		})
+	}
 }

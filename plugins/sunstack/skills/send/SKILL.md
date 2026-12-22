@@ -123,6 +123,8 @@ refused for a recipient on another host.
   Read the refusal's line: it names a grant you hold that covers it (add `--grant <id>`), or
   the `sunstack grant --ask` line to show the user (the org skill, "Reach a session, and the
   grant for it"). Never send it another way.
+- **2 `grant_reply`** (`--resume`): the text is a reply to a grant request, which only the user
+  types. Nothing was started or entered. Do not try another way.
 - **2 `missing_arguments`**: a title with several agents; ask which one.
 - **2 `missing_brief`**: the brief lacks the labels it names; fill them in and send again.
 - **4 `token`**: this session no longer holds the identity; stop and tell the user.

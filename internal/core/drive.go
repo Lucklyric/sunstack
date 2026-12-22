@@ -857,6 +857,9 @@ func lineStart(path string, off int64) int64 {
 // The caller holds the pane's drive lock. Recover the original line before
 // generating a new prompt file, whose random name would never match it.
 func sendPrompt(socket, pane, tool, text, target string, nudge bool) (tr *transcript, note, stage string, err error) {
+	if err := RefuseGrantReply(text); err != nil {
+		return nil, "", "", err
+	}
 	h := held{Target: target, Tool: tool, Text: text, Line: text, Stage: "held"}
 	if prev := loadHeld(socket, pane); prev != nil && prev.Tool == tool {
 		if prev.Stage == "sent" && exactLine(tool, paneScreen(socket, pane), prev.Line) {

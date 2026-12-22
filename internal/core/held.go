@@ -394,6 +394,9 @@ func resumeDrive(p *Project, o DriveOptions, res *DriveResult, socket, pane, too
 // enterHeld is shared by an identical retry and --resume, under the pane
 // lock. Never type the line again or remove any characters from the box.
 func enterHeld(socket, pane, target string, h *held) (*transcript, string, error) {
+	if err := RefuseGrantReply(h.Line); err != nil {
+		return nil, "", err // typed there by an older sunstack
+	}
 	tool := h.Tool
 	screen := paneScreen(socket, pane)
 	if !unchangedBox(tool, screen, h) {

@@ -836,6 +836,9 @@ func paneScreen(socket, pane string) string {
 // is erased and Enter is not pressed, so their draft is never sent. The pause
 // keeps a TUI from reading the Enter as part of a paste.
 func typeInto(socket, pane, tool, text string) error {
+	if err := RefuseGrantReply(text); err != nil {
+		return err
+	}
 	// Twice at most: a notice or suggestion menu over the box can eat the
 	// first keys once; the broken line is taken back and typed again.
 	var err error

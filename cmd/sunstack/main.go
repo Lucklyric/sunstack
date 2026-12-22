@@ -430,9 +430,11 @@ Org (every team and Claude Code or Codex session on this host):
                                                   answer names the asking session, the scope, the kinds and the end
                                                   time, and the asking session is told at its next prompt), or the
                                                   terminal line above (marked terminal). "grant no" there, or
-                                                  "grant no <code>" in any conversation, drops the request. A wrong or
-                                                  unknown code, an old request, a line that sunstack drive, a nudge or a
-                                                  resume entered into that pane, a prompt a model gave its subagent, and
+                                                  "grant no <code>" in any conversation, drops the request. Sunstack
+                                                  never types such a reply (drive and send --resume refuse it,
+                                                  grant_reply), and a reply that it did enter, in any pane of this host,
+                                                  counts for nothing. A wrong or unknown code, an old request, a record
+                                                  of entered lines that cannot be read, a prompt a model gave its subagent, and
                                                   a hook call made by the session that asked give no grant.
                                                   Where a question can be asked, it also prints one, with the options
                                                   "Allow (Recommended)" and "Decline", as the exact input of the CLI's
@@ -1652,6 +1654,12 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		if len(a.pos) < 1 || (len(a.pos) < 2 && !a.has("file")) {
 			return missing("recipient and message text")
+		}
+		if a.has("resume") {
+			// Before a paid session starts for a text that is never typed.
+			if err := core.RefuseGrantReply(body); err != nil {
+				return err
+			}
 		}
 		tool, session := detectTool()
 		opts := core.SendOptions{To: a.pos[0], Body: body, Type: a.flags["type"], ReplyTo: a.flags["reply-to"],
@@ -2904,7 +2912,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			tool, _ := detectTool()
 			if in.AgentID != "" {
 				// no answer to a grant request
-			} else if note := core.ChatGrant(in.SessionID, in.Prompt, tmuxSocket(), tmuxPane(), core.CLIAncestor(), tool); note != "" {
+			} else if note := core.ChatGrant(in.SessionID, in.Prompt, core.CLIAncestor(), tool); note != "" {
 				hint = " " + note + hint
 			}
 			// A grant the user gave this session from another conversation.
