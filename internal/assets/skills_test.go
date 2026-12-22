@@ -38,6 +38,45 @@ func TestSkillFrontmatterIsYAML(t *testing.T) {
 	}
 }
 
+// The rules of Codex's own skill check (quick_validate.py): the name, the
+// allowed keys, and a description of at most 1024 characters with no angle
+// brackets.
+func TestSkillsKeepCodexRules(t *testing.T) {
+	files, _ := filepath.Glob("../../plugins/*/skills/*/SKILL.md")
+	if len(files) == 0 {
+		t.Fatal("no skills found")
+	}
+	allowed := map[string]bool{"name": true, "description": true, "license": true, "allowed-tools": true, "metadata": true}
+	name := regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head, _, ok := strings.Cut(strings.TrimPrefix(string(b), "---\n"), "\n---\n")
+		if !ok || !strings.HasPrefix(string(b), "---\n") {
+			t.Errorf("%s: no frontmatter", f)
+			continue
+		}
+		front := map[string]string{}
+		for _, line := range strings.Split(head, "\n") {
+			// Every skill keeps each value on its key's own line.
+			k, v, _ := strings.Cut(line, ":")
+			if !allowed[k] {
+				t.Errorf("%s: not a key Codex allows, or a value over several lines: %.60s", f, line)
+			}
+			front[k] = strings.Trim(strings.TrimSpace(v), `'"`)
+		}
+		if n := front["name"]; !name.MatchString(n) || len(n) > 64 {
+			t.Errorf("%s: name %q", f, n)
+		}
+		d := front["description"]
+		if n := len([]rune(d)); n == 0 || n > 1024 || strings.ContainsAny(d, "<>") || strings.HasPrefix(d, "|") {
+			t.Errorf("%s: the description needs 1 to 1024 characters (%d) on one line, with no angle brackets", f, n)
+		}
+	}
+}
+
 // The verify skill hires from the verifier template when no agent fits.
 func TestVerifierTemplate(t *testing.T) {
 	b, ok := Template("verifier")

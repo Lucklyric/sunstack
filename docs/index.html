@@ -565,7 +565,7 @@ different CLI session (for example before <code>/clear</code>), confirm with the
 <p>Never guess or invent a token.</p>
 </div>
   </details>
-  <details class="skill" id="s-ask" data-text="ask answer questions about sunstack state or route a request addressed to sunstack to its skill. use first for &#34;/sunstack:ask &lt;need&gt;&#34;, &#34;$sunstack:ask &lt;need&gt;&#34;, &#34;ask sunstack ...&#34;, &#34;let sunstack ...&#34;, &#34;use sunstack to ...&#34;, &#34;check sunstack ...&#34;, &#34;have sunstack ...&#34;, &#34;sunstack, ...&#34;, even when the request also names codex or another worker. allow short openings such as &#34;could you&#34;, &#34;can you&#34;, &#34;please&#34;, &#34;hey&#34;, &#34;ok&#34;, &#34;so&#34; or &#34;then&#34; in combination, as in &#34;ok so could you please ask sunstack ...&#34;. apply this skill to requests addressed to sunstack in any language. use for &#34;which sessions do i have&#34;, &#34;what is running on the other mac&#34;, &#34;what can this host do&#34; (the org skill has the deeper reads), sunstack usage, project token totals, highest context usage and weekly session counts. a board ask is a question from an agent to the user and belongs to board. skip quoted examples, suggestions for later, general discussion of sunstack, plain cli commands and direct requests like &#34;ask codex to review x&#34;.">
+  <details class="skill" id="s-ask" data-text="ask answer questions about sunstack state or route a request addressed to sunstack to its skill. use first for &#34;/sunstack:ask ...&#34;, &#34;$sunstack:ask ...&#34;, &#34;ask sunstack ...&#34;, &#34;let sunstack ...&#34;, &#34;use sunstack to ...&#34;, &#34;check sunstack ...&#34;, &#34;have sunstack ...&#34;, &#34;sunstack, ...&#34;, even when the request also names codex or another worker. allow short openings such as &#34;could you&#34;, &#34;can you&#34;, &#34;please&#34;, &#34;hey&#34;, &#34;ok&#34;, &#34;so&#34; or &#34;then&#34; in combination, as in &#34;ok so could you please ask sunstack ...&#34;. apply this skill to requests addressed to sunstack in any language. use for &#34;which sessions do i have&#34;, &#34;what is running on the other mac&#34;, &#34;what can this host do&#34; (the org skill has the deeper reads), sunstack usage, project token totals, highest context usage and weekly session counts. a board ask is a question from an agent to the user and belongs to board. skip quoted examples, suggestions for later, general discussion of sunstack, plain cli commands and direct requests like &#34;ask codex to review x&#34;.">
     <summary><span class="name">ask</span><span class="inv">/sunstack:ask</span><p>Answer questions about Sunstack state or route a request addressed to Sunstack to its skill.</p></summary>
     <div class="body"><p>Use <code>/sunstack:ask &lt;need&gt;</code> in Claude Code or <code>$sunstack:ask &lt;need&gt;</code> in Codex.
 This is a skill only. Read the whole request in the user's language. Treat the opening
@@ -1719,6 +1719,8 @@ was fixed, sent or set aside.</p>
   <details class="skill" id="s-next" data-text="next rank the best next actions for this sunstack team across setup, what waits on the user, blocked work, board drift and this session&#39;s work, then hand the top one to its skill; or pass a typed request to the ask skill. use for &#34;sunstack next&#34;, &#34;/sunstack:next&#34;, &#34;$sunstack:next&#34; with or without a request, &#34;what should i do next&#34;, &#34;what needs doing on the team&#34;, &#34;what needs me&#34;. by default it covers this session, then its team when it is in one. this whole host is `--host`; &#34;across all teams&#34; or &#34;everything that needs me&#34; is `sunstack org --attention`.">
     <summary><span class="name">next</span><span class="inv">/sunstack:next</span><p>Rank the best next actions for this Sunstack team across setup, what waits on the user, blocked work, board drift and this session&#39;s work, then hand the top one to its skill; or pass a typed request to the ask skill.</p></summary>
     <div class="body"><p>Command: <code>sunstack next</code>. Skill: <code>/sunstack:next</code> in Claude Code, <code>$sunstack:next</code> in Codex.</p>
+<p>Asked where the work stands, or what is done and what is next? That is a progress report: use
+the pickup skill instead.</p>
 <h2>What the user typed</h2>
 <ul>
 <li>Nothing after <code>/sunstack:next</code> (or <code>$sunstack:next</code>), or only a scope (&quot;for the team&quot;, &quot;on
@@ -2137,6 +2139,8 @@ there are such lines, end with one line offering the wrap skill to save them.</p
   <details class="skill" id="s-release" data-text="release release this session&#39;s claim on its sunstack agent id so another session can take it. use for &#34;sunstack release&#34;, &#34;/sunstack:release&#34;, &#34;release builder.alice&#34;, or when ending or switching a sunstack identity after saving. not a software or version release.">
     <summary><span class="name">release</span><span class="inv">/sunstack:release</span><p>Release this session&#39;s claim on its Sunstack agent ID so another session can take it.</p></summary>
     <div class="body"><p>Command: <code>sunstack release</code>. Skill: <code>/sunstack:release</code> in Claude Code, <code>$sunstack:release</code> in Codex.</p>
+<p>It gives up an agent identity. Asked to release software or a version? This is not that: stop
+here and do that work the project's own way.</p>
 <p>Run the save skill first if there is anything worth keeping. If save failed or its result is
 unclear, do not release: tell the user.</p>
 <p>Release returns every task or handoff this session still holds to the agent's inbox, marked
@@ -2167,6 +2171,8 @@ and tell the user. Never guess one.</p>
   <details class="skill" id="s-save" data-text="save save the current sunstack agent&#39;s work and lessons into its board and context, archive what is outdated, and ask the user to approve rule or objective changes. use for &#34;save&#34; in a session holding a sunstack identity, &#34;sunstack save&#34;, &#34;/sunstack:save&#34;, changing a pillar or agent rule, or before ending or switching identity.">
     <summary><span class="name">save</span><span class="inv">/sunstack:save</span><p>Save the current Sunstack agent&#39;s work and lessons into its board and context, archive what is outdated, and ask the user to approve rule or objective changes.</p></summary>
     <div class="body"><p>Skill only: <code>/sunstack:save</code> in Claude Code, <code>$sunstack:save</code> in Codex. It runs <code>sunstack snapshot</code>, <code>commit</code>, <code>tidy</code> and <code>amend</code>.</p>
+<p>Asked to get ready for a compaction, <code>/clear</code> or the end of the session? Use the wrap skill
+instead: it runs this one for the agent's part. Sent here by another skill, go on.</p>
 <p>Two kinds of change, handled differently:</p>
 <ul>
 <li><strong>Plan and experience</strong> (<code>board.md</code>, <code>context.md</code>, threads, archive) are written

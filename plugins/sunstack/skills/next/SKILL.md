@@ -7,6 +7,9 @@ description: Rank the best next actions for this Sunstack team across setup, wha
 
 Command: `sunstack next`. Skill: `/sunstack:next` in Claude Code, `$sunstack:next` in Codex.
 
+Asked where the work stands, or what is done and what is next? That is a progress report: use
+the pickup skill instead.
+
 ## What the user typed
 
 - Nothing after `/sunstack:next` (or `$sunstack:next`), or only a scope ("for the team", "on

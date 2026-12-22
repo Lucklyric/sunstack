@@ -7,6 +7,9 @@ description: Save the current Sunstack agent's work and lessons into its board a
 
 Skill only: `/sunstack:save` in Claude Code, `$sunstack:save` in Codex. It runs `sunstack snapshot`, `commit`, `tidy` and `amend`.
 
+Asked to get ready for a compaction, `/clear` or the end of the session? Use the wrap skill
+instead: it runs this one for the agent's part. Sent here by another skill, go on.
+
 Two kinds of change, handled differently:
 
 - **Plan and experience** (`board.md`, `context.md`, threads, archive) are written

@@ -7,6 +7,9 @@ description: Release this session's claim on its Sunstack agent ID so another se
 
 Command: `sunstack release`. Skill: `/sunstack:release` in Claude Code, `$sunstack:release` in Codex.
 
+It gives up an agent identity. Asked to release software or a version? This is not that: stop
+here and do that work the project's own way.
+
 Run the save skill first if there is anything worth keeping. If save failed or its result is
 unclear, do not release: tell the user.
 
