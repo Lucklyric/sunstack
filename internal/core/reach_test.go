@@ -25,7 +25,7 @@ func TestReach(t *testing.T) {
 		{"a background session", Session{State: "idle", origin: "cli", live: &HostSession{Reach: "background"}}, "next_prompt", "background", "claude attach"},
 		{"not running", Session{State: "not_running", path: "record"}, "resume", "not_running", "sunstack send " + id + " \"<text>\" --resume"},
 		{"archived", Session{State: "not_running", path: "record", Archived: true}, "none", "archived", "unarchive"},
-		{"no proven window", Session{State: "unknown", Reason: "held_no_window", path: "record"}, "none", "held_no_window", "codex resume " + id},
+		{"no proven window", Session{State: "unknown", Reason: "held_no_window", path: "record"}, "none", "held_no_window", "If its window was just closed"},
 		{"an ambiguous thread", Session{State: "unknown", Reason: "ambiguous_thread", path: "record"}, "none", "ambiguous_thread", "sunstack pair"},
 		{"not scanned", Session{State: "unknown", Reason: "no_scan", path: "record"}, "none", "no_scan", "again"},
 	} {

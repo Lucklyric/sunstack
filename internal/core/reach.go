@@ -22,7 +22,7 @@ func (s *Session) setReach() {
 	case s.State == "unknown" && s.Reason == "ambiguous_thread":
 		set("none", s.Reason, "a Codex window in its folder may show it: sunstack tmux tree --json lists the panes, sunstack pair <pane> %s states one", s.ID)
 	case s.State == "unknown" && s.Reason == "held_no_window":
-		set("none", s.Reason, "a Codex process holds its record and no window is proven for it: open it in a tmux pane (codex resume %s), or close Codex where it runs", s.ID)
+		set("none", s.Reason, "a Codex process holds its record and no window is proven for it: open it in a tmux pane (codex resume %s), or close Codex where it runs. If its window was just closed, Codex can hold the record for about a minute more: try again then", s.ID)
 	case s.State == "unknown" || l == nil:
 		set("none", s.Reason, "its state could not be read: run the command again")
 	case len(l.Dup) > 1:
