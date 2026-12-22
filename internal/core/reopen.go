@@ -34,6 +34,11 @@ type ReopenOptions struct {
 	Near string
 
 	restore *savedPane // additional constraints from a tmux-resurrect save
+
+	// For launchedThread: whether the scan before the launch showed that no
+	// process held the session's record, and when the command was sent.
+	unheld   bool
+	launched time.Time
 }
 
 // ReopenResult says where the session was reopened.
@@ -221,6 +226,13 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if original != nil {
 		if pending, err := reconcileReopen(o, res, sessions); pending || err != nil {
 			return res, err
+		}
+	}
+	if tool == "codex" && codexScanned() {
+		facts := codexFactsNow() // of the scan just made
+		o.unheld = !facts.blind
+		for path := range facts.open {
+			o.unheld = o.unheld && transcriptID("codex", path) != o.SessionID
 		}
 	}
 	for _, s := range sessions {
@@ -430,6 +442,7 @@ func finishReopen(o ReopenOptions, res *ReopenResult, tool, cmd, pane string) (*
 			return nil, fail(ExitFail, "tmux", "could not track resume in pane %s: %v", pane, err)
 		}
 	}
+	o.launched = time.Now()
 	err := exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "-l", cmd)...).Run()
 	if err == nil {
 		err = exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "Enter")...).Run()

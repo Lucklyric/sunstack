@@ -173,21 +173,70 @@ func (pool *codexPool) matchRecorded(panes map[string]paneInfo) {
 	pool.shared = free
 }
 
+// startedToResume reports whether the process's command line is codex resume
+// <id>. A launcher command or node's shim before it is another process.
+func startedToResume(pid int, id string) bool {
+	cmd, done := quick("ps", "-ww", "-o", "command=", "-p", strconv.Itoa(pid))
+	defer done()
+	out, _ := cmd.Output()
+	args := strings.Fields(string(out))
+	for i := 1; i < len(args); i++ {
+		if args[i-1] == "resume" && args[i] == id && IsSessionID(id) {
+			return true
+		}
+	}
+	return false
+}
+
+// launchedThread reports whether the Codex process a resume of this command
+// just started in the pane runs the session. Codex's hooks run in the shared
+// process, which cannot tell the pane, and a scan cannot tell several held
+// threads of one folder apart. The launch can: no process held the thread's
+// record before it, the pane's new process was started to resume exactly that
+// thread, the shared process now holds the record, no other window has a claim
+// to it, and the CLI is past its first screens. ss is a scan of this moment.
+func launchedThread(o ReopenOptions, pane string, pid int, started time.Time, ss []*HostSession) bool {
+	if !o.unheld || o.launched.IsZero() || started.Before(o.launched.Add(-2*time.Second)) ||
+		!CLIReady("codex", paneScreen(o.Socket, pane)) || !startedToResume(pid, o.SessionID) {
+		return false
+	}
+	for _, s := range ss {
+		if (s.PID == pid) != (s.SessionID == o.SessionID) {
+			return false
+		}
+	}
+	cfg, err := LoadLaunch()
+	if err != nil {
+		return false
+	}
+	pool, err := readCodexPool()
+	if err != nil || len(pool.failed) > 0 {
+		return false
+	}
+	held := false
+	for _, w := range pool.windows {
+		if w.unreadable || w.pid != pid && startedToResume(w.pid, o.SessionID) {
+			return false
+		}
+		if w.pid != pid || w.rollout != "" {
+			continue
+		}
+		paths, _ := sharedThreads(pool.shared, w.cwd, w.started, cfg.codexHomes()...)
+		for _, path := range paths {
+			held = held || transcriptID("codex", path) == o.SessionID
+		}
+	}
+	return held
+}
+
 // claimsThread reports whether the window itself points at the thread: its
 // process was started as codex resume <id>, or its pane shows a prompt of the
 // thread. The window may have changed threads since its start, so this never
 // pairs the two. It only lets pair and matchScreens weigh the thread, and
 // they prefer one that began after the window.
 func claimsThread(pid int, p paneInfo, path string) bool {
-	cmd, done := quick("ps", "-ww", "-o", "command=", "-p", strconv.Itoa(pid))
-	defer done()
-	out, _ := cmd.Output()
-	id := transcriptID("codex", path)
-	args := strings.Fields(string(out))
-	for i := 1; i < len(args); i++ {
-		if args[i-1] == "resume" && args[i] == id && IsSessionID(id) {
-			return true
-		}
+	if startedToResume(pid, transcriptID("codex", path)) {
+		return true
 	}
 	prompts := threadPrompts(path)
 	for _, b := range codexPromptBlocks(paneScreen(p.socket, p.id)) {

@@ -67,7 +67,7 @@ func ResumeHook(socket, pane, sid string) {
 func confirmedReopen(o ReopenOptions, tool, pane string, deadline time.Time, prompt *string) (int, error) {
 	answer := tool == "codex" && LoadPrompts().CodexHooks == "on"
 	for ; time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
-		pid, _, ok := paneToolProc(o.Socket, pane, tool)
+		pid, started, ok := paneToolProc(o.Socket, pane, tool)
 		if !ok {
 			continue
 		}
@@ -92,6 +92,13 @@ func confirmedReopen(o ReopenOptions, tool, pane string, deadline time.Time, pro
 				if s.Tool == tool && s.PID == pid && s.SessionID == o.SessionID && s.Pane == pane && sameSocket(o.Socket, s.socket) {
 					return pid, nil
 				}
+			}
+		}
+		if tool == "codex" && launchedThread(o, pane, pid, started, ss) {
+			// The mark ResumeHook sets where hooks run in the CLI itself, so
+			// that later scans agree.
+			if _, err := quickTmux(o.Socket, "set-option", "-p", "-t", pane, "@sunstack_resume", o.SessionID+" "+strconv.Itoa(pid)); err == nil {
+				return pid, nil
 			}
 		}
 	}

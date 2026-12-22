@@ -69,6 +69,30 @@ func (d *sharedDaemon) show(windows []int, threads []string) error {
 	return nil
 }
 
+// takeUp has the daemon hold threads once the next window runs.
+func (d *sharedDaemon) takeUp(t *testing.T, s *tmuxFixture, threads ...string) <-chan error {
+	t.Helper()
+	seen := map[int]bool{}
+	for _, l := range launches(t, s.env) {
+		seen[l.PID] = true
+	}
+	up := make(chan error, 1)
+	go func() {
+		for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			files, _ := filepath.Glob(filepath.Join(d.events, "launch-*.json"))
+			for _, f := range files {
+				n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "launch-"), ".json"))
+				if err == nil && !seen[n] {
+					up <- d.show([]int{n}, threads)
+					return
+				}
+			}
+		}
+		up <- fmt.Errorf("no resumed window")
+	}()
+	return up
+}
+
 // A drive binds a pane to its Codex thread. Once that window is gone, the
 // binding keeps the thread from an unrelated new window of the folder, though
 // the daemon still holds it, but not from a window that shows the thread's
@@ -156,25 +180,7 @@ func TestStaleThreadBinding(t *testing.T) {
 	for _, text := range []string{"and the totals", "and the refunds"} {
 		must(t, d.show(nil, nil))
 		must(t, os.WriteFile(bind, []byte(fmt.Sprintf(`{"pid":%d,"path":%q}`, pid, record(pid))), 0o600))
-		seen := map[int]bool{}
-		for _, l := range launches(t, s.env) {
-			seen[l.PID] = true
-		}
-		// The daemon takes the thread up once the resumed window runs.
-		up := make(chan error, 1)
-		go func() {
-			for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
-				files, _ := filepath.Glob(filepath.Join(d.events, "launch-*.json"))
-				for _, f := range files {
-					n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), "launch-"), ".json"))
-					if err == nil && !seen[n] {
-						up <- d.show([]int{n}, []string{record(pid)})
-						return
-					}
-				}
-			}
-			up <- fmt.Errorf("no resumed window")
-		}()
+		up := d.takeUp(t, s, record(pid))
 		r := sh(t, dir, s.env, "send", sid, text, "--resume", "--place", "window", "--wait")
 		if err := <-up; err != nil {
 			t.Fatalf("%v: %s%s", err, r.out, r.stderr)
@@ -182,5 +188,109 @@ func TestStaleThreadBinding(t *testing.T) {
 		expect(t, r, 0, "send --resume")
 		requireContains(t, r.out, "delivery: after_resume", "reply: "+text)
 		s.tmux(t, "kill-pane", "-t", field(paneRe, r.out))
+	}
+}
+
+// The daemon holds several threads of the folder and the resumed pane shows
+// no prompt, so no scan can tell its thread. The launch can, and marks the
+// pane. It never does so at a first screen, for a thread that something held
+// before the launch, or for one the daemon never took up.
+func TestResumeAmongHeldThreads(t *testing.T) {
+	t.Parallel()
+	const sid = "00000000-0000-4000-8000-0000000000d1"
+	setup := func(t *testing.T, env ...string) (string, *tmuxFixture, *sharedDaemon, []string) {
+		dir := t.TempDir()
+		s := privateTmux(t, dir, append(append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=shared", "SUNSTACK_TEST_TURN_MS=100"), env...))
+		d := newSharedDaemon(t, s, dir)
+		var records []string
+		for _, id := range []string{sid, "00000000-0000-4000-8000-0000000000d2", "00000000-0000-4000-8000-0000000000d3"} {
+			path := filepath.Join(d.events, "sessions", "2026", "12", "07", "rollout-2026-12-07T11-02-00-"+id+".jsonl")
+			must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+			b, err := json.Marshal(map[string]any{"type": "session_meta", "payload": map[string]any{"id": id, "cwd": dir, "source": "cli", "timestamp": "2026-12-07T11:02:00Z"}})
+			must(t, err)
+			must(t, os.WriteFile(path, append(b, '\n'), 0o600))
+			records = append(records, path)
+		}
+		return dir, s, d, records
+	}
+	mark := func(t *testing.T, s *tmuxFixture, pane string) string {
+		return s.tmux(t, "show-options", "-pqv", "-t", pane, "@sunstack_resume")
+	}
+	t.Run("confirmed", func(t *testing.T) {
+		t.Parallel()
+		dir, s, d, records := setup(t)
+		// The launcher is a wrapper that stays in front of the CLI.
+		wrapper := filepath.Join(t.TempDir(), "kite-run")
+		must(t, os.WriteFile(wrapper, []byte("#!/bin/sh\ncodex \"$@\"\n"), 0o755))
+		home := envValue(s.env, "SUNSTACK_HOME")
+		must(t, os.MkdirAll(home, 0o700))
+		b, err := json.Marshal(map[string]any{"launchers": map[string]any{"kite": map[string]any{"tool": "codex", "cmd": []string{wrapper}}}, "default": map[string]string{"codex": "kite"}})
+		must(t, err)
+		must(t, os.WriteFile(filepath.Join(home, "launch.json"), b, 0o600))
+		must(t, d.show(nil, records[1:]))
+		up := d.takeUp(t, s, records...)
+		r := sh(t, dir, s.env, "send", sid, "and the totals", "--resume", "--place", "window", "--wait")
+		if err := <-up; err != nil {
+			t.Fatalf("%v: %s%s", err, r.out, r.stderr)
+		}
+		expect(t, r, 0, "send --resume among held threads")
+		requireContains(t, r.out, "delivery: after_resume", "reply: and the totals")
+		pane := field(paneRe, r.out)
+		l := launches(t, s.env)
+		if len(l) != 1 || mark(t, s, pane) != sid+" "+strconv.Itoa(l[0].PID) {
+			t.Fatalf("the pane's mark: %q, launches %v", mark(t, s, pane), l)
+		}
+		// An unrelated new window of the folder is still not paired.
+		fresh := s.worker(t, "codex", "")
+		eventually(t, "the unrelated window runs", func() bool { return len(launches(t, s.env)) == 2 })
+		var pids []int
+		for _, l := range launches(t, s.env) {
+			pids = append(pids, l.PID)
+		}
+		must(t, d.show(pids, records))
+		r = sh(t, dir, s.env, "tmux", "tree", "--json")
+		expect(t, r, 0, "tree")
+		var tree sessionTree
+		must(t, json.Unmarshal([]byte(r.out), &tree))
+		found := map[string]string{}
+		for _, sess := range tree.Sessions {
+			for _, w := range sess.Windows {
+				for _, p := range w.Panes {
+					found[p.Pane] = p.SessionID
+				}
+			}
+		}
+		if found[pane] != sid || found[fresh] != "" {
+			t.Fatalf("after the resume, with an unrelated window %s: %v", fresh, found)
+		}
+	})
+	for _, c := range []struct {
+		name, want string
+		env        []string
+		before     int // the first record held before the launch
+		after      int // and after it
+	}{
+		{"hook review", "The pane shows Codex's hook review", []string{"SUNSTACK_TEST_MODE=codexhooks"}, 1, 0},
+		{"hook review after the input box", "", []string{"SUNSTACK_TEST_LATEHOOKS=2500"}, 1, 0},
+		{"held before the launch", "", nil, 0, 0},
+		{"never held", "", nil, 1, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir, s, d, records := setup(t, c.env...)
+			must(t, d.show(nil, records[c.before:]))
+			up := d.takeUp(t, s, records[c.after:]...)
+			r := sh(t, dir, s.env, "reopen", sid, "--place", "window")
+			if err := <-up; err != nil {
+				t.Fatalf("%v: %s%s", err, r.out, r.stderr)
+			}
+			if r.code == 0 {
+				t.Fatalf("the resume was confirmed: %s%s", r.out, r.stderr)
+			}
+			requireContains(t, r.stderr, "unconfirmed", c.want)
+			if m := mark(t, s, field(paneRe, r.stderr)); m != "" {
+				t.Fatalf("an unconfirmed resume left the mark %q", m)
+			}
+		})
 	}
 }
