@@ -483,6 +483,9 @@ func (p *pendingGrant) expired() bool {
 // session that asked.
 func ChatGrant(session, prompt string, pid int, tool string) string {
 	if q, answer, ok := codexPick(prompt); ok && IsSessionID(session) {
+		if !picksOn("codex") {
+			return ""
+		}
 		return grantPick(session, "codex", q, answer, "", pid)
 	}
 	m := grantReply(prompt)

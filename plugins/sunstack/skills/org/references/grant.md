@@ -43,7 +43,8 @@ The skill says what needs a grant and gives the `--ask` line. The steps:
      `answers` field. The user picks `Allow (Recommended)` or `Decline`, and the hook's line then
      says what was given. Codex's `request_user_input` (Plan mode) does not count: its answer
      reaches no hook.
-   - **The typed reply**, when it prints no question (the scope is too long, or picks are off),
+   - **The typed reply**, when it prints no question (the scope is too long, or picks are off for this CLI, as they are until the user turns them
+     on with `sunstack prompts --codex-picks on` or `--claude-picks on` in a terminal),
      you do not have the tool, or the pick gave no grant: show `grant <code>` and the terminal
      line. The user says yes by sending exactly `grant <code>` as a message in this conversation,
      in any other Claude Code or Codex conversation of theirs on this host (for a user who

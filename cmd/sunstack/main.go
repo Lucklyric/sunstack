@@ -438,8 +438,9 @@ Org (every team and Claude Code or Codex session on this host):
                                                   a hook call made by the session that asked give no grant.
                                                   Where a question can be asked, it also prints one, with the options
                                                   "Allow (Recommended)" and "Decline", as the exact input of the CLI's
-                                                  question tool (Codex: request_user_input_async; Claude Code:
-                                                  AskUserQuestion, only with sunstack prompts --claude-picks on). The
+                                                  question tool (Codex: request_user_input_async, only with sunstack
+                                                  prompts --codex-picks on; Claude Code: AskUserQuestion, only with
+                                                  --claude-picks on; both are off by default). The
                                                   pick of the first option gives the grant (marked pick); Decline drops
                                                   the request. Only the exact question and option count, in the session
                                                   that asked, within 10 minutes: other text, an answer filled in before
@@ -456,15 +457,15 @@ Org (every team and Claude Code or Codex session on this host):
                                                   (--all: also the ones that ended in the last 7 days, with why)
   sunstack grant end <id>                         end one: the user, or the session that holds it. Every giving, use,
                                                   refusal and ending is a line in ~/.sunstack/log/grants.jsonl, with no text
-  sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask] [--claude-picks on|off]
+  sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask] [--claude-picks on|off] [--codex-picks on|off]
                                                   whether Codex's hook review is answered, in any tmux pane (on: only
                                                   Sunstack's own hooks are trusted, as trust-own does; other hooks are
                                                   left and "Trust all" is never picked; a resume gets the answer before
                                                   the wait for the session), and Claude Code's folder trust check in a
                                                   team folder, at spawn or reopen;
                                                   ask (the default) leaves them for you and says which pane; you set it.
-                                                  --claude-picks: whether a pick in Claude Code's question may give a
-                                                  grant (off by default)
+                                                  --claude-picks, --codex-picks: whether a pick in Claude Code's or
+                                                  Codex's question may give a grant (off by default)
   sunstack prompts trust-own <pane> [--json]      at Codex's hook review in that one tmux pane: open "Review hooks", trust
                                                   only the hooks whose source is the Sunstack plugin and whose command is
                                                   Sunstack's own hook command, leave every other hook untrusted, close the
@@ -1384,7 +1385,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 	case "prompts":
 		// Trust screens a started session may stop at (§37): the user's
 		// one-time choice, shown with no options and set only by the user.
-		a, err := parse(rest, "codex-hooks claude-folders claude-picks", "json")
+		a, err := parse(rest, "codex-hooks claude-folders claude-picks codex-picks", "json")
 		if err == nil && (len(a.pos) == 0 || a.pos[0] != "trust-own") {
 			if a.has("json") {
 				err = &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--json goes with sunstack prompts trust-own <pane>"}
@@ -1401,7 +1402,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		if len(a.pos) == 1 {
 			// Every Codex pane at the hook review, answered if the user chose on (§46.4).
 			if a.pos[0] != "sweep" || len(a.flags) > 0 {
-				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack prompts [sweep] | trust-own <pane> | [--codex-hooks on|off|ask] [--claude-folders on|off|ask] [--claude-picks on|off]"}
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack prompts [sweep] | trust-own <pane> | [--codex-hooks on|off|ask] [--claude-folders on|off|ask] [--claude-picks on|off] [--codex-picks on|off]"}
 			}
 			lines := core.SweepHookReviews()
 			if len(lines) == 0 {
@@ -1414,13 +1415,13 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		pr := core.LoadPrompts()
 		set := false
-		for flag, field := range map[string]*string{"codex-hooks": &pr.CodexHooks, "claude-folders": &pr.ClaudeFolders, "claude-picks": &pr.ClaudePicks} {
+		for flag, field := range map[string]*string{"codex-hooks": &pr.CodexHooks, "claude-folders": &pr.ClaudeFolders, "claude-picks": &pr.ClaudePicks, "codex-picks": &pr.CodexPicks} {
 			v := a.flags[flag]
 			if v == "" {
 				continue
 			}
-			if flag == "claude-picks" && v == "ask" {
-				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--claude-picks takes on or off"}
+			if strings.HasSuffix(flag, "-picks") && v == "ask" {
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--" + flag + " takes on or off"}
 			}
 			if v != "on" && v != "off" && v != "ask" {
 				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--" + flag + " takes on, off or ask"}
@@ -1435,7 +1436,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 				return err
 			}
 		}
-		fmt.Fprintf(stdout, "codex hooks: %s (Codex's hook review; on goes through \"Review hooks\" in every Codex pane in tmux and trusts only Sunstack's own hooks; every other hook is left untrusted and \"Trust all\" is never picked)\nclaude folders: %s (Claude Code's folder trust check in a team folder; on answers \"Yes, I trust this folder\")\nclaude picks: %s (on: picking \"Allow\" in Claude Code's question for a grant gives that grant; off: only the typed reply or the terminal line does)\n", pr.CodexHooks, pr.ClaudeFolders, pr.ClaudePicks)
+		fmt.Fprintf(stdout, "codex hooks: %s (Codex's hook review; on goes through \"Review hooks\" in every Codex pane in tmux and trusts only Sunstack's own hooks; every other hook is left untrusted and \"Trust all\" is never picked)\nclaude folders: %s (Claude Code's folder trust check in a team folder; on answers \"Yes, I trust this folder\")\nclaude picks: %s (on: picking \"Allow\" in Claude Code's question for a grant gives that grant; off: only the typed reply or the terminal line does)\ncodex picks: %s (the same for Codex's question)\n", pr.CodexHooks, pr.ClaudeFolders, pr.ClaudePicks, pr.CodexPicks)
 		return nil
 
 	case "halt":
@@ -4138,7 +4139,7 @@ func resumeSend(a *args, sid string, opts core.SendOptions, who string, waitFor 
 // leave every other hook as it is (core.TrustOwnHooks). It changes no host
 // setting: --codex-hooks stays the user's.
 func trustOwn(a *args, stdout io.Writer) error {
-	if len(a.pos) != 2 || !strings.HasPrefix(a.pos[1], "%") || a.has("codex-hooks") || a.has("claude-folders") || a.has("claude-picks") {
+	if len(a.pos) != 2 || !strings.HasPrefix(a.pos[1], "%") || a.has("codex-hooks") || a.has("claude-folders") || a.has("claude-picks") || a.has("codex-picks") {
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack prompts trust-own <pane> [--json], with the tmux pane ID (%N) of the Codex session at its hook review"}
 	}
 	r, err := core.TrustOwnHooks(tmuxSocket(), a.pos[1])

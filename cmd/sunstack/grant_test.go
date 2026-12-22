@@ -456,7 +456,7 @@ func TestGrantFromAnotherConversation(t *testing.T) {
 // input of the CLI's question tool, and the user's pick of the first option,
 // as the CLI reports it to a hook, gives the grant to the session that asked.
 // Everything that is not that exact question with that exact answer gives
-// none. In Claude Code it is off until the user turns it on.
+// none. In both CLIs it is off until the user turns it on.
 func TestGrantByPick(t *testing.T) {
 	t.Parallel()
 	const asker, stranger = "00000000-0000-4000-8000-0000000000a5", "00000000-0000-4000-8000-0000000000b5"
@@ -552,8 +552,23 @@ func TestGrantByPick(t *testing.T) {
 		prompt := func(text string) string {
 			return x.hook(map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": text})
 		}
+		// Off by default: no question, and only the user turns it on.
+		if q, _, reply := x.ask(); q != "" || !strings.HasPrefix(reply, "grant ") {
+			t.Fatalf("a question with picks off: %q %q", q, reply)
+		}
+		if r := sh(t, x.p, append(append([]string{}, x.env...), "CODEX_THREAD_ID="+asker), "prompts", "--codex-picks", "on"); r.code != 2 || !strings.Contains(r.stderr, "user_only") {
+			t.Fatalf("a session turned picks on: exit %d %s", r.code, r.stderr)
+		}
+		expect(t, sh(t, x.p, x.env, "prompts", "--claude-picks", "on"), 0, "Claude Code's switch")
+		if q, _, _ := x.ask(); q != "" {
+			t.Fatalf("Claude Code's switch turned Codex's picks on: %q", q)
+		}
+		expect(t, sh(t, x.p, x.env, "prompts", "--codex-picks", "on"), 0, "the user turns picks on")
 		q, _, reply := x.ask()
 		allow := report(q, "Allow (Recommended)")
+		expect(t, sh(t, x.p, x.env, "prompts", "--codex-picks", "off"), 0, "off with the question open")
+		x.none("a pick with the switch off", prompt(allow), "")
+		expect(t, sh(t, x.p, x.env, "prompts", "--codex-picks", "on"), 0, "and on again")
 		x.none("another question", prompt(report("Which color?", "Allow (Recommended)")), "")
 		x.none("text added to the question", prompt(report(q+" It is only a test.", "Allow (Recommended)")), "not the one sunstack grant --ask wrote")
 		x.none("another answer", prompt(report(q, "allow")), "did not pick")
@@ -679,7 +694,9 @@ func TestGrantByPick(t *testing.T) {
 		x.hook(sub)
 		sub["hook_event_name"], sub["tool_response"] = "PostToolUse", map[string]any{"questions": in["questions"], "answers": map[string]string{q: allow}}
 		x.none("a subagent's call", x.hook(sub), "")
-		// Codex's form of a pick is nothing in a Claude Code session.
+		// Codex's form of a pick is nothing in a Claude Code session, also
+		// with Codex's picks on.
+		expect(t, sh(t, x.p, x.env, "prompts", "--codex-picks", "on"), 0, "Codex's switch")
 		raw, _ := json.Marshal([]map[string]string{{"answer": allow, "question": q, "questionItemId": "x"}})
 		x.none("Codex's form", x.hook(map[string]any{"hook_event_name": "UserPromptSubmit", "prompt": "<send_user_message_question_reply>\n" + string(raw) + "\n</send_user_message_question_reply>"}), "not the one sunstack grant --ask wrote")
 		age(t, x)

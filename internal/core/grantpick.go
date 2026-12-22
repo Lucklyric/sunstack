@@ -31,10 +31,17 @@ const (
 // GrantOptions are the two options of every grant question, in order.
 var GrantOptions = []string{grantAllow, grantDecline}
 
+// picksOn is the user's switch for that CLI (sunstack prompts), off until
+// they turn it on.
+func picksOn(tool string) bool {
+	p := LoadPrompts()
+	return tool == "claude" && p.ClaudePicks == "on" || tool == "codex" && p.CodexPicks == "on"
+}
+
 // grantQuestion is the text the user answers, on one line: "" when the scope
 // is too long for a question, or this CLI's picks are off.
 func grantQuestion(p *pendingGrant) string {
-	if p.Tool != "codex" && (p.Tool != "claude" || LoadPrompts().ClaudePicks != "on") {
+	if !picksOn(p.Tool) {
 		return ""
 	}
 	q := fmt.Sprintf("%s%s: may this session %s on %s, for %d hour(s), for the task %q?", questionTag, p.Code, strings.Join(p.Kinds, ", "), strings.Join(p.Targets, ", "), p.Hours, p.Task)
@@ -101,7 +108,7 @@ func (c ToolCall) question() (question string, input map[string]any) {
 func QuestionShown(session string, c ToolCall) {
 	q, input := c.question()
 	p := readPending(pendingPath(session))
-	if q == "" || !IsSessionID(session) || p == nil || LoadPrompts().ClaudePicks != "on" {
+	if q == "" || !IsSessionID(session) || p == nil || !picksOn("claude") {
 		return
 	}
 	p.Shown = ""
@@ -116,7 +123,7 @@ func QuestionShown(session string, c ToolCall) {
 // the line for the session, or "" when the question is not a grant's.
 func QuestionAnswered(session string, c ToolCall, pid int) string {
 	q, _ := c.question()
-	if q == "" || !IsSessionID(session) || LoadPrompts().ClaudePicks != "on" {
+	if q == "" || !IsSessionID(session) || !picksOn("claude") {
 		return ""
 	}
 	// Closed on anything unknown: a question that timed out says so in a
