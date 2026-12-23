@@ -56,7 +56,7 @@ func TestRecoverLostAgents(t *testing.T) {
 	if strings.Count(r.out, `"reach": "lost"`) != 2 {
 		t.Fatalf("lost agents missing from dashboard: %s", r.out)
 	}
-	r = sh(t, p, s.env, "tmux", "tree", "--json")
+	r = sh(t, p, s.env, "tmux", "tree", "--sessions", "--json")
 	expect(t, r, 0, "lost sessions in tree")
 	var tree sessionTree
 	must(t, json.Unmarshal([]byte(r.out), &tree))

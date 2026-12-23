@@ -72,7 +72,7 @@ func TestSharedClosedWorker(t *testing.T) {
 	must(t, os.WriteFile(path, []byte(fmt.Sprintf(`{"pid":%s,"path":%q}`, b.pid, b.path)), 0600))
 	check := func(workers ...sharedWorker) {
 		t.Helper()
-		r := sh(t, dir, s.env, "tmux", "tree", "--json")
+		r := sh(t, dir, s.env, "tmux", "tree", "--sessions", "--json")
 		expect(t, r, 0, "tree")
 		var tree sessionTree
 		must(t, json.Unmarshal([]byte(r.out), &tree))
@@ -120,7 +120,7 @@ func TestSharedWorkspaceGuards(t *testing.T) {
 	})
 	other := newWorkerWindow(t, s, "demo", dir)
 	s.tmux(t, "split-window", "-d", "-t", other, "/bin/sh")
-	r := sh(t, dir, withTTYs(t, s.env), "tmux", "tree", "--json")
+	r := sh(t, dir, withTTYs(t, s.env), "tmux", "tree", "--sessions", "--json")
 	expect(t, r, 0, "tree")
 	var tree sessionTree
 	must(t, json.Unmarshal([]byte(r.out), &tree))
@@ -179,7 +179,7 @@ func TestSharedCommandThread(t *testing.T) {
 	must(t, os.WriteFile(bind, []byte(fmt.Sprintf(`{"pid":%s,"path":%q}`, b.pid, b.path)), 0600))
 	tree := func() (found map[string]string, unlisted map[string]string) {
 		t.Helper()
-		r := sh(t, dir, s.env, "tmux", "tree", "--json")
+		r := sh(t, dir, s.env, "tmux", "tree", "--sessions", "--json")
 		expect(t, r, 0, "tree")
 		var tree sessionTree
 		must(t, json.Unmarshal([]byte(r.out), &tree))

@@ -336,7 +336,7 @@ func taskTaken(id, label string) error {
 // Peek returns the last n lines of a session's tmux pane: a session name
 // (<id> or <id>_<task>) in this project, a free session's label, or a pane ID like %12 on the
 // caller's or the default tmux server. Read only.
-func (p *Project) Peek(t, socket string, n int) (string, error) {
+func (p *Project) Peek(t, socket string, n int, back bool) (string, error) {
 	pane := t
 	scope := ""
 	if p != nil {
@@ -361,6 +361,12 @@ func (p *Project) Peek(t, socket string, n int) (string, error) {
 	screen := paneScreen(socket, pane)
 	if screen == "" {
 		return "", fail(ExitFail, "no_pane", "could not read tmux pane %s", pane)
+	}
+	if tail := screenTail(screen, n); back && len(tail) < n {
+		// More than the screen holds was asked for: what scrolled off it too.
+		if out, err := quickTmux(socket, "capture-pane", "-p", "-J", "-S", "-"+strconv.Itoa(n), "-t", pane); err == nil {
+			screen = string(out)
+		}
 	}
 	return maskTokens(strings.Join(screenTail(screen, n), "\n")) + "\n", nil
 }

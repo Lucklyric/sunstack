@@ -1,6 +1,8 @@
 package core
 
 import (
+	"maps"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -191,4 +193,21 @@ func GroundGrant(socket string, windows []string, c PaneCaller) error {
 	}
 	_, err = o.allowed()
 	return err
+}
+
+// AllPanes are the panes of the default server and the caller's, by server.
+func AllPanes() map[string][]*TmuxPane {
+	out := map[string][]*TmuxPane{}
+	def, _ := DefaultSocket()
+	mine, _, _ := strings.Cut(os.Getenv("TMUX"), ",")
+	for _, sock := range []string{mine, def} {
+		same := func(k string) bool { return sameSocket(k, sock) }
+		if sock == "" || slices.ContainsFunc(slices.Collect(maps.Keys(out)), same) {
+			continue
+		}
+		if ps, err := tmuxPaneList(sock); err == nil {
+			out[sock] = ps
+		}
+	}
+	return out
 }

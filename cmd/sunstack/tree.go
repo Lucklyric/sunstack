@@ -39,6 +39,97 @@ type treeRow struct {
 	WindowName     string            `json:"window_name,omitempty"`
 	Server         string            `json:"server,omitempty"`
 	Resume         string            `json:"resume,omitempty"`
+	// Of the pane itself, whatever runs in it. A pane with no session has an
+	// empty tool.
+	Program string `json:"program,omitempty"`
+	Width   int    `json:"width,omitempty"`
+	Height  int    `json:"height,omitempty"`
+	Active  bool   `json:"active,omitempty"`
+	Zoomed  bool   `json:"zoomed,omitempty"`
+	Ended   bool   `json:"ended,omitempty"`
+	Exit    *int   `json:"exit_code,omitempty"`
+	Signal  string `json:"signal,omitempty"`
+}
+
+// panes adds what tmux says of each pane, and the panes with no session.
+func (tree *sessionTree) panes(all map[string][]*core.TmuxPane, plain bool) {
+	at := func(server, pane string) *core.TmuxPane {
+		for sock, ps := range all {
+			if core.SamePath(sock, server) {
+				for _, p := range ps {
+					if p.Pane == pane {
+						return p
+					}
+				}
+			}
+		}
+		return nil
+	}
+	fill := func(r *treeRow, p *core.TmuxPane) {
+		r.Program, r.Width, r.Height, r.Active, r.Zoomed, r.Ended, r.Exit, r.Signal = p.Program, p.Width, p.Height, p.Active, p.Zoomed, p.Ended, p.Exit, p.Signal
+	}
+	known := map[*core.TmuxPane]bool{}
+	each := func(rows []treeRow) {
+		for i := range rows {
+			if p := at(rows[i].Server, rows[i].Pane); p != nil && rows[i].Pane != "" {
+				fill(&rows[i], p)
+				known[p] = true
+			}
+		}
+	}
+	for _, g := range tree.Sessions {
+		for _, w := range g.Windows {
+			each(w.Panes)
+		}
+	}
+	for _, g := range tree.Projects {
+		each(g.Sessions)
+	}
+	if !plain {
+		return
+	}
+	for sock, ps := range all {
+		for _, p := range ps {
+			// One whose session cannot be told is in unlisted, with the reason.
+			if known[p] || slices.ContainsFunc(tree.Unlisted, func(u core.ScanIssue) bool { return u.Pane == p.Pane }) {
+				continue
+			}
+			r := treeRow{Cwd: p.Folder, Name: p.Name, Pane: p.Pane, Where: p.Where, WindowName: p.Window, Server: sock}
+			fill(&r, p)
+			tree.add(r, p.Session, p.WindowIndex())
+		}
+	}
+	tree.sort()
+}
+
+// add puts a row under its tmux session and window.
+func (tree *sessionTree) add(r treeRow, session string, index int) {
+	i := slices.IndexFunc(tree.Sessions, func(g treeSession) bool { return g.Name == session && core.SamePath(g.Server, r.Server) })
+	if i < 0 {
+		tree.Sessions = append(tree.Sessions, treeSession{Name: session, Server: r.Server})
+		i = len(tree.Sessions) - 1
+	}
+	g := &tree.Sessions[i]
+	j := sort.Search(len(g.Windows), func(j int) bool { return g.Windows[j].Index >= index })
+	if j == len(g.Windows) || g.Windows[j].Index != index {
+		g.Windows = slices.Insert(g.Windows, j, treeWindow{Index: index, Name: r.WindowName})
+	}
+	g.Windows[j].Panes = append(g.Windows[j].Panes, r)
+}
+
+func (tree *sessionTree) sort() {
+	for _, g := range tree.Sessions {
+		for _, w := range g.Windows {
+			slices.SortFunc(w.Panes, func(a, b treeRow) int { return cmp.Compare(paneIndex(a.Where), paneIndex(b.Where)) })
+		}
+	}
+	sort.Slice(tree.Sessions, func(i, j int) bool {
+		a, b := tree.Sessions[i], tree.Sessions[j]
+		if a.Name != b.Name {
+			return a.Name < b.Name
+		}
+		return a.Server < b.Server
+	})
 }
 
 type treeWindow struct {
@@ -70,7 +161,7 @@ type sessionTree struct {
 }
 
 func tmuxTree(rest []string, out io.Writer) error {
-	a, err := parse(rest, "by", "json")
+	a, err := parse(rest, "by", "json sessions")
 	if err != nil {
 		return err
 	}
@@ -87,6 +178,8 @@ func tmuxTree(rest []string, out io.Writer) error {
 	rows, notes, issues := core.TreeSessions(socket)
 	tree := makeTree(rows, a.has("by"))
 	tree.Notes, tree.Unlisted = notes, issues
+	// The project view is of sessions: a plain pane has no project.
+	tree.panes(core.AllPanes(), !a.has("by") && !a.has("sessions"))
 	if a.has("json") {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
@@ -120,7 +213,6 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 		}
 	}
 	groups := map[string]*treeProject{}
-	servers := map[string]*treeSession{}
 	for _, s := range all {
 		if s.Status == "not seen" {
 			continue
@@ -173,31 +265,9 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 		name, place, _ := strings.Cut(s.Where, ":")
 		win, _, _ := strings.Cut(place, ".")
 		index, _ := strconv.Atoi(win)
-		key := r.Server + "\x00" + name
-		g := servers[key]
-		if g == nil {
-			g = &treeSession{Name: name, Server: r.Server}
-			servers[key] = g
-		}
-		i := sort.Search(len(g.Windows), func(i int) bool { return g.Windows[i].Index >= index })
-		if i == len(g.Windows) || g.Windows[i].Index != index {
-			g.Windows = slices.Insert(g.Windows, i, treeWindow{Index: index, Name: s.WindowName})
-		}
-		g.Windows[i].Panes = append(g.Windows[i].Panes, r)
+		tree.add(r, name, index)
 	}
-	for _, g := range servers {
-		for _, w := range g.Windows {
-			slices.SortFunc(w.Panes, func(a, b treeRow) int { return cmp.Compare(paneIndex(a.Where), paneIndex(b.Where)) })
-		}
-		tree.Sessions = append(tree.Sessions, *g)
-	}
-	sort.Slice(tree.Sessions, func(i, j int) bool {
-		a, b := tree.Sessions[i], tree.Sessions[j]
-		if a.Name != b.Name {
-			return a.Name < b.Name
-		}
-		return a.Server < b.Server
-	})
+	tree.sort()
 	for _, g := range groups {
 		tree.Projects = append(tree.Projects, *g)
 	}
@@ -288,6 +358,17 @@ func (tree sessionTree) text() string {
 		}
 		if r.Kind == "background" {
 			indent += "background "
+		}
+		if r.Tool == "" {
+			what := r.Program
+			switch {
+			case r.Ended && r.Exit != nil:
+				what = fmt.Sprintf("ended with %d", *r.Exit)
+			case r.Ended:
+				what = "ended by " + orDefault(r.Signal, "a signal")
+			}
+			fmt.Fprintf(&b, "%s%s\n", indent, strings.Join(slices.DeleteFunc([]string{r.Name, what, r.Cwd}, func(s string) bool { return s == "" }), "  "))
+			return
 		}
 		fmt.Fprintf(&b, "%s%s %s  %s  %s", indent, r.Tool, r.Name, r.Project, r.Status)
 		if r.LastActive != "" {

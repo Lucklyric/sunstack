@@ -17,7 +17,8 @@ func TestTmuxTree(t *testing.T) {
 	t.Parallel()
 	p := fixture(t)
 	s := privateTmux(t, p, isolatedEnv(t))
-	// The caller's shell and an entire shell-only window must stay invisible.
+	// The caller's shell and an entire shell-only window stay out of the view
+	// of sessions.
 	s.tmux(t, "new-window", "-d", "-n", "unrelated", "/bin/sh")
 	s.tmux(t, "rename-window", "-t", s.pane, "reviews today")
 	pane := s.tmux(t, "split-window", "-d", "-t", s.pane, "-P", "-F", "#{pane_id}", "/bin/sh")
@@ -37,7 +38,7 @@ func TestTmuxTree(t *testing.T) {
 	}
 	before := layout()
 	run := func(args ...string) string {
-		r := sh(t, p, env, append([]string{"tmux", "tree"}, args...)...)
+		r := sh(t, p, env, append([]string{"tmux", "tree", "--sessions"}, args...)...)
 		expect(t, r, 0, "tree")
 		if strings.Contains(r.out, "unrelated") {
 			t.Fatal(r.out)
@@ -57,6 +58,8 @@ func TestTmuxTree(t *testing.T) {
 		t.Fatalf("without pane: %+v", tree.NoPane)
 	}
 	requireContains(t, run(), "reviews today", pane, "reviewer", "Without a pane", "claude attach abc12345")
+	// The default view has every pane.
+	requireContains(t, sh(t, p, env, "tmux", "tree").out, "unrelated", s.pane, "claude reviewer")
 	var projects sessionTree
 	must(t, json.Unmarshal([]byte(run("--by", "project", "--json")), &projects))
 	if len(projects.Projects) != 1 || len(projects.Projects[0].Sessions) != 1 || projects.Projects[0].Sessions[0] != win.Panes[0] || len(projects.NoPane) != 1 {

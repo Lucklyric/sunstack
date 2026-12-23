@@ -49,7 +49,7 @@ func TestSharedScreenPairing(t *testing.T) {
 	}
 	scan := func() view {
 		t.Helper()
-		r := sh(t, dir, withTTYs(t, s.env), "tmux", "tree", "--json")
+		r := sh(t, dir, withTTYs(t, s.env), "tmux", "tree", "--sessions", "--json")
 		expect(t, r, 0, "tree")
 		var tree sessionTree
 		must(t, json.Unmarshal([]byte(r.out), &tree))

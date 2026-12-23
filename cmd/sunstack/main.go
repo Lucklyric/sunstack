@@ -2744,8 +2744,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		n := 30
 		if v := a.flags["lines"]; v != "" {
-			if n, err = strconv.Atoi(v); err != nil || n < 1 || n > 500 {
-				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--lines must be 1 to 500"}
+			if n, err = strconv.Atoi(v); err != nil || n < 1 || n > core.PaneLines {
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--lines must be 1 to 2000"}
 			}
 		}
 		if hostName, addr, ok := hub.SplitAddress(a.pos[0]); ok {
@@ -2764,7 +2764,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return nil
 		}
 		p, _ := core.FindProject(a.flags["root"])
-		out, err := p.Peek(a.pos[0], tmuxSocket(), n)
+		out, err := p.Peek(a.pos[0], tmuxSocket(), n, a.has("lines"))
 		if err != nil {
 			return err
 		}
