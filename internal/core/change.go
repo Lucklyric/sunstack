@@ -204,13 +204,16 @@ func (s SeenSession) Place() (pane, socket string) {
 
 // LookHere is a look at this host for a tracker that saw the sessions in
 // before. It uses the connector's look when that may serve a read and began
-// after last, and looks at the processes itself only when own is set. ok is
+// after last, and looks at the processes itself only when own is set. With
+// history every look of the connector counts, also one that began before
+// Sunstack last typed into, opened or closed a pane: else a session or a
+// state that only that look saw is never reported. ok is
 // false when it did neither. failed names the tools whose sessions could not
 // be listed.
-func LookHere(before []SeenSession, last time.Time, own bool) (l Look, failed []string, ok bool) {
+func LookHere(before []SeenSession, last time.Time, own, history bool) (l Look, failed []string, ok bool) {
 	lookMu.Lock()
 	defer lookMu.Unlock()
-	live, notes, _, at, ok := cachedLook()
+	live, notes, _, at, ok := cachedLookOf(history)
 	if !ok || !at.After(last) {
 		if !own {
 			return Look{}, nil, false

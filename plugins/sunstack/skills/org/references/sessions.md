@@ -45,8 +45,8 @@ Part of the org skill ("Read first: start wide, then narrow").
   `sunstack attach <session>`. Never answer its screen yourself.
 - `sunstack events` lists changes only, not the states at its start: read
   `sunstack sessions --state pending,active,idle` for those.
-- The looks are 10 seconds apart, so a turn that starts and ends between two is not reported,
-  and a change on any host usually shows within 15 seconds (about 30 on a busy one). `after` and
+- The looks are 10 seconds apart, so a turn or a session that starts and ends between two is
+  not reported, and a Codex session appears only from its first prompt on. A change on any host usually shows within 15 seconds (about 30 on a busy one). `after` and
   `at` are the looks on either side of the change, by the clock of the session's own host.
 - `unclear` with `not_listed`: another host's Codex session left its list. It ended, or its
   window can no longer be told: read `sunstack session <host>:<id>`.

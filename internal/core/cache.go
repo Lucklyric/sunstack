@@ -121,6 +121,13 @@ var tmuxChanges = map[string]bool{"send-keys": true, "paste-buffer": true, "spli
 // cachedLook returns the connector's look when a read may use it, and makes
 // its Codex facts the current ones.
 func cachedLook() (sessions []*HostSession, notes []string, issues []ScanIssue, at time.Time, ok bool) {
+	return cachedLookOf(false)
+}
+
+// cachedLookOf also returns a look that began before Sunstack last acted on
+// a pane when past is set: it is not how things are now, but it is how they
+// were, which is what a history needs.
+func cachedLookOf(past bool) (sessions []*HostSession, notes []string, issues []ScanIssue, at time.Time, ok bool) {
 	data, err := os.ReadFile(cacheFile("live.json"))
 	if err != nil {
 		return
@@ -132,7 +139,7 @@ func cachedLook() (sessions []*HostSession, notes []string, issues []ScanIssue, 
 	if age := time.Since(l.At); age < 0 || age > LiveMaxAge {
 		return
 	}
-	if st, err := os.Stat(cacheFile("live-after")); err == nil && !l.At.After(st.ModTime()) {
+	if st, err := os.Stat(cacheFile("live-after")); err == nil && !past && !l.At.After(st.ModTime()) {
 		return
 	}
 	if l.PID <= 0 || procGone(l.PID, l.Started) {

@@ -83,7 +83,7 @@ func WatchAlerts(logw io.Writer) {
 			continue
 		}
 		if w == nil {
-			w = &Watcher{}
+			w = &Watcher{History: true}
 			// A connector that restarts goes on with the times it had.
 			since = map[string]string{}
 			if l, _ := Waiting(time.Now()); l != nil {

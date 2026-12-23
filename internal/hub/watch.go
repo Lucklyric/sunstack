@@ -14,6 +14,9 @@ import (
 type Watcher struct {
 	core.Tracker
 	Hosts []string // only these hosts; nil for this host and every other of the org
+	// History: report every change the looks show, for a reader that follows
+	// them. A reader that asks for the state now leaves it unset.
+	History bool
 
 	last   time.Time // when the last look at this host began
 	took   time.Time // when this process took it
@@ -37,7 +40,7 @@ func (w *Watcher) Poll() (changes []core.Change, hosts []*core.HostChange) {
 		// A connector looks every snapEvery. Without its look, this process
 		// makes one half as often again: a look costs seconds of CPU time.
 		due := now.Sub(w.took) > snapEvery()*3/2
-		if l, failed, ok := core.LookHere(w.Sessions(me), w.last, due); ok {
+		if l, failed, ok := core.LookHere(w.Sessions(me), w.last, due, w.History); ok {
 			w.last, w.took = l.At, time.Now()
 			changes = append(changes, w.See(l)...)
 			reason := ""

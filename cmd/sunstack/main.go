@@ -350,8 +350,9 @@ Org (every team and Claude Code or Codex session on this host):
                                                   folder, state, the state before (from) and the times of the looks on
                                                   either side of the change (after, at). label is a name Sunstack gave;
                                                   no prompt, reply or title is in it. The sessions are looked at every 10
-                                                  seconds (15 with no connector on this host), so a turn that starts and
-                                                  ends between two looks is not reported. A change on any host usually
+                                                  seconds (15 with no connector on this host), so a turn or a session that
+                                                  starts and ends between two looks is not reported. A Codex session has
+                                                  an ID, and so appears, from its first prompt on. A change on any host usually
                                                   shows within 15 seconds, and within about 30 on a busy one; a host that
                                                   went away shows after 30 seconds without contact
   sunstack session <id> [--prompts] [--fresh] [--json]

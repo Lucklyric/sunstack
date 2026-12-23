@@ -23,7 +23,7 @@ func eventsCommand(rest []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	w := &hub.Watcher{}
+	w := &hub.Watcher{History: true}
 	if h := a.flags["host"]; a.has("host") && h != "all" {
 		if err := knownHost(h); err != nil {
 			return err

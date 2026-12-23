@@ -168,6 +168,20 @@ func TestReadCaches(t *testing.T) {
 		os.Remove(cacheFile("live-after"))
 	}
 
+	// A reader that follows the changes gets every look: this session was
+	// there, though Sunstack typed somewhere since. The state now is another
+	// question.
+	saveLiveLook(time.Now(), []*HostSession{{Tool: "claude", SessionID: one, Status: "busy", Cwd: home}}, nil, nil)
+	time.Sleep(5 * time.Millisecond)
+	TmuxArgs("", "send-keys")
+	if _, _, ok := LookHere(nil, time.Time{}, false, false); ok {
+		t.Error("a look from before a change was given as the state now")
+	}
+	if l, _, ok := LookHere(nil, time.Time{}, false, true); !ok || len(l.Sessions) != 1 || l.Sessions[0].State != "active" {
+		t.Errorf("a change was lost with the look that showed it: %v %+v", ok, l.Sessions)
+	}
+	os.Remove(cacheFile("live-after"))
+
 	// What a look holds comes back whole: the panes and proofs, the record
 	// paths, the unlisted windows and the facts about held Codex threads.
 	in := []*HostSession{{Tool: "codex", SessionID: two, PID: 7, Status: "idle", Reach: "nudge", Pane: "%3", Where: "demo:1.2", PaneProof: "screen", Cwd: home,
