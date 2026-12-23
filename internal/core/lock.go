@@ -57,7 +57,8 @@ func lockDir(dir, id string) (func(), error) {
 		return nil, err
 	}
 	defer os.RemoveAll(mine) // gone when it became the lock
-	reclaimed := false
+	again := false
+	var waited []byte // the owner when the wait began
 	for i := 0; ; i++ {
 		got, err := takeLock(mine, dir)
 		if err != nil {
@@ -68,14 +69,22 @@ func lockDir(dir, id string) (func(), error) {
 			}
 		}
 		if got {
-			return func() { os.RemoveAll(dir) }, nil
+			return func() { dropLock(dir, mine) }, nil
+		}
+		if i == 0 {
+			waited, _ = os.ReadFile(filepath.Join(dir, "owner"))
 		}
 		if i+1 >= lockTries {
 			owner, _ := os.ReadFile(filepath.Join(dir, "owner"))
-			if !reclaimed && ownerDead(owner) {
-				reclaimDead(dir, owner)
-				reclaimed = true
-				i = -1
+			// A wait for a dead owner was for nothing: it begins again, also
+			// when another process was faster to take the lock over.
+			dead := owner
+			if !ownerDead(dead) {
+				dead = waited
+			}
+			if !again && ownerDead(dead) {
+				reclaimDead(dir, dead)
+				again, i = true, -1
 				continue
 			}
 			if len(owner) == 0 {
@@ -111,8 +120,18 @@ func prepareLock(dir string) (string, error) {
 	return mine, nil
 }
 
+// dropLock ends the lock at dir. It is moved to the free path away first, in
+// one step: a process killed while it removes the files leaves no lock
+// without its owner, which others would wait for.
+func dropLock(dir, away string) {
+	if os.Rename(dir, away) == nil {
+		dir = away
+	}
+	os.RemoveAll(dir)
+}
+
 // ownerless is how long a lock may be without its owner: an older sunstack
-// writes it a moment after the lock, and an unlock removes it a moment
+// writes it a moment after the lock, and its unlock removes it a moment
 // before. After that nobody holds it.
 const ownerless = 10 * time.Second
 
@@ -151,7 +170,8 @@ func reclaimDead(dir string, dead []byte) {
 	}
 	defer os.Remove(guard)
 	if owner, err := os.ReadFile(filepath.Join(dir, "owner")); err == nil && bytes.Equal(owner, dead) {
-		os.RemoveAll(dir)
+		_ = os.RemoveAll(dir + ".dead") // of a reclaim that was cut short
+		dropLock(dir, dir+".dead")
 	}
 }
 
@@ -186,5 +206,5 @@ func LockDirOnce(dir string) (func(), error) {
 	if err != nil || !got {
 		return nil, fail(ExitClaim, "busy", "%s is held: %v", filepath.Base(dir), err)
 	}
-	return func() { os.RemoveAll(dir) }, nil
+	return func() { dropLock(dir, mine) }, nil
 }

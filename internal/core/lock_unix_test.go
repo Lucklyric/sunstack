@@ -3,7 +3,9 @@
 package core
 
 import (
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -50,5 +52,83 @@ func TestOwnerlessLock(t *testing.T) {
 	unlock()
 	if left, _ := os.ReadDir(filepath.Dir(dir)); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
+	}
+}
+
+// A lock always has its owner in it, also while it is released: a process
+// killed at that moment would else leave a lock that others wait for.
+func TestUnlockLeavesNoOwnerlessLock(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "keys.lock")
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if unlock, err := LockDirOnce(dir); err == nil {
+				unlock()
+			}
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	seen := 0
+	for end := time.Now().Add(700 * time.Millisecond); time.Now().Before(end); {
+		f, err := os.Open(dir)
+		if err != nil {
+			continue
+		}
+		was, _ := f.Stat()
+		in, err := f.Readdirnames(-1)
+		f.Close()
+		// Only a folder that is still in the lock's place counts.
+		if now, serr := os.Lstat(dir); err == nil && serr == nil && os.SameFile(was, now) {
+			if seen++; len(in) == 0 {
+				t.Fatal("the lock is there without its owner")
+			}
+		}
+	}
+	if seen == 0 {
+		t.Fatal("the lock was never seen")
+	}
+}
+
+// Two wait for a lock whose owner was killed. The one that is second to take
+// it over has not used up its wait on the dead owner.
+func TestLockWaitAfterADeadOwner(t *testing.T) {
+	defer SetLockWait(5, 40*time.Millisecond)()
+	dir := filepath.Join(t.TempDir(), "keys.lock")
+	cmd := exec.Command("true")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	owner := func(pid int) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "owner"), fmt.Appendf(nil, "now pid %d\n", pid), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	owner(cmd.Process.Pid)
+	got := make(chan error, 1)
+	go func() {
+		unlock, err := LockDir(dir, "the keys")
+		if err == nil {
+			unlock()
+		}
+		got <- err
+	}()
+	time.Sleep(100 * time.Millisecond)
+	owner(os.Getppid()) // the faster one, alive, past the end of the first wait
+	time.Sleep(120 * time.Millisecond)
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-got; err != nil {
+		t.Fatalf("gave up on a lock that was held for a moment: %v", err)
 	}
 }
