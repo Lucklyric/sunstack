@@ -13,6 +13,8 @@ func (s *Session) setReach() {
 	}
 	l := s.live
 	switch {
+	case cliOf(s.Tool).readOnly:
+		set("none", "not_supported", "Sunstack only reads sessions of %s so far: use it in its own terminal", toolName(s.Tool))
 	case s.Archived:
 		set("none", "archived", "an archived Codex thread is not resumed by Sunstack: unarchive it in Codex first")
 	case s.State == "not_running" && s.path == "":

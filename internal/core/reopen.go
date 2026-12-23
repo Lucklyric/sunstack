@@ -92,6 +92,9 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if !IsSessionID(o.SessionID) {
 		return nil, fail(ExitUsage, "usage", "reopen takes a session ID (sunstack org --by host shows them)")
 	}
+	if err := readOnlySession(o.SessionID); err != nil {
+		return nil, err
+	}
 	// For a CLI with a home per launcher, pick one before looking up the
 	// transcript. A recorded launcher identifies the account even outside the
 	// original project.

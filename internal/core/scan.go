@@ -113,7 +113,7 @@ func scanWithFailures(dirs []string, blocked map[string]string) ([]*HostSession,
 }
 
 func scanWithIssues(dirs []string, blocked map[string]string) ([]*HostSession, []string, []ScanIssue) {
-	return scanTools(dirs, blocked, CLINames())
+	return scanTools(dirs, blocked, readCLIs())
 }
 
 // scanTools looks at the processes of the tools asked for only. A view that
@@ -179,7 +179,7 @@ func scanSessionsOf(in *scanInput, tools []string) ([]*HostSession, []string, []
 	var notes []string
 	var issues []ScanIssue
 	panes := in.panes
-	for _, name := range CLINames() {
+	for _, name := range readCLIs() {
 		c := cliOf(name)
 		if c.scan == nil || !slices.Contains(tools, name) {
 			continue
@@ -211,6 +211,8 @@ func scanSessionsOf(in *scanInput, tools []string) ([]*HostSession, []string, []
 			}
 		}
 		switch {
+		case cliOf(s.Tool).readOnly:
+			s.Reach = "none"
 		case s.Kind == "background":
 			s.Reach = "background"
 		case s.Pane != "":
@@ -241,6 +243,10 @@ func scanSessionsOf(in *scanInput, tools []string) ([]*HostSession, []string, []
 // paneWaits reports a menu or an approval prompt where the input box would
 // be: what the user must answer. Text quoted above the box does not count.
 func paneWaits(tool, screen string) bool {
+	if c := cliOf(tool); c.screen == nil {
+		// Its input box is not known: only a screen that is known in full.
+		return slices.ContainsFunc(c.trust, func(ts trustScreen) bool { _, ok := parseMenu(screen, ts); return ok })
+	}
 	if ReadyForInput(tool, screen) {
 		return false
 	}
@@ -514,6 +520,10 @@ func scanMissed(notes []string, tool string) bool {
 // session the scan lists is then proven, and a window is left out only for
 // a session whose record a process holds. issues are those of the same scan.
 func ambiguousOnly(notes []string, issues []ScanIssue) bool {
+	// Of a CLI Sunstack only reads nothing is started or claimed.
+	notes = slices.DeleteFunc(slices.Clone(notes), func(n string) bool {
+		return slices.ContainsFunc(cliModules, func(c *cliModule) bool { return c.readOnly && strings.HasPrefix(n, c.label+notListed) })
+	})
 	if len(notes) == 0 {
 		return true
 	}

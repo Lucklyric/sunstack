@@ -26,7 +26,7 @@ func TestCLIGolden(t *testing.T) {
 	path := os.Getenv("PATH")
 	var out strings.Builder
 	say := func(f string, v ...any) { fmt.Fprintf(&out, f+"\n", v...) }
-	tools := []string{"claude", "codex"}
+	tools := []string{"claude", "codex", "agy"}
 
 	list := func(env, pattern string) (files []string) {
 		if f := os.Getenv(env); f != "" {
@@ -75,7 +75,7 @@ func TestCLIGolden(t *testing.T) {
 	os.Unsetenv("SCREEN")
 	t.Setenv("PATH", path)
 
-	records := []string{"claude testdata/records/00000000-0000-4000-8000-0000000000a1.jsonl", "codex testdata/records/codex.jsonl"}
+	records := []string{"claude testdata/records/00000000-0000-4000-8000-0000000000a1.jsonl", "codex testdata/records/codex.jsonl", "agy testdata/records/brain/00000000-0000-4000-8000-0000000000b1/.system_generated/logs/transcript.jsonl"}
 	if os.Getenv("GOLDEN_RECORDS") != "" {
 		records = list("GOLDEN_RECORDS", "")
 	}
@@ -107,7 +107,7 @@ func TestCLIGolden(t *testing.T) {
 		}
 		if in, err := os.Open(f); err == nil {
 			u := &UsageReport{Until: time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)}
-			s, points := u.transcript(in, tool, strings.TrimSuffix(filepath.Base(f), ".jsonl"))
+			s, points := u.transcript(in, tool, recordKey(f, tool))
 			in.Close()
 			sum := sha256.New()
 			for _, p := range points {
@@ -119,7 +119,7 @@ func TestCLIGolden(t *testing.T) {
 
 	t.Setenv("HOME", "/home/demo")
 	t.Setenv("CODEX_HOME", "")
-	for _, tool := range append(tools, "agy", "") {
+	for _, tool := range append(tools, "") {
 		say("commands for %q", tool)
 		for _, effort := range []string{"", "low", "max", "ultra", "Odd"} {
 			say("  effort %q %v:%s|%s", effort, validEffort(tool, effort), modelFlags(tool, "", effort), modelFlags(tool, "demo-1", effort))
@@ -183,4 +183,12 @@ func short(s string) string {
 		return fmt.Sprintf("%q", s)
 	}
 	return fmt.Sprintf("%d bytes %x", len(s), sha256.Sum256([]byte(s)))
+}
+
+// recordKey is the ID a record's place gives, as the usage report asks for it.
+func recordKey(path, tool string) string {
+	if id := cliOf(tool).usage.id(path); id != "" {
+		return id
+	}
+	return recordBase(path)
 }

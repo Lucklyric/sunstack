@@ -1,0 +1,40 @@
+Accessing workspace:
+
+/work/demo-0123/orders-and-totals-of-all-the-shops-in-town/kite
+
+Do you trust the contents of this project?
+
+Antigravity CLI requires permission to read, edit, and execute files here.
+
+> Yes, I trust this folder
+  No, exit
+
+  ↑/↓ Navigate · enter Confirm
+                                                                                            Gemini Neon · high
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

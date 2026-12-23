@@ -455,6 +455,9 @@ func driveTarget(p *Project, o DriveOptions) (pane, socket, tool string, err err
 	if tool != "" {
 		return pane, socket, tool, nil // still starting, or exited: the caller says which
 	}
+	if err := readOnlyPane(socket, pane); err != nil {
+		return "", "", "", err
+	}
 	return "", "", "", fail(ExitFail, "no_cli", "pane %s runs neither Claude Code nor Codex in the foreground", pane)
 }
 

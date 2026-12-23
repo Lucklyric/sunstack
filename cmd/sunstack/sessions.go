@@ -109,7 +109,7 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 		}
 	}
 	if f.Tool != "" {
-		if err := core.CheckCLI(f.Tool, "--tool takes"); err != nil {
+		if err := core.CheckReadCLI(f.Tool, "--tool takes"); err != nil {
 			return err
 		}
 	}
@@ -513,6 +513,9 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 	}
 	row("record", record+")")
 	row("resume", d.Resume)
+	for _, l := range d.Limits {
+		row("limit", l)
+	}
 	if len(d.Subagents) > 0 {
 		fmt.Fprintf(&b, "subagents    %d\n", len(d.Subagents))
 		for _, s := range d.Subagents {

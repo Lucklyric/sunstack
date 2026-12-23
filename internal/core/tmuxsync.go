@@ -449,7 +449,7 @@ func (f *tmuxFollower) adopt(s *HostSession, at paneInfo) bool {
 // sessionIn is the session of the CLI in the foreground of a pane, from what
 // its own process has, or only that CLI's name.
 func sessionIn(p paneInfo) (*HostSession, string) {
-	for _, name := range CLINames() {
+	for _, name := range readCLIs() {
 		if pid, _, ok := paneToolProc(p.socket, p.id, name); ok {
 			if f := cliOf(name).running; f != nil {
 				return f(p, pid), name
@@ -560,6 +560,9 @@ func (f *tmuxFollower) refresh(now, since time.Time) *liveLook {
 			if p.label != "" {
 				s.Name = p.label
 			}
+		}
+		if cliOf(s.Tool).readOnly {
+			s.Reach = "none"
 		}
 		if p != nil {
 			held[p], p.session, p.tool = true, s.SessionID, s.Tool

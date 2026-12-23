@@ -46,6 +46,8 @@ type SessionDetail struct {
 	// LiveAsOf: the state and pane are from the connector's look at this
 	// time, not from a look by this call (--fresh makes one).
 	LiveAsOf string `json:"live_as_of,omitempty"`
+	// Limits: what is not told of a session of this CLI, or not proven.
+	Limits []string `json:"limits,omitempty"`
 }
 
 // Subagent is one subagent thread of a session.
@@ -150,7 +152,7 @@ func SessionRead(ref string, countPrompts, fresh bool) (*SessionDetail, error) {
 	}
 	defer saveRecords()
 	s.setReach()
-	d := &SessionDetail{Schema: 1, Session: *s, Origin: s.origin, Record: s.path, Subagents: []Subagent{}, LiveAsOf: liveStamp(asOf)}
+	d := &SessionDetail{Schema: 1, Session: *s, Origin: s.origin, Record: s.path, Subagents: []Subagent{}, LiveAsOf: liveStamp(asOf), Limits: cliOf(s.Tool).limits}
 	hs := s.live
 	if hs == nil {
 		hs = &HostSession{Tool: s.Tool, SessionID: s.ID, Cwd: s.Folder, Status: "closed"}
@@ -183,10 +185,12 @@ func SessionRead(ref string, countPrompts, fresh bool) (*SessionDetail, error) {
 				}
 			}
 		}
+	case s.State == "unknown" && s.Reason == "session_not_told":
+		d.PaneReason = s.Reason
 	default:
 		d.PaneReason = "not_running"
 	}
-	if s.State == "not_running" {
+	if s.State == "not_running" && CLIResumes(s.Tool) {
 		d.Resume = "sunstack reopen " + s.ID
 		if ValidLauncherName(d.Launcher) {
 			d.Resume += " --launcher " + d.Launcher
@@ -249,6 +253,7 @@ type modelRecord struct {
 	Payload struct {
 		Model string `json:"model"`
 	} `json:"payload"`
+	Model json.RawMessage `json:"model"`
 }
 
 // recordModel is the model a record names last, from its end.

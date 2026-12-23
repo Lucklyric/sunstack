@@ -75,6 +75,7 @@ type trustScreen struct {
 	reply func(socket, pane string, ts trustScreen) (line string, ok bool)
 	// blocksResume: a session that is resumed starts only behind it.
 	blocksResume bool
+	below        *regexp.Regexp // one line that can follow the footer: the CLI's status line
 }
 
 // trustScreens are the ones of every module (cli.go).
@@ -137,13 +138,14 @@ func parseMenu(screen string, ts trustScreen) (int, bool) {
 	if opt < 0 || ts.bodyIs != nil && !ts.bodyIs(body) || ts.bodyIs == nil && !ts.body.MatchString(strings.Join(body, " ")) {
 		return 0, false
 	}
-	next, sel, footer := 0, -1, false
+	next, sel, footer, below := 0, -1, false, false
 	for _, l := range lines[opt:] {
 		t := strings.TrimSpace(l)
 		if footer {
-			if t != "" {
+			if t != "" && (ts.below == nil || below || !ts.below.MatchString(t)) {
 				return 0, false // nothing may follow the footer
 			}
+			below = below || t != ""
 			continue
 		}
 		if next == len(ts.options) {

@@ -189,6 +189,9 @@ func delta(n, prev *int64) *int64 {
 	return &v
 }
 
+// recordBase is a record's file name without its ending.
+func recordBase(path string) string { return strings.TrimSuffix(filepath.Base(path), ".jsonl") }
+
 func usageModel(name string) string {
 	if modelRe.MatchString(name) {
 		return name
@@ -356,7 +359,7 @@ func (r *UsageReport) readHome(home, sub, tool string, seen map[string]bool) {
 			return nil
 		}
 		if d.IsDir() {
-			if d.Name() == "subagents" {
+			if d.Name() == "subagents" || read.skip != nil && read.skip(path) {
 				return fs.SkipDir
 			}
 			return nil
@@ -364,8 +367,8 @@ func (r *UsageReport) readHome(home, sub, tool string, seen map[string]bool) {
 		if !d.Type().IsRegular() || !strings.HasSuffix(path, ".jsonl") {
 			return nil
 		}
-		id := strings.TrimSuffix(d.Name(), ".jsonl")
-		if !read.files(id) {
+		id := read.id(path)
+		if id == "" {
 			return nil
 		}
 		info, err := d.Info()
@@ -418,10 +421,13 @@ func Usage(since, until time.Time) (*UsageReport, error) {
 		bucket(r.Launchers, name)
 	}
 	seen := map[string]bool{}
-	for _, tool := range CLINames() {
+	for _, tool := range readCLIs() {
 		if u := cliOf(tool).usage; u != nil {
 			for _, p := range u.places(cfg) {
 				r.readHome(p[0], p[1], tool, seen)
+			}
+			if c := cliOf(tool); c.readOnly && r.Tools[tool] != nil {
+				r.Notes = append(r.Notes, c.label+" input is not counted: whether it includes cached tokens is not known. Its output and cache reads are.")
 			}
 		}
 	}

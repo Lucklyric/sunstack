@@ -71,7 +71,7 @@ var SessionStates = [][2]string{
 	{"active", "its CLI runs and is in a turn (a Codex session with no tmux pane also shows active while it waits on an approval, which only the pane shows)"},
 	{"idle", "its CLI runs and waits at its prompt"},
 	{"not_running", "its record is on this host and no running CLI process holds it"},
-	{"unknown", "it cannot be told, and reason says why: held_no_window (a running Codex process holds this thread's record and no window is proven for it: it may run outside tmux or in the app, or its window closed), ambiguous_thread (the same, and a Codex window in its folder has no proven thread, so it may be that window's), no_scan (this tool's processes were not looked at), scan_failed (the look was incomplete), cli_state (the CLI reports no state)"},
+	{"unknown", "it cannot be told, and reason says why: held_no_window (a running Codex process holds this thread's record and no window is proven for it: it may run outside tmux or in the app, or its window closed), ambiguous_thread (the same, and a Codex window in its folder has no proven thread, so it may be that window's), no_scan (this tool's processes were not looked at), scan_failed (the look was incomplete), session_not_told (a CLI of this kind runs and does not tell which session it has, so it may be this one), cli_state (the CLI reports no state)"},
 }
 
 // sessionState maps the status word of the process scan (HostSession.Status)
@@ -370,7 +370,7 @@ func ListSessions(f SessionFilter) (*SessionList, error) {
 		running = running || st != "not_running"
 	}
 	want := map[string]bool{}
-	for _, name := range CLINames() {
+	for _, name := range readCLIs() {
 		want[name] = running && (f.Tool == "" || f.Tool == name)
 	}
 	for _, s := range records {
@@ -379,7 +379,7 @@ func ListSessions(f SessionFilter) (*SessionList, error) {
 		}
 	}
 	var live []*HostSession
-	tools := slices.DeleteFunc(CLINames(), func(name string) bool { return !want[name] })
+	tools := slices.DeleteFunc(readCLIs(), func(name string) bool { return !want[name] })
 	if len(tools) > 0 {
 		if l, notes, _, at, ok := cachedLookFor(f.Cached); ok {
 			// The connector's look covers every tool.
@@ -506,7 +506,7 @@ func joinRecords(rows []*Session, live []*HostSession, notes []string, scanned m
 	}
 	// What an absent process proves, per tool.
 	absent := map[string][2]string{}
-	for _, name := range CLINames() {
+	for _, name := range readCLIs() {
 		switch {
 		case !cliScanned(name) || scanned != nil && !scanned[name]:
 			absent[name] = [2]string{"unknown", "no_scan"}
@@ -514,6 +514,11 @@ func joinRecords(rows []*Session, live []*HostSession, notes []string, scanned m
 			absent[name] = [2]string{"unknown", "scan_failed"}
 		default:
 			absent[name] = [2]string{"not_running", ""}
+		}
+	}
+	for _, l := range live {
+		if a := absent[l.Tool]; cliOf(l.Tool).sessionUntold && a[0] == "not_running" {
+			absent[l.Tool] = [2]string{"unknown", "session_not_told"}
 		}
 	}
 	var held heldRecords
@@ -583,7 +588,7 @@ func joinRecords(rows []*Session, live []*HostSession, notes []string, scanned m
 // An archived thread is stored compressed, so only its file name and last
 // write are read: its ID, and no folder.
 func sessionRecords(dirs []string, withArchived bool) (rows []*Session, archived int) {
-	for _, name := range CLINames() {
+	for _, name := range readCLIs() {
 		if f := cliOf(name).records; f != nil {
 			r, n := f(dirs, withArchived)
 			rows, archived = append(rows, r...), archived+n

@@ -262,7 +262,12 @@ func claudeOrigin(sid, _ string) (cwd string, ok bool) {
 // claudeUsage reads the tokens of a transcript.
 var claudeUsage = &cliUsage{
 	meta: claudeUsageMeta, event: claudeUsageEvent,
-	files: func(name string) bool { return IsSessionID(name) },
+	id: func(path string) string {
+		if id := recordBase(path); IsSessionID(id) {
+			return id
+		}
+		return ""
+	},
 	places: func(*LaunchConfig) (out [][2]string) {
 		for _, d := range append([]string{DefaultClaudeDir()}, claudeConfigDirs(false)...) {
 			out = append(out, [2]string{d, "projects"})

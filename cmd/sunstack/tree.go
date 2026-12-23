@@ -141,11 +141,11 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 			Agent: s.Agent, Team: s.TeamName, Project: s.Project, Status: s.Status,
 			LastActive: activity.LastActive, Doing: cmp.Or(s.Doing, activity.LastPrompt),
 		}
-		if s.Reach != "nudge" || s.Pane == "" {
+		if s.Reach != "nudge" && s.Reach != "none" || s.Pane == "" {
 			switch {
 			case s.Kind == "background" && s.Job != "":
 				r.Resume = core.AttachCommand(s.Tool, s.Job, s.ConfigDir)
-			case s.Status == "closed" && core.IsSessionID(s.SessionID):
+			case s.Status == "closed" && core.IsSessionID(s.SessionID) && core.CLIResumes(s.Tool):
 				r.Resume = "sunstack reopen " + s.SessionID
 				if core.ValidLauncherName(s.Launcher) {
 					r.Resume += " --launcher " + s.Launcher

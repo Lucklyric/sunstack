@@ -329,7 +329,7 @@ func LookHere(before []SeenSession, last time.Time, own, history bool) (l Look, 
 		s.Label = agentLabel(s.Label)
 		l.Sessions = append(l.Sessions, s)
 	}
-	for _, name := range CLINames() {
+	for _, name := range readCLIs() {
 		if scanFailed(notes, name) {
 			failed = append(failed, name)
 		}

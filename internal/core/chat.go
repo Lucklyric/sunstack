@@ -58,7 +58,7 @@ func turnsOf(tool string, b []byte) []ChatTurn {
 
 // findTranscript finds a session's transcript on this host by its ID.
 func findTranscript(sid string) (path, tool string) {
-	for _, name := range CLINames() {
+	for _, name := range readCLIs() {
 		if f := cliOf(name).record; f != nil {
 			if p := f(sid); p != "" {
 				return p, name

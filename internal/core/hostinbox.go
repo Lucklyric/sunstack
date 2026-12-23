@@ -58,6 +58,9 @@ func FindSession(ref, callerSocket string) (*HostSession, error) {
 		}
 		if strings.HasPrefix(ref, "%") && s.Pane == ref {
 			if pid, ok := serverPID(s.socket); ok && pid == caller {
+				if cliOf(s.Tool).readOnly {
+					return nil, CheckCLI(s.Tool, "")
+				}
 				s.Dup = dup[s.SessionID] // by pane too: the other process shares it
 				return s, nil
 			}
@@ -70,6 +73,9 @@ func FindSession(ref, callerSocket string) (*HostSession, error) {
 				return nil, fail(ExitFail, "no_session_yet", "the %s session in pane %s has had no prompt yet, so it has no inbox; give it its first prompt with sunstack drive %s \"...\", then send", toolName(tool), ref, ref)
 			}
 		}
+	}
+	if err := readOnlySession(ref); err != nil {
+		return nil, err
 	}
 	return nil, fail(ExitFail, "not_found", "no running Claude Code or Codex session %s on this host (sunstack org --by host lists them)", ref)
 }

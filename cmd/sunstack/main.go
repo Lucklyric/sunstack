@@ -257,7 +257,7 @@ Team (run these yourself):
                                                   version; safe steps run on update and as, the rest on --apply all
 
 Org (every team and Claude Code or Codex session on this host):
-  sunstack sessions [--state S[,S]] [--since DATE|--days N] [--folder DIR [--folder-only]] [--tool claude|codex]
+  sunstack sessions [--state S[,S]] [--since DATE|--days N] [--folder DIR [--folder-only]] [--tool claude|codex|agy]
                     [--origin cli|app|exec] [--team NAME|--no-team] [--match TEXT] [--host NAME] [--limit N] [--archived]
                     [--reach] [--detail] [--fields A,B] [--group KEY[,KEY] [--all]] [--fresh] [--json]
                                                   every Claude Code and Codex session the CLIs' own records hold on this

@@ -1,3 +1,57 @@
+screen agy-trust-narrow.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 10 of 10
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Antigravity CLI's folder trust check: option 0 true, narrow false
+  no box
+screen agy-trust-narrow.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 10 of 10
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Antigravity CLI's folder trust check: option 0 true, narrow false
+  no box
+screen agy-trust-narrow.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 10 of 10
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
+  exact false
+  menu Antigravity CLI's folder trust check: option 0 true, narrow false
+  no box
+screen agy-trust-short.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Antigravity CLI's folder trust check: option 0 true, narrow false
+  no box
+screen agy-trust-short.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Antigravity CLI's folder trust check: option 0 true, narrow false
+  no box
+screen agy-trust-short.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
+  exact false
+  menu Antigravity CLI's folder trust check: option 0 true, narrow false
+  no box
+screen agy-trust.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 8 of 8
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Antigravity CLI's folder trust check: option 0 true, narrow false
+  no box
+screen agy-trust.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 8 of 8
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Antigravity CLI's folder trust check: option 0 true, narrow false
+  no box
+screen agy-trust.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 8 of 8
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
+  exact false
+  menu Antigravity CLI's folder trust check: option 0 true, narrow false
+  no box
 screen claude-draft-plus-nudge.txt as claude
   input line "my draft/sunstack:check a new fyi message is waiting" true, text "mydraft/sunstack:checkanewfyimessageiswaiting" true, rows 96-97 true, area 5 of 8
   ready true, started true, box ready true, waits false, blocked false, insert true, leading space false, trust title false
@@ -8,6 +62,11 @@ screen claude-draft-plus-nudge.txt as claude
 screen claude-draft-plus-nudge.txt as codex
   input line "" false, text "" false, rows 0-0 false, area 8 of 8
   ready false, started false, box ready false, waits false, blocked false, insert true, leading space false, trust title false
+  exact false
+  no box
+screen claude-draft-plus-nudge.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 8 of 8
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
   exact false
   no box
 screen claude-draft.txt as claude
@@ -22,6 +81,11 @@ screen claude-draft.txt as codex
   ready false, started false, box ready false, waits false, blocked false, insert true, leading space false, trust title false
   exact false
   no box
+screen claude-draft.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 9 of 9
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
 screen claude-idle.txt as claude
   input line "Try \"fix typecheck errors\"" true, text "Try\"fixtypecheckerrors\"" true, rows 96-97 true, area 5 of 9
   ready true, started true, box ready true, waits false, blocked false, insert true, leading space false, trust title false
@@ -32,6 +96,11 @@ screen claude-idle.txt as claude
 screen claude-idle.txt as codex
   input line "" false, text "" false, rows 0-0 false, area 9 of 9
   ready false, started false, box ready false, waits false, blocked false, insert true, leading space false, trust title false
+  exact false
+  no box
+screen claude-idle.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 9 of 9
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
   exact false
   no box
 screen claude-nudge-typed.txt as claude
@@ -46,6 +115,11 @@ screen claude-nudge-typed.txt as codex
   ready false, started false, box ready false, waits false, blocked false, insert true, leading space false, trust title false
   exact false
   no box
+screen claude-nudge-typed.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 8 of 8
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
 screen claude-trust-folder-cut.txt as claude
   input line "" false, text "" false, rows 0-0 false, area 12 of 12
   ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
@@ -54,6 +128,11 @@ screen claude-trust-folder-cut.txt as claude
 screen claude-trust-folder-cut.txt as codex
   input line "" false, text "" false, rows 0-0 false, area 12 of 12
   ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen claude-trust-folder-cut.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 12 of 12
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
   exact false
   no box
 screen claude-trust-folder-narrow.txt as claude
@@ -65,6 +144,12 @@ screen claude-trust-folder-narrow.txt as claude
 screen claude-trust-folder-narrow.txt as codex
   input line "" false, text "" false, rows 0-0 false, area 11 of 11
   ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Claude Code's folder trust check: option 0 true, narrow false
+  no box
+screen claude-trust-folder-narrow.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 11 of 11
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
   exact false
   menu Claude Code's folder trust check: option 0 true, narrow false
   no box
@@ -80,6 +165,12 @@ screen claude-trust-folder-nolink.txt as codex
   exact false
   menu Claude Code's folder trust check: option 0 true, narrow false
   no box
+screen claude-trust-folder-nolink.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  menu Claude Code's folder trust check: option 0 true, narrow false
+  no box
 screen claude-trust-folder.txt as claude
   input line "" false, text "" false, rows 0-0 false, area 7 of 7
   ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
@@ -89,6 +180,12 @@ screen claude-trust-folder.txt as claude
 screen claude-trust-folder.txt as codex
   input line "" false, text "" false, rows 0-0 false, area 7 of 7
   ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Claude Code's folder trust check: option 0 true, narrow false
+  no box
+screen claude-trust-folder.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
   exact false
   menu Claude Code's folder trust check: option 0 true, narrow false
   no box
@@ -104,6 +201,12 @@ screen claude-trust-repository.txt as codex
   exact false
   menu Claude Code's trust check for the whole repository: option 0 true, narrow false
   no box
+screen claude-trust-repository.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  menu Claude Code's trust check for the whole repository: option 0 true, narrow false
+  no box
 screen claude-trust-worktree.txt as claude
   input line "" false, text "" false, rows 0-0 false, area 8 of 8
   ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
@@ -113,6 +216,12 @@ screen claude-trust-worktree.txt as claude
 screen claude-trust-worktree.txt as codex
   input line "" false, text "" false, rows 0-0 false, area 8 of 8
   ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Claude Code's trust check for the whole repository: option 0 true, narrow false
+  no box
+screen claude-trust-worktree.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 8 of 8
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
   exact false
   menu Claude Code's trust check for the whole repository: option 0 true, narrow false
   no box
@@ -128,6 +237,11 @@ screen codex-draft-plus-nudge.txt as codex
   box with the cursor at [2 24]: start 24, empty false, 67c6c2e12d75cfe31e96c34725175564571cf47457fadfa285f52d7fc8a22e83
   box with the cursor at [9 24]: start 24, empty false, 67c6c2e12d75cfe31e96c34725175564571cf47457fadfa285f52d7fc8a22e83
   box with the cursor at [0 0]: start 24, empty false, 67c6c2e12d75cfe31e96c34725175564571cf47457fadfa285f52d7fc8a22e83
+screen codex-draft-plus-nudge.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
 screen codex-draft.txt as claude
   input line "" false, text "" false, rows 0-0 false, area 15 of 15
   ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
@@ -140,6 +254,11 @@ screen codex-draft.txt as codex
   box with the cursor at [2 24]: start 24, empty false, db44d6c0ca4f1f1f7f9879c22964add578de48e316294a69beb0f09be20d0375
   box with the cursor at [9 24]: start 24, empty false, db44d6c0ca4f1f1f7f9879c22964add578de48e316294a69beb0f09be20d0375
   box with the cursor at [0 0]: start 24, empty false, db44d6c0ca4f1f1f7f9879c22964add578de48e316294a69beb0f09be20d0375
+screen codex-draft.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
 screen codex-hooks-narrow.txt as claude
   input line "" false, text "" false, rows 0-0 false, area 9 of 9
   ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
@@ -154,6 +273,12 @@ screen codex-hooks-narrow.txt as codex
   box with the cursor at [2 6]: start 6, empty false, 420fe1e742d034abda29ab2a528c8506dd56b90cfb3b065ca7996178d1be98e6
   box with the cursor at [9 6]: start 6, empty false, 420fe1e742d034abda29ab2a528c8506dd56b90cfb3b065ca7996178d1be98e6
   box with the cursor at [0 0]: start 6, empty false, 420fe1e742d034abda29ab2a528c8506dd56b90cfb3b065ca7996178d1be98e6
+screen codex-hooks-narrow.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 9 of 9
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  menu Codex's hook review: option 0 false, narrow true
+  no box
 screen codex-idle.txt as claude
   input line "" false, text "" false, rows 0-0 false, area 15 of 15
   ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
@@ -166,6 +291,11 @@ screen codex-idle.txt as codex
   box with the cursor at [2 24]: start 24, empty false, 20843d415182043bcc39a0f9689dd620252a1e2108e42eef09aeab083fd103cf
   box with the cursor at [9 24]: start 24, empty false, 20843d415182043bcc39a0f9689dd620252a1e2108e42eef09aeab083fd103cf
   box with the cursor at [0 0]: start 24, empty false, 20843d415182043bcc39a0f9689dd620252a1e2108e42eef09aeab083fd103cf
+screen codex-idle.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
 screen codex-nudge-typed.txt as claude
   input line "" false, text "" false, rows 0-0 false, area 15 of 15
   ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
@@ -178,6 +308,11 @@ screen codex-nudge-typed.txt as codex
   box with the cursor at [2 24]: start 24, empty false, abbfebc8a42f21c1c0a44c2231134f0b164e36c9cc7aea9c7efbd4954475cd1b
   box with the cursor at [9 24]: start 24, empty false, abbfebc8a42f21c1c0a44c2231134f0b164e36c9cc7aea9c7efbd4954475cd1b
   box with the cursor at [0 0]: start 24, empty false, abbfebc8a42f21c1c0a44c2231134f0b164e36c9cc7aea9c7efbd4954475cd1b
+screen codex-nudge-typed.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
 screen codex-trust.txt as claude
   input line "" false, text "" false, rows 0-0 false, area 5 of 5
   ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
@@ -190,6 +325,11 @@ screen codex-trust.txt as codex
   box with the cursor at [2 4]: start 4, empty false, 75e2f01ec3e01d2b207e8dab192f4d48316823cfc043918d33ef6299aed185f9
   box with the cursor at [9 4]: start 4, empty false, 75e2f01ec3e01d2b207e8dab192f4d48316823cfc043918d33ef6299aed185f9
   box with the cursor at [0 0]: start 4, empty false, 75e2f01ec3e01d2b207e8dab192f4d48316823cfc043918d33ef6299aed185f9
+screen codex-trust.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 5 of 5
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
 record 00000000-0000-4000-8000-0000000000a1.jsonl of claude
   turn 0 user "count the orders"
   turn 1 assistant "I look first."
@@ -220,6 +360,17 @@ record codex.jsonl of codex
   last turn, expecting "and the totals?": started true ended false matched false how "" guessed false reply "" error <nil>
   last turn, expecting "$sunstack:check a new task message is waiting": started true ended false matched true how "" guessed false reply "" error <nil>
   usage: id 00000000-0000-4000-8000-0000000000c1 folder "/work/billing" launcher codex name "" partial false, 10 points 23a30b52d73d654b197deff4e69419482daab4451a15689db35a772463d008e5
+record transcript.jsonl of agy
+  turn 0 user "count the orders"
+  turn 1 assistant "There are 12 orders."
+  turn 2 user "and the totals of every shop [cut in agy's record]"
+  turn 3 assistant "Working on it."
+  4 turns 93f629973dec371ef969aac39ee3568fbe124e3fb1c9f726e87e463c4f39f070, id 00000000-0000-4000-8000-0000000000b1, model demo-pro-2, title "" false
+  activity "" "and the totals of every shop [cut in agy's record]" "Working on it."
+  last turn, expecting "": started false ended false matched false how "" guessed false reply "" error <nil>
+  last turn, expecting "and the totals?": started false ended false matched false how "" guessed false reply "" error <nil>
+  last turn, expecting "": started false ended false matched false how "" guessed false reply "" error <nil>
+  usage: id 00000000-0000-4000-8000-0000000000b1 folder "" launcher  name "" partial true, 5 points 381be62dea7cd2bca4ac73d1b51e0ef6b09c8cc0f3e8bed7507d4d1be4651f19
 commands for "claude"
   effort "" true:| --model 'demo-1'
   effort "low" true: --effort low| --model 'demo-1' --effort low
@@ -266,8 +417,8 @@ commands for "agy"
   nudge "", resume "", label "Antigravity CLI"
   question map[]
   check nudge false, named after "", pane false
-  driven "count the orders" <nil>, "" not_supported: agy (Antigravity CLI) is not supported yet
-  launcher named so: <nil>; of that tool: not_supported: agy (Antigravity CLI) is not supported yet
+  driven "count the orders" <nil>, "" not_supported: agy (Antigravity CLI) is not supported yet: Sunstack only reads its sessions
+  launcher named so: <nil>; of that tool: not_supported: agy (Antigravity CLI) is not supported yet: Sunstack only reads its sessions
 commands for ""
   effort "" true:|
   effort "low" true:|
@@ -286,4 +437,4 @@ commands for ""
   launcher named so: usage: launcher name "": lowercase letters, digits and -, at most 32 characters; of that tool: usage: a launcher's tool must be claude or codex
 {"name":"claude","label":"Claude Code","supported":true,"can":["start","read_only","resume","question","chat","title","usage","type","sessions","background"]}
 {"name":"codex","label":"Codex","supported":true,"can":["start","read_only","resume","question","chat","title","usage","type","sessions"]}
-{"name":"agy","label":"Antigravity CLI","supported":false,"can":[]}
+{"name":"agy","label":"Antigravity CLI","supported":false,"can":["chat","usage","sessions"],"limits":["which conversation a running agy has is not told, so its row has no ID, and while one runs the state of every agy record is unknown","of a running agy only the wait at its folder trust check is told, not a turn or an approval","a folder is known only while it runs, and a title is not read","a reply is shown when the record has its text; that every reply is there is not proven","a subagent's conversation is listed as a session of its own"]}

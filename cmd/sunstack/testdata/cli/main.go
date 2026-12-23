@@ -255,6 +255,12 @@ func main() {
 		}
 		fmt.Printf("fcwd\nn%s\nf3\nn%s\n", os.Getenv("SUNSTACK_TEST_SCAN_CWD"), os.Getenv("SUNSTACK_TEST_ROLLOUT"))
 		return
+	case "agy":
+		// Its trust check, as version 1.6.3 draws it. What is typed is kept.
+		fmt.Print("Accessing workspace:\r\n\r\n/work/billing\r\n\r\nDo you trust the contents of this project?\r\n\r\nAntigravity CLI requires permission to read, edit, and execute files here.\r\n\r\n> Yes, I trust this folder\r\n  No, exit\r\n\r\n  ↑/↓ Navigate · enter Confirm\r\n                    auto · Demo Flash · high\r\n")
+		in := make([]byte, 100)
+		n, _ := os.Stdin.Read(in)
+		os.WriteFile(filepath.Join(os.Getenv("SUNSTACK_TEST_EVENTS"), "agy-typed"), in[:n], 0o600)
 	case "claude", "codex":
 		if len(args) == 1 && args[0] == "--version" {
 			fmt.Println(name, "9.9.9")

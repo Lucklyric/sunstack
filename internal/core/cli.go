@@ -29,9 +29,15 @@ type cliModule struct {
 	sessionVars, markVars []string
 	callerPrefix          []string
 
-	// identityOnly: it is known as a caller, so that it does not pass for the
-	// user. Everything else is not supported yet.
-	identityOnly bool
+	// readOnly: Sunstack lists and reads its sessions, and knows it as a
+	// caller, so that it does not pass for the user. It cannot start one,
+	// resume one or type into one yet.
+	readOnly bool
+	// limits say what is not told of its sessions, or not proven.
+	limits []string
+	// sessionUntold: which session a running process has is not known. While
+	// one runs, a record of this CLI may be its session.
+	sessionUntold bool
 
 	minimum      string // the oldest version Sunstack is tested with
 	homeVar      string // the variable that selects its folder with the login and the records
@@ -123,8 +129,9 @@ type cliTitle struct {
 
 // cliUsage is how a CLI's records tell of tokens (usage.go).
 type cliUsage struct {
-	places   func(cfg *LaunchConfig) [][2]string // each home, and the folder in it
-	files    func(name string) bool
+	places   func(cfg *LaunchConfig) [][2]string   // each home, and the folder in it
+	id       func(path string) string              // the session a file is of, "" for another file
+	skip     func(dir string) bool                 // a folder that holds none
 	names    func(root *os.Root) map[string]string // session names kept apart
 	meta     func(u *usageRead, e *usageRecord) (skip bool)
 	event    func(u *usageRead, e *usageRecord, p *usagePoint) (keep bool)
@@ -153,7 +160,7 @@ func init() {
 	cliModules = []*cliModule{claudeCLI, codexCLI, agyCLI}
 	codexHookReview.reply = answerHookReview
 	codexCLI.trust = []trustScreen{codexHookReview}
-	for _, name := range cliInFront() {
+	for _, name := range append(cliInFront(), agyCLI.name) {
 		trustScreens = append(trustScreens, cliNamed(name).trust...)
 	}
 }
@@ -168,19 +175,27 @@ func cliNamed(name string) *cliModule {
 	return nil
 }
 
-// cliOf is the module of a session's tool when Sunstack can work with it.
-// For any other it is a module that has nothing.
+// cliOf is the module of a session's tool. For a tool that is not in the
+// registry it is a module that has nothing.
 func cliOf(tool string) *cliModule {
-	if c := cliNamed(tool); c != nil && !c.identityOnly {
+	if c := cliNamed(tool); c != nil {
 		return c
 	}
 	return &cliModule{name: tool, label: tool}
 }
 
-// CLINames are the CLIs Sunstack can work with.
+// readCLIs are the CLIs whose sessions Sunstack can read, in order.
+func readCLIs() (names []string) {
+	for _, c := range cliModules {
+		names = append(names, c.name)
+	}
+	return names
+}
+
+// CLINames are the CLIs Sunstack can work with: start, resume, type.
 func CLINames() (names []string) {
 	for _, c := range cliModules {
-		if !c.identityOnly {
+		if !c.readOnly {
 			names = append(names, c.name)
 		}
 	}
@@ -194,8 +209,9 @@ func CLISupported(tool string) bool { return slices.Contains(CLINames(), tool) }
 func DefaultCLI() string { return cliModules[0].name }
 
 // CLIChoice is the list for a message: "claude or codex".
-func CLIChoice() string {
-	n := CLINames()
+func CLIChoice() string { return choice(CLINames()) }
+
+func choice(n []string) string {
 	if len(n) < 2 {
 		return strings.Join(n, "")
 	}
@@ -205,8 +221,8 @@ func CLIChoice() string {
 // CheckCLI refuses a tool Sunstack cannot work with. what is the start of
 // the message for one it does not know, such as "--tool must be".
 func CheckCLI(tool, what string) error {
-	if c := cliNamed(tool); c != nil && c.identityOnly {
-		return fail(ExitUsage, "not_supported", "%s (%s) is not supported yet", c.name, c.label)
+	if c := cliNamed(tool); c != nil && c.readOnly {
+		return fail(ExitUsage, "not_supported", "%s (%s) is not supported yet: Sunstack only reads its sessions", c.name, c.label)
 	}
 	if !CLISupported(tool) {
 		return fail(ExitUsage, "usage", "%s %s", what, CLIChoice())
@@ -283,6 +299,39 @@ func cliOfPane(cmd string) string {
 	return ""
 }
 
+// CheckReadCLI refuses a tool whose sessions Sunstack cannot read.
+func CheckReadCLI(tool, what string) error {
+	if cliNamed(tool) == nil {
+		return fail(ExitUsage, "usage", "%s %s", what, choice(readCLIs()))
+	}
+	return nil
+}
+
+// readOnlyPane is the refusal for an action on a pane that runs a CLI whose
+// sessions Sunstack only reads, nil for any other pane.
+func readOnlyPane(socket, pane string) error {
+	for _, c := range cliModules {
+		if c.readOnly && paneRunsTool(socket, pane, c.name) {
+			return CheckCLI(c.name, "")
+		}
+	}
+	return nil
+}
+
+// readOnlySession is that refusal for a session with a record on this host.
+func readOnlySession(sid string) error {
+	if !IsSessionID(sid) {
+		return nil
+	}
+	if _, tool := findTranscript(sid); cliOf(tool).readOnly {
+		return CheckCLI(tool, "")
+	}
+	return nil
+}
+
+// CLIResumes reports whether Sunstack can resume a session of that CLI.
+func CLIResumes(tool string) bool { return cliOf(tool).resumeWord != "" }
+
 // cliInFront are the names in the order to look for one in the foreground of
 // a pane: a CLI that another one runs is there beside it.
 func cliInFront() []string {
@@ -295,8 +344,9 @@ func cliInFront() []string {
 type CLIAbilities struct {
 	Name      string   `json:"name"`
 	Label     string   `json:"label"`
-	Supported bool     `json:"supported"`
+	Supported bool     `json:"supported"` // Sunstack starts, resumes and types into its sessions
 	Can       []string `json:"can"`
+	Limits    []string `json:"limits,omitempty"`
 }
 
 // ListCLIs is the registry with each CLI's abilities, in the form for JSON. No
@@ -304,7 +354,7 @@ type CLIAbilities struct {
 func ListCLIs() []CLIAbilities {
 	out := []CLIAbilities{}
 	for _, c := range cliModules {
-		out = append(out, CLIAbilities{c.name, c.label, !c.identityOnly, c.can()})
+		out = append(out, CLIAbilities{c.name, c.label, !c.readOnly, c.can(), c.limits})
 	}
 	return out
 }

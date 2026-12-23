@@ -68,3 +68,15 @@ func TestOnlyModulesNameACLI(t *testing.T) {
 		t.Fatalf("only %d files were read", files)
 	}
 }
+
+// A scan of agy that failed keeps no session of another CLI from being
+// started or claimed: Sunstack only reads agy's.
+func TestReadOnlyCLIBlocksNothing(t *testing.T) {
+	failed := agyCLI.label + notListed + ": no ps"
+	if !ambiguousOnly([]string{failed}, nil) {
+		t.Error("a failed scan of agy blocks the others")
+	}
+	if ambiguousOnly([]string{failed, claudeCLI.label + notListed + ": no list"}, nil) {
+		t.Error("a failed scan of Claude Code was overlooked")
+	}
+}

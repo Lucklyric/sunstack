@@ -29,6 +29,7 @@ func TestMain(m *testing.M) {
 	os.Setenv("SUNSTACK_HOME", filepath.Join(dir, "home"))
 	// The org tests use a fixture session list, never this machine's sessions.
 	os.Setenv("SUNSTACK_CODEX_SCAN", "off")
+	os.Setenv("SUNSTACK_AGY_SCAN", "off")
 	agents := filepath.Join(dir, "claude-agents.json")
 	os.WriteFile(agents, []byte("[]"), 0o644)
 	os.Setenv("SUNSTACK_CLAUDE_AGENTS", agents)

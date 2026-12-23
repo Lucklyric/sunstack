@@ -39,7 +39,7 @@ func installTestTools(dir string) {
 	if err != nil {
 		panic(err)
 	}
-	for _, name := range []string{"codex", "tmux", "ps", "lsof", "ssh"} {
+	for _, name := range []string{"codex", "agy", "tmux", "ps", "lsof", "ssh"} {
 		if err := os.WriteFile(filepath.Join(testTools, name+ext), b, 0o755); err != nil {
 			panic(err)
 		}
@@ -63,7 +63,7 @@ func isolatedEnv(t *testing.T) []string {
 	events := filepath.Join(home, "events")
 	must(t, os.MkdirAll(events, 0o755))
 	must(t, os.WriteFile(agents, []byte("[]"), 0o600))
-	return []string{"HOME=" + home, "USERPROFILE=" + home, "SUNSTACK_HOME=" + filepath.Join(home, ".sunstack"), "SUNSTACK_CLAUDE_AGENTS=" + agents, "SUNSTACK_CODEX_SCAN=off", "SUNSTACK_TEST_EVENTS=" + events, "SUNSTACK_DRIVE_TRACE=" + filepath.Join(events, "trace.log")}
+	return []string{"HOME=" + home, "USERPROFILE=" + home, "SUNSTACK_HOME=" + filepath.Join(home, ".sunstack"), "SUNSTACK_CLAUDE_AGENTS=" + agents, "SUNSTACK_CODEX_SCAN=off", "SUNSTACK_AGY_SCAN=off", "SUNSTACK_TEST_EVENTS=" + events, "SUNSTACK_DRIVE_TRACE=" + filepath.Join(events, "trace.log")}
 }
 
 func envValue(env []string, key string) string {

@@ -21,6 +21,10 @@ Part of the org skill ("Read first: start wide, then narrow").
   line and listed with `--archived`.
 - The processes of a tool are looked at only when the answer can hold one of its sessions, so
   add `--tool` when you know it: the list is then about a second faster.
+- Sessions of Antigravity CLI (`agy`) are only read. Their `reach` is `none` with
+  `not_supported`: do not send to one, drive it, resume it or start one. While an agy window
+  runs, its row has no ID and the state of every agy record is `unknown`
+  (`session_not_told`). `sunstack session <id>` lists what else is not told, as `limit`.
 - `sunstack session <id>` gives origin (`cli`, `app`, `exec`), team and agent when it has
   them, its tmux pane or `pane_reason` (`not_running`, `no_pane`, `ambiguous_thread`),
   launcher, model, title, the resume command when it does not run, the record's size, and

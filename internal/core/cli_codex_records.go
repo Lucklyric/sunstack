@@ -300,7 +300,12 @@ func codexThreadFolder(sid, home string) (cwd string, ok bool) {
 // codexUsage reads the tokens of a rollout.
 var codexUsage = &cliUsage{
 	meta: codexUsageMeta, event: codexUsageEvent,
-	files: func(name string) bool { return strings.HasPrefix(name, "rollout-") },
+	id: func(path string) string {
+		if id := recordBase(path); strings.HasPrefix(id, "rollout-") {
+			return id
+		}
+		return ""
+	},
 	places: func(cfg *LaunchConfig) (out [][2]string) {
 		for _, d := range cfg.codexHomes() {
 			out = append(out, [2]string{d, "sessions"}, [2]string{d, "archived_sessions"})
