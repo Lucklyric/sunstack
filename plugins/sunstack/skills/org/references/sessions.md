@@ -51,6 +51,17 @@ Part of the org skill ("Read first: start wide, then narrow").
 - `unclear` with `not_listed`: another host's Codex session left its list. It ended, or its
   window can no longer be told: read `sunstack session <host>:<id>`.
 
+## Alerts for the user
+
+- `sunstack alerts` says whether alerts are on and who waits, the longest first (`--json`:
+  `on`, `current`, `waiting`). With them on, this host's connector shows a desktop notification
+  once when a session of any host begins to wait on the user.
+- Only the user turns them on or off, in a terminal: `sunstack alerts on`. It prints two lines
+  for their tmux config (the count in the status line, and a key that goes to the session that
+  waits longest). Offer them. Never add them yourself.
+- `current: false` while alerts are on: no connector looked in the last minute, so the list says
+  nothing. `sunstack hub status` shows why.
+
 ## Other hosts
 
 Other hosts of the org use the same commands, flags, states and JSON. Only the `host` field

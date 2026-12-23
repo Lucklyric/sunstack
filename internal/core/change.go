@@ -183,12 +183,33 @@ func (t *Tracker) Sessions(host string) []SeenSession {
 	return out
 }
 
+// Seeing are the sessions of every host that can be seen now, by host.
+func (t *Tracker) Seeing() map[string][]SeenSession {
+	out := map[string][]SeenSession{}
+	for name, h := range t.hosts {
+		if h.lost == "" {
+			out[name] = t.Sessions(name)
+		}
+	}
+	return out
+}
+
+// Place is the tmux pane a session of this host runs in, and its server.
+func (s SeenSession) Place() (pane, socket string) {
+	if s.row == nil || s.row.live == nil {
+		return "", ""
+	}
+	return s.row.live.Pane, s.row.live.socket
+}
+
 // LookHere is a look at this host for a tracker that saw the sessions in
 // before. It uses the connector's look when that may serve a read and began
 // after last, and looks at the processes itself only when own is set. ok is
 // false when it did neither. failed names the tools whose sessions could not
 // be listed.
 func LookHere(before []SeenSession, last time.Time, own bool) (l Look, failed []string, ok bool) {
+	lookMu.Lock()
+	defer lookMu.Unlock()
 	live, notes, _, at, ok := cachedLook()
 	if !ok || !at.After(last) {
 		if !own {

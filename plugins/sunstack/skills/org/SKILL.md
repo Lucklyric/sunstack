@@ -83,7 +83,8 @@ are in `references/sessions.md`.
 `idle` or `not_running`; `<host>:<session>` names one on another host. `sunstack events --json`
 prints one line per change until it is stopped. Run both in the background if you can. What
 their answers prove is in `references/sessions.md`: `idle` and `turn_ended` say that a turn
-is over, never that its work is done.
+is over, never that its work is done. When the user wants to be told by the computer itself, that
+is `sunstack alerts on`, which only they run.
 
 ## Before you act on another host
 

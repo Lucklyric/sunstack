@@ -479,6 +479,18 @@ Org (every team and Claude Code or Codex session on this host):
                                                   log_starts_later, log_unreadable)
   sunstack grant end <id>                         end one: the user, or the session that holds it. Every giving, use,
                                                   refusal and ending is a line in ~/.sunstack/log/grants.jsonl, with no text
+  sunstack alerts [on|off] [--json]               a notification when a session begins to wait on the user (an approval
+                                                  prompt, a menu or a question), once each time, by this host's
+                                                  connector, for the sessions of every host of the org. Off by default;
+                                                  only the user turns it on or off, in a terminal. It names the session
+                                                  (its sunstack name, else its folder's name) and the host, never any text
+                                                  of it. None for a pane the user looks at (tmux focus-events on). macOS;
+                                                  Linux with notify-send. With no argument: the setting and who waits. on
+                                                  prints the two lines for the user's tmux config: it changes no file there
+  sunstack alerts count                           for the tmux status line: how many sessions wait, on every host; nothing
+                                                  for none, and "?" when no connector has looked for a minute
+  sunstack alerts next [--client NAME]            go to the session on this host that has waited longest; from there, to
+                                                  the next one. For a session on another host it says which and where
   sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask] [--claude-picks on|off] [--codex-picks on|off]
                                                   whether Codex's hook review is answered, in any tmux pane (on: only
                                                   Sunstack's own hooks are trusted, as trust-own does; other hooks are
@@ -3076,6 +3088,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 
 	case "usage":
 		return usageCommand(rest, stdout)
+	case "alerts":
+		return alertsCommand(rest, stdout)
 	case "events":
 		return eventsCommand(rest, stdout, stderr)
 	case "sessions":

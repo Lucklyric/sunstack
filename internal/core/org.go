@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -102,9 +103,16 @@ type FreeGroup struct {
 	Sessions []*HostSession `json:"sessions"`
 }
 
+// lookMu keeps two looks of one process apart: what a look proves about
+// threads with no window (codexFacts) is shared, and the connector looks for
+// its snapshot and for its alerts.
+var lookMu sync.Mutex
+
 // BuildOrg collects the snapshot. Teams found in a session's folder that are
 // not indexed yet are registered on the way.
 func BuildOrg() *Org {
+	lookMu.Lock()
+	defer lookMu.Unlock()
 	o := &Org{Schema: OrgSchema, Host: ThisHost(), At: now()}
 	began := time.Now()
 	sessions, notes, issues := scanWithIssues(nil, nil)
