@@ -85,6 +85,9 @@ func Install(out io.Writer) error {
 </plist>
 `, serviceName, xmlEscape(exe), e.String(), xmlEscape(logf), xmlEscape(logf))
 	} else {
+		// KillMode: only the connector itself is stopped or restarted. A tmux
+		// server it started for a spawn is in its control group, and the
+		// default mode would end that server with every session in it.
 		var e strings.Builder
 		for k, v := range env {
 			fmt.Fprintf(&e, "Environment=%s\n", strconv.Quote(k+"="+v))
@@ -96,6 +99,7 @@ Description=Sunstack org hub connector
 ExecStart=%s hub connect
 %sRestart=always
 RestartSec=10
+KillMode=process
 
 [Install]
 WantedBy=default.target
