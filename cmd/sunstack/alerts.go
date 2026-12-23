@@ -71,7 +71,7 @@ func alertsCommand(rest []string, stdout io.Writer) error {
 		fmt.Fprintln(stdout, "sunstack: alerts are off (sunstack alerts on, in a terminal)")
 		return nil
 	case !recent:
-		fmt.Fprintln(stdout, "sunstack: alerts are on, but no connector has looked in the last minute: none runs here, or it is an older version (sunstack hub status)")
+		fmt.Fprintln(stdout, "sunstack: alerts are on, but no connector has looked in the last minute: none runs here, or it is an older version. sunstack hub connect --install starts this one; ~/.sunstack/log/hub-connect.log says why one stopped")
 		return nil
 	case len(l.Sessions) == 0:
 		fmt.Fprintln(stdout, "sunstack: alerts are on; no session waits for you")

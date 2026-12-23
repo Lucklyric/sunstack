@@ -60,7 +60,8 @@ Part of the org skill ("Read first: start wide, then narrow").
   for their tmux config (the count in the status line, and a key that goes to the session that
   waits longest). Offer them. Never add them yourself.
 - `current: false` while alerts are on: no connector looked in the last minute, so the list says
-  nothing. `sunstack hub status` shows why.
+  nothing. None runs, or it is an older version: `~/.sunstack/log/hub-connect.log` says why one
+  stopped, and the user starts it with `sunstack hub connect --install`.
 
 ## Other hosts
 
