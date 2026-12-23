@@ -716,7 +716,10 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 				return nil, e
 			}
 			esc := func() error {
-				if _, err := quickTmux(socket, "send-keys", "-t", pane, "Escape"); err != nil {
+				if err := sendKeys(socket, pane, "Escape"); err != nil {
+					if e := viewerRefused(err, pane, "the turn was not stopped"); e != nil {
+						return e
+					}
 					return fail(ExitFail, "tmux", "could not reach pane %s: %v", pane, err)
 				}
 				return nil
@@ -992,7 +995,11 @@ func typePrompt(socket, pane string, h *held) (*transcript, string, error) {
 		return nil, note, fail(ExitFail, "fs", "cannot save prompt recovery state. Nothing typed: %v", err)
 	}
 	driveTrace("%s: input box ready and empty, typing the line", pane)
-	if _, err := quickTmux(socket, "send-keys", "-t", pane, "-l", line); err != nil {
+	if err := sendKeys(socket, pane, "-l", line); err != nil {
+		if e := viewerRefused(err, pane, "nothing was typed"); e != nil {
+			clearHeld(socket, pane)
+			return nil, note, e
+		}
 		// A timed-out tmux client may have delivered the literal keys.
 		return nil, note, fail(ExitFail, "tmux", "could not confirm typing in pane %s. Enter was not pressed. Check the box before using --resume: %v", pane, err)
 	}
@@ -1026,7 +1033,9 @@ func typePrompt(socket, pane string, h *held) (*transcript, string, error) {
 	if err := markEntering(socket, pane, h, last); err != nil {
 		return nil, note, err
 	}
-	return pressEnter(socket, pane, tool, line, target, inTeam, note, tr)
+	tr, note, err = pressEnter(socket, pane, tool, line, target, inTeam, note, tr)
+	keepTyped(err, socket, pane, h)
+	return tr, note, err
 }
 
 // pressEnter sends the line typed in the input box and confirms from the
@@ -1037,7 +1046,10 @@ func pressEnter(socket, pane, tool, line, target string, inTeam bool, note strin
 	tr.started, tr.ended, tr.matched, tr.how, tr.reply = false, false, false, "", nil
 	tr.since, tr.expect, tr.pin = time.Now(), strings.TrimSpace(line), true
 	driveTrace("%s: Enter, transcript %q at offset %d", pane, tr.path, tr.off)
-	if _, err := quickTmux(socket, "send-keys", "-t", pane, "Enter"); err != nil {
+	if err := sendKeys(socket, pane, "Enter"); err != nil {
+		if e := viewerRefused(err, pane, "the prompt waits in the input box and Enter was not pressed (sunstack drive "+target+" --resume presses it)"); e != nil {
+			return nil, note, e
+		}
 		return nil, note, fail(ExitFail, "tmux", "could not press Enter in pane %s: %v", pane, err)
 	}
 	pass := 0

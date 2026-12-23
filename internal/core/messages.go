@@ -867,7 +867,7 @@ func typeOnce(socket, pane, tool, text string) (again bool, err error) {
 	if err := checkBox(socket, pane, tool); err != nil {
 		return false, err
 	}
-	if err := exec.Command("tmux", TmuxArgs(socket, "send-keys", "-t", pane, "-l", text)...).Run(); err != nil {
+	if err := sendKeys(socket, pane, "-l", text); err != nil {
 		return false, err
 	}
 	time.Sleep(400 * time.Millisecond)
@@ -889,7 +889,7 @@ func typeOnce(socket, pane, tool, text string) (again bool, err error) {
 		}
 		return false, fmt.Errorf("the input box holds other text; it was left as it is")
 	}
-	return false, exec.Command("tmux", TmuxArgs(socket, "send-keys", "-t", pane, "Enter")...).Run()
+	return false, sendKeys(socket, pane, "Enter")
 }
 
 // takeBack deletes text from the end of the input box.

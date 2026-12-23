@@ -163,7 +163,11 @@ func sendCommand(socket, pane, tool, line, target string, resume bool) (status, 
 		if err := saveHeld(socket, pane, h); err != nil {
 			return "", note, fail(ExitFail, "fs", "cannot save command recovery state. Nothing typed: %v", err)
 		}
-		if _, err := quickTmux(socket, "send-keys", "-t", pane, "-l", line); err != nil {
+		if err := sendKeys(socket, pane, "-l", line); err != nil {
+			if e := viewerRefused(err, pane, "nothing was typed"); e != nil {
+				clearHeld(socket, pane)
+				return "", note, e
+			}
 			return "", note, fail(ExitFail, "tmux", "could not confirm typing in pane %s. Enter was not pressed. Check the box before using --resume: %v", pane, err)
 		}
 		for i := 0; i < 10; i++ {
@@ -205,7 +209,11 @@ func sendCommand(socket, pane, tool, line, target string, resume bool) (status, 
 		}
 		return "", note, err
 	}
-	if _, err := quickTmux(socket, "send-keys", "-t", pane, "Enter"); err != nil {
+	if err := sendKeys(socket, pane, "Enter"); err != nil {
+		if e := viewerRefused(err, pane, "the command waits in the input box and Enter was not pressed (sunstack drive "+target+" --resume takes it out)"); e != nil {
+			keepTyped(err, socket, pane, &h)
+			return "", note, e
+		}
 		return "", note, fail(ExitFail, "tmux", "could not press Enter in pane %s: %v", pane, err)
 	}
 	want := squash(line)

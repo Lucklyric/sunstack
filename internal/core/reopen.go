@@ -446,9 +446,9 @@ func finishReopen(o ReopenOptions, res *ReopenResult, tool, cmd, pane string) (*
 		}
 	}
 	o.launched = time.Now()
-	err := exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "-l", cmd)...).Run()
+	err := sendKeys(o.Socket, pane, "-l", cmd)
 	if err == nil {
-		err = exec.Command("tmux", TmuxArgs(o.Socket, "send-keys", "-t", pane, "Enter")...).Run()
+		err = sendKeys(o.Socket, pane, "Enter")
 	}
 	if err != nil && o.Pane != "" {
 		// The user's own pane: it stays.

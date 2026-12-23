@@ -292,8 +292,8 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	if o.Note != "" {
 		cmd += " '" + o.Note + "'"
 	}
-	if err = tm("send-keys", "-t", h.pane, "-l", cmd); err == nil {
-		err = tm("send-keys", "-t", h.pane, "Enter")
+	if err = sendKeys(h.socket, h.pane, "-l", cmd); err == nil {
+		err = sendKeys(h.socket, h.pane, "Enter")
 	}
 	if err != nil {
 		tm("kill-pane", "-t", h.pane)

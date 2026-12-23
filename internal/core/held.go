@@ -391,6 +391,15 @@ func resumeDrive(p *Project, o DriveOptions, res *DriveResult, socket, pane, too
 	return r, err
 }
 
+// keepTyped puts the record of a line whose Enter tmux refused back to
+// typed: it was certainly not sent, so --resume may press Enter.
+func keepTyped(err error, socket, pane string, h *held) {
+	if viewerRefused(err, pane, "") != nil {
+		h.Stage = "typed"
+		_ = saveHeld(socket, pane, *h)
+	}
+}
+
 // enterHeld is shared by an identical retry and --resume, under the pane
 // lock. Never type the line again or remove any characters from the box.
 func enterHeld(socket, pane, target string, h *held) (*transcript, string, error) {
@@ -418,6 +427,7 @@ func enterHeld(socket, pane, target string, h *held) (*transcript, string, error
 		return nil, "", err
 	}
 	tr, note, err := pressEnter(socket, pane, tool, h.Line, target, inTeam, "", tr)
+	keepTyped(err, socket, pane, h)
 	if err != nil {
 		holdOnBlock(err, socket, pane, tool, target, *h)
 	} else {
