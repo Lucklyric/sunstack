@@ -28,6 +28,9 @@ func newClaude() *cliModule {
 		readFile:   claudeReadFile,
 		question:   claudeQuestion,
 
+		screen: claudeScreen,
+		trust:  []trustScreen{claudeFolderTrust},
+
 		record:     claudeRecord,
 		origin:     claudeOrigin,
 		recordID:   claudeRecordID,

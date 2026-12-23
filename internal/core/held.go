@@ -188,10 +188,7 @@ func exactLine(tool, screen, line string) bool {
 	if !ok || line == "" || line != strings.TrimSpace(line) {
 		return false
 	}
-	mark := "❯"
-	if tool == "codex" {
-		mark = codexMark(rows[start])
-	}
+	mark := cliOf(tool).screen.mark(rows[start])
 	// capture-pane -J preserves right-side padding, even on the final
 	// row. A repaint may clear only part of the row. The recorded line
 	// cannot end in space, and the pre-typing draft check is separate.
@@ -199,7 +196,7 @@ func exactLine(tool, screen, line string) bool {
 		row := strings.TrimRight(rows[i], " ")
 		if i == start {
 			row = strings.TrimLeft(row, " ")
-			if tool == "claude" && strings.HasPrefix(row, mark+"\u00a0") {
+			if cliOf(tool).screen.hardSpace && strings.HasPrefix(row, mark+"\u00a0") {
 				row = strings.TrimPrefix(row, mark+"\u00a0")
 			} else {
 				row, ok = strings.CutPrefix(row, mark+" ")

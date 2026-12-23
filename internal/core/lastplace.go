@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -61,11 +62,11 @@ func ResumeHook(socket, pane, sid string) {
 	}
 }
 
-// The session cannot start behind Codex's hook review, so with the user's
-// --codex-hooks on that screen is answered here, once, before the wait
-// goes on: prompt gets the line for the user.
+// The session cannot start behind a trust screen that blocks it, so with
+// the user's yes that screen is answered here, once, before the wait goes on: prompt gets the line for the user.
 func confirmedReopen(o ReopenOptions, tool, pane string, deadline time.Time, prompt *string) (int, error) {
-	answer := tool == "codex" && LoadPrompts().CodexHooks == "on"
+	choice := LoadPrompts()
+	answer := slices.ContainsFunc(cliOf(tool).trust, func(ts trustScreen) bool { return ts.blocksResume && ts.choice(choice) == "on" })
 	for ; time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
 		pid, started, ok := paneToolProc(o.Socket, pane, tool)
 		if !ok {
@@ -73,7 +74,7 @@ func confirmedReopen(o ReopenOptions, tool, pane string, deadline time.Time, pro
 		}
 		if answer {
 			for _, ts := range trustScreens {
-				if _, shows := parseMenu(paneScreen(o.Socket, pane), ts); shows && ts.setting == "codex" {
+				if _, shows := parseMenu(paneScreen(o.Socket, pane), ts); shows && ts.blocksResume {
 					*prompt, answer = AnswerTrust(o.Socket, pane, tool, false, true), false
 					deadline = time.Now().Add(8 * time.Second)
 				}

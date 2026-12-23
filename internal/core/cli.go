@@ -66,7 +66,25 @@ type cliModule struct {
 	recordByPrompt func(socket, pane string, tr *transcript) *transcript        // or found by the prompt just typed
 	usage          *cliUsage                                                    // its tokens
 
+	// The screen in a tmux pane.
+	screen     *cliScreen
+	trust      []trustScreen                    // its trust screens (prompts.go)
+	lateScreen func(socket, pane string) string // what to say of one that may still come
+
 	question *cliQuestion // its question tool, whose pick may give a grant
+}
+
+// cliScreen is how a CLI draws its input box. Whether Sunstack may type
+// into a pane is decided by these.
+type cliScreen struct {
+	mark      func(line string) string                       // the prompt mark at the start of a line of the box
+	line      func(tail []string) (text string, ok bool)     // the input line, and what is typed in it
+	area      func(tail []string) []string                   // the box and what is under it, the whole tail with none
+	box       func(lines []string) (start, end int, ok bool) // the rows of the box
+	started   func(tail []string) bool                       // it is done starting; nil: once the box is there
+	insert    func(line string) bool                         // a line that shows vim's insert mode
+	hintNoise string                                         // what it draws around the hint of an empty box
+	hardSpace bool                                           // a no-break space can follow the mark
 }
 
 // cliTitle is how a CLI keeps the title of a session.
@@ -106,6 +124,11 @@ var (
 func init() {
 	claudeCLI, codexCLI, agyCLI = newClaude(), newCodex(), newAgy()
 	cliModules = []*cliModule{claudeCLI, codexCLI, agyCLI}
+	codexHookReview.reply = answerHookReview
+	codexCLI.trust = []trustScreen{codexHookReview}
+	for _, name := range cliInFront() {
+		trustScreens = append(trustScreens, cliNamed(name).trust...)
+	}
 }
 
 // cliNamed is the module of a name, nil when there is none.
@@ -204,6 +227,7 @@ func (c *cliModule) can() []string {
 		{"chat", c.turns != nil},
 		{"title", c.title != nil},
 		{"usage", c.usage != nil},
+		{"type", c.screen != nil},
 	} {
 		if a.has {
 			can = append(can, a.name)

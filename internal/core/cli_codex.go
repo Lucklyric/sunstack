@@ -29,6 +29,9 @@ func newCodex() *cliModule {
 		commandRan:  codexCommandRan,
 		question:    codexQuestion,
 
+		screen:     codexScreen,
+		lateScreen: codexLateScreen,
+
 		record:         codexRecord,
 		origin:         codexThreadFolder,
 		recordID:       codexRecordID,

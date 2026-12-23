@@ -2,11 +2,9 @@ package core
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 )
@@ -62,21 +60,24 @@ func SavePrompts(p Prompts) error {
 // order, which of them is the answer, and the selection marker.
 type trustScreen struct {
 	tool, mark, title, marker, setting, flag, footer string
+	short                                            string         // the mark without "'s"
 	body                                             *regexp.Regexp // the text from the title to the options, lines joined by one space
 	options                                          []string
 	answer                                           int
+
+	choice    func(Prompts) string     // the user's setting for it
+	numbered  bool                     // its options have numbers
+	titleMore bool                     // more text follows the title on its line
+	inTeam    bool                     // answered only in a team's folder
+	narrow    func(screen string) bool // the known screen, too narrow to check
+	// reply answers it, instead of the selection of the answer.
+	reply func(socket, pane string, ts trustScreen) (line string, ok bool)
+	// blocksResume: a session that is resumed starts only behind it.
+	blocksResume bool
 }
 
-var trustScreens = []trustScreen{
-	{tool: "codex", title: "Hooks need review", marker: "›", setting: "codex", flag: "--codex-hooks", mark: "Codex's hook review",
-		body:    regexp.MustCompile(`^Hooks need review [1-9][0-9]? hooks? (is|are) new or changed\. Hooks can run outside the sandbox after you trust them\.$`),
-		options: []string{"Review hooks", "Trust all and continue", "Continue without trusting (hooks won't run)"}, answer: 1,
-		footer: "enter confirm · esc skip"},
-	{tool: "claude", title: "Quick safety check: Is this a project you created or one you trust?", marker: "❯", setting: "claude", flag: "--claude-folders", mark: "Claude Code's folder trust check",
-		body:    regexp.MustCompile(`^` + regexp.QuoteMeta("Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source project, or work from your team). If not, take a moment to review what's in this folder first. Claude Code'll be able to read, edit, and execute files here. Security guide") + `$`),
-		options: []string{"No, exit", "Yes, I trust this folder"}, answer: 1,
-		footer: "Enter to confirm · Esc to cancel"},
-}
+// trustScreens are the ones of every module (cli.go).
+var trustScreens []trustScreen
 
 // trustWatch is how long the watch looks for a trust screen after launch.
 var trustWatch = 15 * time.Second
@@ -94,7 +95,7 @@ func parseMenu(screen string, ts trustScreen) (int, bool) {
 	start := -1
 	for i, l := range lines {
 		t := strings.TrimSpace(l)
-		if t == ts.title || (ts.tool == "claude" && strings.HasPrefix(t, ts.title)) {
+		if t == ts.title || ts.titleMore && strings.HasPrefix(t, ts.title) {
 			start = i
 			break
 		}
@@ -116,7 +117,7 @@ func parseMenu(screen string, ts trustScreen) (int, bool) {
 	// line is the next known option in full; then the CLI's own footer.
 	first := func(t string) bool {
 		t = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(t), ts.marker))
-		if ts.tool == "codex" {
+		if ts.numbered {
 			return t == "1. "+ts.options[0]
 		}
 		return t == ts.options[0]
@@ -157,7 +158,7 @@ func parseMenu(screen string, ts trustScreen) (int, bool) {
 		on := strings.HasPrefix(t, ts.marker)
 		t = strings.TrimSpace(strings.TrimPrefix(t, ts.marker))
 		want := ts.options[next]
-		if ts.tool == "codex" {
+		if ts.numbered {
 			want = string(rune('1'+next)) + ". " + want
 		}
 		if t != want {
@@ -201,32 +202,25 @@ func AnswerTrust(socket, pane, tool string, inTeam, running bool) string {
 			}
 			if _, ok := parseMenu(screen, ts); !ok {
 				if narrowReview(screen, ts) {
-					return "Codex hook review needs the user, the screen is too narrow to check"
+					return ts.short + " needs the user, the screen is too narrow to check"
 				}
 				// It may still be drawing: read again until the watch ends.
 				looks = "waiting at what looks like " + ts.mark + " in pane " + pane + ", but the screen is not the known one; answer it there"
 				continue
 			}
-			on := choice.CodexHooks == "on"
-			if ts.setting == "claude" {
-				on = choice.ClaudeFolders == "on" && inTeam
-			}
-			if !on {
-				setting := choice.CodexHooks
-				if ts.setting == "claude" {
-					setting = choice.ClaudeFolders
-				}
+			setting := ts.choice(choice)
+			if setting != "on" || ts.inTeam && !inTeam {
 				why := "answer it there"
 				if setting == "ask" {
 					why += ", or have the user run sunstack prompts " + ts.flag + " on in a terminal (only the user may), so sunstack answers it from now on"
 				}
-				if ts.setting == "claude" && !inTeam {
+				if ts.inTeam && !inTeam {
 					why = "answer it there; sunstack answers it only in a team folder"
 				}
 				return "waiting at " + ts.mark + " in pane " + pane + ": " + why
 			}
-			if ts.setting == "codex" {
-				if line, ok := answerHookReview(socket, pane, ts); ok {
+			if ts.reply != nil {
+				if line, ok := ts.reply(socket, pane, ts); ok {
 					return line + " (sunstack prompts)"
 				}
 			} else if selectAnswer(socket, pane, ts) {
@@ -243,13 +237,15 @@ func AnswerTrust(socket, pane, tool string, inTeam, running bool) string {
 }
 
 // StartPrompt is AnswerTrust for a session just started by spawn, free
-// spawn or reopen. Codex can show its hook review after the watch ends, so
-// while the user has not chosen (ask) and Codex is not ready yet, it says
-// how that screen is answered.
+// spawn or reopen. For a CLI that can show such a screen after the watch
+// ends, it says how that one is answered.
 func StartPrompt(socket, pane, tool string, inTeam, running bool) string {
 	got := AnswerTrust(socket, pane, tool, inTeam, running)
-	if got == "" && running && tool == "codex" && LoadPrompts().CodexHooks == "ask" && !CLIReady(tool, paneScreen(socket, pane)) {
-		return "Codex may stop at its hook review in pane " + pane + ": answer it there, or have the user run sunstack prompts --codex-hooks on in a terminal (only the user may), so sunstack answers it from now on; sunstack wait " + pane + " returns once the user has chosen"
+	if f := cliOf(tool).lateScreen; got == "" && running && f != nil {
+		got = f(socket, pane)
+		if got != "" {
+			return got
+		}
 	}
 	if strings.HasPrefix(got, "waiting at") {
 		got += "; sunstack wait " + pane + " returns once the user has chosen"
@@ -262,7 +258,7 @@ var trustAppear = 6 * time.Second
 
 // A wrapped option is only a diagnostic. Never unwrap it for selection.
 func narrowReview(screen string, ts trustScreen) bool {
-	return ts.tool == "codex" && strings.Contains(screen, "3. Continue without trusting (hooks\n") && strings.Contains(screen, "won't run)")
+	return ts.narrow != nil && ts.narrow(screen)
 }
 
 func selectionStatus(ts trustScreen) string {
@@ -293,59 +289,4 @@ func selectAnswer(socket, pane string, ts trustScreen) bool {
 		time.Sleep(200 * time.Millisecond)
 	}
 	return false
-}
-
-// SweepHookReviews looks at every tmux pane on the default server and the
-// caller's for Codex's hook review, whoever started the session and however
-// long ago (§46.4), and answers it when the user chose on. It reads the
-// screen exactly as the watch at launch does, and returns one line per pane
-// it answered or left waiting. Only one sweep runs at a time on a host.
-func SweepHookReviews() []string {
-	var ts trustScreen
-	for _, t := range trustScreens {
-		if t.setting == "codex" {
-			ts = t
-		}
-	}
-	var panes []paneInfo
-	for _, p := range tmuxPanes() {
-		// Codex runs as node or under its own name; every other pane is
-		// skipped without reading its screen.
-		if c := strings.ToLower(p.cmd); c == "node" || strings.Contains(c, "codex") {
-			panes = append(panes, p)
-		}
-	}
-	if len(panes) == 0 {
-		return nil
-	}
-	sort.Slice(panes, func(i, j int) bool { return panes[i].id < panes[j].id })
-	unlock, err := LockDir(filepath.Join(Home(), "locks", "prompts-sweep"), "the hook review sweep")
-	if err != nil {
-		return nil
-	}
-	defer unlock()
-	on := LoadPrompts().CodexHooks == "on"
-	var lines []string
-	for _, p := range panes {
-		screen := paneScreen(p.socket, p.id)
-		if !strings.Contains(screen, ts.title) || ReadyForInput(ts.tool, screen) || !paneRunsTool(p.socket, p.id, ts.tool) {
-			continue
-		}
-		where := fmt.Sprintf("pane %s (%s)", p.id, p.where)
-		switch _, known := parseMenu(screen, ts); {
-		case !known && narrowReview(screen, ts):
-			lines = append(lines, where+" needs the user, the screen is too narrow to check")
-		case !known:
-			lines = append(lines, where+" waits at what looks like "+ts.mark+", but the screen is not the known one; answer it there")
-		case !on:
-			lines = append(lines, where+" waits at "+ts.mark+": answer it there, or let sunstack answer it: sunstack prompts "+ts.flag+" on")
-		default:
-			if line, ok := answerHookReview(p.socket, p.id, ts); ok {
-				lines = append(lines, where+": "+line)
-				continue
-			}
-			lines = append(lines, where+" waits at "+ts.mark+": the screen changed while answering; answer it there")
-		}
-	}
-	return lines
 }

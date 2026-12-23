@@ -260,12 +260,7 @@ func answerHookReview(socket, pane string, ts trustScreen) (line string, ok bool
 
 // trustOwnHooks is TrustOwnHooks for a caller that may type into the pane.
 func trustOwnHooks(socket, pane string) (*TrustOwnResult, error) {
-	var review trustScreen
-	for _, ts := range trustScreens {
-		if ts.setting == "codex" {
-			review = ts
-		}
-	}
+	review := codexHookReview
 	res := &TrustOwnResult{Schema: 1, Pane: pane, Hooks: []HookVerdict{}}
 	changed := func(what string) (*TrustOwnResult, error) {
 		return res, fail(ExitFail, "changed", "the screen in pane %s was not the expected one %s; nothing more was pressed. Look at the pane (sunstack attach %s)", pane, what, pane)

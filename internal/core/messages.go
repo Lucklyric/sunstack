@@ -568,51 +568,12 @@ func screenTail(screen string, n int) []string {
 	return tail
 }
 
-// Codex draws a different composer mark at Ultra effort.
-func codexMark(line string) string {
-	for _, mark := range []string{"›", "»"} {
-		if strings.HasPrefix(strings.TrimSpace(line), mark) {
-			return mark
-		}
-	}
-	return ""
-}
-
 // inputLine finds the CLI's input line and returns what is typed in it.
 func inputLine(tool string, tail []string) (string, bool) {
-	if tool == "claude" {
-		if i, ok := claudeBox(tail); ok {
-			return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(tail[i]), "❯")), true
-		}
-		return "", false
-	}
-	for i := len(tail) - 1; i >= 0; i-- {
-		if mark := codexMark(tail[i]); tool == "codex" && mark != "" {
-			return strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(tail[i]), mark)), true
-		}
+	if c := cliOf(tool).screen; c != nil {
+		return c.line(tail)
 	}
 	return "", false
-}
-
-// claudeBox finds Claude Code's input line: a "❯" line right under the input
-// box's top border, with its bottom border below it (a few lines further down
-// when the typed text wraps).
-func claudeBox(tail []string) (int, bool) {
-	rule := func(l string) bool {
-		t := strings.TrimSpace(l)
-		return strings.HasPrefix(t, "───") || strings.HasSuffix(t, "───")
-	}
-	for i := len(tail) - 1; i > 0; i-- {
-		if !strings.HasPrefix(strings.TrimSpace(tail[i]), "❯") || !rule(tail[i-1]) {
-			continue
-		}
-		for j := i + 1; j < len(tail) && j <= i+8; j++ {
-			if rule(tail[j]) {
-				return i, true
-			}
-		}
-	}
-	return 0, false
 }
 
 // promptArea cuts a screen tail down to the CLI's input area and what is
@@ -620,19 +581,8 @@ func claudeBox(tail []string) (int, bool) {
 // quote a dialog's words ("press enter to continue") without being one. A
 // menu or trust screen replaces the input box, so then the whole tail counts.
 func promptArea(tool string, tail []string) []string {
-	if tool == "claude" {
-		if i, ok := claudeBox(tail); ok {
-			return tail[i-1:]
-		}
-		return tail
-	}
-	for i := len(tail) - 1; i >= 0; i-- {
-		if codexMark(tail[i]) != "" {
-			if menuLine.MatchString(tail[i]) {
-				return tail // a numbered choice: a menu, not the input box
-			}
-			return tail[i:]
-		}
+	if c := cliOf(tool).screen; c != nil {
+		return c.area(tail)
 	}
 	return tail
 }
@@ -697,10 +647,7 @@ func captureBox(socket, pane, tool string) *draftBox {
 		return nil
 	}
 	b.Start, b.Rows = start, strings.Join(raw[start:end], "\n")
-	mark := "❯"
-	if tool == "codex" {
-		mark = codexMark(plain[start])
-	}
+	mark := cliOf(tool).screen.mark(plain[start])
 	// SGR attributes carry over between rows. Gray alone is insufficient:
 	// a colored draft also has to be protected when the cursor has moved.
 	state := boxStyle{}
@@ -727,8 +674,7 @@ func captureBox(socket, pane, tool string) *draftBox {
 	if cursorAtMark && strings.TrimSpace(normal.String()) == "" {
 		b.empty = true
 	}
-	// The startup animation can surround any dim Codex hint with single dots.
-	if tool == "codex" && state.dimText && strings.Trim(text, " \t⠁⠂⠄⠈⠐⠠⡀⢀") == "" && text != "" {
+	if noise := cliOf(tool).screen.hintNoise; noise != "" && state.dimText && strings.Trim(text, " \t"+noise) == "" && text != "" {
 		b.empty = true
 	}
 	return b

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -142,10 +143,7 @@ func inputText(tool, screen string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	mark := "❯"
-	if tool == "codex" {
-		mark = codexMark(lines[start])
-	}
+	mark := cliOf(tool).screen.mark(lines[start])
 	parts := []string{strings.TrimPrefix(strings.TrimSpace(lines[start]), mark)}
 	parts = append(parts, lines[start+1:end]...)
 	return strings.Join(strings.Fields(strings.Join(parts, " ")), ""), true
@@ -163,66 +161,10 @@ func composerText(tool, screen string) string {
 
 // composerRows finds the CLI's input box on a screen of plain text: from its
 // prompt mark to its end, as each CLI draws it, never by a blank row, which
-// a draft may hold. Both CLIs can frame the box with rules. Unframed
-// Codex boxes end above the model footer or a custom status line.
+// a draft may hold.
 func composerRows(tool string, lines []string) (start, end int, ok bool) {
-	rule := func(l string) bool {
-		t := strings.TrimSpace(l)
-		return strings.HasPrefix(t, "───") || strings.HasSuffix(t, "───")
-	}
-	for i := len(lines) - 1; i >= 0; i-- {
-		t := strings.TrimSpace(lines[i])
-		switch tool {
-		case "claude":
-			if !strings.HasPrefix(t, "❯") || i == 0 || !rule(lines[i-1]) {
-				continue
-			}
-			for j := i + 1; j < len(lines); j++ {
-				if rule(lines[j]) {
-					return i, j, true
-				}
-			}
-			return 0, 0, false
-		case "codex":
-			if codexMark(t) == "" {
-				continue
-			}
-			// A framed Codex composer ends at its lower border, before
-			// the model footer (which can wrap) and the status row.
-			if i > 0 {
-				top := strings.TrimSpace(lines[i-1])
-				if strings.HasPrefix(top, "───") && strings.Trim(top, "─") == "" {
-					for j := len(lines) - 1; j > i; j-- {
-						if strings.TrimSpace(lines[j]) != top {
-							continue
-						}
-						k := j + 1
-						for k < len(lines) && strings.TrimSpace(lines[k]) == "" {
-							k++
-						}
-						if k == len(lines) || codexFooter.MatchString(lines[k]) {
-							return i, j, true
-						}
-					}
-				}
-			}
-			// The first footer-like row below the box: the hint row under
-			// the model footer carries " · " too.
-			for j := i + 1; j < len(lines); j++ {
-				if codexFooter.MatchString(lines[j]) {
-					end := j
-					for end > i+1 && strings.TrimSpace(lines[end-1]) == "" {
-						end--
-					}
-					return i, end, true
-				}
-			}
-			end := i + 1
-			for end < len(lines) && strings.TrimSpace(lines[end]) != "" {
-				end++
-			}
-			return i, end, true
-		}
+	if c := cliOf(tool).screen; c != nil {
+		return c.box(lines)
 	}
 	return 0, 0, false
 }
@@ -1012,13 +954,14 @@ func boxReady(tool, screen string) bool {
 // leadingSpace reports blank space typed before the text in the input box:
 // a draft of spaces, which dropping spaces to compare would hide.
 func leadingSpace(tool, screen string) bool {
+	c := cliOf(tool).screen
+	if c == nil {
+		return false
+	}
 	lines := screenTail(screen, 15)
 	for i := len(lines) - 1; i >= 0; i-- {
 		t := strings.TrimLeft(lines[i], " ")
-		mark := "❯"
-		if tool == "codex" {
-			mark = codexMark(t)
-		}
+		mark := c.mark(t)
 		if mark == "" || !strings.HasPrefix(t, mark) {
 			continue
 		}
@@ -1028,32 +971,15 @@ func leadingSpace(tool, screen string) bool {
 	return false
 }
 
-// CLIReady reports whether the CLI shows its input box and is done
-// starting: for Codex, also its model footer ("<model> · <folder>"), which it
-// draws only after the hook review it may show at start (§47.2).
+// CLIReady reports whether the CLI shows its input box and is done starting
+// (§47.2).
 func CLIReady(tool, screen string) bool {
 	if !ReadyForInput(tool, screen) {
 		return false
 	}
-	if tool != "codex" {
-		return true
-	}
-	tail := screenTail(screen, 15)
-	box := -1
-	for i, l := range tail {
-		if codexMark(l) != "" {
-			box = i
-		}
-	}
-	for _, l := range tail[box+1:] {
-		if codexFooter.MatchString(l) && !strings.Contains(l, "? for shortcuts") {
-			return true
-		}
-	}
-	return false
+	c := cliOf(tool).screen
+	return c.started == nil || c.started(screenTail(screen, 15))
 }
-
-var codexFooter = regexp.MustCompile(`^\s*[^\s·›»].* · \S`)
 
 // trustTitle reports whether a known trust screen's title shows.
 func trustTitle(tool, screen string) bool {
@@ -1176,19 +1102,11 @@ func NameNudge(prompt string, line func() string) string {
 	return " [sunstack] If this asks for a name for this session, load the Sunstack spawn skill and follow its \"Suggest a name\": a label for the work (a-z, 0-9 and -, at most 20 characters), two options (\"<label> (Recommended)\", then \"Keep the current name\"), and always this line with the label filled in, alone in its own code block: " + line() + ". Skip this if a session's name is only the topic."
 }
 
-// vimInsert matches the mode word Codex shows on its status line with vim keys.
-var vimInsert = regexp.MustCompile(`(^|\s)INSERT(\s|$)`)
-
 // insertMode reports whether the CLI's input box has vim keys and shows
-// insert mode: "-- INSERT --" under Claude Code's box, INSERT on Codex's
-// status line. Without vim keys neither shows.
+// insert mode. Without vim keys it does not show.
 func insertMode(tool, screen string) bool {
-	for _, l := range screenTail(screen, 2) {
-		if tool == "claude" && strings.Contains(l, "-- INSERT --") || tool == "codex" && vimInsert.MatchString(l) {
-			return true
-		}
-	}
-	return false
+	c := cliOf(tool).screen
+	return c != nil && slices.ContainsFunc(screenTail(screen, 2), c.insert)
 }
 
 // restoreInsert puts an input box that left insert mode back into it: a, as
