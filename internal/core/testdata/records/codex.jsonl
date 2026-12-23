@@ -1,0 +1,19 @@
+{"timestamp":"2026-12-01T10:00:00.000Z","type":"session_meta","payload":{"id":"00000000-0000-4000-8000-0000000000c1","cwd":"/work/billing","source":"cli","originator":"codex-tui","timestamp":"2026-12-01T10:00:00.000Z"}}
+{"timestamp":"2026-12-01T10:01:00.000Z","type":"turn_context","payload":{"model":"gpt-demo-1"}}
+{"timestamp":"2026-12-01T10:01:00.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"u1"}}
+{"timestamp":"2026-12-01T10:01:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>x</environment_context>"}]}}
+{"timestamp":"2026-12-01T10:01:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"count the orders"}}
+{"timestamp":"2026-12-01T10:01:00.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"count the orders"}]}}
+{"timestamp":"2026-12-01T10:02:00.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"I look first."}]}}
+{"timestamp":"2026-12-01T10:02:00.000Z","type":"event_msg","payload":{"type":"agent_message","message":"I look first."}}
+{"timestamp":"2026-12-01T10:03:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":9},"last_token_usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":9}}}}
+{"timestamp":"2026-12-01T10:03:00.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"There are 12 orders."}]}}
+{"timestamp":"2026-12-01T10:04:00.000Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"u1","last_agent_message":"There are 12 orders."}}
+{"timestamp":"2026-12-01T10:05:00.000Z","type":"turn_context","payload":{"model":"gpt-demo-2"}}
+{"timestamp":"2026-12-01T10:05:00.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"u2"}}
+{"timestamp":"2026-12-01T10:05:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"and the totals?"}}
+{"timestamp":"2026-12-01T10:06:00.000Z","type":"event_msg","payload":{"type":"turn_aborted","turn_id":"u2"}}
+{"timestamp":"2026-12-01T10:07:00.000Z","type":"compacted","payload":{"message":"x"}}
+{"timestamp":"2026-12-01T10:08:00.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"u3"}}
+{"timestamp":"2026-12-01T10:08:00.000Z","type":"event_msg","payload":{"type":"user_message","message":"$sunstack:check a new task message is waiting"}}
+{"timestamp":"2026-12-01T10:09:00.000Z","type":"event_msg","payload":{"type":"agent_message","message":"On it."}}

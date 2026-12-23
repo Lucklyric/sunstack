@@ -1,0 +1,216 @@
+screen claude-draft-plus-nudge.txt as claude
+  input line "my draft/sunstack:check a new fyi message is waiting" true, text "mydraft/sunstack:checkanewfyimessageiswaiting" true, rows 96-97 true, area 5 of 8
+  ready true, started true, box ready true, waits false, blocked false, insert true, leading space false, trust title false
+  exact true
+  box with the cursor at [2 96]: start 96, empty false, c7fc37a6efe70f7a95721ba854dbcc9b9423c8a61b8e38f15b865b6d6a1caa36
+  box with the cursor at [9 96]: start 96, empty false, c7fc37a6efe70f7a95721ba854dbcc9b9423c8a61b8e38f15b865b6d6a1caa36
+  box with the cursor at [0 0]: start 96, empty false, c7fc37a6efe70f7a95721ba854dbcc9b9423c8a61b8e38f15b865b6d6a1caa36
+screen claude-draft-plus-nudge.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 8 of 8
+  ready false, started false, box ready false, waits false, blocked false, insert true, leading space false, trust title false
+  exact false
+  no box
+screen claude-draft.txt as claude
+  input line "my draft" true, text "mydraft" true, rows 96-97 true, area 5 of 9
+  ready true, started true, box ready true, waits false, blocked false, insert true, leading space false, trust title false
+  exact true
+  box with the cursor at [2 96]: start 96, empty false, da626cc65531027dff9453971f2149fcc1130d3e5861eb80b454c04037843a2f
+  box with the cursor at [9 96]: start 96, empty false, da626cc65531027dff9453971f2149fcc1130d3e5861eb80b454c04037843a2f
+  box with the cursor at [0 0]: start 96, empty false, da626cc65531027dff9453971f2149fcc1130d3e5861eb80b454c04037843a2f
+screen claude-draft.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 9 of 9
+  ready false, started false, box ready false, waits false, blocked false, insert true, leading space false, trust title false
+  exact false
+  no box
+screen claude-idle.txt as claude
+  input line "Try \"fix typecheck errors\"" true, text "Try\"fixtypecheckerrors\"" true, rows 96-97 true, area 5 of 9
+  ready true, started true, box ready true, waits false, blocked false, insert true, leading space false, trust title false
+  exact true
+  box with the cursor at [2 96]: start 96, empty false, 5abc024ff4e4b66f778cd730700f8f90bb1c11f4f23cbe5643ede85b226e8a20
+  box with the cursor at [9 96]: start 96, empty false, 5abc024ff4e4b66f778cd730700f8f90bb1c11f4f23cbe5643ede85b226e8a20
+  box with the cursor at [0 0]: start 96, empty false, 5abc024ff4e4b66f778cd730700f8f90bb1c11f4f23cbe5643ede85b226e8a20
+screen claude-idle.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 9 of 9
+  ready false, started false, box ready false, waits false, blocked false, insert true, leading space false, trust title false
+  exact false
+  no box
+screen claude-nudge-typed.txt as claude
+  input line "/sunstack:check a new fyi message is waiting" true, text "/sunstack:checkanewfyimessageiswaiting" true, rows 96-97 true, area 5 of 8
+  ready true, started true, box ready true, waits false, blocked false, insert true, leading space false, trust title false
+  exact true
+  box with the cursor at [2 96]: start 96, empty false, 243830ed05491eb0a98d8ee835862919687e1588309ef9145c8f8698fc43a72d
+  box with the cursor at [9 96]: start 96, empty false, 243830ed05491eb0a98d8ee835862919687e1588309ef9145c8f8698fc43a72d
+  box with the cursor at [0 0]: start 96, empty false, 243830ed05491eb0a98d8ee835862919687e1588309ef9145c8f8698fc43a72d
+screen claude-nudge-typed.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 8 of 8
+  ready false, started false, box ready false, waits false, blocked false, insert true, leading space false, trust title false
+  exact false
+  no box
+screen codex-draft-plus-nudge.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen codex-draft-plus-nudge.txt as codex
+  input line "my draft$sunstack:check a new fyi message is waiting" true, text "mydraft$sunstack:checkanewfyimessageiswaiting" true, rows 24-25 true, area 2 of 15
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact true
+  box with the cursor at [2 24]: start 24, empty false, 67c6c2e12d75cfe31e96c34725175564571cf47457fadfa285f52d7fc8a22e83
+  box with the cursor at [9 24]: start 24, empty false, 67c6c2e12d75cfe31e96c34725175564571cf47457fadfa285f52d7fc8a22e83
+  box with the cursor at [0 0]: start 24, empty false, 67c6c2e12d75cfe31e96c34725175564571cf47457fadfa285f52d7fc8a22e83
+screen codex-draft.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen codex-draft.txt as codex
+  input line "my draft" true, text "mydraft" true, rows 24-25 true, area 2 of 15
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact true
+  box with the cursor at [2 24]: start 24, empty false, db44d6c0ca4f1f1f7f9879c22964add578de48e316294a69beb0f09be20d0375
+  box with the cursor at [9 24]: start 24, empty false, db44d6c0ca4f1f1f7f9879c22964add578de48e316294a69beb0f09be20d0375
+  box with the cursor at [0 0]: start 24, empty false, db44d6c0ca4f1f1f7f9879c22964add578de48e316294a69beb0f09be20d0375
+screen codex-hooks-narrow.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 9 of 9
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Codex's hook review: option 0 false, narrow true
+  no box
+screen codex-hooks-narrow.txt as codex
+  input line "1. Review hooks" true, text "1.Reviewhooks2.Trustallandcontinue3.Continuewithouttrusting(hookswon'trun)" true, rows 6-10 true, area 9 of 9
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
+  exact false
+  menu Codex's hook review: option 0 false, narrow true
+  box with the cursor at [2 6]: start 6, empty false, 420fe1e742d034abda29ab2a528c8506dd56b90cfb3b065ca7996178d1be98e6
+  box with the cursor at [9 6]: start 6, empty false, 420fe1e742d034abda29ab2a528c8506dd56b90cfb3b065ca7996178d1be98e6
+  box with the cursor at [0 0]: start 6, empty false, 420fe1e742d034abda29ab2a528c8506dd56b90cfb3b065ca7996178d1be98e6
+screen codex-idle.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen codex-idle.txt as codex
+  input line "Ask Codex to do anything" true, text "AskCodextodoanything" true, rows 24-25 true, area 2 of 15
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact true
+  box with the cursor at [2 24]: start 24, empty false, 20843d415182043bcc39a0f9689dd620252a1e2108e42eef09aeab083fd103cf
+  box with the cursor at [9 24]: start 24, empty false, 20843d415182043bcc39a0f9689dd620252a1e2108e42eef09aeab083fd103cf
+  box with the cursor at [0 0]: start 24, empty false, 20843d415182043bcc39a0f9689dd620252a1e2108e42eef09aeab083fd103cf
+screen codex-nudge-typed.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen codex-nudge-typed.txt as codex
+  input line "$sunstack:check a new fyi message is waiting" true, text "$sunstack:checkanewfyimessageiswaiting" true, rows 24-25 true, area 2 of 15
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact true
+  box with the cursor at [2 24]: start 24, empty false, abbfebc8a42f21c1c0a44c2231134f0b164e36c9cc7aea9c7efbd4954475cd1b
+  box with the cursor at [9 24]: start 24, empty false, abbfebc8a42f21c1c0a44c2231134f0b164e36c9cc7aea9c7efbd4954475cd1b
+  box with the cursor at [0 0]: start 24, empty false, abbfebc8a42f21c1c0a44c2231134f0b164e36c9cc7aea9c7efbd4954475cd1b
+screen codex-trust.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 5 of 5
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen codex-trust.txt as codex
+  input line "1. Yes, continue" true, text "1.Yes,continue2.No,quit" true, rows 4-6 true, area 5 of 5
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  box with the cursor at [2 4]: start 4, empty false, 75e2f01ec3e01d2b207e8dab192f4d48316823cfc043918d33ef6299aed185f9
+  box with the cursor at [9 4]: start 4, empty false, 75e2f01ec3e01d2b207e8dab192f4d48316823cfc043918d33ef6299aed185f9
+  box with the cursor at [0 0]: start 4, empty false, 75e2f01ec3e01d2b207e8dab192f4d48316823cfc043918d33ef6299aed185f9
+record 00000000-0000-4000-8000-0000000000a1.jsonl of claude
+  turn 0 user "count the orders"
+  turn 1 assistant "I look first."
+  turn 2 assistant "There are 12 orders."
+  turn 3 user "and the"
+  turn 4 user "totals?"
+  turn 5 assistant "Working"
+  turn 6 user "[Request interrupted by user]"
+  turn 7 assistant "synthetic"
+  turn 8 user "/sunstack:check a new task message is waiting"
+  turn 9 assistant "Done with it."
+  10 turns 72d06d89b6d544e1a4a2c8b37d3c362eab7ff84ae781dbd63867c96bfc76c97e, id 00000000-0000-4000-8000-0000000000a1, model claude-demo-1, title "" false
+  activity "" "/sunstack:check a new task message is waiting" "Done with it."
+  last turn, expecting "": started true ended false matched true how "" guessed false reply "Done with it." error <nil>
+  last turn, expecting "and the totals?": started true ended false matched false how "" guessed false reply "Done with it." error <nil>
+  last turn, expecting "/sunstack:check a new task message is waiting": started true ended false matched true how "" guessed false reply "Done with it." error <nil>
+  usage: id 00000000-0000-4000-8000-0000000000a1 folder "/work/billing" launcher claude name "Orders and totals" partial false, 11 points ef2e96b333b28a515b0d1d29e76447403369e46cbf9fea8f3400f494032d0472
+record codex.jsonl of codex
+  turn 0 user "count the orders"
+  turn 1 assistant "I look first."
+  turn 2 user "and the totals?"
+  turn 3 user "$sunstack:check a new task message is waiting"
+  turn 4 assistant "On it."
+  5 turns 608c39963aec6c674d73d03623ef50b338463c0eda956956cb20bde39057a6cd, id 00000000-0000-4000-8000-0000000000c1, model gpt-demo-2, title "" false
+  activity "" "$sunstack:check a new task message is waiting" "On it."
+  status busy, boundary busy
+  last turn, expecting "": started true ended false matched true how "" guessed false reply "" error <nil>
+  last turn, expecting "and the totals?": started true ended false matched false how "" guessed false reply "" error <nil>
+  last turn, expecting "$sunstack:check a new task message is waiting": started true ended false matched true how "" guessed false reply "" error <nil>
+  usage: id 00000000-0000-4000-8000-0000000000c1 folder "/work/billing" launcher codex name "" partial false, 10 points 23a30b52d73d654b197deff4e69419482daab4451a15689db35a772463d008e5
+commands for "claude"
+  effort "" true:| --model 'demo-1'
+  effort "low" true: --effort low| --model 'demo-1' --effort low
+  effort "max" true: --effort max| --model 'demo-1' --effort max
+  effort "ultra" false: --effort ultra| --model 'demo-1' --effort ultra
+  effort "Odd" false: --effort Odd| --model 'demo-1' --effort Odd
+  access "":
+  access "read-only": --tools "Read,Glob,Grep,WebFetch,WebSearch" --strict-mcp-config
+  access "full-auto": --permission-mode acceptEdits
+  access "other":
+  launcher env 'B=it'\''s' CODEX_HOME=/home/demo/two /home/demo/bin/kite run '--x y'
+  nudge "/sunstack:check a new task message is waiting", resume "claude --resume s1", label "Claude Code"
+  question map[questions:[map[header:Grant multiSelect:false options:[map[description:This session gets the grant, for this task only label:Allow (Recommended)] map[description:Nothing is granted label:Decline]] question:May I?]]]
+  check nudge true, named after "claude", pane true
+  driven "count the orders" <nil>, "Read @FILE.md and follow the instructions in it." <nil>
+  launcher named so: usage: claude is the plain CLI and cannot be redefined; define another name and make it this host's default (sunstack launch default claude <name>); of that tool: <nil>
+commands for "codex"
+  effort "" true:| -m 'demo-1'
+  effort "low" true: -c model_reasoning_effort=low| -m 'demo-1' -c model_reasoning_effort=low
+  effort "max" true: -c model_reasoning_effort=max| -m 'demo-1' -c model_reasoning_effort=max
+  effort "ultra" true: -c model_reasoning_effort=ultra| -m 'demo-1' -c model_reasoning_effort=ultra
+  effort "Odd" false: -c model_reasoning_effort=Odd| -m 'demo-1' -c model_reasoning_effort=Odd
+  access "":
+  access "read-only": -s read-only
+  access "full-auto": -s workspace-write -c sandbox_workspace_write.network_access=true
+  access "other":
+  launcher env 'B=it'\''s' CODEX_HOME=/home/demo/two /home/demo/bin/kite run '--x y' -c 'shell_environment_policy.set.B="it'\''s"' -c 'shell_environment_policy.set.CODEX_HOME="/home/demo/two"'
+  nudge "$sunstack:check a new task message is waiting", resume "codex resume s1", label "Codex"
+  question map[questions:[map[options:[Allow (Recommended) Decline] title:May I?]]]
+  check nudge true, named after "codex", pane false
+  driven "count the orders" <nil>, "Read the file FILE.md and follow the instructions in it." <nil>
+  launcher named so: usage: codex is the plain CLI and cannot be redefined; define another name and make it this host's default (sunstack launch default codex <name>); of that tool: <nil>
+commands for "agy"
+  effort "" true:| --model 'demo-1'
+  effort "low" true: --effort low| --model 'demo-1' --effort low
+  effort "max" true: --effort max| --model 'demo-1' --effort max
+  effort "ultra" false: --effort ultra| --model 'demo-1' --effort ultra
+  effort "Odd" false: --effort Odd| --model 'demo-1' --effort Odd
+  access "":
+  access "read-only":
+  access "full-auto":
+  access "other":
+  launcher env 'B=it'\''s' CODEX_HOME=/home/demo/two /home/demo/bin/kite run '--x y'
+  nudge "", resume "", label "Codex"
+  question map[questions:[map[header:Grant multiSelect:false options:[map[description:This session gets the grant, for this task only label:Allow (Recommended)] map[description:Nothing is granted label:Decline]] question:May I?]]]
+  check nudge false, named after "", pane false
+  driven "count the orders" <nil>, "Read the file FILE.md and follow the instructions in it." <nil>
+  launcher named so: <nil>; of that tool: usage: a launcher's tool must be claude or codex
+commands for ""
+  effort "" true:| --model 'demo-1'
+  effort "low" true: --effort low| --model 'demo-1' --effort low
+  effort "max" true: --effort max| --model 'demo-1' --effort max
+  effort "ultra" false: --effort ultra| --model 'demo-1' --effort ultra
+  effort "Odd" false: --effort Odd| --model 'demo-1' --effort Odd
+  access "":
+  access "read-only":
+  access "full-auto":
+  access "other":
+  launcher env 'B=it'\''s' CODEX_HOME=/home/demo/two /home/demo/bin/kite run '--x y'
+  nudge "", resume "", label "Codex"
+  question map[questions:[map[header:Grant multiSelect:false options:[map[description:This session gets the grant, for this task only label:Allow (Recommended)] map[description:Nothing is granted label:Decline]] question:May I?]]]
+  check nudge false, named after "", pane false
+  driven "count the orders" <nil>, "Read the file FILE.md and follow the instructions in it." <nil>
+  launcher named so: usage: launcher name "": lowercase letters, digits and -, at most 32 characters; of that tool: usage: a launcher's tool must be claude or codex
