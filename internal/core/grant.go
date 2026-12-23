@@ -92,7 +92,9 @@ type grantLine struct {
 }
 
 func grantLog(l grantLine) {
-	l.At = now()
+	if l.At == "" {
+		l.At = now()
+	}
 	b, err := json.Marshal(l)
 	if err != nil || os.MkdirAll(filepath.Dir(GrantLogPath()), 0o700) != nil {
 		return
@@ -425,10 +427,13 @@ func newGrant(session, tool, task string, targets, kinds []string, length time.D
 	if pid > 0 {
 		g.Started = ProcStart(pid)
 	}
+	// The line first, with the record's own time: a record that can be seen has
+	// its line, and the log reaches back to its start (inLog).
+	grantLog(grantLine{At: g.Since, Event: "given", Grant: g.ID, Session: session, Kind: strings.Join(g.Kinds, ","), Target: strings.Join(targets, " "), Result: via})
 	if err := g.save(); err != nil {
+		grantLog(grantLine{Event: "ended", Grant: g.ID, Session: session, Result: "not_saved"})
 		return nil, fail(ExitFail, "fs", "%v", err)
 	}
-	grantLog(grantLine{Event: "given", Grant: g.ID, Session: session, Kind: strings.Join(g.Kinds, ","), Target: strings.Join(targets, " "), Result: via})
 	return g, nil
 }
 

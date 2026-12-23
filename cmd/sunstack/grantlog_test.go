@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -37,8 +38,20 @@ func TestGrantInLog(t *testing.T) {
 	if !strings.HasSuffix(before, ": nothing") || strings.Contains(none, "grant") || strings.Contains(noneJSON, "grant") {
 		t.Errorf("with no grants: %s\n%s\n%s", before, none, noneJSON)
 	}
+	// The first grant of this log is slow: its ps takes more than a second, so
+	// the record's time and the time its line is written differ. While the log
+	// is locked for that line, ps notes the records that can be seen.
+	ps, err := exec.LookPath("ps")
+	must(t, err)
+	slow, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
+	must(t, os.WriteFile(filepath.Join(slow, "ps"), []byte("#!/bin/sh\nif [ -d '"+filepath.Join(home, "log", "grants.lock")+"' ]; then ls '"+home+"' '"+filepath.Join(home, "grants")+"' >'"+seen+"' 2>/dev/null; else sleep 1.1; fi\nexec '"+ps+"' \"$@\"\n"), 0o755))
+	r := sh(t, dir, append(append([]string{}, env...), "PATH="+slow+string(os.PathListSeparator)+os.Getenv("PATH")), "grant", kite, "--task", "review billing", "--to", "team:billing", "--kinds", "send,drive", "--json")
+	expect(t, r, 0, "give a grant")
 	var given struct{ ID string }
-	must(t, json.Unmarshal([]byte(user("grant", kite, "--task", "review billing", "--to", "team:billing", "--kinds", "send,drive", "--json")), &given))
+	must(t, json.Unmarshal([]byte(r.out), &given))
+	if at := string(read(seen)); !strings.Contains(at, "log") || strings.Contains(at, given.ID) {
+		t.Errorf("the record can be seen before the log has its line: %q", at)
+	}
 	record := filepath.Join(home, "grants", given.ID+".json")
 	// forge writes a copy of the record with some fields changed.
 	forge := func(id string, change map[string]any) {
