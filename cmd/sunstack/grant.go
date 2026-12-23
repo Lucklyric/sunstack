@@ -131,7 +131,7 @@ func grantCommand(rest []string, out io.Writer) error {
 	if len(a.pos) > 0 {
 		return bad("usage: sunstack grant [--all] [--json], sunstack grant <session id> --task ... --to ... --kinds ..., sunstack grant --ask ..., sunstack grant end <id>")
 	}
-	gs := core.Grants(a.has("all"))
+	gs := core.GrantViews(a.has("all"))
 	if a.has("json") {
 		return json.NewEncoder(out).Encode(map[string]any{"schema": 1, "grants": gs})
 	}
@@ -139,22 +139,7 @@ func grantCommand(rest []string, out io.Writer) error {
 		fmt.Fprintln(out, "no live grants (sunstack grant --ask prints the line that gives one)")
 	}
 	for _, g := range gs {
-		state := "until " + g.Until
-		if g.Ended != "" {
-			state = "ended " + g.Ended + " (" + g.Why + ")"
-		}
-		via := g.Via
-		if via == "" {
-			via = "terminal"
-		}
-		given := "given in " + via
-		if via == "pick" {
-			given = "given by a pick"
-		}
-		if g.ViaSession != "" {
-			given += " (reply typed in session " + g.ViaSession + ")"
-		}
-		fmt.Fprintln(out, core.VisibleControls(fmt.Sprintf("%s  session %s  %q  %s: %s  %s, since %s, %s, %d use(s)", g.ID, g.Session, g.Task, strings.Join(g.Kinds, ","), strings.Join(g.Targets, ", "), given, g.Since, state, g.Uses)))
+		fmt.Fprintln(out, g.Text())
 	}
 	return nil
 }

@@ -240,6 +240,106 @@ func Grants(all bool) []*Grant {
 	return out
 }
 
+// What the log says of a live grant.
+const (
+	GrantLogged    = "logged"           // a line gives this grant, with this scope
+	GrantNotInLog  = "not_in_log"       // the log covers its start and no line gives it
+	GrantLogLater  = "log_starts_later" // the log does not go back to its start
+	GrantLogUnread = "log_unreadable"
+)
+
+// GrantView is a grant as it is shown: the record, and for a live one what
+// the log says of it.
+type GrantView struct {
+	*Grant
+	Log string `json:"log,omitempty"`
+}
+
+// GrantViews is Grants with each live one looked up in the log.
+func GrantViews(all bool) []GrantView {
+	out := []GrantView{}
+	var lines []grantLine
+	var err error
+	for i, g := range Grants(all) {
+		if i == 0 {
+			lines, err = readGrantLog()
+		}
+		v := GrantView{Grant: g}
+		if g.Ended == "" {
+			v.Log = g.inLog(lines, err)
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// readGrantLog reads the log and the older file it moved to. A missing log
+// or a line that does not parse is an error: the line that gives a grant
+// could be the one lost.
+func readGrantLog() ([]grantLine, error) {
+	var out []grantLine
+	// The current file first: a line that moves meanwhile is read twice, not missed.
+	for i, path := range []string{GrantLogPath(), filepath.Join(filepath.Dir(GrantLogPath()), "grants.1.jsonl")} {
+		b, err := os.ReadFile(path)
+		if i > 0 && os.IsNotExist(err) {
+			break
+		} else if err != nil {
+			return nil, err
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			var l grantLine
+			if line == "" {
+				continue
+			} else if err := json.Unmarshal([]byte(line), &l); err != nil {
+				return nil, err
+			}
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+func (g *Grant) inLog(lines []grantLine, err error) string {
+	if err != nil {
+		return GrantLogUnread
+	}
+	since, serr := time.Parse(time.RFC3339, g.Since)
+	covers := false
+	for _, l := range lines {
+		if l.Event == "given" && l.Grant == g.ID && l.Session == g.Session && l.Kind == strings.Join(g.Kinds, ",") && l.Target == strings.Join(g.Targets, " ") {
+			return GrantLogged
+		}
+		if at, err := time.Parse(time.RFC3339, l.At); err == nil && (serr != nil || !at.After(since)) {
+			covers = true
+		}
+	}
+	if !covers {
+		return GrantLogLater
+	}
+	return GrantNotInLog
+}
+
+// Text is the grant on one line.
+func (g GrantView) Text() string {
+	state := "until " + g.Until
+	if g.Ended != "" {
+		state = "ended " + g.Ended + " (" + g.Why + ")"
+	}
+	given := "given in " + orElse(g.Via, "terminal")
+	if g.Via == "pick" {
+		given = "given by a pick"
+	}
+	if g.ViaSession != "" {
+		given += " (reply typed in session " + g.ViaSession + ")"
+	}
+	mark := map[string]string{
+		GrantNotInLog:  ", not in the log",
+		GrantLogLater:  ", the log does not go back to its start",
+		GrantLogUnread: ", the log cannot be read",
+	}[g.Log]
+	return VisibleControls(fmt.Sprintf("%s  session %s  %q  %s: %s  %s, since %s, %s, %d use(s)%s", g.ID, g.Session, g.Task, strings.Join(g.Kinds, ","), strings.Join(g.Targets, ", "), given, g.Since, state, g.Uses, mark))
+}
+
 // GrantCommand is the one line the user runs to give a grant.
 func GrantCommand(session, task string, targets, kinds []string, length time.Duration) string {
 	cmd := fmt.Sprintf("sunstack grant %s --task %s --to %s --kinds %s", session, strconv.Quote(task), strings.Join(targets, ","), strings.Join(kinds, ","))

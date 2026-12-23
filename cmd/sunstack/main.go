@@ -454,7 +454,12 @@ Org (every team and Claude Code or Codex session on this host):
                                                   by a pick. A grant stops a session that follows the rules, not one that
                                                   works around them. Every grant is in sunstack grant and in the log
   sunstack grant [--all] [--json]                 the live grants: session, task, targets, kinds, since, until, uses
-                                                  (--all: also the ones that ended in the last 7 days, with why)
+                                                  (--all: also the ones that ended in the last 7 days, with why).
+                                                  "not in the log": no line in the log gives this grant with this
+                                                  session and scope; end it if you did not give it. "the log does not
+                                                  go back to its start" and "the log cannot be read" say that
+                                                  Sunstack cannot tell. --json: log (logged, not_in_log,
+                                                  log_starts_later, log_unreadable)
   sunstack grant end <id>                         end one: the user, or the session that holds it. Every giving, use,
                                                   refusal and ending is a line in ~/.sunstack/log/grants.jsonl, with no text
   sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask] [--claude-picks on|off] [--codex-picks on|off]
