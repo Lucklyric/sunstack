@@ -372,7 +372,10 @@ Org (every team and Claude Code or Codex session on this host):
                                                   Tokens the pane redaction covers are masked in both
   sunstack org [--by team|agent|host] [--attention] [--json] [--refresh] [--closed-days N] [--closed-max N]
                                                   how many things need you, then work by team; --attention:
-                                                  what waits on you in every team and host, ranked like next;
+                                                  what waits on you in every team and host, ranked like next,
+                                                  then this host's live grants with the command that ends each
+                                                  (--json: tier grant). They are not counted as needing you,
+                                                  except one that is not in the log;
                                                   --by agent: people,
                                                   --by host: every session including free ones; other hosts
                                                   of the org follow (--refresh fetches them from the hub first),
@@ -2326,6 +2329,10 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			return nextCommand(a, true, stdout)
 		}
 		o := core.BuildOrg()
+		// Here and not in BuildOrg: a host's grants stay out of its hub snapshot.
+		for _, is := range core.GrantIssues(core.GrantViews(false)) {
+			o.Attention = append(o.Attention, is.Text+" ("+is.Do+")")
+		}
 		if a.has("json") {
 			socket := tmuxSocket()
 			if socket == "" {
@@ -3383,6 +3390,7 @@ func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 	var items []core.Issue
 	caller, all, scoped := "", "", false
 	var own []core.Issue // a free session's own items, kept first
+	var grants []core.GrantView
 	p, err := core.FindProject(a.flags["root"])
 	if err != nil && a.flags["root"] != "" {
 		return err
@@ -3421,7 +3429,8 @@ func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 			all = "sunstack next --team --all"
 		}
 	case hostWide:
-		items, all = orgNext(), "sunstack org --attention --all"
+		grants = core.GrantViews(false)
+		items, all = append(orgNext(), core.GrantIssues(grants)...), "sunstack org --attention --all"
 	default:
 		_, session := detectTool()
 		items, all = core.SessionNext(session), "sunstack next --all"
@@ -3491,7 +3500,19 @@ func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 		if items == nil {
 			items = []core.Issue{}
 		}
-		b, _ := json.MarshalIndent(items, "", "  ")
+		// The live grants follow the items, in a tier of their own.
+		type row struct {
+			core.Issue
+			Grant *core.GrantView `json:"grant,omitempty"`
+		}
+		rows := []row{}
+		for _, it := range items {
+			rows = append(rows, row{Issue: it})
+		}
+		for i, g := range grants {
+			rows = append(rows, row{core.Issue{Kind: "grant", Text: g.Text(), Do: g.EndCommand()}, &grants[i]})
+		}
+		b, _ := json.MarshalIndent(rows, "", "  ")
 		fmt.Fprintln(stdout, string(b))
 		return nil
 	}
@@ -3503,6 +3524,12 @@ func nextCommand(a *args, hostWide bool, stdout io.Writer) error {
 		fmt.Fprint(stdout, "Nothing waits on this session.\n")
 	} else {
 		fmt.Fprint(stdout, core.NextText(items, max, all))
+	}
+	if len(grants) > 0 {
+		fmt.Fprintf(stdout, "\nLive grants on this host: %d (for your information; end one you did not give)\n", len(grants))
+	}
+	for _, g := range grants {
+		fmt.Fprintf(stdout, "  %s\n   end it: %s\n", g.Text(), g.EndCommand())
 	}
 	if renameOK {
 		fmt.Fprintf(stdout, "This session: %s\n", rename.Text)

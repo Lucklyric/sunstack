@@ -319,6 +319,21 @@ func (g *Grant) inLog(lines []grantLine, err error) string {
 	return GrantNotInLog
 }
 
+// EndCommand is the line that ends the grant.
+func (g GrantView) EndCommand() string { return "sunstack grant end " + g.ID }
+
+// GrantIssues are the live grants that need the user: those that no line in
+// the log gives. The others are information.
+func GrantIssues(gs []GrantView) []Issue {
+	var out []Issue
+	for _, g := range gs {
+		if g.Log == GrantNotInLog {
+			out = append(out, Issue{Kind: "user", Owner: "user", Text: VisibleControls(fmt.Sprintf("grant %s of session %s, %q, is not in the log: end it if you did not give it", g.ID, g.Session, g.Task)), Do: g.EndCommand()})
+		}
+	}
+	return out
+}
+
 // Text is the grant on one line.
 func (g GrantView) Text() string {
 	state := "until " + g.Until

@@ -33,6 +33,10 @@ func TestGrantInLog(t *testing.T) {
 	}
 	write := func(path string, b []byte) { t.Helper(); must(t, os.WriteFile(path, b, 0o600)) }
 
+	before, none, noneJSON := strings.SplitN(user("org"), "\n", 2)[0], user("org", "--attention"), user("org", "--attention", "--json")
+	if !strings.HasSuffix(before, ": nothing") || strings.Contains(none, "grant") || strings.Contains(noneJSON, "grant") {
+		t.Errorf("with no grants: %s\n%s\n%s", before, none, noneJSON)
+	}
 	var given struct{ ID string }
 	must(t, json.Unmarshal([]byte(user("grant", kite, "--task", "review billing", "--to", "team:billing", "--kinds", "send,drive", "--json")), &given))
 	record := filepath.Join(home, "grants", given.ID+".json")
@@ -71,8 +75,43 @@ func TestGrantInLog(t *testing.T) {
 		}
 	}
 
+	// The overview lists it, apart from what waits on the user.
+	type item struct {
+		Tier, Text, Do string
+		Grant          *struct{ ID, Session, Task, Via, Until, Log string }
+	}
+	overview := func(id string) (row *item, needs int) {
+		t.Helper()
+		var items []item
+		must(t, json.Unmarshal([]byte(user("org", "--attention", "--json")), &items))
+		for _, it := range items {
+			switch {
+			case it.Grant != nil && it.Grant.ID == id && it.Tier == "grant":
+				row = &it
+			case strings.Contains(it.Text, id):
+				needs++
+			}
+		}
+		return row, needs
+	}
+	needsYou := func() string { return strings.SplitN(user("org"), "\n", 2)[0] }
+	const listing = "Live grants on this host: "
 	want("given", given.ID, "logged", "")
+	if row, needs := overview(given.ID); row == nil || needs != 0 || row.Do != "sunstack grant end "+given.ID || row.Grant.Session != kite || row.Grant.Task != "review billing" || row.Grant.Via != "terminal" || row.Grant.Log != "logged" {
+		t.Errorf("a logged grant in the overview: %+v, %d item(s) for the user", row, needs)
+	}
+	requireContains(t, user("org", "--attention"), listing+"1 ", given.ID+"  session "+kite+`  "review billing"  drive,send: team:billing  given in terminal, since `, "0 use(s)\n   end it: sunstack grant end "+given.ID+"\n")
+	if got := needsYou(); got != before {
+		t.Errorf("a logged grant changed the count: %q, was %q", got, before)
+	}
 	forge("gforged", nil)
+	if row, needs := overview("gforged"); row == nil || needs != 1 || row.Grant.Log != "not_in_log" {
+		t.Errorf("a forged grant in the overview: %+v, %d item(s) for the user", row, needs)
+	}
+	requireContains(t, user("org", "--attention"), listing+"2 ", "0 use(s), not in the log\n   end it: sunstack grant end gforged\n")
+	if got := needsYou(); !strings.Contains(got, "1 thing(s)") {
+		t.Errorf("a forged grant is not counted: %q", got)
+	}
 	want("written by hand", "gforged", "not_in_log", ", not in the log")
 	want("beside a forged one", given.ID, "logged", "")
 	// A logged grant whose scope was changed by hand is not the one given.
@@ -96,6 +135,9 @@ func TestGrantInLog(t *testing.T) {
 	must(t, os.Remove(log))
 	must(t, os.Mkdir(log, 0o700))
 	want("unreadable", given.ID, "log_unreadable", ", the log cannot be read")
+	if row, needs := overview("gforged"); row == nil || needs != 0 || needsYou() != before {
+		t.Errorf("an unreadable log implies a forgery: %+v, %d item(s) for the user", row, needs)
+	}
 	must(t, os.Remove(log))
 	want("missing", given.ID, "log_unreadable", ", the log cannot be read")
 	write(log, lines)
@@ -103,5 +145,12 @@ func TestGrantInLog(t *testing.T) {
 	user("grant", "end", "gforged")
 	if out := user("grant", "--all"); !strings.Contains(out, "gforged") || strings.Contains(out, "not in the log") {
 		t.Errorf("after the end: %s", out)
+	}
+	if row, _ := overview("gforged"); row != nil || strings.Contains(user("org", "--attention"), "gforged") {
+		t.Error("an ended grant is still in the overview")
+	}
+	user("grant", "end", given.ID)
+	if a, b := user("org", "--attention"), user("org", "--attention", "--json"); a != none || b != noneJSON {
+		t.Errorf("with every grant ended, the overview is not what it was:\n%s\n%s", a, b)
 	}
 }
