@@ -140,6 +140,7 @@ func Permits() *core.Permits {
 			m["close"] = m["spawn"]
 			// It also tells them that this version answers a stream.
 			m[controlKind] = permit(h.ID, controlKind)
+			m[panesKind] = m[controlKind] // and operations on panes
 			p.Hosts[h.ID] = m
 		}
 	}

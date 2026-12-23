@@ -168,6 +168,12 @@ func coversOp(g grantLine, l OpLine) bool {
 	if need == "" && PaneOps[l.Op] == "layout" {
 		need = "layout"
 	}
+	if l.Op == "close" && !IsSessionID(l.Target) { // of a pane it made
+		need = "layout"
+		if strings.Contains(","+g.Kind+",", ",run,") {
+			need = "run"
+		}
+	}
 	if l.Side == "here" {
 		// What it was for is a pane, which the log does not place. The grant
 		// covered it when it was used, or it did not run.

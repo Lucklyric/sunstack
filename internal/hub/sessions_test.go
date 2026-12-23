@@ -120,7 +120,7 @@ func TestTrustOnce(t *testing.T) {
 	want("a read-only host", quiet, "not_member", "not_member")
 	want("a managed host", pulled, "not_member", "not_member")
 	want("a host outside the org", outside, "not_member", "not_member")
-	if got := Permits().Hosts[fresh]; got["peek"] != "" || got["spawn"] != "untrusted" || got["close"] != "untrusted" || got["control"] != "untrusted" || len(got) != 5 {
+	if got := Permits().Hosts[fresh]; got["peek"] != "" || got["spawn"] != "untrusted" || got["close"] != "untrusted" || got["control"] != "untrusted" || got["tmux"] != "untrusted" || len(got) != 6 {
 		t.Errorf("what the snapshot says of kite: %v", got)
 	}
 	if note := MemberNote(); !strings.Contains(note, "as hosts this one already knew: desk.") || strings.Contains(note, "kite") || MemberNote() != "" {
@@ -207,5 +207,23 @@ func TestCloseOldVersion(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("a host before close, its reason: %+v", before.Cannot)
+	}
+}
+
+// A host whose snapshot names its permissions without the one for panes runs
+// an older version. One that says nothing yet is asked.
+func TestBeforePanes(t *testing.T) {
+	const self, kite = "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"
+	view := func(said map[string]string) *OrgView {
+		return &OrgView{Hosts: []*HostView{{ID: self, Name: "demo", You: true}, {ID: kite, Name: "kite",
+			Org: &core.Org{Permits: &core.Permits{Hosts: map[string]map[string]string{self: said}}}}}}
+	}
+	for _, c := range []struct {
+		said map[string]string
+		old  bool
+	}{{map[string]string{"peek": "", "control": ""}, true}, {map[string]string{"peek": "", panesKind: "no_control"}, false}, {nil, false}} {
+		if got := beforePanes(view(c.said), "kite"); got != c.old {
+			t.Errorf("%v: %v", c.said, got)
+		}
 	}
 }

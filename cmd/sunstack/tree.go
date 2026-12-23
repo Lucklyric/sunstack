@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/Lucklyric/sunstack/internal/core"
+	"github.com/Lucklyric/sunstack/internal/hub"
 )
 
 // Only the local CLI session scan can put a pane in the tree. Closed history
@@ -161,8 +162,26 @@ type sessionTree struct {
 	Unlisted []core.ScanIssue `json:"unlisted,omitempty"`
 }
 
+func init() {
+	hub.PaneTree = func(sessionsOnly bool) any { return hostTree(false, sessionsOnly) }
+}
+
+// hostTree is this host's tree.
+func hostTree(byProject, sessionsOnly bool) sessionTree {
+	socket := tmuxSocket()
+	if socket == "" {
+		socket, _ = core.DefaultSocket()
+	}
+	rows, notes, issues := core.TreeSessions(socket)
+	tree := makeTree(rows, byProject)
+	tree.Notes, tree.Unlisted = notes, issues
+	// The project view is of sessions: a plain pane has no project.
+	tree.panes(core.AllPanes(), !byProject && !sessionsOnly)
+	return tree
+}
+
 func tmuxTree(rest []string, out io.Writer) error {
-	a, err := parse(rest, "by", "json sessions")
+	a, err := parse(rest, "by host", "json sessions")
 	if err != nil {
 		return err
 	}
@@ -172,15 +191,20 @@ func tmuxTree(rest []string, out io.Writer) error {
 	if a.has("by") && a.flags["by"] != "project" {
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "tmux tree --by takes project"}
 	}
-	socket := tmuxSocket()
-	if socket == "" {
-		socket, _ = core.DefaultSocket()
+	var tree sessionTree
+	if h := a.flags["host"]; h != "" && h != core.LocalHostName() {
+		if a.has("by") {
+			return workError("usage", "--by project is for this host")
+		}
+		if err := remoteRead(h); err != nil {
+			return err
+		}
+		if err := hub.PaneRead(h, hub.PaneAsk{Read: "tree", Sessions: a.has("sessions")}, &tree); err != nil {
+			return err
+		}
+	} else {
+		tree = hostTree(a.has("by"), a.has("sessions"))
 	}
-	rows, notes, issues := core.TreeSessions(socket)
-	tree := makeTree(rows, a.has("by"))
-	tree.Notes, tree.Unlisted = notes, issues
-	// The project view is of sessions: a plain pane has no project.
-	tree.panes(core.AllPanes(), !a.has("by") && !a.has("sessions"))
 	if a.has("json") {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")

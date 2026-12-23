@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Lucklyric/sunstack/internal/core"
+	"github.com/Lucklyric/sunstack/internal/hub"
 	"github.com/Lucklyric/sunstack/internal/setup"
 )
 
@@ -106,6 +107,9 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 	if err := core.RequireTmux(feature); err != nil {
 		return err
 	}
+	if host, target := paneHost(a.pos[0]); host != "" && slices.Contains([]string{"goto", "move", "layout", "rename-window"}, sub) {
+		return plainWork(sub, a, host, target, "", "", nil, &report, in, out, stderr, asJSON)
+	}
 	socket := tmuxSocket()
 	if socket == "" {
 		socket, _ = core.DefaultSocket()
@@ -119,7 +123,7 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 		var ce *core.Error
 		// Not a session's window: any other pane can be moved and so on too.
 		if errors.As(err, &ce) && ce.Reason == "no_session" && slices.Contains([]string{"goto", "move", "layout", "rename-window"}, sub) {
-			return plainWork(sub, a, socket, w.Server, err, &report, in, out, stderr, asJSON)
+			return plainWork(sub, a, "", a.pos[0], socket, w.Server, err, &report, in, out, stderr, asJSON)
 		}
 		return err
 	}
@@ -220,18 +224,44 @@ func planWindows(w *core.Workspace, p *workPlan) (ids []string) {
 }
 
 // plainWork is goto, move and layout for a pane or window with no session in
-// it: with a plan and a question first, as for one that has.
-func plainWork(sub string, a *args, socket, server string, was error, report *workReport, in io.Reader, out, stderr io.Writer, asJSON bool) error {
-	r := core.PaneRequest{Op: sub, Target: a.pos[0], To: a.flags["to"], New: a.has("new-window"), Layout: a.flags["layout"]}
+// it, or on another host: with a plan and a question first, as for one that
+// has.
+func plainWork(sub string, a *args, host, target, socket, server string, was error, report *workReport, in io.Reader, out, stderr io.Writer, asJSON bool) error {
+	r := core.PaneRequest{Op: sub, Target: target, To: onHost(host, a.flags["to"]), New: a.has("new-window"), Layout: a.flags["layout"]}
 	if sub == "rename-window" {
 		r.Name = a.pos[1]
 	}
 	c := paneCaller(a.flags["grant"])
 	c.Socket = socket
-	res, key, err := core.PanePreview(r, c)
+	var res *core.PaneResult
+	key, who, err := "", "", error(nil)
+	if host != "" {
+		report.PaneResult.Host = host
+		if who, err = paneGrant(host, a.flags["grant"], "layout"); err != nil {
+			return err
+		}
+		if a.has("yes") && !a.has("plan") {
+			// In one call: the other host checks it all as it acts.
+			res, err = hub.PaneDo(host, r, who, core.OpBasis(who, a.flags["grant"]))
+			if err != nil {
+				return err
+			}
+			report.PaneResult, report.Pane, report.Where = res, res.Pane, res.Where
+			report.Done = []string{sub + " " + at(host, res.Pane) + " at " + res.Where}
+			return nil
+		}
+		p, err := hub.PaneLook(host, r, who)
+		if err != nil {
+			return err
+		}
+		res, key = p.PaneResult, p.Key
+		res.Host, server = host, host
+	} else {
+		res, key, err = core.PanePreview(r, c)
+	}
 	if err != nil {
 		var ce *core.Error
-		if errors.As(err, &ce) && (ce.Reason == "not_found" || ce.Reason == "no_pane" || ce.Reason == "no_window") {
+		if was != nil && errors.As(err, &ce) && (ce.Reason == "not_found" || ce.Reason == "no_pane" || ce.Reason == "no_window") {
 			return was
 		}
 		return err
@@ -249,7 +279,11 @@ func plainWork(sub string, a *args, socket, server string, was error, report *wo
 	if !a.has("yes") && (!setup.IsTerminal(os.Stdin) || !setup.Confirm(in, stderr, "Apply this plan?", false)) {
 		return nil
 	}
-	if sub == "goto" {
+	if host != "" {
+		if res, err = hub.PaneDo(host, r, who, core.OpBasis(who, a.flags["grant"])); err != nil {
+			return err
+		}
+	} else if sub == "goto" {
 		if err := attach(&core.AttachPlace{Label: res.Pane, Session: res.Session, Socket: socket, Pane: res.Pane}, io.Discard); err != nil {
 			return err
 		}

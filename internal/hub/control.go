@@ -24,7 +24,7 @@ import (
 // only for a request it still has open, accepts.
 
 // ControlKinds are the requests; each is answered by <kind>-reply.
-var ControlKinds = []string{"spawn", "peek", "update", "stream"}
+var ControlKinds = []string{"spawn", "peek", "update", "stream", panesKind}
 
 // Clock skew allowed on a request's expiry.
 const skew = 2 * time.Minute
@@ -101,7 +101,8 @@ func requestOp(hostName, kind string, args any, ttl time.Duration, op *core.OpIn
 	}
 	exp := stamp(time.Now().Add(ttl))
 	body, _ := json.Marshal(Control{Expires: exp, Args: b})
-	s, err := queueLetter(hostName, &Letter{From: "user", To: "host", Type: kind, Body: string(body), Op: op, log: line}, true)
+	// The outbox keeps a command to run only sealed.
+	s, err := queueLetter(hostName, &Letter{From: "user", To: "host", Type: kind, Body: string(body), Op: op, log: line}, kind != panesKind)
 	if err != nil {
 		return "", err
 	}
@@ -143,7 +144,7 @@ func Await(id string, timeout time.Duration) (*Control, error) {
 			if c.Error != "" {
 				// The other host's restriction keeps its reason code; a host
 				// before the code said "not allowed".
-				for _, reason := range []string{"restricted", "untrusted", "not_member"} {
+				for _, reason := range []string{"restricted", "untrusted", "not_member", "no_control"} {
 					if text, ok := strings.CutPrefix(c.Error, reason+": "); ok {
 						return &c, failErr(reason, "%s", text)
 					}
@@ -239,9 +240,10 @@ var (
 
 // Handlers run requests on this host; they return the reply's result.
 var handlers = map[string]func(from, id string, args json.RawMessage) (any, error){
-	"peek":   peekHandler,
-	"spawn":  spawnHandler,
-	"update": updateHandler,
+	"peek":    peekHandler,
+	"spawn":   spawnHandler,
+	"update":  updateHandler,
+	panesKind: panesHandler,
 }
 
 // maxRequestTTL is the longest a request may stay valid; Sunstack's own
@@ -269,14 +271,14 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 		return "refused", "the request expired", true
 	case exp.After(time.Now().Add(maxRequestTTL + skew)):
 		return "refused", "the request stays valid too long", true
-	case l.Type != "stream" && !Allowed(m.FromHost, l.Type): // a stream says no on the stream (terminal.go)
+	case l.Type != "stream" && !Allowed(m.FromHost, permission(m.FromHost, l.Type, c.Args)): // a stream says no on the stream (terminal.go)
 		// Answered at once: an ungranted request takes no journal entry
 		// and no worker slot.
-		if l.Type == "spawn" {
-			op, target := opOf(c.Args)
-			core.EndOp(l.Op.Begin("ran", m.ID, pin.Name, core.LocalHostName(), op, target), failErr(permit(m.FromHost, l.Type), "refused"))
+		need := permission(m.FromHost, l.Type, c.Args)
+		if op, target, ok := logged(l.Type, c.Args); ok {
+			core.EndOp(l.Op.Begin("ran", m.ID, pin.Name, core.LocalHostName(), op, target), failErr(permit(m.FromHost, need), "refused"))
 		}
-		reply(m, pin, l.Type, nil, notAllowed(m.FromHost, pin.Name, l.Type))
+		reply(m, pin, l.Type, nil, notAllowed(m.FromHost, pin.Name, need))
 		return "delivered", "", true
 	}
 	sum := sha256.Sum256([]byte(l.Type + "\n" + string(c.Args)))
@@ -320,6 +322,7 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 	jobsOnce.Do(func() {
 		jobs, reads = make(chan job, 8), make(chan job, 32)
 		go worker(jobs)
+		go worker(layouts)
 		for range readers {
 			go worker(reads)
 		}
@@ -327,6 +330,26 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 	queue := jobs
 	if jb.kind == "peek" || jb.kind == "stream" { // a stream runs on beside the queue once it is open
 		queue = reads
+	}
+	if jb.kind == panesKind {
+		a := paneAsk(jb.args)
+		switch {
+		case a.Do != nil && a.Read == "":
+			queue = layouts
+		case a.Wait > 0:
+			select {
+			case waits <- struct{}{}:
+				go func() {
+					defer func() { <-waits }()
+					perform(jb)
+				}()
+			default:
+				reply(m, pin, l.Type, nil, errors.New("this host is busy with other requests; try again"))
+			}
+			return "delivered", "", true
+		default:
+			queue = reads
+		}
 	}
 	select {
 	case queue <- jb:
@@ -340,15 +363,18 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 // just before acting.
 func worker(jobs <-chan job) {
 	for jb := range jobs {
-		if err := setStatus(jb.mail.ID, "running", nil); err != nil {
-			reply(jb.mail, jb.from, jb.kind, nil, errors.New("not run: could not record it: "+err.Error()))
-			afterReply()
-			continue
-		}
-		res, err := runJob(jb)
-		reply(jb.mail, jb.from, jb.kind, res, err)
-		afterReply()
+		perform(jb)
 	}
+}
+
+func perform(jb job) {
+	defer afterReply()
+	if err := setStatus(jb.mail.ID, "running", nil); err != nil {
+		reply(jb.mail, jb.from, jb.kind, nil, errors.New("not run: could not record it: "+err.Error()))
+		return
+	}
+	res, err := runJob(jb)
+	reply(jb.mail, jb.from, jb.kind, res, err)
 }
 
 // runJob runs one request, unless it expired while queued or its grant
@@ -363,8 +389,8 @@ func runJob(jb job) (any, error) {
 	switch {
 	case time.Now().After(jb.expires.Add(skew)):
 		return nil, errors.New("the request expired before this host got to it")
-	case !Allowed(jb.mail.FromHost, jb.kind) || cur == nil || cur.Keys.Fingerprint() != jb.from.Keys.Fingerprint():
-		return nil, notAllowed(jb.mail.FromHost, jb.from.Name, jb.kind)
+	case !Allowed(jb.mail.FromHost, permission(jb.mail.FromHost, jb.kind, jb.args)) || cur == nil || cur.Keys.Fingerprint() != jb.from.Keys.Fingerprint():
+		return nil, notAllowed(jb.mail.FromHost, jb.from.Name, permission(jb.mail.FromHost, jb.kind, jb.args))
 	case h == nil:
 		return nil, errors.New(jb.kind + " is not available on this host")
 	}
@@ -378,10 +404,10 @@ func runJob(jb job) (any, error) {
 			return sessionsHandler(jb.from.Name, a)
 		}
 	}
-	if jb.kind != "spawn" {
+	op, target, ok := logged(jb.kind, jb.args)
+	if !ok {
 		return h(jb.from.Name, jb.mail.ID, jb.args)
 	}
-	op, target := opOf(jb.args)
 	line := jb.op.Begin("ran", jb.mail.ID, jb.from.Name, core.LocalHostName(), op, target)
 	if err := core.RecordOp(line); err != nil {
 		return nil, err
@@ -414,7 +440,7 @@ func setStatus(id, status string, r *Mail) error {
 	j := loadJournal()
 	if e := j[id]; e != nil {
 		e.Status = status
-		if r != nil && e.Kind != "peek" && e.Kind != "stream" {
+		if r != nil && e.Kind != "peek" && e.Kind != "stream" && e.Kind != panesKind {
 			// A read's reply can be large and is in the outbox: a read that
 			// is asked again is simply a new request.
 			e.Reply = r

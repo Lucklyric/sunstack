@@ -49,9 +49,13 @@ func paneCaller(grant string) core.PaneCaller {
 }
 
 // paneDo runs an operation here or on another host.
-func paneDo(host string, r core.PaneRequest, grant string) (*core.PaneResult, error) {
+func paneDo(host string, r core.PaneRequest, grant, kind string) (*core.PaneResult, error) {
 	if host != "" {
-		return nil, workError("old_version", "no operations on another host yet")
+		who, err := paneGrant(host, grant, kind)
+		if err != nil {
+			return nil, err
+		}
+		return hub.PaneDo(host, r, who, core.OpBasis(who, grant))
 	}
 	if r.Dir != "" {
 		// From the caller's folder, which the core does not know.
@@ -60,6 +64,23 @@ func paneDo(host string, r core.PaneRequest, grant string) (*core.PaneResult, er
 		}
 	}
 	return core.PaneAct(r, paneCaller(grant))
+}
+
+// paneGrant checks an agent's grant for another host's panes, and gives its
+// session; the user needs none.
+func paneGrant(host, grant, kind string) (who string, err error) {
+	if who, _ = asker(); who != "" {
+		err = core.UseGrant(who, grant, kind, core.GrantTarget{Host: host})
+	}
+	return who, err
+}
+
+// onHost takes the host off a second target, which is on the first one's.
+func onHost(host, target string) string {
+	if h, rest, ok := hub.SplitAddress(target); ok && host != "" && h == host {
+		return rest
+	}
+	return target
 }
 
 var paneFlags = map[string][2]string{
@@ -92,12 +113,14 @@ func oneOf(a *args, names ...string) (string, error) {
 
 func paneCommand(sub string, rest []string, in io.Reader, out, stderr io.Writer) (err error) {
 	asJSON := slices.Contains(rest, "--json")
-	defer func() { paneRefusal(out, sub, err, asJSON) }()
+	host := ""
+	defer func() { paneRefusal(out, host, sub, err, asJSON) }()
 	a, err := parse(rest, paneFlags[sub][0], paneFlags[sub][1])
 	if err != nil {
 		return err
 	}
 	if sub == "hidden" {
+		host = a.flags["host"]
 		return hiddenCommand(a, out)
 	}
 	r := core.PaneRequest{Op: sub, Name: a.flags["name"], Dir: a.flags["dir"], Size: a.flags["size"], Width: a.flags["width"], Height: a.flags["height"], Focus: a.has("focus"), Now: a.has("now")}
@@ -108,14 +131,13 @@ func paneCommand(sub string, rest []string, in io.Reader, out, stderr io.Writer)
 	if len(a.pos) != n && !(sub == "undo" && len(a.pos) == 0) {
 		return workError("usage", "wrong arguments for tmux "+sub)
 	}
-	host := ""
 	if len(a.pos) > 0 {
 		host, r.Target = paneHost(a.pos[0])
 	}
 	switch sub {
 	case "swap":
-		other := ""
-		if other, r.To = paneHost(a.pos[1]); other != host {
+		r.To = onHost(host, a.pos[1])
+		if other, _ := paneHost(r.To); other != "" {
 			return workError("usage", "both panes are on one host")
 		}
 	case "rename-session":
@@ -145,18 +167,18 @@ func paneCommand(sub string, rest []string, in io.Reader, out, stderr io.Writer)
 			}
 		}
 	}
-	res, err := paneDo(host, r, a.flags["grant"])
+	res, err := paneDo(host, r, a.flags["grant"], "layout")
 	if err != nil {
 		return err
 	}
 	return paneShow(out, res, asJSON)
 }
 
-func paneRefusal(out io.Writer, op string, err error, asJSON bool) {
+func paneRefusal(out io.Writer, host, op string, err error, asJSON bool) {
 	if err == nil || !asJSON {
 		return
 	}
-	r := core.PaneResult{Schema: 1, Op: op, Host: core.LocalHostName(), Result: "refused", Reason: "error", Message: err.Error()}
+	r := core.PaneResult{Schema: 1, Op: op, Host: orDefault(host, core.LocalHostName()), Result: "refused", Reason: "error", Message: err.Error()}
 	var e *core.Error
 	if errors.As(err, &e) {
 		r.Reason, r.Message = e.Reason, e.Msg
@@ -236,15 +258,25 @@ func hiddenCommand(a *args, out io.Writer) error {
 	if err := a.atMost(0, "tmux hidden"); err != nil {
 		return err
 	}
-	socket := tmuxSocket()
-	if socket == "" {
-		socket, _ = core.DefaultSocket()
+	var ps []*core.TmuxPane
+	var err error
+	host := core.LocalHostName()
+	if h := a.flags["host"]; h != "" && h != host {
+		host = h
+		if err = remoteRead(h); err == nil {
+			err = hub.PaneRead(h, hub.PaneAsk{Read: "hidden"}, &ps)
+		}
+	} else {
+		socket := tmuxSocket()
+		if socket == "" {
+			socket, _ = core.DefaultSocket()
+		}
+		ps, err = core.HiddenPanes(socket)
 	}
-	ps, err := core.HiddenPanes(socket)
 	if err != nil {
 		return err
 	}
-	l := hiddenOf(ps, core.LocalHostName())
+	l := hiddenOf(ps, host)
 	if a.has("json") {
 		return json.NewEncoder(out).Encode(l)
 	}
@@ -261,9 +293,17 @@ func hiddenCommand(a *args, out io.Writer) error {
 	return nil
 }
 
+// remoteRead checks a read of another host's panes: the user's only.
+func remoteRead(host string) error {
+	if err := knownHost(host); err != nil {
+		return err
+	}
+	return hub.CanAsk(host, "peek")
+}
+
 // runOnPane is sunstack run: a command in a new pane.
 func runOnPane(rest []string, out, stderr io.Writer) (err error) {
-	asJSON, command := false, ""
+	asJSON, command, host := false, "", ""
 	opts := rest
 	if i := slices.Index(rest, "--"); i >= 0 {
 		opts = rest[:i]
@@ -281,7 +321,7 @@ func runOnPane(rest []string, out, stderr io.Writer) (err error) {
 	defer func() {
 		var e *core.Error
 		if !(errors.As(err, &e) && e.Reason == "exit_code") {
-			paneRefusal(out, "run", err, asJSON)
+			paneRefusal(out, host, "run", err, asJSON)
 		}
 	}()
 	a, err := parse(opts, "on name dir size lines timeout result grant", "right left above below new-window focus wait close json yes")
@@ -298,8 +338,9 @@ func runOnPane(rest []string, out, stderr io.Writer) (err error) {
 		if command != "" || len(a.pos) > 0 {
 			return workError("usage", "--result reads a pane, and takes no command")
 		}
-		host, pane := paneHost(a.flags["result"])
-		res, err := outcome(host, pane, lines)
+		pane := ""
+		host, pane = paneHost(a.flags["result"])
+		res, err := outcome(host, pane, lines, 0)
 		if err != nil {
 			return err
 		}
@@ -312,7 +353,6 @@ func runOnPane(rest []string, out, stderr io.Writer) (err error) {
 	if r.Side, err = oneOf(a, "right", "left", "above", "below"); err != nil {
 		return err
 	}
-	host := ""
 	if host, r.Target = paneHost(a.flags["on"]); r.Target == "" {
 		if r.Target = tmuxPane(); r.Target == "" {
 			return workError("usage", "name the pane to run beside: --on <pane or session>")
@@ -329,7 +369,7 @@ func runOnPane(rest []string, out, stderr io.Writer) (err error) {
 		}
 		limit = time.Duration(n) * time.Second
 	}
-	res, err := paneDo(host, r, a.flags["grant"])
+	res, err := paneDo(host, r, a.flags["grant"], "run")
 	if err != nil {
 		return err
 	}
@@ -341,7 +381,7 @@ func runOnPane(rest []string, out, stderr io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	end, err := outcome(host, res.Pane, lines)
+	end, err := outcome(host, res.Pane, lines, 0)
 	if err != nil {
 		return err
 	}
@@ -350,10 +390,10 @@ func runOnPane(rest []string, out, stderr io.Writer) (err error) {
 		if asJSON {
 			_ = json.NewEncoder(out).Encode(end)
 		}
-		return &core.Error{Code: core.ExitWait, Reason: "exit_code", Msg: "the command in pane " + res.Pane + " still runs: sunstack run --result " + res.Pane}
+		return &core.Error{Code: core.ExitWait, Reason: "exit_code", Msg: "the command in pane " + res.Pane + " still runs: sunstack run --result " + at(host, res.Pane)}
 	}
 	if a.has("close") && end.ExitCode != nil && *end.ExitCode == 0 {
-		if _, err := paneDo(host, core.PaneRequest{Op: "close", Target: res.Pane, Now: true}, ""); err == nil {
+		if _, err := paneDo(host, core.PaneRequest{Op: "close", Target: res.Pane, Now: true}, a.flags["grant"], "run"); err == nil {
 			end.Pane, end.Where = "", ""
 		}
 	}
@@ -361,12 +401,54 @@ func runOnPane(rest []string, out, stderr io.Writer) (err error) {
 }
 
 // awaitRun waits for the end of a command that runEnd then shows.
-func awaitRun(_ string, r *core.PaneResult, limit time.Duration) (bool, error) {
-	return core.PaneEnds(r.Server, r.Pane, limit)
+func awaitRun(host string, r *core.PaneResult, limit time.Duration) (bool, error) {
+	if host == "" {
+		return core.PaneEnds(r.Server, r.Pane, limit)
+	}
+	for began, missed := time.Now(), 0; ; {
+		wait := 20 * time.Second
+		if limit > 0 {
+			wait = min(wait, limit-time.Since(began))
+		}
+		if wait <= 0 {
+			return false, nil
+		}
+		now, err := outcome(host, r.Pane, 1, max(1, int(wait/time.Second)))
+		var e *core.Error
+		switch {
+		case err == nil && !*now.Running:
+			return true, nil
+		case err == nil:
+			missed = 0
+		case errors.As(err, &e) && e.Reason == "timeout" && missed < 3:
+			missed++ // it may be back in a moment, and the command goes on there
+		default:
+			return false, err
+		}
+	}
 }
 
-func outcome(host, pane string, lines int) (*core.PaneResult, error) {
-	return core.PaneOutcome(pane, lines, paneCaller(""))
+func at(host, pane string) string {
+	if host == "" {
+		return pane
+	}
+	return host + ":" + pane
+}
+
+// outcome reads how a command stands. On another host the user may read any
+// pane, and an agent one it made.
+func outcome(host, pane string, lines, wait int) (*core.PaneResult, error) {
+	if host == "" {
+		return core.PaneOutcome(pane, lines, paneCaller(""))
+	}
+	who, _ := asker()
+	var r core.PaneResult
+	err := hub.PaneRead(host, hub.PaneAsk{Read: "result", Target: pane, Lines: lines, Wait: wait, By: who}, &r)
+	if err == nil && r.Running == nil {
+		err = workError("bad_reply", "the answer from "+host+" cannot be read")
+	}
+	r.Host = host
+	return &r, err
 }
 
 // runEnd shows a command's last lines, and ends with its exit code.

@@ -90,6 +90,9 @@ func PaneOutcome(target string, lines int, c PaneCaller) (*PaneResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.From != "" && c.Session != "" && !c.made(p) {
+		return nil, fail(ExitClaim, "not_yours", "pane %s was not made by this session: another host's panes are read by the user only", p.Pane)
+	}
 	o.res.Pane = p.Pane
 	o.place(p.Pane)
 	running := !p.Ended

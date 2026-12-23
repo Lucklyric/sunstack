@@ -2753,8 +2753,20 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if err := hub.CanAsk("", "peek"); err != nil {
 				return err
 			}
-			if n > core.PeekLimit {
-				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "a peek on another host is 1 to 50 lines"}
+			if n > core.PeekLimit && strings.Contains(addr, "/") {
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "a peek on another host is 1 to 50 lines by agent; name its pane or its session ID for up to 2000"}
+			}
+			if n > core.PeekLimit || strings.HasPrefix(addr, "%") {
+				var r core.PaneResult
+				if err := hub.PaneRead(hostName, hub.PaneAsk{Read: "peek", Target: addr, Lines: n}, &r); err != nil {
+					return err
+				}
+				cut := ""
+				if r.Cut && len(r.Lines) < n {
+					cut = ", older lines left out"
+				}
+				fmt.Fprintf(stdout, "── %s on %s, %s%s ──\n%s\n", r.Pane, hostName, time.Now().UTC().Format(time.RFC3339), cut, core.VisibleControls(strings.Join(r.Lines, "\n")))
+				return nil
 			}
 			r, err := hub.Peek(hostName, addr, n)
 			if err != nil {
