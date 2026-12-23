@@ -61,6 +61,7 @@ type Session struct {
 	origin    string       // cli, app or exec
 	path      string       // the record file
 	at        time.Time    // LastActive
+	label     string       // another host's agent session: <id>_<task>@<host>
 	subagents int          // subagent threads of this session (Codex)
 	live      *HostSession // the running process, when the scan lists it
 }
@@ -208,7 +209,7 @@ func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (ro
 		r := &Session{ID: s.SessionID, Tool: s.Tool, Host: host, Folder: s.Cwd, LastActive: s.Activity.LastActive, Name: s.Name, SourceReason: reason, AsOf: asOf}
 		r.State, r.Reason = sessionState(s.Status)
 		if s.Label != "" {
-			r.Name = s.Label
+			r.Name, r.label = s.Label, s.Label
 		}
 		r.at, _ = time.Parse("2006-01-02T15:04:05Z", r.LastActive)
 		if team != nil {

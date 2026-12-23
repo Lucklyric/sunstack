@@ -132,6 +132,8 @@ A command cannot show you anything while it runs, so a block takes two steps:
 
 `sunstack wait <name>` waits for the input box without sending a work prompt. It can answer a recognized trust screen under the user's existing `sunstack prompts` settings. When the user asks you in this conversation to get one pane past Codex's hook review, `sunstack prompts trust-own <pane>` trusts only Sunstack's own hooks there (the spawn skill has the rule): never run it on your own.
 
+To wait for several co-workers at once, use `sunstack wait <name> <name> --for idle,pending` (`--any` for the first of them). It only reads states: `idle` says a turn ended, not how, so read each reply with `sunstack drive <name> --reply`. The org skill's `references/sessions.md` has its results.
+
 ## 4. When the work is done
 
 Leave the co-worker open while the user may want more from it. Close it when the user says so, or when the work it was started for is finished and the user agrees:

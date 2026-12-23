@@ -341,6 +341,19 @@ Org (every team and Claude Code or Codex session on this host):
                                                   prompt count) is kept by its path and read again only when the file's
                                                   size or modification time changed. Both are in ~/.sunstack/cache, for
                                                   this user only; a file that cannot be used is ignored and rebuilt
+  sunstack events [--host NAME] [--json]          one line per state change of a session on this host and the org's others,
+                                                  until stopped: appeared, turn_started, turn_ended (the turn is over,
+                                                  which does not say its work succeeded), needs_user, answered, at_prompt
+                                                  (pending to idle), gone, unclear (with the reason) and clear; and for a
+                                                  host host_lost and host_back, with the reason (no_contact, no_connector,
+                                                  no_snapshot, scan_failed_<tool>). A line has the session, tool, host,
+                                                  folder, state, the state before (from) and the times of the looks on
+                                                  either side of the change (after, at). label is a name Sunstack gave;
+                                                  no prompt, reply or title is in it. The sessions are looked at every 10
+                                                  seconds (15 with no connector on this host), so a turn that starts and
+                                                  ends between two looks is not reported. A change on any host usually
+                                                  shows within 15 seconds, and within about 30 on a busy one; a host that
+                                                  went away shows after 30 seconds without contact
   sunstack session <id> [--prompts] [--fresh] [--json]
                                                   one session's facts, on request: its row, origin (cli, app, exec), team,
                                                   agent, tmux pane with how it is proven, or pane_reason (not_running,
@@ -540,6 +553,18 @@ Org (every team and Claude Code or Codex session on this host):
                                                   the reply; exit 5 still_blocked when it still waits, so remind the user
   sunstack wait <session> [--timeout S]           wait until a session (an agent session too) no longer waits at a menu,
                                                   approval prompt or trust screen. Sends no work prompt. Honors prior trust settings.
+  sunstack wait <session>... --for S[,S] [--any|--all] [--timeout S] [--json]
+                                                  wait until all the sessions (--any: one of them) are in one of the
+                                                  states pending, active, idle, not_running (see sessions). A session is
+                                                  an ID, an agent session's name, a label, a pane, or <host>:<session>. It
+                                                  returns at once when they already are. idle says the turn ended or none
+                                                  ran, not that work succeeded. Exit 0 reached; exit 5 with the reason
+                                                  when the wait ended without it: timeout (300 s, at most 86400),
+                                                  not_running (a session stopped), unknown (its state cannot be told) or
+                                                  host_lost (its host cannot be seen; the states are the last known).
+                                                  --json: result, and per session state, reached, changed (during the
+                                                  wait), its last event and at, the time of the look the state is from.
+                                                  It reads only: it types nothing and answers no screen
   sunstack reopen --lost [--yes]                 preview lost agent sessions on this server, or resume them with --yes
   sunstack reopen <session-id> [--place P | --pane %N | --near SESSION] [--launcher NAME] [--json] [--grant ID]
                                                   resume at its recorded tmux location when possible (else near this pane;
@@ -2512,7 +2537,13 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "wait":
-		a, err := parse(rest, "root timeout", "")
+		a, err := parse(rest, "root timeout for", "any all json")
+		if err == nil && a.has("for") {
+			return waitForCommand(a, stdout)
+		}
+		if err == nil && (a.has("any") || a.has("all") || a.has("json")) {
+			err = &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--any, --all and --json go with --for"}
+		}
 		if err == nil {
 			err = a.atMost(1, "wait")
 		}
@@ -3045,6 +3076,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 
 	case "usage":
 		return usageCommand(rest, stdout)
+	case "events":
+		return eventsCommand(rest, stdout, stderr)
 	case "sessions":
 		return sessionsCommand(rest, stdout)
 	case "session":

@@ -1,0 +1,315 @@
+package core
+
+import (
+	"slices"
+	"strings"
+	"time"
+)
+
+// Session changes: the one place that decides "this session changed state".
+// A look is what one host's sessions were at one time. The tracker compares
+// each look with the one before it and returns the changes. It reads, prints
+// and waits for nothing, so every reader of changes (sunstack events,
+// sunstack wait --for) decides by the same rule.
+//
+// A change carries no text of a conversation. That includes the name the CLI
+// reports: Claude Code writes one from the conversation by itself, and
+// nothing tells it from a name the user gave. Label is only a name Sunstack
+// gave.
+
+// SeenSession is one session in a look.
+type SeenSession struct {
+	ID     string `json:"session"`
+	Tool   string `json:"tool"`
+	Folder string `json:"folder,omitempty"`
+	Label  string `json:"label,omitempty"` // <id>_<task> of an agent session, or its sunstack name
+	State  string `json:"state"`           // see SessionStates
+	Reason string `json:"reason,omitempty"`
+
+	row *Session // what the next look at this host starts from
+}
+
+// Look is one host's sessions at one time: the ones that run, and what the
+// look proves about the ones the tracker saw running before.
+type Look struct {
+	Host     string
+	At       time.Time // when the look began, on that host's clock
+	Sessions []SeenSession
+}
+
+// Change is one line of sunstack events.
+type Change struct {
+	Schema int    `json:"schema"`
+	Event  string `json:"event"` // see ChangeKinds
+	Host   string `json:"host"`
+	SeenSession
+	From string `json:"from,omitempty"` // the state before
+	// The change came after After and at or before At: the times of the two
+	// looks on either side of it, on the host the session is on.
+	After string `json:"after,omitempty"`
+	At    string `json:"at"`
+}
+
+// HostChange is a host whose sessions cannot be seen now, or can be again.
+type HostChange struct {
+	Schema int    `json:"schema"`
+	Event  string `json:"event"` // host_lost or host_back
+	Host   string `json:"host"`
+	Reason string `json:"reason,omitempty"`
+	At     string `json:"at"` // on this host's clock
+}
+
+// ChangeKinds are the events, each with its one rule.
+var ChangeKinds = [][2]string{
+	{"appeared", "a session runs that did not run at the look before, and is active or idle"},
+	{"turn_started", "idle to active"},
+	{"turn_ended", "active to idle: the turn is over, which does not say that its work succeeded"},
+	{"needs_user", "to pending, also for a session not seen before: it waits at an approval prompt, a menu or a question"},
+	{"answered", "pending to active: it goes on after the prompt"},
+	{"at_prompt", "pending to idle: it is back at its prompt, with no turn seen to end"},
+	{"gone", "it runs no more"},
+	{"unclear", "its state cannot be told now, and reason says why"},
+	{"clear", "its state can be told again"},
+}
+
+func changeKind(from, to string) string {
+	switch {
+	case to == "not_running":
+		return "gone"
+	case to == "unknown":
+		return "unclear"
+	case from == "unknown":
+		return "clear"
+	case to == "pending":
+		return "needs_user"
+	case from == "active" && to == "idle":
+		return "turn_ended"
+	case from == "idle" && to == "active":
+		return "turn_started"
+	case from == "pending" && to == "active":
+		return "answered"
+	}
+	return "at_prompt"
+}
+
+type trackedHost struct {
+	at       time.Time
+	sessions map[string]SeenSession
+	lost     string
+}
+
+// Tracker holds the last look at each host.
+type Tracker struct{ hosts map[string]*trackedHost }
+
+func (t *Tracker) host(name string) *trackedHost {
+	if t.hosts == nil {
+		t.hosts = map[string]*trackedHost{}
+	}
+	if t.hosts[name] == nil {
+		t.hosts[name] = &trackedHost{}
+	}
+	return t.hosts[name]
+}
+
+// See takes a look and returns what changed since the look before it at the
+// same host. The first look at a host is what later ones compare with, and
+// returns nothing. A look older than the last is ignored.
+func (t *Tracker) See(l Look) []Change {
+	h := t.host(l.Host)
+	if l.At.Before(h.at) {
+		return nil
+	}
+	first := h.sessions == nil
+	next := map[string]SeenSession{}
+	var out []Change
+	for _, s := range l.Sessions {
+		before, known := h.sessions[s.ID]
+		if s.State == "unknown" && s.Reason == "scan_failed" {
+			// The look failed, not the session: its last state stands.
+			if known {
+				next[s.ID] = before
+			}
+			continue
+		}
+		if s.State != "not_running" {
+			next[s.ID] = s
+		}
+		c := Change{Schema: 1, Host: l.Host, SeenSession: s, From: before.State, After: liveStamp(h.at), At: liveStamp(l.At)}
+		switch {
+		case first, !known && (s.State == "not_running" || s.State == "unknown"), known && before.State == s.State:
+			continue
+		case !known && s.State != "pending":
+			c.Event = "appeared"
+		default:
+			c.Event = changeKind(before.State, s.State)
+		}
+		out = append(out, c)
+	}
+	h.at, h.sessions = l.At, next
+	return out
+}
+
+// Lost records whether a host's sessions can be seen now: reason says why
+// not, and "" says they can. It returns the change, if it is one.
+func (t *Tracker) Lost(host, reason string, now time.Time) *HostChange {
+	h := t.host(host)
+	if (h.lost == "") == (reason == "") {
+		h.lost = reason
+		return nil
+	}
+	h.lost = reason
+	c := &HostChange{Schema: 1, Event: "host_lost", Host: host, Reason: reason, At: liveStamp(now)}
+	if reason == "" {
+		c.Event = "host_back"
+	}
+	return c
+}
+
+// Seen is a session as the last look at its host had it, with that look's
+// time, and why the host cannot be seen now, if it cannot.
+func (t *Tracker) Seen(host, id string) (s SeenSession, at time.Time, ok bool, lost string) {
+	h := t.host(host)
+	s, ok = h.sessions[id]
+	return s, h.at, ok, h.lost
+}
+
+// Sessions are the sessions of the last look at a host.
+func (t *Tracker) Sessions(host string) []SeenSession {
+	var out []SeenSession
+	for _, s := range t.host(host).sessions {
+		out = append(out, s)
+	}
+	slices.SortFunc(out, func(a, b SeenSession) int { return strings.Compare(a.ID, b.ID) })
+	return out
+}
+
+// LookHere is a look at this host for a tracker that saw the sessions in
+// before. It uses the connector's look when that may serve a read and began
+// after last, and looks at the processes itself only when own is set. ok is
+// false when it did neither. failed names the tools whose sessions could not
+// be listed.
+func LookHere(before []SeenSession, last time.Time, own bool) (l Look, failed []string, ok bool) {
+	live, notes, _, at, ok := cachedLook()
+	if !ok || !at.After(last) {
+		if !own {
+			return Look{}, nil, false
+		}
+		at = time.Now()
+		live, notes, _ = scanWithIssues(claudeConfigDirs(false), nil)
+	}
+	classify(live, discoverTeams(live, false))
+	// joinRecords says what the look proves about each session that ran.
+	var rows []*Session
+	for _, s := range before {
+		if s.row != nil {
+			r := *s.row
+			r.live = nil
+			rows = append(rows, &r)
+		}
+	}
+	l = Look{Host: localHostName(), At: at}
+	for _, r := range joinRecords(rows, live, notes, nil) {
+		if h := r.live; h != nil && h.Transcript != "" {
+			r.path = h.Transcript
+		}
+		s := SeenSession{ID: r.ID, Tool: r.Tool, Folder: r.Folder, State: r.State, Reason: r.Reason, row: r}
+		if r.live != nil {
+			s.Label = r.live.Label
+		}
+		if s.Label == "" {
+			s.Label = readRan(r.ID).Name
+		}
+		s.Label = agentLabel(s.Label)
+		l.Sessions = append(l.Sessions, s)
+	}
+	if scanMissed(notes, "claude") {
+		failed = append(failed, "claude")
+	}
+	if codexFactsNow().blind {
+		failed = append(failed, "codex")
+	}
+	return l, failed, true
+}
+
+// agentLabel is an agent session's label without the host.
+func agentLabel(label string) string {
+	name, _, _ := strings.Cut(label, "@")
+	return name
+}
+
+// LookAt is the look another host's snapshot holds, for a tracker that saw
+// the sessions in before. The snapshot lists only what runs. A Claude Code
+// session that left it runs no more. A Codex session that left it may still
+// run with no proven window, and the snapshot does not say.
+func LookAt(o *Org, host string, before []SeenSession) Look {
+	at, _ := time.Parse("2006-01-02T15:04:05Z", o.At)
+	l := Look{Host: host, At: at}
+	rows, _, _, _ := SnapshotRows(o, host, SessionFilter{}, "", "")
+	here := map[string]bool{}
+	for _, r := range rows {
+		here[r.ID] = true
+		l.Sessions = append(l.Sessions, SeenSession{ID: r.ID, Tool: r.Tool, Folder: r.Folder, Label: agentLabel(r.label), State: r.State, Reason: r.Reason, row: r})
+	}
+	for _, s := range before {
+		if here[s.ID] {
+			continue
+		}
+		s.State, s.Reason = "not_running", ""
+		switch {
+		case scanMissed(o.Notes, "claude") && s.Tool == "claude":
+			s.State, s.Reason = "unknown", "scan_failed"
+		case s.Tool == "codex":
+			s.State, s.Reason = "unknown", "not_listed"
+		}
+		l.Sessions = append(l.Sessions, s)
+	}
+	return l
+}
+
+// FindSeen finds the session ref names among a look's sessions: its ID, the
+// start of one (8 characters or more), its agent label or agent ID (also with
+// its team, <team>/<label>), or its name. It returns every session that fits,
+// and only those of the team at root when some of them are.
+func FindSeen(seen []SeenSession, ref, root string) []SeenSession {
+	var out, own []SeenSession
+	team, label, inTeam := strings.Cut(ref, "/")
+	if !inTeam {
+		label = ref
+	}
+	for _, s := range seen {
+		if s.ID == ref {
+			return []SeenSession{s}
+		}
+		name, its, at := "", "", ""
+		if r := s.row; r != nil {
+			name, its = r.Name, r.Team
+			if r.live != nil {
+				its, at = r.live.TeamName, r.live.TeamRoot
+			}
+		}
+		labeled := s.Label != "" && (label == s.Label || strings.Contains(label, ".") && strings.HasPrefix(s.Label, label+"_")) && (!inTeam || team == its)
+		if len(ref) >= 8 && strings.HasPrefix(s.ID, ref) || name != "" && ref == name || labeled {
+			out = append(out, s)
+			if root != "" && at == root {
+				own = append(own, s)
+			}
+		}
+	}
+	if len(own) > 0 {
+		return own
+	}
+	return out
+}
+
+// PaneSession is the session of a look that runs in a tmux pane.
+func PaneSession(seen []SeenSession, pane, socket string) (SeenSession, bool) {
+	for _, s := range seen {
+		if s.row != nil && s.row.live != nil && s.row.live.Pane == pane && sameSocket(s.row.live.socket, socket) {
+			return s, true
+		}
+	}
+	return SeenSession{}, false
+}
+
+// Row is the session as a row of the list, for a refusal's candidates.
+func (s SeenSession) Row() *Session { return s.row }

@@ -78,6 +78,13 @@ session. An answer with `live_as_of` took its states from the connector's last l
 processes, at most 15 seconds old: add `--fresh` when a state must be of this moment. The states and their reasons, what a snapshot holds, who may read and the read log
 are in `references/sessions.md`.
 
+**Wait for a state instead of reading again and again.** `sunstack wait <session>... --for
+<state>[,<state>]` returns once all of them (`--any`: one of them) are `pending`, `active`,
+`idle` or `not_running`; `<host>:<session>` names one on another host. `sunstack events --json`
+prints one line per change until it is stopped. Run both in the background if you can. What
+their answers prove is in `references/sessions.md`: `idle` and `turn_ended` say that a turn
+is over, never that its work is done.
+
 ## Before you act on another host
 
 **Before any action on another host, read what you can do with it:** `sunstack org --by host`,
