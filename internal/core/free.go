@@ -317,8 +317,8 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	}
 	_, notTeam := FindProject(cwd)
 	prompt := StartPrompt(h.socket, h.pane, o.Tool, notTeam == nil, running)
-	if running && o.Tool == "codex" && o.Note == "" {
-		renameCodex(h.socket, h.pane, title)
+	if name := cliOf(o.Tool).nameStarted; running && name != nil && o.Note == "" {
+		name(h.socket, h.pane, title)
 	}
 	return &FreeResult{Label: label, Title: title, Tool: o.Tool, LaunchLocation: launchLocation(h.socket, h.pane, target.reason), Home: h.at, Cwd: cwd, Place: place, Running: running, Window: window, Prompt: prompt, Launch: launch}, nil
 }
@@ -445,82 +445,31 @@ func FreeByPane(pane string) (label, socket string, ok bool) {
 	return "", "", false
 }
 
-// accessFlags are the CLI options for what a free session may do without
-// asking (§47). read-only: Codex runs in its read-only sandbox; Claude Code
-// has no such sandbox, and its permission modes do not hold (auto mode
-// writes, plan mode ends at a menu that leaves it), so it gets only the
-// tools that read and no MCP servers: no edit, no write and no shell, which
-// also stops a slash command that writes. full-auto: Codex writes inside
-// its folder and reaches the network, Claude Code accepts edits. Empty: the
-// user's settings.
-func accessFlags(tool, access string) string {
-	switch {
-	case access == "read-only" && tool == "codex":
-		return " -s read-only"
-	case access == "read-only" && tool == "claude":
-		return ` --tools "Read,Glob,Grep,WebFetch,WebSearch" --strict-mcp-config`
-	case access == "full-auto" && tool == "codex":
-		return " -s workspace-write -c sandbox_workspace_write.network_access=true"
-	case access == "full-auto" && tool == "claude":
-		return " --permission-mode acceptEdits"
-	}
-	return ""
-}
-
 // modelRe is a model name or alias: it goes on a command line unquoted.
 var modelRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}$`)
 
-// modelFlags are the CLI options for a session's model and reasoning effort.
-// validEffort checks --effort. Claude Code takes a fixed set; Codex
-// models list their own levels (ultra on some), so for Codex any one
-// lowercase word passes and Codex itself checks it.
+// validEffort checks --effort: a fixed set, or for a CLI whose models list
+// their own levels any one lowercase word, which that CLI checks itself.
 func validEffort(tool, effort string) bool {
 	switch effort {
 	case "", "low", "medium", "high", "xhigh", "max":
 		return true
 	}
-	return tool == "codex" && effortWordRe.MatchString(effort)
+	return cliOf(tool).effortWords && effortWordRe.MatchString(effort)
 }
 
 var effortWordRe = regexp.MustCompile(`^[a-z]{2,12}$`)
 
-func modelFlags(tool, model, effort string) string {
-	out := ""
-	if tool == "codex" {
-		if model != "" {
-			out += " -m '" + model + "'"
-		}
-		if effort != "" {
-			out += " -c model_reasoning_effort=" + effort
-		}
-		return out
-	}
-	if model != "" {
-		out += " --model '" + model + "'"
-	}
-	if effort != "" {
-		out += " --effort " + effort
-	}
-	return out
-}
+// accessFlags are the CLI options for what a free session may do without
+// asking (§47): read-only, full-auto, or empty for the user's settings.
+func accessFlags(tool, access string) string { return cliOf(tool).access[access] }
 
-// renameCodex titles a new Codex session (§47, §48): Codex has no
-// option for it at launch, and takes /rename before the first prompt. It
-// waits for Codex to finish starting, and gives up quietly: the title is a
-// convenience, and sunstack next says when one is missing.
-func renameCodex(socket, pane, title string) {
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
-		screen := paneScreen(socket, pane)
-		if CLIReady("codex", screen) {
-			// typeInto types only into an empty box and presses Enter only
-			// on exactly this line.
-			typeInto(socket, pane, "codex", "/rename "+title)
-			return
-		}
-		if !ReadyForInput("codex", screen) && (hasDialog(screen) || hasMenu(screen)) {
-			return // a screen for the user
-		}
+// modelFlags are the CLI options for a session's model and reasoning effort.
+func modelFlags(tool, model, effort string) string {
+	if f := cliOf(tool).modelFlags; f != nil {
+		return f(model, effort)
 	}
+	return ""
 }
 
 // freeName is the name a free session outside any team shows (its window,

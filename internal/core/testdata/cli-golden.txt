@@ -183,34 +183,34 @@ commands for "codex"
   driven "count the orders" <nil>, "Read the file FILE.md and follow the instructions in it." <nil>
   launcher named so: usage: codex is the plain CLI and cannot be redefined; define another name and make it this host's default (sunstack launch default codex <name>); of that tool: <nil>
 commands for "agy"
-  effort "" true:| --model 'demo-1'
-  effort "low" true: --effort low| --model 'demo-1' --effort low
-  effort "max" true: --effort max| --model 'demo-1' --effort max
-  effort "ultra" false: --effort ultra| --model 'demo-1' --effort ultra
-  effort "Odd" false: --effort Odd| --model 'demo-1' --effort Odd
+  effort "" true:|
+  effort "low" true:|
+  effort "max" true:|
+  effort "ultra" false:|
+  effort "Odd" false:|
   access "":
   access "read-only":
   access "full-auto":
   access "other":
   launcher env 'B=it'\''s' CODEX_HOME=/home/demo/two /home/demo/bin/kite run '--x y'
   nudge "", resume "", label "Antigravity CLI"
-  question map[questions:[map[header:Grant multiSelect:false options:[map[description:This session gets the grant, for this task only label:Allow (Recommended)] map[description:Nothing is granted label:Decline]] question:May I?]]]
+  question map[]
   check nudge false, named after "", pane false
-  driven "count the orders" <nil>, "Read the file FILE.md and follow the instructions in it." <nil>
+  driven "count the orders" <nil>, "" not_supported: agy (Antigravity CLI) is not supported yet
   launcher named so: <nil>; of that tool: not_supported: agy (Antigravity CLI) is not supported yet
 commands for ""
-  effort "" true:| --model 'demo-1'
-  effort "low" true: --effort low| --model 'demo-1' --effort low
-  effort "max" true: --effort max| --model 'demo-1' --effort max
-  effort "ultra" false: --effort ultra| --model 'demo-1' --effort ultra
-  effort "Odd" false: --effort Odd| --model 'demo-1' --effort Odd
+  effort "" true:|
+  effort "low" true:|
+  effort "max" true:|
+  effort "ultra" false:|
+  effort "Odd" false:|
   access "":
   access "read-only":
   access "full-auto":
   access "other":
   launcher env 'B=it'\''s' CODEX_HOME=/home/demo/two /home/demo/bin/kite run '--x y'
   nudge "", resume "", label "the CLI \"\""
-  question map[questions:[map[header:Grant multiSelect:false options:[map[description:This session gets the grant, for this task only label:Allow (Recommended)] map[description:Nothing is granted label:Decline]] question:May I?]]]
+  question map[]
   check nudge false, named after "", pane false
-  driven "count the orders" <nil>, "Read the file FILE.md and follow the instructions in it." <nil>
+  driven "count the orders" <nil>, "" usage: a session's CLI must be claude or codex
   launcher named so: usage: launcher name "": lowercase letters, digits and -, at most 32 characters; of that tool: usage: a launcher's tool must be claude or codex

@@ -98,9 +98,8 @@ func plainPrompt(text string) bool {
 }
 
 // driveLine is what drive types for a prompt: the prompt itself when it is
-// plain, else one fixed line naming a file that holds it. Claude Code takes
-// the file as an @ mention, which it reads without asking; Codex reads a
-// path in any sandbox.
+// plain, else one fixed line naming a file that holds it, as that CLI reads
+// one without asking.
 func driveLine(tool, text string) (string, error) {
 	if plainPrompt(text) {
 		return text, nil
@@ -127,10 +126,11 @@ func driveLine(tool, text string) (string, error) {
 	if strings.ContainsAny(path, " \t") {
 		return "", fail(ExitFail, "fs", "the sunstack home %s has a space in its path; a prompt file there cannot be named in one word", Home())
 	}
-	if tool == "claude" {
-		return "Read @" + path + " and follow the instructions in it.", nil
+	f := cliOf(tool).readFile
+	if f == nil {
+		return "", CheckCLI(tool, "a session's CLI must be")
 	}
-	return "Read the file " + path + " and follow the instructions in it.", nil
+	return f(path), nil
 }
 
 // inputText is everything typed in the CLI's input box, with the lines a

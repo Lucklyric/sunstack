@@ -602,11 +602,17 @@ func (p *pendingGrant) expired() bool {
 // pane of this host is never a yes, and neither is a hook call made by the
 // session that asked.
 func ChatGrant(session, prompt string, pid int, tool string) string {
-	if q, answer, ok := codexPick(prompt); ok && IsSessionID(session) {
-		if !picksOn("codex") {
-			return ""
+	for _, name := range CLINames() {
+		c := cliOf(name)
+		if c.question == nil || c.question.inPrompt == nil {
+			continue
 		}
-		return grantPick(session, "codex", q, answer, "", pid)
+		if q, answer, ok := c.question.inPrompt(prompt); ok && IsSessionID(session) {
+			if !picksOn(name) {
+				return ""
+			}
+			return grantPick(session, name, q, answer, "", pid)
+		}
 	}
 	m := grantReply(prompt)
 	if m == nil || !IsSessionID(session) {

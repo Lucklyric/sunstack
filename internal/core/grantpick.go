@@ -1,10 +1,8 @@
 package core
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -23,8 +21,6 @@ const (
 	// Codex reports the first 512 bytes of a question. A question must be
 	// shorter, so text added after it always shows as a difference.
 	questionMax = 512
-	replyOpen   = "<send_user_message_question_reply>\n"
-	replyClose  = "\n</send_user_message_question_reply>"
 	questionTag = "Sunstack grant "
 )
 
@@ -34,8 +30,8 @@ var GrantOptions = []string{grantAllow, grantDecline}
 // picksOn is the user's switch for that CLI (sunstack prompts), off until
 // they turn it on.
 func picksOn(tool string) bool {
-	p := LoadPrompts()
-	return tool == "claude" && p.ClaudePicks == "on" || tool == "codex" && p.CodexPicks == "on"
+	q := cliOf(tool).question
+	return q != nil && q.on(LoadPrompts())
 }
 
 // grantQuestion is the text the user answers, on one line: "" when the scope
@@ -56,92 +52,18 @@ func grantQuestion(p *pendingGrant) string {
 
 // QuestionInput is the whole input of the question tool of that CLI.
 func QuestionInput(tool, question string) map[string]any {
-	if tool == "codex" {
-		return map[string]any{"questions": []any{map[string]any{"title": question, "options": []any{grantAllow, grantDecline}}}}
+	if q := cliOf(tool).question; q != nil {
+		return q.input(question)
 	}
-	return map[string]any{"questions": []any{map[string]any{"question": question, "header": "Grant", "multiSelect": false, "options": []any{
-		map[string]any{"label": grantAllow, "description": "This session gets the grant, for this task only"},
-		map[string]any{"label": grantDecline, "description": "Nothing is granted"},
-	}}}}
+	return nil
 }
 
-// codexPick reads a submitted prompt as Codex's report of one answered
-// question. Codex writes it on three lines; drive types one line only.
-func codexPick(prompt string) (question, answer string, ok bool) {
-	body, open := strings.CutPrefix(prompt, replyOpen)
-	body, closed := strings.CutSuffix(body, replyClose)
-	var got []struct {
-		Answer, Question string
-		QuestionItemID   string `json:"questionItemId"`
+// QuestionTool is that tool's name, empty for a CLI with none.
+func QuestionTool(tool string) string {
+	if q := cliOf(tool).question; q != nil {
+		return q.tool
 	}
-	if !open || !closed || json.Unmarshal([]byte(body), &got) != nil || len(got) != 1 || got[0].QuestionItemID == "" {
-		return "", "", false
-	}
-	return got[0].Question, got[0].Answer, true
-}
-
-// ToolCall is what Claude Code's hooks say of one use of a tool.
-type ToolCall struct {
-	ID       string          `json:"tool_use_id"`
-	Name     string          `json:"tool_name"`
-	Input    json.RawMessage `json:"tool_input"`
-	Response json.RawMessage `json:"tool_response"`
-}
-
-func (c ToolCall) question() (question string, input map[string]any) {
-	var first struct{ Questions []struct{ Question string } }
-	if c.Name != "AskUserQuestion" || c.ID == "" || json.Unmarshal(c.Input, &first) != nil || json.Unmarshal(c.Input, &input) != nil {
-		return "", nil
-	}
-	for _, q := range first.Questions {
-		if strings.HasPrefix(q.Question, questionTag) {
-			return q.Question, input
-		}
-	}
-	return "", nil
-}
-
-// QuestionShown is the hook before Claude Code's question tool: it notes
-// which call shows this session's pending question, exactly as written and
-// with no answer in it. A model can fill in answers; those are not the
-// user's, so such a call is never noted.
-func QuestionShown(session string, c ToolCall) {
-	q, input := c.question()
-	p := readPending(pendingPath(session))
-	if q == "" || !IsSessionID(session) || p == nil || !picksOn("claude") {
-		return
-	}
-	p.Shown = ""
-	if p.Question == q && reflect.DeepEqual(input, QuestionInput("claude", q)) {
-		p.Shown = c.ID
-	}
-	b, _ := json.Marshal(p)
-	_ = writeAtomicMode(pendingPath(session), b, 0o600)
-}
-
-// QuestionAnswered is the hook after Claude Code's question tool. It returns
-// the line for the session, or "" when the question is not a grant's.
-func QuestionAnswered(session string, c ToolCall, pid int) string {
-	q, _ := c.question()
-	if q == "" || !IsSessionID(session) || !picksOn("claude") {
-		return ""
-	}
-	// Closed on anything unknown: a question that timed out says so in a
-	// field of its own beside the answers.
-	var got map[string]json.RawMessage
-	var answers map[string]string
-	_ = json.Unmarshal(c.Response, &got)
-	_ = json.Unmarshal(got["answers"], &answers)
-	answer := answers[q]
-	for k, v := range got {
-		if k != "questions" && k != "answers" && string(v) != "{}" && string(v) != "null" {
-			answer = ""
-		}
-	}
-	if len(answers) != 1 {
-		answer = ""
-	}
-	return grantPick(session, "claude", q, answer, c.ID, pid)
+	return ""
 }
 
 // grantPick decides one answered question. shown is the tool call it came
@@ -165,7 +87,7 @@ func grantPick(session, tool, question, answer, shown string, pid int) string {
 		return note("refused", "request_expired", "no grant: the request is older than 10 minutes. Ask again with sunstack grant --ask.")
 	case p.Tool != tool || p.Question == "" || question != p.Question:
 		return note("refused", "wrong_question", "no grant: the question shown is not the one sunstack grant --ask wrote."+typed)
-	case tool == "claude" && (p.Shown == "" || p.Shown != shown):
+	case cliOf(tool).question.shown && (p.Shown == "" || p.Shown != shown):
 		return note("refused", "not_shown", "no grant: the question was changed, or held an answer before the user saw it."+typed)
 	case answer == grantDecline:
 		os.Remove(pendingPath(session))

@@ -343,18 +343,8 @@ func (l Launcher) Prefix() string {
 	for _, s := range l.Args {
 		words = append(words, ShellQuote(s))
 	}
-	// Codex runs its commands in a shared background process with its own
-	// environment, so env alone reaches Codex but not the commands it runs:
-	// the same values go in as shell_environment_policy.set as well.
-	if l.Tool == "codex" {
-		keys := make([]string, 0, len(l.Env))
-		for k := range l.Env {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			words = append(words, "-c", ShellQuote("shell_environment_policy.set."+k+"="+strconv.Quote(expandHome(l.Env[k]))))
-		}
+	if f := cliOf(l.Tool).envWords; f != nil {
+		words = append(words, f(l.Env)...)
 	}
 	return strings.Join(words, " ")
 }

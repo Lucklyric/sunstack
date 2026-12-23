@@ -257,10 +257,7 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 	if note == "" {
 		note = "then check the inbox and handle what is there"
 	}
-	skill := "/sunstack:as"
-	if o.Tool == "codex" {
-		skill = "$sunstack:as"
-	}
+	skill := cliOf(o.Tool).skillMark + "sunstack:as"
 	task := ""
 	if o.Task != "" {
 		task = " --task " + o.Task
@@ -561,17 +558,12 @@ func frontmatterValue(path, key string) (string, bool) {
 	return "", false
 }
 
-// titleFlag is the option that starts a Claude Code session already titled
-// with its Sunstack title (§48), so the user need not /rename it. Empty for
-// Codex, which has no such option, and for a Claude Code that lacks it.
+// titleFlag is the option that starts a session already titled with its
+// Sunstack title (§48), so the user need not /rename it. Empty for a CLI
+// with no such option.
 func titleFlag(tool, name string) string {
-	if tool != "claude" || name == "" {
-		return ""
+	if f := cliOf(tool).titleFlag; f != nil && name != "" {
+		return f(name)
 	}
-	cmd, done := quick("claude", "--help")
-	defer done()
-	if out, _ := cmd.Output(); !strings.Contains(string(out), "--name <") {
-		return ""
-	}
-	return " --name '" + name + "'"
+	return ""
 }

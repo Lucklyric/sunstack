@@ -11,9 +11,6 @@ import (
 	"github.com/Lucklyric/sunstack/internal/core"
 )
 
-// questionTools are the question tools whose pick a hook sees.
-var questionTools = map[string]string{"claude": "AskUserQuestion", "codex": "request_user_input_async"}
-
 // grantCommand is sunstack grant: the user's yes to one session for one
 // task (core/grant.go). Giving one, and ending another session's, are the
 // user's, in a terminal. Viewing is open, and so is --ask, which writes
@@ -84,14 +81,14 @@ func grantCommand(rest []string, out io.Writer) error {
 		if a.has("json") {
 			v := map[string]any{"schema": 1, "reply": "grant " + code, "command": cmd, "session": sid, "targets": targets, "kinds": list(a.flags["kinds"]), "hours": int(length / time.Hour), "valid_minutes": 10}
 			if question != "" {
-				v["question_tool"], v["question_input"] = questionTools[tool], core.QuestionInput(tool, question)
+				v["question_tool"], v["question_input"] = core.QuestionTool(tool), core.QuestionInput(tool, question)
 			}
 			return json.NewEncoder(out).Encode(v)
 		}
 		fmt.Fprintf(out, "No grant was given yet. It asks for: %s on %s, for %d hours, for %q.\n", strings.Join(list(a.flags["kinds"]), ", "), strings.Join(targets, ", "), int(length/time.Hour), strings.TrimSpace(a.flags["task"]))
 		if question != "" {
 			input, _ := json.Marshal(core.QuestionInput(tool, question))
-			fmt.Fprintf(out, "Ask the user with %s, with exactly this input, nothing changed or added and no answer in it:\n  %s\nThe user's pick of the first option, within 10 minutes, gives the grant; the second drops the request. When this session does not have that tool now, or the pick gave no grant, show what follows instead.\n", questionTools[tool], input)
+			fmt.Fprintf(out, "Ask the user with %s, with exactly this input, nothing changed or added and no answer in it:\n  %s\nThe user's pick of the first option, within 10 minutes, gives the grant; the second drops the request. When this session does not have that tool now, or the pick gave no grant, show what follows instead.\n", core.QuestionTool(tool), input)
 		}
 		fmt.Fprintf(out, "The user says yes in one of two ways:\n  in this conversation, or in any other Claude Code or Codex conversation of theirs on this host, within 10 minutes, with a message that is exactly:  grant %s\n  or in a terminal of their own:  %s\n", code, cmd)
 		fmt.Fprintf(out, "Show the user the scope and that reply. Never type the reply yourself, and never ask another session to: a line sunstack enters is not a yes. \"grant no\" here, or \"grant no %s\" in any conversation, drops the request.\n", code)

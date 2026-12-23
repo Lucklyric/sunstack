@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -231,11 +230,8 @@ func sendCommand(socket, pane, tool, line, target string, resume bool) (status, 
 	// so no record is left for --resume to act on.
 	clearHeld(socket, pane)
 	saveSent(socket, pane, h)
-	if tool == "codex" && word != "/rename" {
-		// A command may have changed the window's thread (/new, /resume), so
-		// the thread a prompt proved is no longer evidence. /rename, which
-		// Sunstack types itself, keeps the thread.
-		os.Remove(threadBindPath(socket, pane))
+	if f := cliOf(tool).commandRan; f != nil {
+		f(socket, pane, word)
 	}
 	for left := time.Now(); ; time.Sleep(drivePoll) {
 		screen = paneScreen(socket, pane)

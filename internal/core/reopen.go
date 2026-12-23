@@ -198,10 +198,7 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := launch.Launcher.Prefix() + " --resume " + o.SessionID
-	if tool == "codex" {
-		cmd = launch.Launcher.Prefix() + " resume " + o.SessionID
-	}
+	cmd := launch.Launcher.Prefix() + " " + cliOf(tool).resumeWord + " " + o.SessionID
 	if tool == "codex" {
 		selected := expandHome(launch.Launcher.Env["CODEX_HOME"])
 		if selected == "" {

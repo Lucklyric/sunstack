@@ -7,17 +7,27 @@ import (
 
 // The module of Claude Code. Its config folders are in cli_claude_dirs.go.
 
-var claudeCLI = &cliModule{
-	name:         "claude",
-	label:        "Claude Code",
-	program:      "claude",
-	sessionVars:  []string{"CLAUDE_CODE_SESSION_ID"},
-	markVars:     []string{"CLAUDECODE"},
-	callerPrefix: []string{"CLAUDE_CODE_", "CLAUDE_PID"},
-	// Its background id and state fields arrived in this version.
-	minimum:  "2.1.169",
-	homeVar:  "CLAUDE_CONFIG_DIR",
-	paneName: claudePane,
+func newClaude() *cliModule {
+	return &cliModule{
+		name:         "claude",
+		label:        "Claude Code",
+		program:      "claude",
+		sessionVars:  []string{"CLAUDE_CODE_SESSION_ID"},
+		markVars:     []string{"CLAUDECODE"},
+		callerPrefix: []string{"CLAUDE_CODE_", "CLAUDE_PID"},
+		// Its background id and state fields arrived in this version.
+		minimum:  "2.1.169",
+		homeVar:  "CLAUDE_CONFIG_DIR",
+		paneName: claudePane,
+
+		access:     claudeAccess,
+		modelFlags: claudeModelFlags,
+		titleFlag:  claudeTitleFlag,
+		resumeWord: "--resume",
+		skillMark:  "/",
+		readFile:   claudeReadFile,
+		question:   claudeQuestion,
+	}
 }
 
 // claudeVersion is the process name Claude Code gives itself: its version.

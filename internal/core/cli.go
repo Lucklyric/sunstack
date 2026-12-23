@@ -34,10 +34,43 @@ type cliModule struct {
 	minimum  string // the oldest version Sunstack is tested with
 	homeVar  string // the variable that selects its folder with the login and the records
 	paneName func(cmd string) bool
+
+	// Start and resume.
+	access      map[string]string                    // the options for each access level it has
+	effortWords bool                                 // its models name effort levels of their own
+	modelFlags  func(model, effort string) string    // options for both, each empty when not asked for
+	titleFlag   func(name string) string             // starts it with a title; "" when this version cannot
+	nameStarted func(socket, pane, title string)     // titles it once it has started, for one that cannot at its start
+	envWords    func(env map[string]string) []string // options that carry a launcher's variables to the commands it runs
+	resumeWord  string                               // between the program and the session's ID
+	skillMark   string                               // before a skill's name in a prompt
+	readFile    func(path string) string             // the prompt that has it read a file and follow it
+	commandRan  func(socket, pane, word string)      // after a slash command of its own ran
+
+	question *cliQuestion // its question tool, whose pick may give a grant
+}
+
+// cliQuestion is a CLI's own tool to ask the user, for grants (grantpick.go).
+type cliQuestion struct {
+	tool     string
+	on       func(Prompts) bool // the user's switch for it
+	input    func(question string) map[string]any
+	shown    bool                                                   // its hooks say which call showed the question
+	inPrompt func(prompt string) (question, answer string, ok bool) // the pick comes back as a prompt
 }
 
 // cliModules is the registry, in the order of every list.
-var cliModules = []*cliModule{claudeCLI, codexCLI, agyCLI}
+var (
+	cliModules                  []*cliModule
+	claudeCLI, codexCLI, agyCLI *cliModule
+)
+
+// The modules use the rest of the package, which asks the registry, so it is
+// filled here and not at its declaration.
+func init() {
+	claudeCLI, codexCLI, agyCLI = newClaude(), newCodex(), newAgy()
+	cliModules = []*cliModule{claudeCLI, codexCLI, agyCLI}
+}
 
 // cliNamed is the module of a name, nil when there is none.
 func cliNamed(name string) *cliModule {
@@ -127,7 +160,12 @@ func (c *cliModule) can() []string {
 	for _, a := range []struct {
 		name string
 		has  bool
-	}{} {
+	}{
+		{"start", c.modelFlags != nil},
+		{"read_only", c.access["read-only"] != ""},
+		{"resume", c.resumeWord != ""},
+		{"question", c.question != nil},
+	} {
 		if a.has {
 			can = append(can, a.name)
 		}

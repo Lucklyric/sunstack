@@ -496,14 +496,11 @@ func (p *Project) nudge(id, session string, m *Message, sender *SessionLink) (st
 // swallowed by its picker). It carries no digits, names or IDs, so even if it
 // ever reached a menu it could not pick a numbered option.
 func NudgePrompt(tool string, m *Message) string {
-	msg := " a new " + m.Type + " message is waiting"
-	switch tool {
-	case "claude":
-		return "/sunstack:check" + msg
-	case "codex":
-		return "$sunstack:check" + msg
+	mark := cliOf(tool).skillMark
+	if mark == "" {
+		return ""
 	}
-	return ""
+	return mark + "sunstack:check a new " + m.Type + " message is waiting"
 }
 
 // paneRunsTool reports whether the foreground of the pane is the named CLI,
@@ -1225,13 +1222,11 @@ func ResumeCommand(l *Live) string {
 	if l == nil || l.Session == "" {
 		return ""
 	}
-	switch l.Tool {
-	case "claude":
-		return "claude --resume " + l.Session
-	case "codex":
-		return "codex resume " + l.Session
+	c := cliOf(l.Tool)
+	if c.resumeWord == "" {
+		return ""
 	}
-	return ""
+	return c.program + " " + c.resumeWord + " " + l.Session
 }
 
 // PendingForSession finds the claims held by a CLI session (by its session
