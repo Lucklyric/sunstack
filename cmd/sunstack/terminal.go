@@ -124,6 +124,7 @@ func runTerminal(r *hub.Remote, host, name string, stderr io.Writer) (err error)
 	// Keys go to the stream that is open now. With none they are dropped,
 	// and only Ctrl-C means something: stop trying.
 	var open atomic.Pointer[hub.Remote]
+	open.Store(r) // before the first read: keys typed while it opened count
 	quit := make(chan struct{}, 1)
 	go func() {
 		buf := make([]byte, 4096)
