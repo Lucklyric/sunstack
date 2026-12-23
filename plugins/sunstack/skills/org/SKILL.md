@@ -174,9 +174,12 @@ any `sunstack tmux` action.
   tmux keys, not in a plain shell pane you opened, not with the session variables removed,
   not over SSH outside the route rule above. When Sunstack refuses or cannot place
   something, tell the user the reason and the fix.
-  - Reading with plain tmux (listing panes, capturing a pane) is fine, and so is arranging
-    panes you started yourself. Typing into a session's pane goes through `sunstack drive`
-    or `sunstack send`, and a command is never typed into a shell pane.
+  - Reading with plain tmux (listing panes, capturing a pane) is fine, and so is anything in
+    panes you started yourself. Work in another session goes through `sunstack drive`,
+    `sunstack send` and `sunstack kill`, never `tmux send-keys` or `kill-pane`, and a command
+    is never typed into a shell pane. Sunstack sees every change in tmux at once and keeps in
+    step. An input or a close it did not do itself is in its log as `direct_tmux`, which
+    `sunstack review` lists.
 - Nothing here types into a session. To give a free session an identity, the user runs the as
   skill in that session. To ask a free session something, use the send skill with its pane
   or session ID.

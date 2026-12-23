@@ -49,6 +49,9 @@ Part of the org skill ("Read first: start wide, then narrow").
   not reported, and a Codex session appears only from its first prompt on.
   Runs of `claude -p`, such as a plugin's helpers, are left out. A change on any host usually shows within 15 seconds (about 30 on a busy one). `after` and
   `at` are the looks on either side of the change, by the clock of the session's own host.
+- What changes in tmux itself shows sooner: while the connector runs, within a second on this
+  host and two on another, whoever changed it. That is `pane_opened`, `pane_closed` and
+  `pane_moved` for every pane, and the state of a session that was typed into or closed.
 - `unclear` with `not_listed`: another host's Codex session left its list. It ended, or its
   window can no longer be told: read `sunstack session <host>:<id>`.
 
