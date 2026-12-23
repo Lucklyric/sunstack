@@ -3,11 +3,31 @@
 package core
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
+
+// lockFile takes an exclusive lock on the file at path, waiting up to limit.
+// The system drops it when the process ends, however it ends.
+func lockFile(path string, limit time.Duration) (func(), error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for until := time.Now().Add(limit); ; time.Sleep(5 * time.Millisecond) {
+		if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
+			return func() { f.Close() }, nil
+		}
+		if err != syscall.EWOULDBLOCK && err != syscall.EINTR || time.Now().After(until) {
+			f.Close()
+			return nil, fmt.Errorf("locked: %v", err)
+		}
+	}
+}
 
 // ownerDead reports whether the owner line ("<time> pid <n> [start <s>]")
 // names a process that no longer exists, or whose pid now belongs to a

@@ -111,7 +111,9 @@ func RecordOp(l OpLine) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return cannot(err)
 	}
-	unlock, err := LockDir(filepath.Join(filepath.Dir(path), "ops.lock"), "the operation log")
+	// A lock that ends with its holder: one left by a crash would stop every
+	// operation, since none runs without its line.
+	unlock, err := lockFile(filepath.Join(filepath.Dir(path), "ops.flock"), 5*time.Second)
 	if err != nil {
 		return cannot(err)
 	}
