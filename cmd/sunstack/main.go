@@ -400,7 +400,7 @@ Org (every team and Claude Code or Codex session on this host):
                                                   --by host: every session including free ones; other hosts
                                                   of the org follow (--refresh fetches them from the hub first),
                                                   each with what this caller can do with it and what it can do
-                                                  here (sessions, session, chat, peek, send, spawn, close, terminal, update),
+                                                  here (sessions, session, chat, peek, send, spawn, close, terminal, tmux, update),
                                                   and for each no its reason (restricted, untrusted, no_control, old_version,
                                                   user_only, no_answer, read_only, key_changed, managed) and the command
                                                   that changes it, who runs it and where; --json: hosts, with

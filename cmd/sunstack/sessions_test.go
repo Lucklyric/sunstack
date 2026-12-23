@@ -508,7 +508,7 @@ func TestRemoteSessions(t *testing.T) {
 		for _, x := range v.Hosts {
 			if x.Host == other {
 				out, here = x.abilities, x.Here
-				if x.State != "live" || len(x.Understands) != 9 {
+				if x.State != "live" || len(x.Understands) != 10 {
 					t.Errorf("%s as %s sees it: state %s, understands %v", other, h.name, x.State, x.Understands)
 				}
 			}
@@ -524,7 +524,7 @@ func TestRemoteSessions(t *testing.T) {
 	}
 	reads := []string{"sessions", "session", "chat", "peek", "send"}
 	out, here, text := view(laptop, "hub-host")
-	if !slices.Equal(out.Can, reads) || !slices.Equal(here.Can, reads) || len(out.Cannot) != 4 || out.Cannot[0].Kind != "spawn" || out.Cannot[1].Kind != "close" || out.Cannot[1].Reason != "untrusted" || out.Cannot[0].Reason != "untrusted" ||
+	if !slices.Equal(out.Can, reads) || !slices.Equal(here.Can, reads) || len(out.Cannot) != 5 || out.Cannot[0].Kind != "spawn" || out.Cannot[1].Kind != "close" || out.Cannot[1].Reason != "untrusted" || out.Cannot[0].Reason != "untrusted" ||
 		out.Cannot[0].Fix != "on hub-host, in a terminal: sunstack org trust laptop" || here.Cannot[1].Fix != "on laptop, in a terminal: sunstack org trust hub-host" {
 		t.Errorf("the laptop's view of the hub-host: can %+v, here %+v", out, here)
 	}
@@ -548,7 +548,7 @@ func TestRemoteSessions(t *testing.T) {
 		t.Errorf("an agent's pane peek on another host: exit %d %s", r.code, r.stderr)
 	}
 	out, _, _ = view(agent, "hub-host")
-	if !slices.Equal(out.Can, []string{"sessions", "session", "chat", "send"}) || len(out.Cannot) != 5 || out.Cannot[2].Kind != "close" || out.Cannot[2].Reason != "untrusted" || out.Cannot[0].Kind != "peek" || out.Cannot[0].Reason != "user_only" ||
+	if !slices.Equal(out.Can, []string{"sessions", "session", "chat", "send"}) || len(out.Cannot) != 6 || out.Cannot[2].Kind != "close" || out.Cannot[2].Reason != "untrusted" || out.Cannot[0].Kind != "peek" || out.Cannot[0].Reason != "user_only" ||
 		!strings.Contains(out.Cannot[0].Fix, "the user runs it in a terminal on laptop") {
 		t.Errorf("an agent's view of the hub-host: %+v", out)
 	}
@@ -577,7 +577,7 @@ func TestRemoteSessions(t *testing.T) {
 		out, _, _ = view(laptop, "hub-host")
 		return slices.Equal(out.Can, []string{"send"})
 	})
-	if len(out.Cannot) != 8 || out.Cannot[0].Kind != "sessions" || out.Cannot[0].Reason != "restricted" || out.Cannot[0].Fix != "on hub-host, in a terminal: sunstack org allow laptop peek" {
+	if len(out.Cannot) != 9 || out.Cannot[0].Kind != "sessions" || out.Cannot[0].Reason != "restricted" || out.Cannot[0].Fix != "on hub-host, in a terminal: sunstack org allow laptop peek" {
 		t.Errorf("the view after the deny: %+v", out)
 	}
 	_, here, _ = view(hubHost, "laptop")

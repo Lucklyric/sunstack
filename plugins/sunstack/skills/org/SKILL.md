@@ -93,7 +93,7 @@ or `hosts` in `sunstack org --json`. For each other host it gives its state, ver
 actions its version understands, what this caller can do with it (`can`), what it cannot
 (`cannot`, each with `reason` and `fix`), and the same for what that host can do here (`here`).
 The actions are `sessions`, `session`, `chat`, `peek`, `send`, `spawn`, `close`,
-`terminal` (its permission, control, is also the one for changing panes there) and `update`.
+`terminal`, `tmux` (change its windows and panes, run a command) and `update`.
 
 - Do what is in `can`.
 - For a `cannot`, tell the user the `fix`: it is the command, who runs it and where. The

@@ -61,7 +61,7 @@ func TestHostsAbilitiesOldAndSilent(t *testing.T) {
 		t.Fatalf("hosts: %+v", got)
 	}
 	old, silent := got[0], got[1]
-	if !slices.Equal(old.Can, []string{"send"}) || !slices.Equal(old.Understands, []string{"peek", "send", "spawn", "update"}) || len(old.Cannot) != 8 {
+	if !slices.Equal(old.Can, []string{"send"}) || !slices.Equal(old.Understands, []string{"peek", "send", "spawn", "update"}) || len(old.Cannot) != 9 {
 		t.Errorf("an older host: %+v", old)
 	}
 	for _, no := range old.Cannot {

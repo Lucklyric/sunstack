@@ -17,8 +17,9 @@ import (
 // AbilityKinds are the actions of the view, in its order: the session list,
 // one session's facts, its prompts and replies, a pane's end, a message,
 // starting a session, closing one session's pane, opening its tmux in a
-// terminal, updating sunstack.
-var AbilityKinds = []string{"sessions", "session", "chat", "peek", "send", "spawn", "close", "terminal", "update"}
+// terminal, changing its windows and panes or running a command in one,
+// updating sunstack.
+var AbilityKinds = []string{"sessions", "session", "chat", "peek", "send", "spawn", "close", "terminal", panesKind, "update"}
 
 // userOnlyKinds are for the user in a terminal on the asking host. The
 // session calls are read only, so a Claude or Codex session may make them.
@@ -36,7 +37,7 @@ func grantKind(kind string) string {
 		return kind
 	case "close":
 		return "spawn" // a close is a spawn request (spawn.go)
-	case "terminal":
+	case "terminal", panesKind:
 		return controlKind
 	}
 	return "peek"
@@ -106,7 +107,7 @@ func HostsAbilities(v *OrgView, agent bool) []HostAbilities {
 			Understands: []string{}, Abilities: Abilities{Can: []string{}, Cannot: []Cannot{}}, Here: Abilities{Can: []string{}, Cannot: []Cannot{}}}
 		old := h.Org == nil || h.Org.Permits == nil
 		for _, kind := range AbilityKinds {
-			if kind == "close" || kind == "terminal" {
+			if kind == "close" || kind == "terminal" || kind == panesKind {
 				// Only a host that says so in its permits knows the request.
 				if self != nil && !old && knows(h, self.ID, kind) {
 					a.Understands = append(a.Understands, kind)
@@ -168,6 +169,8 @@ func cannotAsk(c *Config, self, h *HostView, me, kind string, agent bool) *Canno
 	switch {
 	case kind == "terminal" && !known && knows(h, self.ID, "peek"):
 		return no("old_version", "upgrade %s: on %s, sunstack update (its version opens no terminal for another host; sunstack attach uses SSH for it)", h.Name, h.Name)
+	case kind == panesKind && !knows(h, self.ID, kind) && knows(h, self.ID, "peek"):
+		return no("old_version", "upgrade %s: on %s, sunstack update (its version changes no pane for another host)", h.Name, h.Name)
 	case kind == "close" && known && !knows(h, self.ID, kind):
 		return no("old_version", "upgrade %s: on %s, sunstack update (its version closes no session for another host)", h.Name, h.Name)
 	case !known:
