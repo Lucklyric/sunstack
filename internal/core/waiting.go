@@ -43,7 +43,7 @@ func (p *Project) waitingFor(from, fromSession, team string) []Issue {
 	for _, id := range p.Agents() {
 		claims, _ := p.Claims(id)
 		for _, c := range claims {
-			if c.TmuxPane == "" || (c.Host != "" && c.Host != host) || (c.Tool != "claude" && c.Tool != "codex") {
+			if c.TmuxPane == "" || (c.Host != "" && c.Host != host) || !CLISupported(c.Tool) {
 				continue
 			}
 			if screen := paneScreen(c.TmuxSocket, c.TmuxPane); screen != "" && paneWaits(c.Tool, screen) {

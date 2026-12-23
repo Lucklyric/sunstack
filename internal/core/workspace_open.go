@@ -200,14 +200,14 @@ func (w *Workspace) OpenPlan(dir, agent, resume, tool, launcher string) (*Worksp
 			return nil, err
 		}
 		tool = cfg.Launchers[preferred].Tool
-		if tool == "" && (preferred == "codex" || preferred == "claude") {
+		if tool == "" && CLISupported(preferred) {
 			tool = preferred
 		}
 	}
 	if tool == "" {
-		tool = "claude"
+		tool = DefaultCLI()
 	}
-	if tool != "claude" && tool != "codex" {
+	if !CLISupported(tool) {
 		return nil, fail(ExitUsage, "unknown_tool", "no spawn adapter for %s", tool)
 	}
 	choice, err := ResolveLauncher(tool, asks)

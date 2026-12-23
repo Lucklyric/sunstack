@@ -63,8 +63,10 @@ type SpawnResult struct {
 // Claude Code or Codex there with a first prompt that takes on the identity
 // with that claim's token and checks the inbox.
 func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
-	if o.Tool != "" && o.Tool != "claude" && o.Tool != "codex" {
-		return nil, fail(ExitUsage, "usage", "--tool must be claude or codex")
+	if o.Tool != "" {
+		if err := CheckCLI(o.Tool, "--tool must be"); err != nil {
+			return nil, err
+		}
 	}
 	if date, reason, ok := p.Halted(); ok {
 		return nil, fail(ExitFail, "halted", "the team is halted since %s: %s; nothing new starts until the user runs sunstack halt --off", date, reason)
@@ -98,14 +100,14 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 		// The agent's own tool (§17.5), then the caller's CLI.
 		agentTool, _ := frontmatterValue(p.RolePath(id), "tool")
 		switch {
-		case agentTool == "claude" || agentTool == "codex":
+		case CLISupported(agentTool):
 			o.Tool = agentTool
 		case agentTool != "":
-			return nil, fail(ExitUsage, "usage", "%s/%s says tool: %s; it must be claude or codex", id, filepath.Base(p.RolePath(id)), agentTool)
-		case o.DefaultTool == "claude" || o.DefaultTool == "codex":
+			return nil, CheckCLI(agentTool, fmt.Sprintf("%s/%s says tool: %s; it must be", id, filepath.Base(p.RolePath(id)), agentTool))
+		case CLISupported(o.DefaultTool):
 			o.Tool = o.DefaultTool
 		default:
-			o.Tool = "claude"
+			o.Tool = DefaultCLI()
 		}
 	}
 	place := o.Place

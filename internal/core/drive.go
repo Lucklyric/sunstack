@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -616,11 +617,11 @@ func driveTarget(p *Project, o DriveOptions) (pane, socket, tool string, err err
 	if agent && !o.AllowAgent {
 		return "", "", "", fail(ExitUsage, "agent_session", "%s works as an agent; its work comes through its inbox: sunstack send", o.Target)
 	}
-	if len(marks) > 1 && (marks[1] == "claude" || marks[1] == "codex") {
+	if len(marks) > 1 && CLISupported(marks[1]) {
 		tool = marks[1]
 	}
 	// The mark says what was started there; the foreground says what runs.
-	for _, t := range []string{tool, "codex", "claude"} {
+	for _, t := range append([]string{tool}, cliInFront()...) {
 		if t != "" && paneRunsTool(socket, pane, t) {
 			return pane, socket, t, nil
 		}
@@ -815,7 +816,7 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 // checkNudge reports whether line is exactly a check command that a nudge or
 // send --wait types: the only thing ever typed into an agent session.
 func checkNudge(line string) bool {
-	for _, tool := range []string{"claude", "codex"} {
+	for _, tool := range CLINames() {
 		for _, typ := range MessageTypes {
 			if line == NudgePrompt(tool, &Message{Type: typ}) {
 				return true
@@ -833,11 +834,12 @@ func exitedErr(pane, tool string) error {
 	return fail(ExitFail, "exited", "%s is not running in pane %s (it exited, or the pane shows a shell)", toolName(tool), pane)
 }
 
+// toolName is the CLI as the user reads it.
 func toolName(tool string) string {
-	if tool == "claude" {
-		return "Claude Code"
+	if c := cliNamed(tool); c != nil {
+		return c.label
 	}
-	return "Codex"
+	return "the CLI " + strconv.Quote(tool)
 }
 
 // lineStart is the offset of the first whole line at or after off.

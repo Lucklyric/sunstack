@@ -151,7 +151,7 @@ func NameSession(p *Project, o NameOptions) (*NameResult, error) {
 	// A session Sunstack started for the caller, reused for other work, gets
 	// the new title in its CLI too (§49). The caller's own session is busy
 	// running this command, so its title stays the user's to change.
-	if !own && launch != "" && (tool == "claude" || tool == "codex") && (old != o.Name || o.Title != "") {
+	if !own && launch != "" && CLISupported(tool) && (old != o.Name || o.Title != "") {
 		if err := typeInto(socket, pane, tool, "/rename "+title); err != nil {
 			res.CLINote = err.Error()
 		} else {

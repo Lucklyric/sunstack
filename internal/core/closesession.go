@@ -84,7 +84,7 @@ func closeUnconfirmed(sid string) (*CloseResult, error) {
 		if len(f) != 3 || f[1] != sid {
 			continue
 		}
-		for _, tool := range []string{"codex", "claude"} {
+		for _, tool := range cliInFront() {
 			if pid, _, ok := paneToolProc(socket, f[0], tool); !ok || strconv.Itoa(pid) != f[2] {
 				continue
 			}

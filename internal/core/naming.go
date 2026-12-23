@@ -73,7 +73,7 @@ func CLIName(id string) string {
 		return ""
 	}
 	for _, part := range strings.FieldsFunc(name, func(r rune) bool { return r == '-' || (r >= '0' && r <= '9') }) {
-		if part == "claude" || part == "codex" {
+		if CLISupported(part) {
 			return part
 		}
 	}

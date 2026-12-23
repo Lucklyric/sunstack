@@ -1211,8 +1211,7 @@ func withoutTMUX(env []string) []string {
 	for _, e := range env {
 		k, _, _ := strings.Cut(e, "=")
 		switch {
-		case k == "TMUX" || k == "TMUX_PANE" || k == "CLAUDE_PID" || callerVar(k):
-		case strings.HasPrefix(k, "CLAUDE_CODE_"):
+		case k == "TMUX" || k == "TMUX_PANE" || callerVar(k):
 		default:
 			out = append(out, e)
 		}

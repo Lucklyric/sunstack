@@ -193,11 +193,11 @@ commands for "agy"
   access "full-auto":
   access "other":
   launcher env 'B=it'\''s' CODEX_HOME=/home/demo/two /home/demo/bin/kite run '--x y'
-  nudge "", resume "", label "Codex"
+  nudge "", resume "", label "Antigravity CLI"
   question map[questions:[map[header:Grant multiSelect:false options:[map[description:This session gets the grant, for this task only label:Allow (Recommended)] map[description:Nothing is granted label:Decline]] question:May I?]]]
   check nudge false, named after "", pane false
   driven "count the orders" <nil>, "Read the file FILE.md and follow the instructions in it." <nil>
-  launcher named so: <nil>; of that tool: usage: a launcher's tool must be claude or codex
+  launcher named so: <nil>; of that tool: not_supported: agy (Antigravity CLI) is not supported yet
 commands for ""
   effort "" true:| --model 'demo-1'
   effort "low" true: --effort low| --model 'demo-1' --effort low
@@ -209,7 +209,7 @@ commands for ""
   access "full-auto":
   access "other":
   launcher env 'B=it'\''s' CODEX_HOME=/home/demo/two /home/demo/bin/kite run '--x y'
-  nudge "", resume "", label "Codex"
+  nudge "", resume "", label "the CLI \"\""
   question map[questions:[map[header:Grant multiSelect:false options:[map[description:This session gets the grant, for this task only label:Allow (Recommended)] map[description:Nothing is granted label:Decline]] question:May I?]]]
   check nudge false, named after "", pane false
   driven "count the orders" <nil>, "Read the file FILE.md and follow the instructions in it." <nil>

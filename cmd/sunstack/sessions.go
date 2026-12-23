@@ -108,8 +108,10 @@ func sessionsCommand(rest []string, out io.Writer) (err error) {
 			f.States = append(f.States, s)
 		}
 	}
-	if f.Tool != "" && f.Tool != "claude" && f.Tool != "codex" {
-		return bad("--tool takes claude or codex")
+	if f.Tool != "" {
+		if err := core.CheckCLI(f.Tool, "--tool takes"); err != nil {
+			return err
+		}
 	}
 	if f.Origin != "" && f.Origin != "cli" && f.Origin != "app" && f.Origin != "exec" {
 		return bad("--origin takes cli, app or exec")

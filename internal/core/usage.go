@@ -560,7 +560,7 @@ func Usage(since, until time.Time) (*UsageReport, error) {
 		"Manual starts may lack launcher records. Explicit CLI sources use the plain tool. Other missing launchers stay unknown.",
 		"Event counts cover available local logs only.",
 	}}
-	for tool := range adapterMinimum {
+	for _, tool := range CLINames() {
 		bucket(r.Tools, tool)
 		bucket(r.Launchers, tool)
 	}
@@ -627,11 +627,11 @@ func (r *UsageReport) readCounts() {
 				continue
 			}
 			panes[f[2]] = true
-			if len(f) >= 4 && adapterMinimum[f[3]] != "" {
+			if len(f) >= 4 && CLISupported(f[3]) {
 				counts.Agents++
 				continue
 			}
-			for tool := range adapterMinimum {
+			for _, tool := range CLINames() {
 				if _, _, ok := paneToolProc(sock, f[2], tool); ok {
 					counts.Agents++
 					break

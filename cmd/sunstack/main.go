@@ -868,9 +868,9 @@ func teamFile(pos []string) string {
 }
 
 // detectTool names the calling CLI and its session, for the commands that
-// work with that session: Claude Code and Codex.
+// work with that session: a CLI Sunstack supports.
 func detectTool() (tool, session string) {
-	if c := core.CallerCLI(); c.Tool == "claude" || c.Tool == "codex" {
+	if c := core.CallerCLI(); core.CLISupported(c.Tool) {
 		return c.Tool, c.Session
 	}
 	return "", ""
@@ -4076,7 +4076,7 @@ func spawnOnHost(host string, sa hub.SpawnArgs, yes, asJSON bool, stdin io.Reade
 	if err := hub.CanAsk(host, "spawn"); err != nil {
 		return err
 	}
-	what := "a free " + orDefault(sa.Tool, "claude") + " session"
+	what := "a free " + orDefault(sa.Tool, core.DefaultCLI()) + " session"
 	switch {
 	case sa.Agent != "":
 		what = sa.Agent + " of " + sa.Team
@@ -4735,7 +4735,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 		for _, n := range names {
 			fmt.Fprintf(stdout, "%s (%s): %s; %s\n", n, c.Launchers[n].Tool, c.Launchers[n].Prefix(), c.Launchers[n].Describe())
 		}
-		for _, tool := range []string{"claude", "codex"} {
+		for _, tool := range core.CLINames() {
 			if d := c.Default[tool]; d != "" {
 				fmt.Fprintf(stdout, "default for %s: %s\n", tool, d)
 			}
@@ -4748,7 +4748,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 			return err
 		}
 		project := core.ProjectLauncher(dir)
-		for _, tool := range []string{"claude", "codex"} {
+		for _, tool := range core.CLINames() {
 			ch, err := core.ResolveLauncher(tool, core.LaunchAsks{Project: project})
 			if err != nil {
 				return err
@@ -4756,7 +4756,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 			fmt.Fprintf(stdout, "here, %s starts with launcher %s (%s)\n", tool, ch.Name, ch.Why)
 		}
 		var missing []string
-		if project != "" && project != "claude" && project != "codex" {
+		if project != "" && !core.CLISupported(project) {
 			if _, ok := c.Launchers[project]; !ok {
 				missing = append(missing, project+" (this project's sunstack.json)")
 			}
@@ -4764,7 +4764,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 		if p := team; p != nil {
 			for _, id := range p.Agents() {
 				n, _ := core.AgentLauncher(p, id)
-				if _, ok := c.Launchers[n]; n != "" && n != "claude" && n != "codex" && !ok {
+				if _, ok := c.Launchers[n]; n != "" && !core.CLISupported(n) && !ok {
 					missing = append(missing, n+" ("+id+")")
 				}
 			}
@@ -4836,7 +4836,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "sunstack: removed launcher %s\n", rest[0])
 		return nil
 	case "default":
-		if len(rest) != 2 || (rest[0] != "claude" && rest[0] != "codex") {
+		if len(rest) != 2 || !core.CLISupported(rest[0]) {
 			return usage
 		}
 		tool, name := rest[0], rest[1]

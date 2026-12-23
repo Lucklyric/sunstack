@@ -2,7 +2,7 @@ package core
 
 import (
 	"os"
-	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,16 +17,12 @@ var CodexCaller = sync.OnceValue(func() TmuxPlace {
 	if os.Getenv("TMUX") != "" || os.Getenv("TMUX_PANE") != "" {
 		return TmuxPlace{}
 	}
-	if os.Getenv("CODEX_THREAD_ID") == "" && os.Getenv("CODEX_SESSION_ID") == "" {
+	if !slices.ContainsFunc(codexCLI.sessionVars, func(k string) bool { return os.Getenv(k) != "" }) {
 		return TmuxPlace{}
 	}
 	pane, socket, server := CallerPane()
 	return TmuxPlace{pane, socket, server}
 })
-
-// CodexSandboxed reports whether this command runs inside Codex's sandbox,
-// which blocks the tmux socket and ps: there it cannot find its own pane.
-func CodexSandboxed() bool { return os.Getenv("CODEX_SANDBOX") != "" }
 
 // selfPane is the pane this command runs in, so a session never closes
 // its own pane.
@@ -69,7 +65,7 @@ func CallerPane() (pane, socket, server string) {
 		cmd, done = quick("ps", "-o", "comm=", "-p", strconv.Itoa(pid))
 		program, err := cmd.Output()
 		done()
-		if err != nil || filepath.Base(strings.TrimSpace(string(program))) == "codex" {
+		if err != nil || cliProcess(string(program)) == codexCLI {
 			break
 		}
 		pid, _ = strconv.Atoi(f[0])

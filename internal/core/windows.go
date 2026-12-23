@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 )
@@ -64,20 +63,6 @@ func paneWindows(socket string) map[string]paneWindow {
 		}
 	}
 	return out
-}
-
-// claudeVersion is the process name Claude Code gives itself: its version.
-var claudeVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
-
-// claudePane says whether a pane's foreground is Claude Code, from tmux's
-// pane_current_command: "claude", "claude.exe" or its version. Codex runs as
-// "node", like a dev server, so it is not told apart here.
-func claudePane(cmd string) bool {
-	switch strings.ToLower(cmd) {
-	case "claude", "claude.exe":
-		return true
-	}
-	return claudeVersion.MatchString(cmd)
 }
 
 // sameSocket says whether two socket paths name one tmux server (/tmp is a

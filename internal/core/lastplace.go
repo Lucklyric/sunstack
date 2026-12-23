@@ -53,7 +53,7 @@ func ResumeHook(socket, pane, sid string) {
 	if !IsSessionID(sid) || socket == "" || pane == "" {
 		return
 	}
-	for _, tool := range []string{"codex", "claude"} {
+	for _, tool := range cliInFront() {
 		if pid, _, ok := paneToolProc(socket, pane, tool); ok && LauncherMark(sid+" "+strconv.Itoa(pid)) == sid {
 			quickTmux(socket, "set-option", "-p", "-t", pane, "@sunstack_resume", sid+" "+strconv.Itoa(pid))
 			return

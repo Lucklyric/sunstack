@@ -96,10 +96,10 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 		o.Tool = o.DefaultTool
 	}
 	if o.Tool == "" {
-		o.Tool = "claude"
+		o.Tool = DefaultCLI()
 	}
-	if o.Tool != "claude" && o.Tool != "codex" {
-		return nil, fail(ExitUsage, "usage", "--tool must be claude or codex")
+	if err := CheckCLI(o.Tool, "--tool must be"); err != nil {
+		return nil, err
 	}
 	if o.Name != "" && !labelRe.MatchString(o.Name) {
 		return nil, fail(ExitUsage, "usage", "invalid --name %q: lowercase letters, digits and -, at most 20 characters", o.Name)

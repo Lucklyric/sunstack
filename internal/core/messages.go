@@ -516,7 +516,7 @@ func paneRunsTool(socket, pane, tool string) bool {
 // paneTool is paneRunsTool, and whether tmux and ps answered in time: a
 // check that timed out says nothing about the pane.
 func paneTool(socket, pane, tool string) (runs, known bool) {
-	if tool != "claude" && tool != "codex" {
+	if !CLISupported(tool) {
 		return false, true
 	}
 	if _, err := exec.LookPath("tmux"); err != nil {

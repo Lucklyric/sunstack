@@ -18,10 +18,6 @@ import (
 // in 3.2, display-popup -T in 3.3, mirrored main layouts in 3.5.
 const MinTmux = "3.5"
 
-// Supported adapter baselines. Claude's background id/state fields arrived
-// in 2.1.169. Codex 0.155 is the project's tested terminal baseline.
-var adapterMinimum = map[string]string{"claude": "2.1.169", "codex": "0.155.0"}
-
 type VersionInfo struct {
 	Name        string `json:"name"`
 	Tool        string `json:"tool"`
@@ -131,7 +127,7 @@ func RequireTmux(action string) error {
 // probed once even when several aliases use it. Wrappers are never executed.
 func (c *LaunchConfig) LauncherVersions() []VersionInfo {
 	all := map[string]Launcher{}
-	for name := range adapterMinimum {
+	for _, name := range CLINames() {
 		all[name] = Launcher{Tool: name}
 	}
 	for name, l := range c.Launchers {
@@ -155,7 +151,7 @@ func (c *LaunchConfig) LauncherVersions() []VersionInfo {
 	var result []VersionInfo
 	for _, name := range names {
 		l := all[name]
-		v := VersionInfo{Name: name, Tool: l.Tool, Minimum: adapterMinimum[l.Tool]}
+		v := VersionInfo{Name: name, Tool: l.Tool, Minimum: cliOf(l.Tool).minimum}
 		program := l.Program()
 		if len(l.Cmd) > 1 || !launcherProgramOK(program) || filepath.Base(program) != l.Tool || !ValidLauncherName(l.Tool) {
 			v.Wrapper = true

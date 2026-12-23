@@ -65,7 +65,7 @@ func FindSession(ref, callerSocket string) (*HostSession, error) {
 	}
 	if strings.HasPrefix(ref, "%") {
 		// A CLI that has had no prompt yet has no session ID, so no inbox.
-		for _, tool := range []string{"claude", "codex"} {
+		for _, tool := range CLINames() {
 			if runs, known := paneTool(callerSocket, ref, tool); known && runs {
 				return nil, fail(ExitFail, "no_session_yet", "the %s session in pane %s has had no prompt yet, so it has no inbox; give it its first prompt with sunstack drive %s \"...\", then send", toolName(tool), ref, ref)
 			}
@@ -225,7 +225,7 @@ func SendToSession(s *HostSession, o SendOptions) (*SendResult, error) {
 // same rules as an agent nudge: only into an idle input box.
 func nudgeSession(s *HostSession, m *Message) (string, string) {
 	wait := "; the message waits and shows at that session's next prompt"
-	if s.Pane == "" || (s.Tool != "claude" && s.Tool != "codex") {
+	if s.Pane == "" || !CLISupported(s.Tool) {
 		return "", "not nudged (the session is not in a tmux pane)" + wait
 	}
 	locks := filepath.Join(Home(), "locks")

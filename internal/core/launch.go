@@ -171,10 +171,10 @@ func CheckLauncher(name string, l Launcher) error {
 	switch {
 	case !ValidLauncherName(name):
 		return fail(ExitUsage, "usage", "launcher name %q: lowercase letters, digits and -, at most 32 characters", name)
-	case name == "claude" || name == "codex":
+	case CLISupported(name):
 		return fail(ExitUsage, "usage", "%s is the plain CLI and cannot be redefined; define another name and make it this host's default (sunstack launch default %s <name>)", name, name)
-	case l.Tool != "claude" && l.Tool != "codex":
-		return fail(ExitUsage, "usage", "a launcher's tool must be claude or codex")
+	case !CLISupported(l.Tool):
+		return CheckCLI(l.Tool, "a launcher's tool must be")
 	}
 	if len(l.Cmd) > 0 && !launcherProgramOK(l.Cmd[0]) {
 		return fail(ExitUsage, "usage", "a launcher's command must be an absolute path (or ~/...) or a command name found on PATH, not %q: a relative path would run something else in each project", l.Cmd[0])
@@ -256,7 +256,7 @@ func ResolveLauncher(tool string, asks LaunchAsks) (*LaunchChoice, error) {
 		}
 		l, ok := c.Launchers[name]
 		switch {
-		case name == "claude" || name == "codex":
+		case CLISupported(name):
 			out.Notes = append(out.Notes, "launcher "+name+" ("+why+") is for "+name+", not "+tool+"; skipped")
 		case !ok:
 			out.Notes = append(out.Notes, "launcher "+name+" ("+why+") is not defined on this host; skipped")
