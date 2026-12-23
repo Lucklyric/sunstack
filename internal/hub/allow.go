@@ -79,6 +79,9 @@ func permitNoEntry(hostID, kind string) string {
 // be a member (not_member), and for spawn and update the user's org trust
 // (untrusted).
 func permit(hostID, kind string) string {
+	if kind == controlKind {
+		return permitControl(hostID)
+	}
 	if !slices.Contains(GrantKinds, kind) {
 		return "restricted"
 	}
@@ -91,13 +94,32 @@ func permit(hostID, kind string) string {
 	return permitNoEntry(hostID, kind)
 }
 
+// controlKind is the permission for a terminal here. It is a flag of its own,
+// beside the kinds of an entry: neither membership nor trust nor an entry
+// gives it.
+const controlKind = "control"
+
+func permitControl(hostID string) string {
+	switch p := loadPins()[hostID]; {
+	case !member(hostID):
+		return "not_member"
+	case p.Untrusted:
+		return "untrusted"
+	case !p.Control:
+		return "no_control"
+	}
+	return ""
+}
+
 // permitFix is what changes a refusal of kind that the host called here
 // gave the host called asker: the command, who runs it and where.
 func permitFix(reason, here, asker, kind string) string {
-	switch reason {
-	case "untrusted":
+	switch {
+	case kind == controlKind && (reason == "no_control" || reason == "untrusted"):
+		return fmt.Sprintf("on %s, in a terminal: sunstack org trust %s --control", here, asker)
+	case reason == "untrusted":
 		return fmt.Sprintf("on %s, in a terminal: sunstack org trust %s", here, asker)
-	case "not_member":
+	case reason == "not_member":
 		return fmt.Sprintf("on %s, in a terminal: sunstack org keys shows the key it holds for %s; a changed key waits for sunstack org trust %s, and a read-only or managed host asks nothing", here, asker, asker)
 	}
 	return fmt.Sprintf("on %s, in a terminal: sunstack org allow %s %s", here, asker, kind)
@@ -116,6 +138,8 @@ func Permits() *core.Permits {
 			// A close travels as a spawn request. Naming it tells the other
 			// hosts that this version answers one.
 			m["close"] = m["spawn"]
+			// It also tells them that this version answers a stream.
+			m[controlKind] = permit(h.ID, controlKind)
 			p.Hosts[h.ID] = m
 		}
 	}
@@ -185,6 +209,9 @@ func checkKinds(kinds []string) error {
 		return failErr("usage", "name what to allow: %s", strings.Join(GrantKinds, ", "))
 	}
 	for _, k := range kinds {
+		if k == controlKind {
+			return failErr("usage", "control is a flag of its own: sunstack org trust <host> --control gives it, --no-control takes it back")
+		}
 		if !slices.Contains(GrantKinds, k) {
 			return failErr("usage", "%s cannot be granted; only %s", k, strings.Join(GrantKinds, ", "))
 		}
@@ -467,6 +494,17 @@ func GrantsText() string {
 	if hasAgents {
 		b.WriteString("Agent requests are not built yet, so agent grants have no effect.\n")
 	}
+	var control []string
+	for id, p := range loadPins() {
+		if permit(id, controlKind) == "" {
+			control = append(control, p.Name)
+		}
+	}
+	sort.Strings(control)
+	if len(control) == 0 {
+		control = []string{"none"}
+	}
+	fmt.Fprintf(&b, "Hosts whose user may open a terminal here (sunstack org trust <host> --control): %s\n", strings.Join(control, ", "))
 	b.WriteString("Session lists and reads other hosts made here are recorded in " + core.ReadLogPath() + "\n")
 	return b.String()
 }

@@ -237,6 +237,10 @@ type Pin struct {
 	// member; spawn and update wait for the user's trust. A pin made before
 	// this field counts as trusted.
 	Untrusted bool `json:"untrusted,omitempty"`
+	// Control: the user of this host lets that host's user open a terminal
+	// here (sunstack org trust --control). Never set by anything else, so it
+	// is off for every host trusted before; a new key starts without it.
+	Control bool `json:"control,omitempty"`
 }
 
 func pinsPath() string { return filepath.Join(remoteDir(), "pins.json") }
@@ -354,7 +358,7 @@ func Trust(name string) (string, error) {
 		if !hit.Keys.valid() {
 			hit.Former = nil // names it held before any key was trusted were never its own
 		}
-		hit.Keys, hit.Changed, hit.Untrusted = *hit.Changed, nil, false
+		hit.Keys, hit.Changed, hit.Untrusted, hit.Control = *hit.Changed, nil, false, false
 		giveName(pins, hitID, hit.Name) // the name is this key's alone now
 		return hit.Keys.Fingerprint(), writeJSON(pinsPath(), pins, 0o600)
 	case same != nil && same.Untrusted:
@@ -365,6 +369,33 @@ func Trust(name string) (string, error) {
 	}
 	return "", failErr("not_found", "no pinned host %s (sunstack org keys lists them)", name)
 }
+
+// SetControl lets the host called name open a terminal here, or takes that
+// back. The host must be trusted first.
+func SetControl(name string, on bool) (fingerprint string, err error) {
+	unlock, err := lockPins()
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
+	id, _, err := pinByName(name)
+	if err != nil {
+		return "", err
+	}
+	pins := loadPins()
+	p := pins[id]
+	if on && p.Untrusted {
+		return "", failErr("untrusted", "%s is not trusted here yet: sunstack org trust %s", name, name)
+	}
+	p.Control = on
+	return p.Keys.Fingerprint(), writeJSON(pinsPath(), pins, 0o600)
+}
+
+// ControlWarning is what control allows, printed when it is given.
+const ControlWarning = `  control: that host's user may open this host's tmux as if sitting at it: see and type in every
+           pane, start and end programs, and answer any prompt, with your account's rights here.
+           Only the user, never an agent. Each terminal is in log/ops.jsonl on both hosts
+`
 
 // KeysText is `sunstack org keys`: this host's fingerprint and the ones it
 // trusts, to compare on two screens.

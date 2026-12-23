@@ -393,8 +393,8 @@ Org (every team and Claude Code or Codex session on this host):
                                                   --by host: every session including free ones; other hosts
                                                   of the org follow (--refresh fetches them from the hub first),
                                                   each with what this caller can do with it and what it can do
-                                                  here (sessions, session, chat, peek, send, spawn, close, update), and
-                                                  for each no its reason (restricted, untrusted, old_version,
+                                                  here (sessions, session, chat, peek, send, spawn, close, terminal, update),
+                                                  and for each no its reason (restricted, untrusted, no_control, old_version,
                                                   user_only, no_answer, read_only, key_changed, managed) and the command
                                                   that changes it, who runs it and where; --json: hosts, with
                                                   can, cannot (kind, reason, fix), here and understands;
@@ -654,6 +654,12 @@ Hosts (an org: several hosts connected through one hub, over Tailscale):
   sunstack org trust <host>                       accept a host for spawn and update here, once per host that joined
                                                   after this one (compare fingerprints first: sunstack org keys); also
                                                   accepts a host's changed key
+  sunstack org trust <host> --control|--no-control  let that host's user open a terminal here (sunstack attach
+                                                  <this host>:<session> there), or take it back, which ends an open one. It
+                                                  is a permission of its own, off for every host until you give it, also for
+                                                  hosts trusted before. It allows everything you can do at this host's
+                                                  tmux: see and type in every pane, start and end programs and answer any
+                                                  prompt. Never for an agent, and no grant covers it. A changed key ends it
   sunstack org allow [<host> peek|spawn|update…]   joining the org is the permission: every host of it may peek on the
                                                   others with nothing set (a pane's end, the session list, a session's
                                                   facts, prompts and replies), and send messages. spawn and update are

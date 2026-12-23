@@ -44,6 +44,20 @@ func TestOrgAllow(t *testing.T) {
 	// Its entry stays, with nothing: without one it would have what joining gives.
 	requireContains(t, hubHost.run(t, "org", "allow").out, "Every host of the org may peek here", "laptop: nothing")
 
+	// A terminal here is a permission of its own: trust does not give it, an
+	// agent never does, and it says what it allows.
+	view := func() string { return hubHost.run(t, "org", "allow").out }
+	expect(t, hubHost.run(t, "org", "trust", "laptop"), 0, "trust")
+	requireContains(t, view(), "open a terminal here (sunstack org trust <host> --control): none")
+	expect(t, agent.run(t, "org", "trust", "laptop", "--control"), 2, "control from an agent session")
+	expect(t, hubHost.run(t, "org", "allow", "laptop", "control"), 1, "control is no kind of an entry")
+	r = hubHost.run(t, "org", "trust", "laptop", "--control")
+	expect(t, r, 0, "control")
+	requireContains(t, r.out, "see and type in every", "answer any prompt", "never an agent", "--no-control takes it back")
+	requireContains(t, view(), "--control): laptop")
+	expect(t, hubHost.run(t, "org", "trust", "laptop", "--no-control"), 0, "no control")
+	requireContains(t, view(), "--control): none")
+
 	// Agent grants are separate, scoped to stable local team IDs, and
 	// grant management still refuses both CLI and pane agent identities.
 	alpha := hubHost.team(t, "alpha")

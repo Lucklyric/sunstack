@@ -16,12 +16,13 @@ import (
 
 // AbilityKinds are the actions of the view, in its order: the session list,
 // one session's facts, its prompts and replies, a pane's end, a message,
-// starting a session, closing one session's pane, updating sunstack.
-var AbilityKinds = []string{"sessions", "session", "chat", "peek", "send", "spawn", "close", "update"}
+// starting a session, closing one session's pane, opening its tmux in a
+// terminal, updating sunstack.
+var AbilityKinds = []string{"sessions", "session", "chat", "peek", "send", "spawn", "close", "terminal", "update"}
 
 // userOnlyKinds are for the user in a terminal on the asking host. The
 // session calls are read only, so a Claude or Codex session may make them.
-var userOnlyKinds = []string{"peek", "spawn", "update"}
+var userOnlyKinds = []string{"peek", "spawn", "terminal", "update"}
 
 // sessionKinds need a host that knows the session requests.
 var sessionKinds = []string{"sessions", "session", "chat"}
@@ -35,6 +36,8 @@ func grantKind(kind string) string {
 		return kind
 	case "close":
 		return "spawn" // a close is a spawn request (spawn.go)
+	case "terminal":
+		return controlKind
 	}
 	return "peek"
 }
@@ -103,9 +106,9 @@ func HostsAbilities(v *OrgView, agent bool) []HostAbilities {
 			Understands: []string{}, Abilities: Abilities{Can: []string{}, Cannot: []Cannot{}}, Here: Abilities{Can: []string{}, Cannot: []Cannot{}}}
 		old := h.Org == nil || h.Org.Permits == nil
 		for _, kind := range AbilityKinds {
-			if kind == "close" {
+			if kind == "close" || kind == "terminal" {
 				// Only a host that says so in its permits knows the request.
-				if self != nil && !old && knowsClose(h, self.ID) {
+				if self != nil && !old && knows(h, self.ID, kind) {
 					a.Understands = append(a.Understands, kind)
 				}
 			} else if h.Org == nil || !old || !slices.Contains(sessionKinds, kind) {
@@ -163,7 +166,9 @@ func cannotAsk(c *Config, self, h *HostView, me, kind string, agent bool) *Canno
 		reason, known = h.Org.Permits.Hosts[self.ID][gk]
 	}
 	switch {
-	case kind == "close" && known && !knowsClose(h, self.ID):
+	case kind == "terminal" && !known && knows(h, self.ID, "peek"):
+		return no("old_version", "upgrade %s: on %s, sunstack update (its version opens no terminal for another host; sunstack attach uses SSH for it)", h.Name, h.Name)
+	case kind == "close" && known && !knows(h, self.ID, kind):
 		return no("old_version", "upgrade %s: on %s, sunstack update (its version closes no session for another host)", h.Name, h.Name)
 	case !known:
 		return no("no_answer", "%s has not said yet what %s may ask for: sunstack org --refresh on %s, then look again", h.Name, me, me)
@@ -173,13 +178,16 @@ func cannotAsk(c *Config, self, h *HostView, me, kind string, agent bool) *Canno
 	return nil
 }
 
-// knowsClose reports whether h's snapshot says it answers a close: a host
-// with the request publishes the kind beside spawn in its permits.
-func knowsClose(h *HostView, selfID string) bool {
+// knows reports whether h's snapshot says it answers a close or a terminal: a
+// host with the request publishes the kind in its permits.
+func knows(h *HostView, selfID, kind string) bool {
+	if kind == "terminal" {
+		kind = controlKind
+	}
 	if h.Org == nil || h.Org.Permits == nil {
 		return false
 	}
-	_, ok := h.Org.Permits.Hosts[selfID]["close"]
+	_, ok := h.Org.Permits.Hosts[selfID][kind]
 	return ok
 }
 

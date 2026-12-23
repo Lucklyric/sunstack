@@ -61,7 +61,7 @@ func TestHostsAbilitiesOldAndSilent(t *testing.T) {
 		t.Fatalf("hosts: %+v", got)
 	}
 	old, silent := got[0], got[1]
-	if !slices.Equal(old.Can, []string{"send"}) || !slices.Equal(old.Understands, []string{"peek", "send", "spawn", "update"}) || len(old.Cannot) != 7 {
+	if !slices.Equal(old.Can, []string{"send"}) || !slices.Equal(old.Understands, []string{"peek", "send", "spawn", "update"}) || len(old.Cannot) != 8 {
 		t.Errorf("an older host: %+v", old)
 	}
 	for _, no := range old.Cannot {
@@ -120,7 +120,7 @@ func TestTrustOnce(t *testing.T) {
 	want("a read-only host", quiet, "not_member", "not_member")
 	want("a managed host", pulled, "not_member", "not_member")
 	want("a host outside the org", outside, "not_member", "not_member")
-	if got := Permits().Hosts[fresh]; got["peek"] != "" || got["spawn"] != "untrusted" || got["close"] != "untrusted" || len(got) != 4 {
+	if got := Permits().Hosts[fresh]; got["peek"] != "" || got["spawn"] != "untrusted" || got["close"] != "untrusted" || got["control"] != "untrusted" || len(got) != 5 {
 		t.Errorf("what the snapshot says of kite: %v", got)
 	}
 	if note := MemberNote(); !strings.Contains(note, "as hosts this one already knew: desk.") || strings.Contains(note, "kite") || MemberNote() != "" {

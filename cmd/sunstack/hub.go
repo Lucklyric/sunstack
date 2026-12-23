@@ -428,7 +428,7 @@ func orgMembership(rest []string, stdin io.Reader, stdout io.Writer) error {
 			g.Name, g.Fingerprint, strings.Join(g.Kinds, ", "), g.Name, hub.GrantWarning(g.Kinds))
 		return nil
 	case "trust":
-		a, err := parse(rest[1:], "", "")
+		a, err := parse(rest[1:], "", "control no-control")
 		if err == nil {
 			err = a.atMost(1, "org trust")
 		}
@@ -438,7 +438,30 @@ func orgMembership(rest []string, stdin io.Reader, stdout io.Writer) error {
 		if len(a.pos) < 1 {
 			return missing("host name")
 		}
-		fp, err := hub.Trust(a.pos[0])
+		name := a.pos[0]
+		if a.has("control") && a.has("no-control") {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--control and --no-control do not go together"}
+		}
+		if a.has("no-control") {
+			if _, err := hub.SetControl(name, false); err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "sunstack: %s may no longer open a terminal here; one that is open ends now\n", name)
+			return nil
+		}
+		fp, err := hub.Trust(name)
+		if a.has("control") {
+			var e *core.Error
+			if err != nil && !(errors.As(err, &e) && e.Reason == "unchanged") {
+				return err
+			}
+			if fp, err = hub.SetControl(name, true); err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "sunstack: %s (key %s) is trusted and may now open a terminal here. Check the key on %s with sunstack org keys. This allows:\n%s"+
+				"sunstack org trust %s --no-control takes it back\n", name, fp, name, hub.ControlWarning, name)
+			return nil
+		}
 		if err != nil {
 			return err
 		}
