@@ -68,6 +68,9 @@ func InspectWorkspace(socket string) (*Workspace, error) {
 			return nil, fail(ExitFail, "changed", "server changed or window is linked in several sessions")
 		}
 		seen[f[4]] = true
+		if f[1] == HiddenSession {
+			continue
+		}
 		p := WorkspacePane{Layout: f[10], LastMove: f[11], Pane: f[4], Window: f[2], WindowName: f[7], Session: f[1], Where: f[1] + ":" + f[3] + "." + f[5], Auto: f[6] == "1"}
 		if reason := blocked[strings.TrimPrefix(f[8], "/dev/")]; reason != "" {
 			p.scanIssue, p.Name = reason, f[9]

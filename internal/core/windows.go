@@ -115,7 +115,7 @@ func WindowIssues(sessions []*HostSession, keep func(*HostSession) bool) []Issue
 		return w
 	}
 	for _, s := range sessions {
-		if s.Pane == "" || (keep != nil && !keep(s)) {
+		if s.Pane == "" || inHidden(s.Where) || (keep != nil && !keep(s)) {
 			continue
 		}
 		pw, ok := server(s.socket)[s.Pane]
@@ -160,7 +160,7 @@ func WindowIssues(sessions []*HostSession, keep func(*HostSession) bool) []Issue
 			for _, id := range ids {
 				pw := servers[sock][id]
 				name := cliOfPane(pw.cmd)
-				if name == "" || listed[sock+"\x00"+id] {
+				if name == "" || inHidden(pw.target+":") || listed[sock+"\x00"+id] {
 					continue
 				}
 				add(sock, pw, "an unlisted "+name+" (pane "+id+")", Slug(filepath.Base(pw.dir)), folderGone(pw.dir))

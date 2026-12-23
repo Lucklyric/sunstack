@@ -18,8 +18,8 @@ import (
 
 // Operations on any tmux pane or window, with or without an agent in it, for
 // this host's commands and for the ones another host asks for. tmux is the
-// truth: what Sunstack keeps of its own (who made a pane) is an option of the
-// pane.
+// truth: what Sunstack keeps of its own (who made a pane, where a hidden one
+// came from) is an option of the pane.
 
 // TmuxPane is one pane as tmux has it now.
 type TmuxPane struct {
@@ -38,11 +38,14 @@ type TmuxPane struct {
 	Ended   bool   `json:"ended,omitempty"` // its program ended, and the pane was kept
 	Exit    *int   `json:"exit_code,omitempty"`
 	Signal  string `json:"signal,omitempty"`
+	// Hidden: out of sight in a tmux session of Sunstack's own.
+	Hidden *HiddenPane `json:"hidden,omitempty"`
 
 	server, sessionID, layout, tty string
 	index, windowIndex             int
 	auto, windowZoomed             bool
-	madeBy, starter                string
+	madeBy, starter, undo          string
+	back                           *hiddenBack
 }
 
 // WindowIndex is its window's number in the tmux session.
@@ -55,7 +58,7 @@ const madeByMark = "@sunstack_made_by"
 
 var tmuxPaneFormat = strings.Join([]string{"#{pid}", "#{session_id}", "#{session_name}", "#{window_id}", "#{window_index}", "#{window_name}", "#{window_layout}", "#{window_zoomed_flag}",
 	"#{automatic-rename}", "#{pane_id}", "#{pane_index}", "#{pane_active}", "#{pane_width}", "#{pane_height}", "#{pane_dead}", "#{pane_dead_status}", "#{pane_dead_signal}",
-	"#{pane_current_command}", "#{pane_tty}", "#{@sunstack_label}", "#{@sunstack_run}", "#{" + madeByMark + "}", "#{@sunstack_started_by}", "#{pane_current_path}"}, "\t")
+	"#{pane_current_command}", "#{pane_tty}", "#{@sunstack_label}", "#{@sunstack_run}", "#{" + madeByMark + "}", "#{@sunstack_started_by}", "#{" + undoMark + "}", "#{" + hiddenMark + "}", "#{pane_current_path}"}, "\t")
 
 // tmuxPaneList reads every pane of a server. Of a window that is linked in
 // several tmux sessions, the first place counts.
@@ -67,15 +70,15 @@ func tmuxPaneList(socket string) ([]*TmuxPane, error) {
 	seen := map[string]bool{}
 	var ps []*TmuxPane
 	for _, row := range paneRows(out) {
-		f := strings.SplitN(row, "\t", 24)
-		if len(f) != 24 || seen[f[9]] {
+		f := strings.SplitN(row, "\t", 26)
+		if len(f) != 26 || seen[f[9]] {
 			continue
 		}
 		seen[f[9]] = true
 		n := func(i int) int { v, _ := strconv.Atoi(f[i]); return v }
 		p := &TmuxPane{server: f[0], sessionID: f[1], Session: f[2], WindowI: f[3], windowIndex: n(4), Window: f[5], layout: f[6], windowZoomed: f[7] == "1", auto: f[8] == "1",
 			Pane: f[9], index: n(10), Active: f[11] == "1", Width: n(12), Height: n(13), Ended: f[14] == "1", Signal: f[16], Program: f[17], tty: strings.TrimPrefix(f[18], "/dev/"),
-			Name: f[19], madeBy: f[21], starter: f[22], Folder: f[23]}
+			Name: f[19], madeBy: f[21], starter: f[22], undo: f[23], Folder: f[25]}
 		p.Where = f[2] + ":" + f[4] + "." + f[10]
 		p.Zoomed = p.windowZoomed && p.Active
 		if p.Name == "" {
@@ -86,6 +89,13 @@ func tmuxPaneList(socket string) ([]*TmuxPane, error) {
 				p.Exit = &v
 			}
 			p.Program = ""
+		}
+		if p.Session == HiddenSession && f[24] != "" {
+			var h HiddenPane
+			if json.Unmarshal([]byte(f[24]), &h) == nil {
+				p.back, h.Back = h.Back, nil
+				p.Hidden = &h
+			}
 		}
 		ps = append(ps, p)
 	}
@@ -108,17 +118,21 @@ type PaneRequest struct {
 	Zoom   string `json:"zoom,omitempty"` // on or off; empty: the other one
 	New    bool   `json:"new_window,omitempty"`
 	Focus  bool   `json:"focus,omitempty"`
+	For    int    `json:"for_seconds,omitempty"` // close: how long an undo is possible
+	Now    bool   `json:"now,omitempty"`         // close: at once, with no undo
 }
 
 // PaneOps are the operations and what each does, for the log.
 var PaneOps = map[string]string{
 	"new-session": "layout", "new-window": "layout", "split": "layout", "resize": "layout", "zoom": "layout", "swap": "layout", "move": "layout",
-	"rename-window": "layout", "rename-session": "layout", "layout": "layout", "goto": "layout",
+	"rename-window": "layout", "rename-session": "layout", "layout": "layout", "goto": "layout", "hide": "layout", "undo": "layout", "close": "closes",
 }
 
 func init() {
 	for op, class := range PaneOps {
-		OpClasses[op] = class
+		if op != "close" {
+			OpClasses[op] = class
+		}
 	}
 }
 
@@ -140,7 +154,9 @@ type PaneResult struct {
 	Pane     string `json:"pane,omitempty"`
 	Where    string `json:"where,omitempty"`
 
-	OtherPane string `json:"other_pane,omitempty"` // swap
+	OtherPane   string `json:"other_pane,omitempty"`   // swap
+	HiddenUntil string `json:"hidden_until,omitempty"` // close; empty for a hide, which has no limit
+	Undo        string `json:"undo,omitempty"`         // the command that takes it back
 }
 
 // PaneCaller is who asks for an operation.
@@ -251,6 +267,9 @@ func PaneAct(r PaneRequest, c PaneCaller) (*PaneResult, error) {
 func (o *paneOp) place(pane string) {
 	if p := o.byID(pane); p != nil {
 		o.res.Session, o.res.WindowID, o.res.Window, o.res.Where = p.Session, p.WindowI, p.Window, p.Where
+		if p.Hidden == nil && p.Session == HiddenSession {
+			o.res.Session = ""
+		}
 	}
 }
 
@@ -302,13 +321,22 @@ func (o *paneOp) pane(target string) (*TmuxPane, error) {
 	return p, nil
 }
 
+// shown is pane, for an operation that a hidden pane cannot take.
+func (o *paneOp) shown(target string) (*TmuxPane, error) {
+	p, err := o.pane(target)
+	if err == nil && p.Hidden != nil {
+		return nil, fail(ExitFail, "hidden", "pane %s is hidden: sunstack tmux undo %s brings it back", p.Pane, p.Pane)
+	}
+	return p, err
+}
+
 // window finds the panes of the window a target names: @3, kite:2, kite:logs,
 // a name that only one window has, or a pane in it.
 func (o *paneOp) window(target string) ([]*TmuxPane, error) {
 	id := ""
 	for _, p := range o.panes {
 		place, _, _ := strings.Cut(p.Where, ".")
-		if target == "" || target != p.WindowI && target != p.Pane && target != place && target != p.Window && target != p.Session+":"+p.Window {
+		if target == "" || p.Session == HiddenSession || target != p.WindowI && target != p.Pane && target != place && target != p.Window && target != p.Session+":"+p.Window {
 			continue
 		}
 		if id != "" && id != p.WindowI {
@@ -318,7 +346,7 @@ func (o *paneOp) window(target string) ([]*TmuxPane, error) {
 	}
 	if id == "" {
 		if strings.HasPrefix(target, "%") || IsSessionID(target) {
-			if p, err := o.pane(target); err != nil {
+			if p, err := o.shown(target); err != nil {
 				return nil, err
 			} else {
 				return o.inWindow(p.WindowI), nil
@@ -332,7 +360,7 @@ func (o *paneOp) window(target string) ([]*TmuxPane, error) {
 // session finds the panes of a tmux session by its name.
 func (o *paneOp) session(name string) (ps []*TmuxPane, err error) {
 	for _, p := range o.panes {
-		if p.Session == name {
+		if p.Session == name && name != HiddenSession {
 			ps = append(ps, p)
 		}
 	}
@@ -360,10 +388,19 @@ func (c PaneCaller) ownFolder(dir string) bool {
 
 // allowed is the one rule: the user may do everything. An agent is free on
 // its own ground, and that is every pane the operation changes. Elsewhere it
-// needs a grant for each. The answer is the reason for the log.
+// needs a grant for each. It ends only panes it made. The answer is the
+// reason for the log.
 func (o *paneOp) allowed() (string, error) {
 	if o.c.Session == "" {
 		return "user", nil
+	}
+	if o.r.Op == "close" {
+		for _, p := range o.touched {
+			if !o.c.made(p) {
+				return "", fail(ExitClaim, "not_yours", "pane %s was not made by this session, and an agent closes only panes it made. A session is closed with sunstack kill, under a grant that covers resume for it", p.Pane)
+			}
+		}
+		return "started", nil
 	}
 	if o.c.From != "" {
 		return "", nil // the asking host has checked the grant and has the line
@@ -497,7 +534,7 @@ func (o *paneOp) plan() error {
 	}
 	switch r.Op {
 	case "new-session":
-		if !tmuxNameRe.MatchString(r.Target) {
+		if !tmuxNameRe.MatchString(r.Target) || r.Target == HiddenSession {
 			return fail(ExitUsage, "invalid_name", "a tmux session's name has letters, digits, - and _, at most 40, and starts with a letter or digit")
 		}
 		for _, p := range o.panes {
@@ -552,7 +589,7 @@ func (o *paneOp) plan() error {
 		}
 		start(args)
 	case "split":
-		at, err := o.pane(r.Target)
+		at, err := o.shown(r.Target)
 		if err != nil {
 			return err
 		}
@@ -573,7 +610,7 @@ func (o *paneOp) plan() error {
 		}
 		start(args)
 	case "resize":
-		p, err := o.pane(r.Target)
+		p, err := o.shown(r.Target)
 		if err != nil {
 			return err
 		}
@@ -590,7 +627,7 @@ func (o *paneOp) plan() error {
 		}
 		o.do = func() error { _, err := o.tmux(args...); return err }
 	case "zoom":
-		p, err := o.pane(r.Target)
+		p, err := o.shown(r.Target)
 		if err != nil {
 			return err
 		}
@@ -620,11 +657,11 @@ func (o *paneOp) plan() error {
 			return nil
 		}
 	case "swap":
-		a, err := o.pane(r.Target)
+		a, err := o.shown(r.Target)
 		if err != nil {
 			return err
 		}
-		b, err := o.pane(r.To)
+		b, err := o.shown(r.To)
 		if err != nil {
 			return err
 		}
@@ -638,7 +675,7 @@ func (o *paneOp) plan() error {
 		o.res.OtherPane = b.Pane
 		o.do = func() error { _, err := o.tmux("swap-pane", "-d", "-s", a.Pane, "-t", b.Pane); return err }
 	case "move":
-		p, err := o.pane(r.Target)
+		p, err := o.shown(r.Target)
 		if err != nil {
 			return err
 		}
@@ -694,19 +731,23 @@ func (o *paneOp) plan() error {
 		if err != nil {
 			return err
 		}
-		if !tmuxNameRe.MatchString(r.Name) {
+		if !tmuxNameRe.MatchString(r.Name) || r.Name == HiddenSession {
 			return fail(ExitUsage, "invalid_name", "a tmux session's name has letters, digits, - and _, at most 40, and starts with a letter or digit")
 		}
 		about(ps[0], ps...)
 		o.target = r.Target
 		o.do = func() error { _, err := o.tmux("rename-session", "-t", ps[0].sessionID, r.Name); return err }
 	case "goto":
-		p, err := o.pane(r.Target)
+		p, err := o.shown(r.Target)
 		if err != nil {
 			return err
 		}
 		about(p, o.inWindow(p.WindowI)...)
 		o.do = func() error { return o.focus(p.Pane) }
+	case "close", "hide":
+		return o.planHide()
+	case "undo":
+		return o.planUndo()
 	}
 	return nil
 }

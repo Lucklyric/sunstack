@@ -152,9 +152,12 @@ func nearTarget(p *Project, near, callerSocket string, defaultOnly bool) (launch
 }
 
 func nearPane(socket, pane, near string) (splitCandidate, string, error) {
-	out, err := quickTmux(socket, "display-message", "-p", "-t", pane, "#{pid} #{pane_id} #{pane_dead} #{pane_width} #{pane_height} #{window_zoomed_flag}")
+	out, err := quickTmux(socket, "display-message", "-p", "-t", pane, "#{pid} #{pane_id} #{pane_dead} #{pane_width} #{pane_height} #{window_zoomed_flag} #{session_name}")
 	f := strings.Fields(string(out))
-	if err != nil || len(f) != 6 || f[1] != pane || f[2] != "0" {
+	if err == nil && len(f) == 7 && f[6] == HiddenSession {
+		return splitCandidate{}, "", fail(ExitFail, "hidden", "the pane of %s is hidden: sunstack tmux undo %s brings it back", near, pane)
+	}
+	if err != nil || len(f) < 7 || f[1] != pane || f[2] != "0" {
 		return splitCandidate{}, "", fail(ExitFail, "no_pane", "%s has no live tmux pane to open beside", near)
 	}
 	c := splitCandidate{id: pane, zoomed: f[5] != "0"}

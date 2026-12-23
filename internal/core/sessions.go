@@ -41,9 +41,11 @@ type Session struct {
 	// With --reach or --detail, and always in sunstack session: how a
 	// message gets to it now (now, next_prompt, resume, none), why it is not
 	// now, and what changes that (reach.go).
-	Reach       string `json:"reach,omitempty"`
-	ReachReason string `json:"reach_reason,omitempty"`
-	ReachFix    string `json:"reach_fix,omitempty"`
+	Reach string `json:"reach,omitempty"`
+	// Hidden: it runs in a pane that was closed with an undo, or hidden.
+	Hidden      *HiddenPane `json:"hidden,omitempty"`
+	ReachReason string      `json:"reach_reason,omitempty"`
+	ReachFix    string      `json:"reach_fix,omitempty"`
 	// Only with --detail, each when known: how it was started (cli, app,
 	// exec), its team and agent, its tmux pane, its title, and the first
 	// line of its last prompt and of its last reply, with tokens masked.
@@ -553,7 +555,7 @@ func joinRecords(rows []*Session, live []*HostSession, notes []string, scanned m
 			byLive[l.SessionID] = s
 			rows = append(rows, s)
 		}
-		s.live, s.headless = l, l.Headless
+		s.live, s.headless, s.Hidden = l, l.Headless, l.Hidden
 		s.State, s.Reason = sessionState(l.Status)
 		if s.Folder == "" {
 			s.Folder = l.Cwd
@@ -636,6 +638,9 @@ func (l *SessionList) Text() string {
 			}
 			b.WriteString(line + "\n")
 			var facts []string
+			if s.Hidden != nil {
+				facts = append(facts, "its pane is "+s.Hidden.Place())
+			}
 			if s.Reach != "" {
 				reach := "reach " + s.Reach
 				if s.ReachReason != "" && s.Reach != "resume" {

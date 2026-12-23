@@ -205,6 +205,10 @@ func openNear(socket, caller, place, cwd, name string) (string, string, error) {
 	if socket == "" || !strings.HasPrefix(caller, "%") {
 		return "", "", fail(ExitFail, "no_pane", "cannot identify the caller's tmux pane")
 	}
+	caller, err := outOfHiding(socket, caller)
+	if err != nil {
+		return "", "", err
+	}
 	info, err := quickTmux(socket, "display-message", "-p", "-t", caller, "#{session_id} #{window_id} #{pane_id}")
 	f := strings.Fields(string(info))
 	if err != nil || len(f) != 3 || f[2] != caller {

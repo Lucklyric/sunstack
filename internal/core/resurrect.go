@@ -118,7 +118,12 @@ func SaveTmux(path, socket string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	lines := strings.Split(string(b), "\n")
+	// A hidden pane has its limit and its way back in tmux only. It would come
+	// back as a plain one that nobody sees, so it is not saved.
+	lines := slices.DeleteFunc(strings.Split(string(b), "\n"), func(l string) bool {
+		f := strings.Split(l, "\t")
+		return len(f) > 1 && (f[0] == "pane" || f[0] == "window" || f[0] == "state" || f[0] == "grouped_session") && slices.Contains(f[1:min(len(f), 3)], HiddenSession)
+	})
 	var records [][]string
 	for i, line := range lines {
 		f := strings.SplitN(line, "\t", 11)

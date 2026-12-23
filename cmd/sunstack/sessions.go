@@ -492,6 +492,9 @@ func sessionCommand(rest []string, out io.Writer) (err error) {
 	row("agent", d.Agent)
 	if d.Pane != "" {
 		pane := d.Pane + " " + d.Where
+		if d.Hidden != nil {
+			pane = d.Pane + ", " + d.Hidden.Place()
+		}
 		switch d.PaneProof {
 		case "screen":
 			pane += " (by its screen)"

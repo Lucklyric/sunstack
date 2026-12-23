@@ -590,6 +590,8 @@ func sessionName(s *HostSession) string {
 
 func placeOf(s *HostSession) string {
 	switch {
+	case s.Hidden != nil:
+		return "pane " + s.Pane + ", " + s.Hidden.Place()
 	case s.Where == "pane closed":
 		return "pane " + s.Pane + " closed"
 	case s.Where == "left pane":

@@ -37,6 +37,9 @@ func ParsePlace(socket, pane, tool, raw string) *lastPlace {
 	if socket == "" || len(f) != 8 || f[1] != pane || f[7] == "" {
 		return nil
 	}
+	if f[2] == HiddenSession {
+		return nil // the place it had before stays its last one
+	}
 	return &lastPlace{Socket: realPath(socket), Server: f[0], Started: ProcStart(atoiOr(f[0], 0)), Session: f[2], Window: f[3], WindowID: f[4], Index: atoiOr(f[5], -1), Slot: atoiOr(f[6], -1), Dir: realPath(f[7]), Tool: tool, Seen: now()}
 }
 

@@ -71,6 +71,8 @@ interface Session {
   /** Set here too: every pane of `attached`, the first being `pane`. */
   views?: string[]
   where?: string
+  /** Its pane was closed with an undo, or hidden: from where, and until when. */
+  hidden?: { kind: string; until?: string; from: string } | null
   label?: string
   name?: string
   cwd?: string
@@ -2515,6 +2517,15 @@ function printable(value: string) {
     out += char === "\t" ? "  " : char < " " ? "" : char
   }
   return out
+}
+
+/** Where a session is, in words: a hidden pane says that it is, and until when. */
+function placeText(session: Session) {
+  const hidden = session.hidden
+  if (!hidden) {
+    return session.where || "no pane"
+  }
+  return hidden.until ? `closed, hidden until ${clock(hidden.until)}, was ${hidden.from}` : `hidden, was ${hidden.from}`
 }
 
 /** A session's tmux target, such as `orchard:1.0`, or "" when `where` is not one. */
@@ -6191,7 +6202,7 @@ function detailLines(node: Node, width: number) {
     field(lines, width, "host", here ? `${node.host.name} (this host)` : node.host.name)
     field(lines, width, "folder", shortPath(session.cwd || node.path))
     const pane = session.pane ? ` (${session.pane})` : ""
-    field(lines, width, "tmux", session.viewed ? `pane ${session.pane ?? ""} (attached view of a background session)` : `${session.where || "no pane"}${pane}`)
+    field(lines, width, "tmux", session.viewed ? `pane ${session.pane ?? ""} (attached view of a background session)` : `${placeText(session)}${pane}`)
     if ((session.views ?? []).length > 1) {
       field(lines, width, "views", `${(session.views ?? []).length} attached views: ${(session.views ?? []).join(", ")}`)
     }
@@ -6824,7 +6835,7 @@ function drawInfo(frame: Frame, rect: Rect, node: Node) {
   const parent = nodes.get(node.parent)
   const active = session.activity?.last_active ?? ""
   // A pane that shows a background session through `claude attach` says so, in short.
-  const where = `${session.where || "no pane"}${session.pane ? ` (${session.pane}${session.viewed ? ", attached view" : ""})` : ""}`
+  const where = `${placeText(session)}${session.pane ? ` (${session.pane}${session.viewed ? ", attached view" : ""})` : ""}`
   const pairs: [string, string, Color][] = [
     ["status", pill(session.status).text, statusColor(session.status)],
     ["role", parent?.agent ? parent.agent.id : "free", plain],

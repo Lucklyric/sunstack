@@ -41,14 +41,15 @@ type treeRow struct {
 	Resume         string            `json:"resume,omitempty"`
 	// Of the pane itself, whatever runs in it. A pane with no session has an
 	// empty tool.
-	Program string `json:"program,omitempty"`
-	Width   int    `json:"width,omitempty"`
-	Height  int    `json:"height,omitempty"`
-	Active  bool   `json:"active,omitempty"`
-	Zoomed  bool   `json:"zoomed,omitempty"`
-	Ended   bool   `json:"ended,omitempty"`
-	Exit    *int   `json:"exit_code,omitempty"`
-	Signal  string `json:"signal,omitempty"`
+	Program string           `json:"program,omitempty"`
+	Width   int              `json:"width,omitempty"`
+	Height  int              `json:"height,omitempty"`
+	Active  bool             `json:"active,omitempty"`
+	Zoomed  bool             `json:"zoomed,omitempty"`
+	Ended   bool             `json:"ended,omitempty"`
+	Exit    *int             `json:"exit_code,omitempty"`
+	Signal  string           `json:"signal,omitempty"`
+	Hidden  *core.HiddenPane `json:"hidden,omitempty"`
 }
 
 // panes adds what tmux says of each pane, and the panes with no session.
@@ -66,7 +67,7 @@ func (tree *sessionTree) panes(all map[string][]*core.TmuxPane, plain bool) {
 		return nil
 	}
 	fill := func(r *treeRow, p *core.TmuxPane) {
-		r.Program, r.Width, r.Height, r.Active, r.Zoomed, r.Ended, r.Exit, r.Signal = p.Program, p.Width, p.Height, p.Active, p.Zoomed, p.Ended, p.Exit, p.Signal
+		r.Program, r.Width, r.Height, r.Active, r.Zoomed, r.Ended, r.Exit, r.Signal, r.Hidden = p.Program, p.Width, p.Height, p.Active, p.Zoomed, p.Ended, p.Exit, p.Signal, p.Hidden
 	}
 	known := map[*core.TmuxPane]bool{}
 	each := func(rows []treeRow) {
@@ -91,7 +92,7 @@ func (tree *sessionTree) panes(all map[string][]*core.TmuxPane, plain bool) {
 	for sock, ps := range all {
 		for _, p := range ps {
 			// One whose session cannot be told is in unlisted, with the reason.
-			if known[p] || slices.ContainsFunc(tree.Unlisted, func(u core.ScanIssue) bool { return u.Pane == p.Pane }) {
+			if known[p] || slices.ContainsFunc(tree.Unlisted, func(u core.ScanIssue) bool { return u.Pane == p.Pane }) || p.Session == core.HiddenSession && p.Hidden == nil {
 				continue
 			}
 			r := treeRow{Cwd: p.Folder, Name: p.Name, Pane: p.Pane, Where: p.Where, WindowName: p.Window, Server: sock}
@@ -359,6 +360,9 @@ func (tree sessionTree) text() string {
 		if r.Kind == "background" {
 			indent += "background "
 		}
+		if r.Hidden != nil {
+			indent += "(" + r.Hidden.Place() + ") "
+		}
 		if r.Tool == "" {
 			what := r.Program
 			switch {
@@ -393,7 +397,11 @@ func (tree sessionTree) text() string {
 		b.WriteByte('\n')
 	}
 	for _, g := range tree.Sessions {
-		fmt.Fprintf(&b, "%s (%s)\n", g.Name, g.Server)
+		name := g.Name
+		if name == core.HiddenSession {
+			name = "Hidden panes"
+		}
+		fmt.Fprintf(&b, "%s (%s)\n", name, g.Server)
 		for _, w := range g.Windows {
 			fmt.Fprintf(&b, "  %d %s\n", w.Index, w.Name)
 			for _, r := range w.Panes {

@@ -98,7 +98,7 @@ func ownMark(args []string) []string {
 
 // paneFormat is what every look at the panes asks for (parsePanes).
 const paneFormat = "#{pane_tty}\t#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}\t#{@sunstack_label}\t#{pane_current_command}\t#{@sunstack_launcher}\t#{@sunstack_started_by}\t#{window_name}\t#{pid}\t#{@sunstack_resume}" +
-	"\t#{@sunstack_in}\t#{@sunstack_own}\t#{@sunstack_seen}\t#{window_id}\t#{pane_current_path}"
+	"\t#{@sunstack_in}\t#{@sunstack_own}\t#{@sunstack_seen}\t#{window_id} #{" + hiddenMark + "}\t#{pane_current_path}"
 
 func parsePanes(socket, out string) []paneInfo {
 	var ps []paneInfo
@@ -107,9 +107,10 @@ func parsePanes(socket, out string) []paneInfo {
 		if len(f) != 15 {
 			continue
 		}
+		window, mark, _ := strings.Cut(f[13], " ")
 		n := func(s string) int64 { v, _ := strconv.ParseInt(s, 10, 64); return v }
 		ps = append(ps, paneInfo{tty: strings.TrimPrefix(f[0], "/dev/"), id: f[1], where: f[2], socket: socket, label: f[3], cmd: f[4], launcher: f[5], starter: f[6], window: f[7], server: f[8], resume: f[9],
-			in: n(f[10]), own: n(f[11]), seen: n(f[12]), windowID: f[13], cwd: f[14]})
+			in: n(f[10]), own: n(f[11]), seen: n(f[12]), windowID: window, hidden: hiddenPane(f[2], mark), cwd: f[14]})
 	}
 	return ps
 }
@@ -137,6 +138,9 @@ func seenPanes(ps []paneInfo, sessions []*HostSession) []SeenPane {
 	}
 	out := []SeenPane{}
 	for _, p := range ps {
+		if inHidden(p.where) && p.hidden == nil {
+			continue // what holds the hidden session open for a moment is no pane
+		}
 		x := SeenPane{Pane: p.id, Server: serverKey(p), Where: p.where, Window: p.windowID, Command: p.cmd, Folder: p.cwd}
 		if s := in[p.tty]; s != nil {
 			x.Session, x.Tool = s.SessionID, s.Tool
@@ -553,10 +557,10 @@ func (f *tmuxFollower) refresh(now, since time.Time) *liveLook {
 		}
 		if p == nil {
 			if s.Pane != "" {
-				s.Pane, s.Where, s.Reach = "", "", "next prompt"
+				s.Pane, s.Where, s.Reach, s.Hidden = "", "", "next prompt", nil
 			}
 		} else {
-			s.Pane, s.Where, s.Reach = p.id, p.where, "nudge"
+			s.Pane, s.Where, s.Reach, s.Hidden = p.id, p.where, "nudge", p.hidden
 			if p.label != "" {
 				s.Name = p.label
 			}

@@ -1352,7 +1352,21 @@ if (lookRun) {
   }
   // Gone from the data and not in its closed list: an older CLI, or a session it does not list.
   const dropped = (...panes: string[]) => JSON.stringify({ ...(JSON.parse(without(...panes)) as object), closed: [] })
+  // A pane that was closed with an undo: the session stays, and its place says until when.
   app.resize(190, 48)
+  const hidden = JSON.parse(sample) as { teams: { agents?: { sessions?: object[] }[]; free?: object[] }[] }
+  const hiddenUntil = "2026-12-08T18:10:00Z"
+  for (const team of hidden.teams) {
+    for (const list of [...(team.agents ?? []).map((agent) => agent.sessions), team.free]) {
+      for (const one of list ?? []) {
+        Object.assign(one, { where: "_sunstack_hidden:1.0", hidden: { kind: "closed", until: hiddenUntil, from: "orchard:1.0" } })
+      }
+    }
+  }
+  apply(JSON.stringify(hidden))
+  choose("picker-rewrite")
+  await read()
+  must(app.screen().join("\n").includes("closed, hidden until ") && !app.screen().join("\n").includes("_sunstack_hidden"), `a hidden session's place: ${app.screen().find((line) => line.includes("hidden until"))?.trim()}`)
   writeFileSync(join(scratch, "gone-%9003"), "")
   apply(without("%9003"))
   redraw()

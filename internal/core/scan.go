@@ -44,6 +44,8 @@ type HostSession struct {
 	TTY      string `json:"tty,omitempty"`
 	Pane     string `json:"pane,omitempty"`
 	Where    string `json:"where,omitempty"` // tmux session:window.pane
+	// Hidden: the pane was closed with an undo, or hidden (panehide.go).
+	Hidden *HiddenPane `json:"hidden,omitempty"`
 	// How a Codex pane was tied to its thread when no process evidence did:
 	// screen (the pane shows prompts of this thread only) or stated (an
 	// agent or the user said so, not verified).
@@ -198,7 +200,7 @@ func scanSessionsOf(in *scanInput, tools []string) ([]*HostSession, []string, []
 			s.TTY = processTTY(s.PID)
 		}
 		if p, ok := panes[s.TTY]; ok && s.TTY != "" {
-			s.Pane, s.Where, s.socket, s.window = p.id, p.where, p.socket, p.window
+			s.Pane, s.Where, s.socket, s.window, s.Hidden = p.id, p.where, p.socket, p.window, p.hidden
 			if p.label != "" {
 				// A free session started by spawn --free (§20.2).
 				s.Name = p.label
@@ -392,6 +394,7 @@ type paneInfo struct {
 	order                                          int    // its place in tmux's list
 	tty, windowID, cwd                             string
 	in, own, seen                                  int64 // inputs (tmuxsync.go)
+	hidden                                         *HiddenPane
 }
 
 // tmuxPanes maps terminal names (ttys001, pts/3) to panes, on the default
