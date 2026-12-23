@@ -3,7 +3,9 @@ package core
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -78,6 +80,31 @@ func Caller() CallerID {
 		}
 	}
 	return c
+}
+
+// TerminalOnly is UserOnly for what gives full control of a terminal: it also
+// looks for an agent's CLI above this process, for one whose variables did
+// not reach it.
+func TerminalOnly(what string) error {
+	if err := UserOnly(what); err != nil {
+		return err
+	}
+	for pid, n := os.Getppid(), 0; pid > 1 && n < 12; n++ {
+		cmd, done := quick("ps", "-o", "ppid=,comm=", "-p", strconv.Itoa(pid))
+		b, err := cmd.Output()
+		done()
+		up, comm, ok := strings.Cut(strings.TrimSpace(string(b)), " ")
+		if err != nil || !ok {
+			break
+		}
+		for _, c := range callerCLIs {
+			if filepath.Base(strings.TrimSpace(comm)) == c.name {
+				return fail(ExitUsage, "user_only", "%s is for the user: this runs under %s", what, c.name)
+			}
+		}
+		pid, _ = strconv.Atoi(up)
+	}
+	return nil
 }
 
 // callerVar reports whether a variable names a CLI session: a pane started

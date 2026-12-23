@@ -76,7 +76,7 @@ func compare(a, b *core.Review, src *ReviewSource) {
 	starts, _ := parseStamp(b.Ops.Starts)
 	for _, l := range a.Ops.Lines {
 		between := l.Side == "asked" && strings.EqualFold(l.Host, b.Host) || l.Side == "ran" && strings.EqualFold(l.FromHost, b.Host)
-		if l.Event != "begin" || !between {
+		if l.Event != "begin" || !between || l.Path == "ssh" { // the other host knows of no SSH terminal
 			continue
 		}
 		at, _ := parseStamp(l.At)

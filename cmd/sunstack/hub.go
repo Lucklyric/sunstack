@@ -223,6 +223,7 @@ func hubCommand(rest []string, stdin io.Reader, stdout, stderr io.Writer) error 
 		go sweepHookReviews(stderr)
 		go hub.WatchAlerts(stderr)
 		core.StartOpLog()
+		core.ReleaseAllSizes() // before a viewer can come back
 		err = hub.Connect(stderr)
 		if errors.Is(err, hub.ErrRevoked) {
 			// The service manager would start it again every 10 seconds, to

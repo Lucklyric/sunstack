@@ -11,7 +11,7 @@ import (
 )
 
 // The operation log: every operation one host asks another for that types,
-// starts or closes something there (send, spawn, resume, close), in
+// starts or closes something there (send, spawn, resume, close, terminal), in
 // ~/.sunstack/log/ops.jsonl on both hosts under one ID, the request's own.
 // A begin line is written before the operation, and without it the operation
 // does not run; an end line has the result. Never a typed text, a command, a
@@ -56,16 +56,23 @@ type OpLine struct {
 	By       string `json:"by,omitempty"` // not_told: the asking host runs a version before this log
 	Tool     string `json:"tool,omitempty"`
 	Session  string `json:"session,omitempty"`
-	Op       string `json:"op,omitempty"`     // send, spawn, resume, close
+	Op       string `json:"op,omitempty"`     // send, spawn, resume, close, terminal
 	Class    string `json:"class,omitempty"`  // types, starts, closes
 	Host     string `json:"host,omitempty"`   // the host it is for
 	Target   string `json:"target,omitempty"` // a session ID, <team>/<agent>, or a team there
 	Basis    string `json:"basis,omitempty"`
 	Result   string `json:"result,omitempty"` // of an end: ok, or the reason code
+	// A terminal: the way it took (stream or ssh) and why, how long it was
+	// open and, for a stream, how many bytes came from the keyboard. The
+	// terminal's own answers to tmux are among them.
+	Path    string `json:"path,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Seconds int    `json:"seconds,omitempty"`
+	Typed   int64  `json:"typed_bytes,omitempty"`
 }
 
 // OpClasses is what each operation does on the other host.
-var OpClasses = map[string]string{"send": "types", "resume": "types", "spawn": "starts", "close": "closes"}
+var OpClasses = map[string]string{"send": "types", "resume": "types", "spawn": "starts", "close": "closes", "terminal": "types"}
 
 // Begin is the line before an operation.
 func (i *OpInfo) Begin(side, id, from, host, op, target string) OpLine {
@@ -104,7 +111,7 @@ func RecordOp(l OpLine) error {
 	for _, f := range []struct {
 		s *string
 		n int
-	}{{&l.FromHost, 64}, {&l.By, 20}, {&l.Tool, 20}, {&l.Session, 80}, {&l.Host, 64}, {&l.Target, 160}, {&l.Basis, 80}, {&l.Result, issueCodeMax}} {
+	}{{&l.FromHost, 64}, {&l.By, 20}, {&l.Tool, 20}, {&l.Session, 80}, {&l.Host, 64}, {&l.Target, 160}, {&l.Basis, 80}, {&l.Result, issueCodeMax}, {&l.Reason, 80}} {
 		*f.s = cut(*f.s, f.n)
 	}
 	path := OpLogPath()

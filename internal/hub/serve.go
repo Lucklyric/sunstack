@@ -101,6 +101,7 @@ type Server struct {
 	s          store
 	mu         sync.Mutex // serializes joins
 	lastInvite invite     // the invite the current join spent; under mu
+	joints     joints     // streams (stream.go)
 }
 
 // NewServer serves this host's org; it must be the hub.
@@ -130,6 +131,7 @@ func (sv *Server) Handler() http.Handler {
 		writeFrame(w, frame{Op: "pong", HubTime: stamp(time.Now())})
 	}))
 	mux.HandleFunc("GET /v1/watch", sv.auth(sv.watch))
+	mux.HandleFunc("GET /v1/stream", sv.auth(sv.stream))
 	return sv.onlyTailnet(mux)
 }
 

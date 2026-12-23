@@ -24,7 +24,7 @@ import (
 // only for a request it still has open, accepts.
 
 // ControlKinds are the requests; each is answered by <kind>-reply.
-var ControlKinds = []string{"spawn", "peek", "update"}
+var ControlKinds = []string{"spawn", "peek", "update", "stream"}
 
 // Clock skew allowed on a request's expiry.
 const skew = 2 * time.Minute
@@ -269,7 +269,7 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 		return "refused", "the request expired", true
 	case exp.After(time.Now().Add(maxRequestTTL + skew)):
 		return "refused", "the request stays valid too long", true
-	case !Allowed(m.FromHost, l.Type):
+	case l.Type != "stream" && !Allowed(m.FromHost, l.Type): // a stream says no on the stream (terminal.go)
 		// Answered at once: an ungranted request takes no journal entry
 		// and no worker slot.
 		if l.Type == "spawn" {
@@ -325,7 +325,7 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 		}
 	})
 	queue := jobs
-	if jb.kind == "peek" {
+	if jb.kind == "peek" || jb.kind == "stream" { // a stream runs on beside the queue once it is open
 		queue = reads
 	}
 	select {
@@ -355,6 +355,9 @@ func worker(jobs <-chan job) {
 // was taken back. The grant must be for the key that signed the request:
 // one made later for a new key does not cover it.
 func runJob(jb job) (any, error) {
+	if jb.kind == "stream" {
+		return nil, startStream(jb)
+	}
 	h := handlers[jb.kind]
 	cur := loadPins()[jb.mail.FromHost]
 	switch {
@@ -408,7 +411,7 @@ func setStatus(id, status string, r *Mail) error {
 	j := loadJournal()
 	if e := j[id]; e != nil {
 		e.Status = status
-		if r != nil && e.Kind != "peek" {
+		if r != nil && e.Kind != "peek" && e.Kind != "stream" {
 			// A read's reply can be large and is in the outbox: a read that
 			// is asked again is simply a new request.
 			e.Reply = r
