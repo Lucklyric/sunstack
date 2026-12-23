@@ -92,7 +92,8 @@ is `sunstack alerts on`, which only they run.
 or `hosts` in `sunstack org --json`. For each other host it gives its state, version and the
 actions its version understands, what this caller can do with it (`can`), what it cannot
 (`cannot`, each with `reason` and `fix`), and the same for what that host can do here (`here`).
-The actions are `sessions`, `session`, `chat`, `peek`, `send`, `spawn`, `close` and `update`.
+The actions are `sessions`, `session`, `chat`, `peek`, `send`, `spawn`, `close`,
+`terminal` (its permission, control, is also the one for changing panes there) and `update`.
 
 - Do what is in `can`.
 - For a `cannot`, tell the user the `fix`: it is the command, who runs it and where. The
@@ -162,7 +163,9 @@ pairing as verified. The steps, the facts of each entry and the refusals are in
 ## Change tmux windows and panes
 
 Moving, gathering, renaming, opening and restoring windows and panes is previewed first and
-done only on the user's approval. The steps are in `references/workspace.md`. Read it before
+done only on the user's approval. Splitting, resizing, hiding, closing with undo and running a
+command in a new pane (`sunstack run`) act at once: free on your own ground, under a grant
+elsewhere. The steps are in `references/workspace.md`. Read it before
 any `sunstack tmux` action.
 
 ## Rules

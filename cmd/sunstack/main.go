@@ -45,7 +45,7 @@ Ask in plain words with /sunstack:ask <need> in Claude Code or $sunstack:ask <ne
   sunstack spawn <id|title>             start a session as that agent
   sunstack clean [--yes --plan <code>]  close idle, released and exited sessions, stale claims (lists first)
   sunstack attach <session>             go to a session's tmux pane
-  sunstack sessions | tmux tree         every Claude Code and Codex session by folder | those in tmux by window
+  sunstack sessions | tmux tree         every Claude Code and Codex session by folder | every tmux pane by window
   sunstack tmux popup|install           the dashboard in a tmux popup (prefix F)
   sunstack tmux save|restore <file>     resume sessions with tmux-resurrect
   sunstack peek <session> [--lines N]   the end of a session's pane, read only
@@ -408,13 +408,16 @@ Org (every team and Claude Code or Codex session on this host):
                                                   --closed-days (1-90, default 7) and --closed-max (1-200,
                                                   default 20): how far back and how many rows --json lists as closed
                                                   --json includes project and window_name when known (last window for closed sessions)
-  sunstack peek <id_task|label|pane-id> [--lines N]  the end of a session's tmux pane: an agent session, a free session's label, or %12 (read only)
+  sunstack peek <id_task|label|pane-id> [--lines N]  the end of a session's tmux pane: an agent session, a free session's label, or %12 (read only).
+                                                  With --lines, up to 2000, also what scrolled off the screen
   sunstack peek <session> --chat [--turns N] [--json]
                                                   a session's recent prompts and replies from its transcript, open or closed,
                                                   with or without a pane: Claude Code or Codex, by session ID, name or label;
                                                   a turn is a prompt and its replies (default 10)
   sunstack peek <host>:<team>/<agent>[_task]|<host>:<session-id> [--lines N]
-                                                  the same on another host that allows it (org allow), at most 50 lines
+                                                  the same on another host that allows it (org allow), at most 50 lines. <host>:%12
+                                                  is any pane there; it and a session ID take up to 2000 lines. An
+                                                  answer has at most about 150 KB, and says when it left lines out
   sunstack peek <session>|<host>:<session> --follow
                                                   a live view of any pane (a session, or %12), here or on another host that
                                                   allows peek, with its colors; it types nothing and attaches nothing to
@@ -434,10 +437,11 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack launch unset NAME | default claude|codex NAME | use NAME --project
                                                   remove one; make one this host's default (claude/codex: the plain CLI);
                                                   name one in this project's sunstack.json (an agent: launcher: in role.md)
-  sunstack grant <session id> --task "<label>" --to <target>[,<target>] --kinds send,drive,resume [--for 8h]
+  sunstack grant <session id> --task "<label>" --to <target>[,<target>] --kinds send,drive,resume,layout,run [--for 8h]
                                                   the user's yes to one running session for one task, given in a terminal
                                                   (user-only): inside it that session sends to and drives sessions outside
-                                                  its own team and folder, and resumes sessions, without asking again. It
+                                                  its own team and folder, and resumes sessions, without asking again. layout is
+                                                  for windows and panes there, run for a command in a new pane. It
                                                   names the grant on each use (--grant <id>). Targets: a session ID, a
                                                   folder (and below), team:<name>, host:<name>, all-hosts. It lasts 8 hours
                                                   (--for, 24h at most) and ends on /clear in that session, when that
@@ -641,13 +645,49 @@ Org (every team and Claude Code or Codex session on this host):
                                                   remote viewer has left. Two viewers of one tmux session see the same
                                                   window. Each terminal is in log/ops.jsonl on both hosts (over SSH: on this
                                                   one), with its time and how many bytes were typed, never what
-  sunstack tmux tree [--by project] [--json]      local Claude Code and Codex sessions by tmux session, window and pane
-                                                  or by project, with sessions without a pane listed separately
-  sunstack tmux goto <session>                   focus a live CLI session on this server
-  sunstack tmux rename-window <window> <name>     rename a window containing a verified worker, disabling automatic-rename there
-  sunstack tmux layout <window> --layout tiled|main-right
+  sunstack tmux tree [--sessions | --by project] [--host HOST] [--json]
+                                                  every pane by tmux session and window, with the session in it; --sessions: only
+                                                  those with a session; --by project: the sessions by project. Sessions without a
+                                                  pane are listed separately. A pane that is closed or hidden is under Hidden panes
+
+                                                  Any pane, with or without a session, here and with <host>: on another host of the
+                                                  org that gave this one control (there: sunstack org trust <this host> --control).
+                                                  A pane is %12 or a session; a window is session:index, a unique name, @ID or a
+                                                  pane in it. Each acts at once and has --json. With the same name, a host comes
+                                                  before a tmux session. An agent is free where every pane it changes is in its
+                                                  team, in its folder or made by it. Elsewhere it needs --grant with the kind
+                                                  layout (run: run), on another host always. It closes only panes it made
+  sunstack tmux new-session <name> [--dir DIR] [--name WINDOW]
+  sunstack tmux new-window <tmux session> [--dir DIR] [--name NAME] [--focus]
+  sunstack tmux split <pane> [--right|--left|--above|--below] [--size N|N%] [--dir DIR] [--focus]
+  sunstack tmux resize <pane> [--width N|N%] [--height N|N%]
+  sunstack tmux zoom <pane> [--on|--off]
+                                                  without a switch: the other one
+  sunstack tmux swap <pane> <pane>
+  sunstack tmux rename-session <tmux session> <name>
+  sunstack tmux close <pane|window> [--for 10m] [--now [--yes]]
+                                                  out of sight at once; its program goes on until the time is over (10 minutes, 24h
+                                                  at most), and undo brings it back to its place. --now ends it with no undo, and asks
+  sunstack tmux hide <pane|window>
+                                                  the same with no time limit
+  sunstack tmux undo [<pane>]
+                                                  brings back a closed or hidden pane; without a pane, the last one closed
+  sunstack tmux hidden [--host HOST] [--json]
+                                                  what is closed or hidden, by whom and until when
+  sunstack run [--on PANE] [--right|--left|--above|--below|--new-window] [--size N] [--name N] [--dir DIR] [--wait [--timeout S] [--close]] [--lines N] [--json] -- <command>
+                                                  a command in a new pane, beside this one or --on. Several words run as typed, one
+                                                  quoted word is a line for your shell. The pane stays when it ends. --wait: prints its
+                                                  last lines (20, or --lines) and ends with its exit code; still running after --timeout:
+                                                  exit 5. --close closes the pane after exit code 0. The command is in no log
+  sunstack run --result <pane> [--lines N] [--json]
+                                                  the last lines and the exit code of a command that was started before
+
+                                                  These preview first and ask, or take --yes:
+  sunstack tmux goto <session|pane>              focus it; on another host: make it the current one there
+  sunstack tmux rename-window <window> <name>     rename a window, disabling automatic-rename there
+  sunstack tmux layout <window> --layout tiled|rows|columns|main-left|main-right|main-top|main-bottom
                                                   apply a layout, with personal terminal approval for mixed windows
-  sunstack tmux move <session> --to <window>|--new-window
+  sunstack tmux move <session|pane> --to <window>|--new-window
                                                   move the live pane without restarting it
   sunstack tmux gather <project> --into window|session [--new-window]
                                                   already shared windows stay together, including mixed ones
@@ -656,12 +696,12 @@ Org (every team and Claude Code or Codex session on this host):
                                                   focus an open workspace, resume a session or start one
   sunstack tmux restore-session <session>         resume a lost claim in its remembered window
                                                   All seven actions accept --json, --plan ID and --yes. Preview first.
-                                                  A window is session:index, a unique name, @ID or a pane in it.
-                                                  A session is a CLI session ID, unique name or pane ID (%12).
+                                                  The first four also take --grant, and <host>: for another host
   sunstack tmux popup                             the dashboard in a floating window; going to a pane closes it
   sunstack tmux install [--recover] [--yes]       bind prefix F to the popup, optionally recover claimed sessions on first attach. Writes
                                                   ~/.config/sunstack/sunstack.tmux and sources it from your tmux config
-  sunstack tmux save <file>                       redact claim tokens and save session IDs beside a tmux-resurrect layout
+  sunstack tmux save <file>                       redact claim tokens and save session IDs beside a tmux-resurrect layout, without
+                                                  the closed and hidden panes
   sunstack tmux restore <file>                    resume those IDs at their saved positions in idle shells in the same folders
                                                   Add both lines to your tmux config to enable these hooks:
                                                   set -g @resurrect-hook-post-save-layout 'sunstack tmux save'

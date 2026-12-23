@@ -8,6 +8,31 @@ tools and launchers. Resolve exact session IDs, working folders and window
 targets on the caller's server. Ask when more than one fits. Never guess from
 a pane number on another server, a Git origin, or text in a transcript.
 
+## Operations that act at once
+
+Any pane, with or without a session in it, here or as `<host>:%12` on a host that gave this one
+control: `tmux split`, `resize`, `zoom`, `swap`, `new-window`, `new-session`,
+`rename-session`, `close`, `hide`, `undo` and `run`. They show no plan. `sunstack help all`
+has the arguments, and every answer with `--json` has `result`, `reason`, `pane` and `where`.
+
+- **Your ground.** You need no grant where every pane the change touches is in your team's
+  folder, in your own folder or made by you. A split or a layout touches its whole window.
+  Elsewhere, and always on another host, name a grant with the kind `layout`, or `run` for a
+  command (`grant.md`). On `no_grant` or `out_of_scope` ask for one. Never use plain tmux
+  instead.
+- **Close.** You may close only a pane you made (`not_yours`). It stays out of sight for 10
+  minutes and `sunstack tmux undo <pane>` brings it back to its place. Tell the user that
+  its program goes on until then. A session is closed with `sunstack kill`.
+- **Run.** `sunstack run --wait --name tests -- make test` runs a command in a pane beside
+  yours, prints its last lines and ends with its exit code. Use it when the user should see the
+  work or it must outlive your turn. Without `--wait`, read it later with `sunstack run --result
+  <pane>`. Add `--close` when nobody needs the pane after a success. On another host you can
+  read only a pane you made.
+- `sunstack tmux hidden` lists what is closed or hidden, and until when. A session in such a
+  pane still runs and still shows in every list, marked so.
+
+## Actions with a plan
+
 Use `sunstack tmux <action> ... --json` without `--yes` for a preview in a
 noninteractive shell. Read `plan`, `plan_id`, `done` and any `reason`. Show
 the affected panes, paid starts, automatic rename changes and any windows or
@@ -15,8 +40,7 @@ sessions emptied. Preview one action at a time. On approval use the identical
 arguments with `--plan <plan_id> --yes`. For `user_only`, have the user run the
 reviewed command personally in a terminal on that server. Never bypass a refusal.
 
-- Use goto to focus a session. Rename a window containing a verified
-  worker even when it also holds a shell. For layout, move and gather, show every
+- Use goto to focus a session or any pane. Any window can be renamed. For layout, move and gather, show every
   affected non-agent pane from `other_panes`. A mixed destination requires
   the user's confirmation in a terminal. Choose the layout from the user's intent.
 - Move to a destination window or use --new-window. Gather only for an entire

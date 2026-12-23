@@ -31,7 +31,8 @@ The skill says what needs a grant and gives the `--ask` line. The steps:
    task needs.
    - `--to`, one or more with commas: a session ID, a folder (it and all below),
      `team:<name>`, `host:<name>` or `all-hosts`.
-   - `--kinds`: `send`, `drive`, `resume`.
+   - `--kinds`: `send`, `drive`, `resume`, `layout` (windows and panes), `run` (a command in a
+     new pane).
    - `--task`: a short label.
    - `--for <N>h`: 8 hours when left out, `24h` at most.
 2. Run `sunstack grant --ask --task "<label>" --to <targets> --kinds <kinds> [--for <N>h]`. It grants

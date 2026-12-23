@@ -33,7 +33,7 @@ cd your-project
 sunstack init                 # sunstack/, the AGENTS.md block, the .gitignore line
 sunstack hire builder alice   # or ask an agent to recruit one from a description
 sunstack                      # the dashboard: every session on this host
-sunstack tmux tree            # local Claude Code and Codex sessions by window and pane
+sunstack tmux tree            # every tmux pane by window, with the session in it
 sunstack next                 # what to do now, ranked, each with its command
 ```
 
@@ -86,11 +86,34 @@ Every message, start, resume and close that one host asks another for is written
 
 Run `sunstack attach <host>:<session>` to open another host's tmux in your terminal, at that session's pane, as if you sat there. `sunstack peek <host>:<session> --follow` is a live view that takes no keys. Any pane works, whatever runs in it. Both are for you only, never for an agent. A terminal needs your permission on the host it opens on, once for each host: `sunstack org trust <host> --control` there. It is off by default and allows everything you can do at that tmux. The connection goes through the hub and is encrypted from host to host. SSH is the fallback when that cannot open, never after a refusal, and the command shows which way it took and why.
 
-Use `sunstack tmux tree` to see local Claude Code and Codex sessions under their tmux sessions, windows and panes. Use `sunstack tmux tree --by project` to see placements by team or folder. Both accept `--json` and include sessions without panes in a separate list. Resume commands are suggestions only. A closed session may still appear in recent history even if it held no claim. Two Codex windows in one folder share a writer, so no process evidence ties a window to its thread. Sunstack compares the prompts each pane shows with the prompts each candidate thread records, on every scan, and pairs them when a pane shows prompts of one thread only and no other pane shows that thread's prompts (`pane_proof: screen`). A prompt counts from 20 characters. A window it cannot pair stays unlisted: the note names its pane and `--json` lists it under `unlisted` with the reason `ambiguous_thread`, how the comparison ended and the candidate threads with what matched. A prompt sent with `sunstack drive <pane>` ties that pane to its thread. `sunstack pair <pane> <thread id>` states a pairing, which is shown as stated, not verified, and is dropped when that CLI exits or a screen contradicts it. Local `org --json` adds `project` and, when known, `window_name` (the last saved window for a closed session).
+Use `sunstack tmux tree` to see every tmux pane by session and window, with the Claude Code or Codex session in it. `--sessions` leaves out the other panes, and `--host <host>` shows another host. Use `sunstack tmux tree --by project` to see placements by team or folder. Both accept `--json` and include sessions without panes in a separate list. Resume commands are suggestions only. A closed session may still appear in recent history even if it held no claim. Two Codex windows in one folder share a writer, so no process evidence ties a window to its thread. Sunstack compares the prompts each pane shows with the prompts each candidate thread records, on every scan, and pairs them when a pane shows prompts of one thread only and no other pane shows that thread's prompts (`pane_proof: screen`). A prompt counts from 20 characters. A window it cannot pair stays unlisted: the note names its pane and `--json` lists it under `unlisted` with the reason `ambiguous_thread`, how the comparison ended and the candidate threads with what matched. A prompt sent with `sunstack drive <pane>` ties that pane to its thread. `sunstack pair <pane> <thread id>` states a pairing, which is shown as stated, not verified, and is dropped when that CLI exits or a screen contradicts it. Local `org --json` adds `project` and, when known, `window_name` (the last saved window for a closed session).
 
 The project view groups sessions by team root or, outside a team, by working folder. Sessions in separate folders stay separate even within one Git repository. A live child in the same project or a teamless subfolder nests under its unique starter. Each row keeps its own `cwd` and `project`. The tree's JSON includes `remote` when known for a teamless project. The optional `started_by`, `last_driven_by` and `last_messaged_by` links each contain `session_id`, `name` and UTC `at`. Links describe local activity and grant no permissions. A shared inbox delivery with no identifiable session leaves the link unchanged.
 
 The existing local session records keep these links without copying prompts or messages. Recent history normally lists up to 20 closed sessions from the last seven days with a transcript and prompt history. The org history scan prunes unclaimed records older than the requested history period, with a minimum of seven days since the last record update. The tree never prunes records. Only claimed sessions qualify for automatic recovery.
+
+### Change any pane
+
+These work on every pane, whatever runs in it. Put `<host>:` before the pane for another host of your org that gave this one control (`sunstack org trust <host> --control` there).
+
+```sh
+sunstack tmux split %12 --right --size 40%
+sunstack tmux resize %12 --width 80
+sunstack tmux zoom %12
+sunstack tmux swap %12 %14
+sunstack tmux new-window billing --name logs
+sunstack tmux close %12          # undo is possible for 10 minutes
+sunstack tmux undo               # back in its old place
+sunstack tmux hide %12           # out of sight with no limit
+sunstack tmux hidden             # what is closed or hidden, and until when
+sunstack run --wait --name tests -- make test
+```
+
+A closed pane's program goes on until its time is over. It is in a tmux session called `_sunstack_hidden`, and the time limit is kept by tmux itself, so a restart of Sunstack changes nothing. A session in it still shows in every list and can still alert you. `sunstack run` starts a command in a new pane. With `--wait` it prints the last lines and ends with the command's exit code.
+
+An agent may do this where every pane it changes is in its team, in its folder or made by it. Elsewhere it needs a grant with the kind `layout` or `run`, and it closes only panes it made. Each operation is a line in `log/ops.jsonl`, without the command.
+
+If you use tmux-resurrect, add the `sunstack tmux save` hook (`sunstack help all`). It leaves hidden panes out of the saved layout. Without the hook, tmux-resurrect saves them too, and after a restore they are plain shells in `_sunstack_hidden`, with no time limit and no undo.
 
 ### Arrange, open and find
 
@@ -111,7 +134,7 @@ For `open` and `gather`, a bare name matches known projects first, then a local 
 
 Every action previews in a noninteractive shell and asks on a terminal. With `--json`, inspect `plan`, `plan_id`, `done` and the refusal `reason` if any. Apply a reviewed plan with the same arguments and `--plan <plan_id> --yes`. Paid launches, emptied windows or sessions and cross-team moves or renames require the user to run the command personally. A changed target invalidates the plan. Multi-pane operations stop on a failure and report completed steps.
 
-The other layout is `tiled`. Rename requires at least one verified worker and disables automatic naming only on the target window. Layout, move and gather previews list non-agent panes that may be resized in the destination window. Confirm changes to mixed destinations personally in a terminal. Gather leaves workers together when they already share a window, even with a shell. Otherwise it prefers a project-only window and can tile workers alongside shells with approval. To separate workers from other panes explicitly, use `sunstack tmux gather <folder> --into window --new-window`. Use `--into session` for a dedicated tmux session. Existing workers keep their pane IDs. Open focuses a single open window, restores a unique lost claim or plans one new worker. Choose `--agent ID`, `--tool TOOL`, `--launcher NAME` or `--resume SESSION_ID` explicitly when needed. Use the tree again between actions.
+The layouts are `tiled`, `rows`, `columns`, `main-left`, `main-right`, `main-top` and `main-bottom`. Rename disables automatic naming only on the target window. Layout, move and gather previews list non-agent panes that may be resized in the destination window. Confirm changes to mixed destinations personally in a terminal. Gather leaves workers together when they already share a window, even with a shell. Otherwise it prefers a project-only window and can tile workers alongside shells with approval. To separate workers from other panes explicitly, use `sunstack tmux gather <folder> --into window --new-window`. Use `--into session` for a dedicated tmux session. Existing workers keep their pane IDs. Open focuses a single open window, restores a unique lost claim or plans one new worker. Choose `--agent ID`, `--tool TOOL`, `--launcher NAME` or `--resume SESSION_ID` explicitly when needed. Use the tree again between actions.
 
 ### Versions and usage
 

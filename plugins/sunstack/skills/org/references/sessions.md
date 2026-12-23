@@ -80,7 +80,7 @@ or groups.
 - You may run these from an agent session or a free session, as the user may. They are read
   only. An action on another host keeps its guard: `send` and `send --resume` there go
   under a grant (the skill, "Reach a session, and the grant for it"), and
-  `sunstack peek <host>:`, spawn and update are for the user in a terminal.
+  `sunstack peek <host>:`, `tmux tree --host`, spawn and update are for the user in a terminal.
 - Joining the org is the permission to read: every host of it may read the others with
   nothing set. Spawn and update on a host need one `sunstack org trust <host>` by its user for
   each host that joined after it. A host's user can take a kind back from one host
