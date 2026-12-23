@@ -3,32 +3,23 @@ package core
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"io"
 	"os"
-	"path/filepath"
 )
 
-// SessionTitle reads the title the user sees for a Claude Code or Codex
-// session (§38): Claude's last /rename record in the transcript, Codex's last
-// thread name in its session index. known is false when the file is missing,
+// SessionTitle reads the title the user sees for a session (§38), from the
+// last record its CLI keeps of one. known is false when the file is missing,
 // so the title cannot be told; "" with known true means never named.
 func SessionTitle(tool, sid string) (title string, known bool) {
 	if !IsSessionID(sid) {
 		return "", false
 	}
-	var path string
-	var mark []byte
-	switch tool {
-	case "claude":
-		path = claudeTranscriptIn("", sid)
-		if path == "" {
-			return "", false
-		}
-		mark = []byte(`"type":"custom-title"`)
-	case "codex":
-		path, mark = filepath.Join(codexHome(), "session_index.jsonl"), []byte(`"id":"`+sid+`"`)
-	default:
+	t := cliOf(tool).title
+	if t == nil {
+		return "", false
+	}
+	path, mark := t.where(sid)
+	if path == "" {
 		return "", false
 	}
 	f, err := os.Open(path)
@@ -50,26 +41,13 @@ func SessionTitle(tool, sid string) (title string, known bool) {
 			continue
 		}
 		if !long && bytes.Contains(line, mark) {
-			var e struct {
-				Type       string `json:"type"`
-				ID         string `json:"id"`
-				Session    string `json:"sessionId"`
-				Custom     string `json:"customTitle"`
-				ThreadName string `json:"thread_name"`
-			}
-			if json.Unmarshal(line, &e) == nil {
-				if tool == "claude" && e.Type == "custom-title" && (e.Session == "" || e.Session == sid) {
-					title = e.Custom
-				} else if tool == "codex" && e.ID == sid {
-					title, found = e.ThreadName, true
-				}
+			if got, ok := t.read(line, sid); ok {
+				title, found = got, true
 			}
 		}
 		long = false
 		if err == io.EOF {
-			// Claude: a transcript with no record was never renamed. Codex
-			// indexes a thread by itself, so no entry means not known yet.
-			return title, tool == "claude" || found
+			return title, found || t.noneIsUntitled
 		}
 		if err != nil {
 			return "", false

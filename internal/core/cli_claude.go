@@ -27,6 +27,19 @@ func newClaude() *cliModule {
 		skillMark:  "/",
 		readFile:   claudeReadFile,
 		question:   claudeQuestion,
+
+		record:     claudeRecord,
+		origin:     claudeOrigin,
+		recordID:   claudeRecordID,
+		turns:      claudeTurns,
+		activity:   claudeActivity,
+		modelNamed: claudeModelNamed,
+		subagents:  claudeSubagents,
+		title:      claudeTitle,
+		turnLine:   claudeTurnLine,
+		reported:   claudeReport,
+		recordOf:   claudeRecordOf,
+		usage:      claudeUsage,
 	}
 }
 

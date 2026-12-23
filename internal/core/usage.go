@@ -189,26 +189,6 @@ func delta(n, prev *int64) *int64 {
 	return &v
 }
 
-// Claude stores incremental message usage. Duplicate message IDs can be
-// streamed snapshots, so keep only the last usage for each assistant message.
-func userTurn(raw json.RawMessage) bool {
-	if len(raw) == 0 {
-		return false
-	}
-	if raw[0] == '"' {
-		return true
-	}
-	var blocks []struct{ Type string }
-	if json.Unmarshal(raw, &blocks) != nil {
-		return false
-	}
-	for _, b := range blocks {
-		if b.Type == "text" || b.Type == "image" {
-			return true
-		}
-	}
-	return false
-}
 func usageModel(name string) string {
 	if modelRe.MatchString(name) {
 		return name
@@ -216,175 +196,60 @@ func usageModel(name string) string {
 	return "unknown"
 }
 
+// usageRead is one record while it is read.
+type usageRead struct {
+	s        SessionUsage
+	points   []usagePoint
+	expected string // the ID its file name gives
+	line     []byte
+	model    string
+	messages map[string]int
+	turns    map[string]bool
+	prev     rawTokens
+	// Where turns began, and prompts, for a record without turn starts.
+	started, users []int
+}
+
 func (r *UsageReport) transcript(in io.Reader, tool, expected string) (SessionUsage, []usagePoint) {
-	var s SessionUsage
-	s.Tool = tool
-	var points []usagePoint
-	messages := map[string]int{}
-	turns := map[string]bool{}
-	model := "unknown"
-	var prev rawTokens
-	var started, users []int
+	u := &usageRead{expected: expected, model: "unknown", messages: map[string]int{}, turns: map[string]bool{}}
+	u.s.Tool = tool
+	read := cliOf(tool).usage
+	if read == nil {
+		return u.s, nil
+	}
 	scan := bufio.NewScanner(in)
 	scan.Buffer(make([]byte, 64<<10), 16<<20)
 	for scan.Scan() {
 		var e usageRecord
 		if err := json.Unmarshal(scan.Bytes(), &e); err != nil {
-			s.Partial = true
+			u.s.Partial = true
 			r.Skipped++
 			continue
 		}
-		if e.IsSidechain {
+		u.line = scan.Bytes()
+		if e.IsSidechain || read.meta(u, &e) {
 			continue
-		}
-		if tool == "codex" && e.Type == "session_meta" {
-			if s.ID == "" {
-				s.ID = e.Payload.ID
-				s.Folder = e.Payload.Cwd
-				if string(e.Payload.Source) == `"cli"` || e.Payload.Originator == "codex_cli_rs" {
-					s.Launcher = tool
-				}
-			}
-		} else if tool == "claude" {
-			if e.SessionID != "" && e.SessionID != expected {
-				continue
-			}
-			s.ID = expected
-			if e.Entrypoint == "cli" {
-				s.Launcher = tool
-			}
-			if e.Type == "custom-title" && ValidTitle(e.CustomTitle) {
-				s.Name = e.CustomTitle
-			}
-			if s.Folder == "" {
-				s.Folder = e.Cwd
-			}
 		}
 		at, err := time.Parse(time.RFC3339Nano, e.Timestamp)
 		if err != nil || at.After(r.Until) {
 			continue
 		}
-		p := usagePoint{when: at, model: model}
-		switch tool {
-		case "claude":
-			switch e.Type {
-			case "user":
-				if e.IsMeta || e.IsCompactSummary || !userTurn(e.Message.Content) {
-					continue
-				}
-				p.turn = true
-			case "assistant":
-				if e.Message.Model != "" {
-					model = usageModel(e.Message.Model)
-					p.model = model
-				}
-				if u := e.Message.Usage; u != nil {
-					p.uncached, p.cacheRead, p.cacheCreate, p.output = u.Input, u.CacheRead, u.CacheCreate, u.Output
-					if u.Input != nil && u.CacheCreate != nil && u.CacheRead != nil {
-						n := *u.Input + *u.CacheCreate + *u.CacheRead
-						p.input, p.context = &n, &n
-					}
-					if id := e.Message.ID; id != "" {
-						if i, ok := messages[id]; ok {
-							points[i] = p
-							continue
-						}
-						messages[id] = len(points)
-					}
-				} else {
-					s.Partial = true
-				}
-				// The first response supplies the model for its initiating turn.
-				if i := len(points) - 1; i >= 0 && points[i].turn {
-					points[i].model = model
-				}
-			case "system":
-				if !strings.Contains(string(scan.Bytes()), `"compact_boundary"`) {
-					continue
-				}
-				p.reset = true
-			default:
-				continue
-			}
-		case "codex":
-			if e.Type == "turn_context" || e.Type == "session_meta" {
-				if e.Payload.Model != "" {
-					model = usageModel(e.Payload.Model)
-				}
-				if len(started) > 0 {
-					points[started[len(started)-1]].model = model
-				}
-				continue
-			}
-			if e.Type == "compacted" {
-				p.reset = true
-			} else if e.Type == "event_msg" {
-				switch e.Payload.Type {
-				case "task_started":
-					if id := e.Payload.Turn; id != "" {
-						if turns[id] {
-							continue
-						}
-						turns[id] = true
-					}
-					started = append(started, len(points))
-				case "user_message":
-					users = append(users, len(points))
-				case "token_count":
-					info := e.Payload.Info
-					if info == nil {
-						continue
-					}
-					p.input = delta(info.Total.Input, prev.Input)
-					p.output = delta(info.Total.Output, prev.Output)
-					// Codex reports cached reads inside its cumulative input.
-					// Use deltas for cache counters too, including repeated events.
-					if info.Total.Cached == nil {
-						info.Total.Cached = info.Total.CacheRead
-					}
-					if info.Total.Written == nil {
-						info.Total.Written = info.Total.CacheCreate
-					}
-					if info.Total.Cached != nil {
-						p.cacheRead = delta(info.Total.Cached, prev.Cached)
-						prev.Cached = info.Total.Cached
-					}
-					if info.Total.Written != nil {
-						p.cacheCreate = delta(info.Total.Written, prev.Written)
-						prev.Written = info.Total.Written
-					}
-					if p.input != nil && p.cacheRead != nil && *p.input >= *p.cacheRead {
-						n := *p.input - *p.cacheRead
-						p.uncached = &n
-					}
-					if info.Total.Input != nil {
-						prev.Input = info.Total.Input
-					}
-					if info.Total.Output != nil {
-						prev.Output = info.Total.Output
-					}
-					p.context, p.window = info.Last.Total, info.Window
-				case "task_complete", "turn_aborted":
-				default:
-					continue
-				}
-			} else {
-				continue
-			}
+		p := usagePoint{when: at, model: u.model}
+		if read.event(u, &e, &p) {
+			u.points = append(u.points, p)
 		}
-		points = append(points, p)
 	}
 	if scan.Err() != nil {
-		s.Partial = true
+		u.s.Partial = true
 		r.Skipped++
 	}
-	if len(started) == 0 {
-		started = users
+	if len(u.started) == 0 {
+		u.started = u.users
 	}
-	for _, i := range started {
-		points[i].turn = true
+	for _, i := range u.started {
+		u.points[i].turn = true
 	}
-	return s, points
+	return u.s, u.points
 }
 
 const usageStamp = "2006-01-02T15:04:05.000000000Z"
@@ -434,10 +299,15 @@ func (r *UsageReport) include(s SessionUsage, points []usagePoint) {
 	if !ValidLauncherName(s.Launcher) {
 		s.Launcher = "unknown"
 	}
-	reviewer := s.Tool == "codex" && models["codex-auto-review"] != nil
+	// A CLI's own automatic reviews are counted apart.
+	auto := ""
+	if u := cliOf(s.Tool).usage; u != nil {
+		auto = u.reviewer
+	}
+	reviewer := auto != "" && models[auto] != nil
 	for key := range models {
 		s.Models = append(s.Models, key)
-		if key != "unknown" && key != "codex-auto-review" {
+		if key != "unknown" && key != auto {
 			reviewer = false
 		}
 	}
@@ -471,8 +341,9 @@ func (r *UsageReport) readHome(home, sub, tool string, seen map[string]bool) {
 	defer root.Close()
 	files := root.FS()
 	var names map[string]string
-	if tool == "codex" {
-		names = usageThreadNames(root)
+	read := cliOf(tool).usage
+	if read.names != nil {
+		names = read.names(root)
 	}
 	_ = fs.WalkDir(files, sub, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -494,7 +365,7 @@ func (r *UsageReport) readHome(home, sub, tool string, seen map[string]bool) {
 			return nil
 		}
 		id := strings.TrimSuffix(d.Name(), ".jsonl")
-		if tool == "claude" && !IsSessionID(id) || tool == "codex" && !strings.HasPrefix(id, "rollout-") {
+		if !read.files(id) {
 			return nil
 		}
 		info, err := d.Info()
@@ -528,27 +399,6 @@ func (r *UsageReport) readHome(home, sub, tool string, seen map[string]bool) {
 	})
 }
 
-// Read only explicit thread names, once per account, without using prompt text.
-func usageThreadNames(root *os.Root) map[string]string {
-	f, err := root.Open("session_index.jsonl")
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	names := map[string]string{}
-	scan := bufio.NewScanner(f)
-	for scan.Scan() {
-		var e struct {
-			ID   string
-			Name string `json:"thread_name"`
-		}
-		if json.Unmarshal(scan.Bytes(), &e) == nil && IsSessionID(e.ID) && ValidTitle(e.Name) {
-			names[e.ID] = e.Name
-		}
-	}
-	return names
-}
-
 func Usage(since, until time.Time) (*UsageReport, error) {
 	cfg, err := LoadLaunch()
 	if err != nil {
@@ -568,12 +418,12 @@ func Usage(since, until time.Time) (*UsageReport, error) {
 		bucket(r.Launchers, name)
 	}
 	seen := map[string]bool{}
-	for _, d := range append([]string{DefaultClaudeDir()}, claudeConfigDirs(false)...) {
-		r.readHome(d, "projects", "claude", seen)
-	}
-	for _, d := range cfg.codexHomes() {
-		r.readHome(d, "sessions", "codex", seen)
-		r.readHome(d, "archived_sessions", "codex", seen)
+	for _, tool := range CLINames() {
+		if u := cliOf(tool).usage; u != nil {
+			for _, p := range u.places(cfg) {
+				r.readHome(p[0], p[1], tool, seen)
+			}
+		}
 	}
 	sort.Slice(r.Sessions, func(i, j int) bool {
 		a, b := r.Sessions[i], r.Sessions[j]

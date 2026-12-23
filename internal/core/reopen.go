@@ -1,8 +1,6 @@
 package core
 
 import (
-	"bufio"
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -72,31 +70,18 @@ func CloseTempPane(socket, pane, tool string) (closed bool, why string) {
 	return true, ""
 }
 
-// sessionOrigin finds a session's tool and folder from its transcript.
-func sessionOrigin(sid, home string, codexOnly bool) (tool, cwd string, ok bool) {
-	var t string
-	if !codexOnly {
-		t = claudeTranscriptIn("", sid)
-	}
-	if t != "" {
-		f, err := os.Open(t)
-		if err == nil {
-			defer f.Close()
-			sc := bufio.NewScanner(f)
-			sc.Buffer(make([]byte, 1<<20), 8<<20)
-			for i := 0; i < 200 && sc.Scan(); i++ {
-				var e struct {
-					Cwd string `json:"cwd"`
-				}
-				if json.Unmarshal(sc.Bytes(), &e) == nil && e.Cwd != "" {
-					return "claude", e.Cwd, true
-				}
-			}
+// sessionOrigin finds a session's tool and folder from its transcript. With
+// inHome only a CLI whose records are where its launcher says is meant, and
+// home is that place.
+func sessionOrigin(sid, home string, inHome bool) (tool, cwd string, ok bool) {
+	for _, name := range CLINames() {
+		f := cliOf(name).origin
+		if f == nil || inHome && !cliOf(name).launcherHome {
+			continue
 		}
-		return "claude", "", true
-	}
-	if m, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl")); len(m) > 0 {
-		return "codex", rolloutCwd(m[0]), true
+		if cwd, ok := f(sid, home); ok {
+			return name, cwd, true
+		}
 	}
 	return "", "", false
 }
@@ -139,7 +124,7 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if l := cfg.Launchers[name]; l.Tool == "codex" && l.Env["CODEX_HOME"] != "" {
 		home = expandHome(l.Env["CODEX_HOME"])
 	}
-	tool, cwd, ok := sessionOrigin(o.SessionID, home, o.Launcher == "codex" || cfg.Launchers[o.Launcher].Tool == "codex")
+	tool, cwd, ok := sessionOrigin(o.SessionID, home, cliOf(o.Launcher).launcherHome || cliOf(cfg.Launchers[o.Launcher].Tool).launcherHome)
 	if !ok {
 		return nil, fail(ExitFail, "not_found", "no Claude Code or Codex transcript for session %s on this host", o.SessionID)
 	}

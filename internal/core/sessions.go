@@ -474,10 +474,9 @@ func FillDetail(rows []*Session) {
 // recordActivity reads what a session's record says of its conversation.
 func recordActivity(s *Session) Activity {
 	read := func() (a Activity) {
-		if s.Tool == "claude" {
-			return claudeActivity(s.path)
+		if f := cliOf(s.Tool).activity; f != nil {
+			return f(s.path)
 		}
-		_, _, a = codexRollout(s.path)
 		return a
 	}
 	st, err := os.Stat(s.path)

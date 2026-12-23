@@ -269,11 +269,11 @@ func (t *transcript) recent() error {
 		t.off = lineStart(t.path, st.Size()-8<<20)
 	}
 	t.poll()
-	if t.tool == "codex" && !t.started {
-		state, id := codexBoundary(t.path)
+	if f := cliOf(t.tool).turnState; f != nil && !t.started {
+		state, id := f(t.path)
 		switch state {
 		case "unknown":
-			return fail(ExitClaim, "busy", "Codex turn state is unknown; nothing was sent")
+			return fail(ExitClaim, "busy", "%s turn state is unknown; nothing was sent", toolName(t.tool))
 		case "busy":
 			t.started, t.matched, t.turnID, t.guessed = true, true, id, true
 		}
@@ -303,38 +303,38 @@ func (t *transcript) poll() {
 	}
 }
 
-// localRecord marks Claude Code user records that are no prompt: a local
-// command, its output, and notes the CLI adds.
-var localRecord = []string{"<command-name>", "<command-message>", "<command-args>", "<local-command-", "<bash-input>", "<bash-stdout>", "<bash-stderr>", "<task-notification>", "<system-reminder>"}
-
 func squash(s string) string { return strings.Join(strings.Fields(s), "") }
 
+// turnRecord is one line of a record, as far as it tells of turns.
+type turnRecord struct {
+	Type      string `json:"type"`
+	Subtype   string `json:"subtype"`
+	Timestamp string `json:"timestamp"`
+	Sidechain bool   `json:"isSidechain"`
+	Meta      bool   `json:"isMeta"`
+	Compact   bool   `json:"isCompactSummary"`
+	Message   struct {
+		ID      string          `json:"id"`
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	} `json:"message"`
+	Payload struct {
+		Type    string `json:"type"`
+		Role    string `json:"role"`
+		TurnID  string `json:"turn_id"`
+		Message string `json:"message"`
+		Last    string `json:"last_agent_message"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"payload"`
+}
+
 func (t *transcript) record(line []byte) {
-	var e struct {
-		Type      string `json:"type"`
-		Subtype   string `json:"subtype"`
-		Timestamp string `json:"timestamp"`
-		Sidechain bool   `json:"isSidechain"`
-		Meta      bool   `json:"isMeta"`
-		Compact   bool   `json:"isCompactSummary"`
-		Message   struct {
-			ID      string          `json:"id"`
-			Role    string          `json:"role"`
-			Content json.RawMessage `json:"content"`
-		} `json:"message"`
-		Payload struct {
-			Type    string `json:"type"`
-			Role    string `json:"role"`
-			TurnID  string `json:"turn_id"`
-			Message string `json:"message"`
-			Last    string `json:"last_agent_message"`
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-		} `json:"payload"`
-	}
-	if json.Unmarshal(line, &e) != nil || e.Sidechain {
+	read := cliOf(t.tool).turnLine
+	var e turnRecord
+	if read == nil || json.Unmarshal(line, &e) != nil || e.Sidechain {
 		return
 	}
 	at, terr := time.Parse(time.RFC3339Nano, e.Timestamp)
@@ -345,145 +345,48 @@ func (t *transcript) record(line []byte) {
 		return
 	}
 	held := t.pin && t.started && t.matched // a later prompt is not this turn
-	begin := func() {
-		t.started, t.ended, t.matched, t.how, t.reply, t.turnID, t.msgID = true, false, t.expect == "", "", nil, "", ""
-	}
-	prompt := func(s string) {
-		// A check nudge may come back expanded (a slash command's tags, a
-		// skill's text): it is ours when it names the check skill.
-		if t.expect != "" && (strings.TrimSpace(s) == t.expect || checkNudge(t.expect) && strings.Contains(s, "sunstack:check")) {
-			t.matched = true
-		}
-	}
-	end := func(how string) {
-		if t.started {
-			t.ended, t.how = true, how
-		}
-	}
-	text := func(s string) {
-		if s = strings.TrimSpace(s); s != "" {
-			t.reply = append(t.reply, s)
-		}
-	}
-	if t.tool == "codex" {
-		ours := e.Payload.TurnID == "" || t.turnID == "" || e.Payload.TurnID == t.turnID
-		switch {
-		case e.Type == "event_msg" && e.Payload.Type == "task_started":
-			if !held {
-				begin()
-				t.turnID = e.Payload.TurnID
-			}
-		case e.Type == "event_msg" && e.Payload.Type == "user_message" && t.started && !held:
-			prompt(e.Payload.Message)
-		case e.Type == "response_item" && e.Payload.Type == "message" && e.Payload.Role == "user" && t.started && !held:
-			for _, c := range e.Payload.Content {
-				prompt(c.Text)
-			}
-		case e.Type == "event_msg" && e.Payload.Type == "task_complete" && ours:
-			if s := strings.TrimSpace(e.Payload.Last); s != "" {
-				t.reply = []string{s}
-			} else if n := len(t.reply); n > 1 {
-				t.reply = t.reply[n-1:] // the last message is the answer
-			}
-			end("done")
-		case e.Type == "event_msg" && e.Payload.Type == "turn_aborted" && ours:
-			end("interrupted")
-		case e.Type == "response_item" && e.Payload.Type == "message" && e.Payload.Role == "assistant":
-			for _, c := range e.Payload.Content {
-				if c.Type == "output_text" {
-					text(c.Text)
-				}
-			}
-		}
-		return
-	}
-	switch e.Type {
-	case "user":
-		// A prompt is a string, or text parts; a tool result is neither.
-		var s string
-		var parts []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		}
-		if json.Unmarshal(e.Message.Content, &s) != nil {
-			if json.Unmarshal(e.Message.Content, &parts) != nil {
-				return
-			}
-			for _, p := range parts {
-				if p.Type == "text" {
-					s += p.Text
-				}
-			}
-			if s == "" {
-				// A tool result: what Claude wrote before it was not the answer.
-				t.reply, t.msgID = nil, ""
-				return
-			}
-		}
-		if strings.HasPrefix(strings.TrimSpace(s), "[Request interrupted") {
-			end("interrupted")
-			return
-		}
-		// A compaction summary, a local command and its output are user
-		// records too, and no turn follows them.
-		if e.Meta || e.Compact {
-			return
-		}
-		for _, l := range localRecord {
-			if strings.HasPrefix(strings.TrimSpace(s), l) {
-				return
-			}
-		}
-		if !held {
-			begin()
-			prompt(s)
-		}
-	case "assistant":
-		// Claude writes only inside a turn. With none open, a turn began
-		// that no prompt record announced: a slash command started it.
-		if (!t.started || t.ended) && !held {
-			begin()
-		}
-		var parts []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		}
-		if json.Unmarshal(e.Message.Content, &parts) == nil {
-			for _, p := range parts {
-				if p.Type != "text" {
-					continue
-				}
-				// The answer is the last message, not earlier commentary.
-				if e.Message.ID != t.msgID {
-					t.reply, t.msgID = nil, e.Message.ID
-				}
-				text(p.Text)
-			}
-		}
-	case "system":
-		if e.Subtype == "turn_duration" {
-			end("done")
-		}
+	read(t, &e, held)
+}
+
+func (t *transcript) begin() {
+	t.started, t.ended, t.matched, t.how, t.reply, t.turnID, t.msgID = true, false, t.expect == "", "", nil, "", ""
+}
+
+func (t *transcript) prompt(s string) {
+	// A check nudge may come back expanded (a slash command's tags, a
+	// skill's text): it is ours when it names the check skill.
+	if t.expect != "" && (strings.TrimSpace(s) == t.expect || checkNudge(t.expect) && strings.Contains(s, "sunstack:check")) {
+		t.matched = true
 	}
 }
 
-// adopt marks a Claude Code turn that the transcript announces with no
-// prompt record: a slash command started it, and its record is a command
-// tag. Claude Code's own report decides: busy. The turn then ends as any
+func (t *transcript) end(how string) {
+	if t.started {
+		t.ended, t.how = true, how
+	}
+}
+
+func (t *transcript) say(s string) {
+	if s = strings.TrimSpace(s); s != "" {
+		t.reply = append(t.reply, s)
+	}
+}
+
+// adopt marks a turn that the transcript announces with no prompt record: a
+// slash command started it, and its record is a command tag. The CLI's own
+// report decides, when it gives one: busy. The turn then ends as any
 // other does (a turn_duration record, an interrupt, or settle).
 func (t *transcript) adopt(socket, pane string) {
-	if t.tool != "claude" || t.started && !t.ended {
+	report := cliOf(t.tool).reported
+	if report == nil || t.started && !t.ended {
 		return
 	}
-	pid, _, ok := paneToolProc(socket, pane, "claude")
+	pid, _, ok := paneToolProc(socket, pane, t.tool)
 	if !ok {
 		return
 	}
-	list, _ := claudeSessionsOf(pid)
-	for _, s := range list {
-		if s.PID == pid && s.Status == "busy" {
-			t.started, t.ended, t.matched, t.how = true, false, t.expect == "", ""
-		}
+	if s := report(pid); s != nil && s.Status == "busy" {
+		t.started, t.ended, t.matched, t.how = true, false, t.expect == "", ""
 	}
 }
 
@@ -506,59 +409,40 @@ func commandTurn(socket, pane, tool string) bool {
 	return false
 }
 
-// settle ends a Claude Code turn that the transcript leaves open: a version
-// that writes no turn_duration record, or a prompt no turn followed. Claude
-// Code's own report decides: idle, with the transcript still for a moment.
+// settle ends a turn that the transcript leaves open: a version that writes
+// no record of a turn's end, or a prompt no turn followed. The CLI's own
+// report decides, when it gives one: idle, with the transcript still for a
+// moment.
 func (t *transcript) settle(socket, pane string) {
-	if t.tool != "claude" || !t.started || t.ended || time.Since(t.last) < driveSettle {
+	report := cliOf(t.tool).reported
+	if report == nil || !t.started || t.ended || time.Since(t.last) < driveSettle {
 		return
 	}
 	// Idle alone is not enough: at an approval prompt the turn is not over.
-	if screen := paneScreen(socket, pane); !ReadyForInput("claude", screen) || hasMenu(screen) {
+	if screen := paneScreen(socket, pane); !ReadyForInput(t.tool, screen) || hasMenu(screen) {
 		return
 	}
-	pid, _, ok := paneToolProc(socket, pane, "claude")
+	pid, _, ok := paneToolProc(socket, pane, t.tool)
 	if !ok {
 		return
 	}
-	list, _ := claudeSessionsOf(pid)
-	for _, s := range list {
-		if s.PID == pid && s.Status == "idle" {
-			t.ended, t.how = true, "done"
-		}
+	if s := report(pid); s != nil && s.Status == "idle" {
+		t.ended, t.how = true, "done"
 	}
 }
 
-// paneTranscript finds the transcript of the session in a pane: the rollout
-// the Codex process holds open, or the file of the session ID Claude Code
-// reports for the process. Empty when there is none yet, or it cannot be told.
+// paneTranscript finds the transcript of the session in a pane, as its CLI's
+// process tells it. Empty when there is none yet, or it cannot be told.
 func paneTranscript(socket, pane, tool string) string {
+	f := cliOf(tool).recordOf
+	if f == nil {
+		return ""
+	}
 	pid, started, ok := paneToolProc(socket, pane, tool)
 	if !ok {
 		return ""
 	}
-	if tool == "codex" {
-		files, cwd, _ := openFiles(pid)
-		r := mainRollout(files)
-		if r == "" {
-			r = sharedCodexRollout(pid, cwd, started)
-		}
-		if r != "" {
-			if old := boundThread(socket, pane, pid); old != "" && old != r {
-				os.Remove(threadBindPath(socket, pane))
-			}
-			return r
-		}
-		// Two windows in one folder: the thread a drive found by its prompt.
-		return boundThread(socket, pane, pid)
-	}
-	list, _ := claudeSessionsOf(pid)
-	for _, s := range list {
-		if s.PID == pid {
-			return s.Transcript
-		}
-	}
-	return ""
+	return f(socket, pane, pid, started)
 }
 
 // driveTarget resolves the session to drive and checks it may be driven: a
@@ -1076,10 +960,8 @@ func pressEnter(socket, pane, tool, line, target string, inTeam bool, note strin
 			// A new session's transcript starts with its first prompt.
 			tr.path = paneTranscript(socket, pane, tool)
 		}
-		if tr.path == "" && tool == "codex" {
-			// Several Codex windows in one folder: the thread is the one
-			// whose new prompt is the line just typed.
-			if found := threadByPrompt(socket, pane, tr); found != nil {
+		if f := cliOf(tool).recordByPrompt; tr.path == "" && f != nil {
+			if found := f(socket, pane, tr); found != nil {
 				tr = found
 			}
 		}

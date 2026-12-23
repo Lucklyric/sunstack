@@ -852,9 +852,9 @@ func typeInto(socket, pane, tool, text string) error {
 // says the box was left empty after a failed try, so typing once more is
 // safe.
 func typeOnce(socket, pane, tool, text string) (again bool, err error) {
-	if tool == "codex" && checkNudge(text) {
-		if state, _ := codexBoundary(paneTranscript(socket, pane, tool)); state != "idle" {
-			return false, fmt.Errorf("Codex turn state is %s", state)
+	if f := cliOf(tool).turnState; f != nil && checkNudge(text) {
+		if state, _ := f(paneTranscript(socket, pane, tool)); state != "idle" {
+			return false, fmt.Errorf("%s turn state is %s", toolName(tool), state)
 		}
 	}
 	if !ReadyForInput(tool, paneScreen(socket, pane)) {

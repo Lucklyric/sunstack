@@ -14,8 +14,9 @@ func newCodex() *cliModule {
 		// used CODEX_SESSION_ID.
 		sessionVars: []string{"CODEX_THREAD_ID", "CODEX_SESSION_ID"},
 		// The project's tested terminal baseline.
-		minimum: "0.155.0",
-		homeVar: "CODEX_HOME",
+		minimum:      "0.155.0",
+		homeVar:      "CODEX_HOME",
+		launcherHome: true,
 
 		access:      codexAccess,
 		effortWords: true,
@@ -27,6 +28,20 @@ func newCodex() *cliModule {
 		readFile:    codexReadFile,
 		commandRan:  codexCommandRan,
 		question:    codexQuestion,
+
+		record:         codexRecord,
+		origin:         codexThreadFolder,
+		recordID:       codexRecordID,
+		turns:          codexTurns,
+		activity:       codexActivity,
+		modelNamed:     codexModelNamed,
+		subagents:      codexSubagents,
+		title:          codexTitle,
+		turnLine:       codexTurnLine,
+		turnState:      codexBoundary,
+		recordOf:       codexRecordOf,
+		recordByPrompt: threadByPrompt,
+		usage:          codexUsage,
 	}
 }
 

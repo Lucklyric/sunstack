@@ -173,13 +173,9 @@ func recordStarter(socket, pane, tool, name, launcher string, pid int, parent *S
 	b, _ := json.Marshal(link)
 	quickTmux(socket, "set-option", "-p", "-t", pane, "@sunstack_started_by", strconv.Itoa(pid)+" "+string(b))
 	var sid string
-	if tool == "claude" {
-		list, _ := claudeSessionsOf(pid)
-		for _, s := range list {
-			if s.PID == pid {
-				sid = s.SessionID
-				break
-			}
+	if c := cliOf(tool); c.reported != nil {
+		if r := c.reported(pid); r != nil {
+			sid = r.SessionID
 		}
 	} else if path := paneTranscript(socket, pane, tool); path != "" {
 		sid = transcriptID(tool, path)
@@ -227,16 +223,10 @@ func (l *SessionLink) messaged(sid string) {
 
 // The accepted turn identifies the target even if the pane later exits.
 func transcriptID(tool, path string) string {
-	if tool == "claude" {
-		return strings.TrimSuffix(filepath.Base(path), ".jsonl")
+	if f := cliOf(tool).recordID; f != nil {
+		return f(path)
 	}
-	var meta struct {
-		Payload struct {
-			ID string `json:"id"`
-		} `json:"payload"`
-	}
-	_ = json.Unmarshal(firstLine(path), &meta)
-	return meta.Payload.ID
+	return ""
 }
 
 func (l *SessionLink) drove(tr *transcript, socket, pane string) {

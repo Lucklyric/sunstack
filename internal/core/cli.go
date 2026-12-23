@@ -2,9 +2,11 @@ package core
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // The agent CLIs Sunstack works with. Each has a module: a file set of its
@@ -31,9 +33,10 @@ type cliModule struct {
 	// user. Everything else is not supported yet.
 	identityOnly bool
 
-	minimum  string // the oldest version Sunstack is tested with
-	homeVar  string // the variable that selects its folder with the login and the records
-	paneName func(cmd string) bool
+	minimum      string // the oldest version Sunstack is tested with
+	homeVar      string // the variable that selects its folder with the login and the records
+	paneName     func(cmd string) bool
+	launcherHome bool // a launcher that sets homeVar has records of its own, which the default place does not show
 
 	// Start and resume.
 	access      map[string]string                    // the options for each access level it has
@@ -47,7 +50,40 @@ type cliModule struct {
 	readFile    func(path string) string             // the prompt that has it read a file and follow it
 	commandRan  func(socket, pane, word string)      // after a slash command of its own ran
 
+	// Records.
+	record         func(sid string) string                                      // the file of a session
+	origin         func(sid, home string) (cwd string, ok bool)                 // the folder a session ran in
+	recordID       func(path string) string                                     // the session a file is of
+	turns          func(part []byte) []ChatTurn                                 // prompts and replies
+	activity       func(path string) Activity                                   // its last ones
+	modelNamed     func(e *modelRecord) string                                  // the model a record names
+	subagents      func(s *Session, add func(id, path string))                  // the records of its subagents
+	title          *cliTitle                                                    // where it keeps a session's title
+	turnLine       func(t *transcript, e *turnRecord, held bool)                // what a record says of the last turn
+	turnState      func(path string) (state, id string)                         // the last turn, when only its record tells: idle, busy or unknown
+	reported       func(pid int) *HostSession                                   // what the CLI itself says of its process
+	recordOf       func(socket, pane string, pid int, started time.Time) string // the file of a running process
+	recordByPrompt func(socket, pane string, tr *transcript) *transcript        // or found by the prompt just typed
+	usage          *cliUsage                                                    // its tokens
+
 	question *cliQuestion // its question tool, whose pick may give a grant
+}
+
+// cliTitle is how a CLI keeps the title of a session.
+type cliTitle struct {
+	where          func(sid string) (path string, mark []byte) // the file, and what a line with the title has
+	read           func(line []byte, sid string) (title string, ok bool)
+	noneIsUntitled bool // with no such line it was never named
+}
+
+// cliUsage is how a CLI's records tell of tokens (usage.go).
+type cliUsage struct {
+	places   func(cfg *LaunchConfig) [][2]string // each home, and the folder in it
+	files    func(name string) bool
+	names    func(root *os.Root) map[string]string // session names kept apart
+	meta     func(u *usageRead, e *usageRecord) (skip bool)
+	event    func(u *usageRead, e *usageRecord, p *usagePoint) (keep bool)
+	reviewer string // the model of its automatic reviews
 }
 
 // cliQuestion is a CLI's own tool to ask the user, for grants (grantpick.go).
@@ -165,6 +201,9 @@ func (c *cliModule) can() []string {
 		{"read_only", c.access["read-only"] != ""},
 		{"resume", c.resumeWord != ""},
 		{"question", c.question != nil},
+		{"chat", c.turns != nil},
+		{"title", c.title != nil},
+		{"usage", c.usage != nil},
 	} {
 		if a.has {
 			can = append(can, a.name)

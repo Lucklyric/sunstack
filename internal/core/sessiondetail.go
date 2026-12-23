@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 )
@@ -222,9 +221,7 @@ func SessionRead(ref string, countPrompts, fresh bool) (*SessionDetail, error) {
 	return d, nil
 }
 
-// subagentRecords lists a session's subagent threads, newest first: Codex
-// threads that name it as their parent, and the transcripts in a Claude Code
-// session's subagents folder.
+// subagentRecords lists a session's subagent threads, newest first.
 func subagentRecords(s *Session) []*Session {
 	var out []*Session
 	add := func(id, path string) {
@@ -232,27 +229,8 @@ func subagentRecords(s *Session) []*Session {
 			out = append(out, &Session{ID: id, path: path, at: st.ModTime()})
 		}
 	}
-	if s.Tool == "claude" && s.path != "" {
-		files, _ := filepath.Glob(filepath.Join(strings.TrimSuffix(s.path, ".jsonl"), "subagents", "*.jsonl"))
-		for _, f := range files {
-			add(strings.TrimSuffix(filepath.Base(f), ".jsonl"), f)
-		}
-	}
-	if s.Tool == "codex" && s.path != "" {
-		// A subagent thread is filed by the day it began, in its parent's home.
-		home := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(s.path))))
-		files, _ := filepath.Glob(filepath.Join(home, "*", "*", "*", "rollout-*.jsonl"))
-		for _, f := range files {
-			var m struct {
-				Payload struct {
-					ID     string `json:"id"`
-					Parent string `json:"parent_thread_id"`
-				} `json:"payload"`
-			}
-			if json.Unmarshal(firstLine(f), &m) == nil && m.Payload.Parent == s.ID && m.Payload.ID != "" {
-				add(m.Payload.ID, f)
-			}
-		}
+	if f := cliOf(s.Tool).subagents; f != nil && s.path != "" {
+		f(s, add)
 	}
 	for i := 1; i < len(out); i++ {
 		for j := i; j > 0 && out[j].at.After(out[j-1].at); j-- {
@@ -262,27 +240,30 @@ func subagentRecords(s *Session) []*Session {
 	return out
 }
 
+// modelRecord is a record as far as it can name a model.
+type modelRecord struct {
+	Type    string `json:"type"`
+	Message struct {
+		Model string `json:"model"`
+	} `json:"message"`
+	Payload struct {
+		Model string `json:"model"`
+	} `json:"payload"`
+}
+
 // recordModel is the model a record names last, from its end.
 func recordModel(path, tool string) string {
-	model := ""
+	model, named := "", cliOf(tool).modelNamed
+	if named == nil {
+		return ""
+	}
 	for _, l := range bytes.Split(tail(path, chatTail), []byte("\n")) {
-		var e struct {
-			Type    string `json:"type"`
-			Message struct {
-				Model string `json:"model"`
-			} `json:"message"`
-			Payload struct {
-				Model string `json:"model"`
-			} `json:"payload"`
-		}
+		var e modelRecord
 		if !bytes.Contains(l, []byte(`"model"`)) || json.Unmarshal(l, &e) != nil {
 			continue
 		}
-		switch {
-		case tool == "claude" && e.Type == "assistant" && e.Message.Model != "" && e.Message.Model != "<synthetic>":
-			model = e.Message.Model
-		case tool == "codex" && e.Type == "turn_context" && e.Payload.Model != "":
-			model = e.Payload.Model
+		if m := named(&e); m != "" {
+			model = m
 		}
 	}
 	return model
@@ -299,13 +280,7 @@ func eachTurn(path, tool string, f func(ChatTurn)) {
 	r := bufio.NewReaderSize(file, 1<<20)
 	var part []byte
 	flush := func() {
-		var turns []ChatTurn
-		if tool == "codex" {
-			turns = codexTurns(part)
-		} else {
-			turns = claudeTurns(part)
-		}
-		for _, t := range turns {
+		for _, t := range turnsOf(tool, part) {
 			f(t)
 		}
 		part = part[:0]

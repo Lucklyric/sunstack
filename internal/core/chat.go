@@ -1,10 +1,6 @@
 package core
 
 import (
-	"bytes"
-	"encoding/json"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 )
@@ -33,12 +29,7 @@ var injected = regexp.MustCompile(`^\s*<[a-z_-]+>`)
 // are there.
 func ChatTurns(path, tool string, n int) []ChatTurn {
 	b := tail(path, chatTail)
-	var turns []ChatTurn
-	if tool == "codex" {
-		turns = codexTurns(b)
-	} else {
-		turns = claudeTurns(b)
-	}
+	turns := turnsOf(tool, b)
 	if n > 0 {
 		prompts := 0
 		for i := len(turns) - 1; i >= 0; i-- {
@@ -56,110 +47,23 @@ func ChatTurns(path, tool string, n int) []ChatTurn {
 	return turns
 }
 
-func claudeTurns(b []byte) []ChatTurn {
-	var turns []ChatTurn
-	for _, l := range bytes.Split(b, []byte("\n")) {
-		var e struct {
-			Type      string `json:"type"`
-			Meta      bool   `json:"isMeta"`
-			Sidechain bool   `json:"isSidechain"`
-			Compact   bool   `json:"isCompactSummary"`
-			Message   struct {
-				Content json.RawMessage `json:"content"`
-			} `json:"message"`
-		}
-		if json.Unmarshal(l, &e) != nil || (e.Type != "user" && e.Type != "assistant") || e.Meta || e.Sidechain || e.Compact {
-			continue
-		}
-		var texts []string
-		var s string
-		var parts []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		}
-		if json.Unmarshal(e.Message.Content, &s) == nil {
-			texts = append(texts, s)
-		} else if json.Unmarshal(e.Message.Content, &parts) == nil {
-			for _, p := range parts {
-				if p.Type == "text" && p.Text != "" {
-					texts = append(texts, p.Text)
-				}
-			}
-		}
-		for _, t := range texts {
-			if strings.TrimSpace(t) == "" || (e.Type == "user" && injected.MatchString(t)) {
-				continue
-			}
-			turns = append(turns, ChatTurn{Role: e.Type, Text: strings.TrimSpace(t)})
-		}
+// turnsOf are the prompts and replies in a part of a record, none for a CLI
+// whose records Sunstack cannot read.
+func turnsOf(tool string, b []byte) []ChatTurn {
+	if f := cliOf(tool).turns; f != nil {
+		return f(b)
 	}
-	return turns
+	return nil
 }
 
-// codexTurns reads Codex's user and agent messages; builds that record them
-// only as response items are read from those.
-func codexTurns(b []byte) []ChatTurn {
-	var events, items []ChatTurn
-	for _, l := range bytes.Split(b, []byte("\n")) {
-		var e struct {
-			Type    string `json:"type"`
-			Payload struct {
-				Type    string `json:"type"`
-				Role    string `json:"role"`
-				Message string `json:"message"`
-				Content []struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"content"`
-			} `json:"payload"`
-		}
-		if json.Unmarshal(l, &e) != nil {
-			continue
-		}
-		add := func(list *[]ChatTurn, role, text string) {
-			if text = strings.TrimSpace(text); text != "" && !(role == "user" && injected.MatchString(text)) {
-				*list = append(*list, ChatTurn{Role: role, Text: text})
-			}
-		}
-		switch {
-		case e.Type == "event_msg" && e.Payload.Type == "user_message":
-			add(&events, "user", e.Payload.Message)
-		case e.Type == "event_msg" && e.Payload.Type == "agent_message":
-			add(&events, "assistant", e.Payload.Message)
-		case e.Type == "response_item" && e.Payload.Type == "message":
-			for _, c := range e.Payload.Content {
-				switch {
-				case e.Payload.Role == "user" && c.Type == "input_text":
-					add(&items, "user", c.Text)
-				case e.Payload.Role == "assistant" && c.Type == "output_text":
-					add(&items, "assistant", c.Text)
-				}
-			}
-		}
-	}
-	if len(events) > 0 {
-		return events
-	}
-	return items
-}
-
-// codexHome is $CODEX_HOME, else ~/.codex.
-func codexHome() string {
-	if h := os.Getenv("CODEX_HOME"); h != "" {
-		return h
-	}
-	h, _ := os.UserHomeDir()
-	return filepath.Join(h, ".codex")
-}
-
-// findTranscript finds a session's transcript on this host by its ID: a
-// Claude Code one in any config folder, else a Codex rollout.
+// findTranscript finds a session's transcript on this host by its ID.
 func findTranscript(sid string) (path, tool string) {
-	if t := claudeTranscriptIn("", sid); t != "" {
-		return t, "claude"
-	}
-	if m, _ := filepath.Glob(filepath.Join(codexHome(), "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl")); len(m) > 0 {
-		return m[0], "codex"
+	for _, name := range CLINames() {
+		if f := cliOf(name).record; f != nil {
+			if p := f(sid); p != "" {
+				return p, name
+			}
+		}
 	}
 	return "", ""
 }
