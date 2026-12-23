@@ -284,13 +284,18 @@ func TestRemoteTerminalOverSSH(t *testing.T) {
 	must(t, os.Remove(hub.file("ssh.json")))
 	clear()
 	// The laptop's connector is gone, and the hub has not heard of it for long.
+	// The hub is stopped while its file says so: a request it still handles
+	// would write that the laptop was there just now.
 	stop()
-	away := func() {
-		for _, f := range seen {
-			must(t, os.WriteFile(f, []byte(time.Now().Add(-2*time.Minute).UTC().Format(time.RFC3339)+" - laptop\n"), 0o600))
-		}
+	hub.stop()
+	for _, f := range seen {
+		must(t, os.WriteFile(f, []byte(time.Now().Add(-2*time.Minute).UTC().Format(time.RFC3339)+" - laptop\n"), 0o600))
 	}
-	away()
+	addr, _ := filepath.Glob(hub.file("hub/*/listen.addr"))
+	for _, f := range addr {
+		must(t, os.Remove(f)) // serve waits for the new one
+	}
+	hub.serve(t)
 	v.run("attach " + target)
 	v.shows("no_ssh_alias: no stream to laptop (no connector answers on laptop)")
 	v.shows("sunstack ssh setup laptop")
