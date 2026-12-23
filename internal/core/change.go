@@ -69,7 +69,7 @@ var ChangeKinds = [][2]string{
 	{"at_prompt", "pending to idle: it is back at its prompt, with no turn seen to end"},
 	{"gone", "it runs no more"},
 	{"unclear", "its state cannot be told now, and reason says why"},
-	{"clear", "its state can be told again"},
+	{"clear", "its state can be told again, and is active or idle"},
 }
 
 func changeKind(from, to string) string {
@@ -78,10 +78,10 @@ func changeKind(from, to string) string {
 		return "gone"
 	case to == "unknown":
 		return "unclear"
-	case from == "unknown":
-		return "clear"
 	case to == "pending":
 		return "needs_user"
+	case from == "unknown":
+		return "clear"
 	case from == "active" && to == "idle":
 		return "turn_ended"
 	case from == "idle" && to == "active":

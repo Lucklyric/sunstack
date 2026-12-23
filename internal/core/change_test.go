@@ -35,6 +35,8 @@ func TestSnapshotLooks(t *testing.T) {
 		{nil, []*HostSession{codex("busy")}, "codex clear ;claude gone ;"},
 		{nil, []*HostSession{codex("waiting"), claude("idle")}, "codex needs_user ;claude appeared ;"},
 		{nil, []*HostSession{codex("waiting"), claude("idle"), {Tool: "claude", SessionID: "c2", Status: "waiting"}}, "claude needs_user ;"},
+		{nil, []*HostSession{claude("idle")}, "claude gone ;codex unclear not_listed;"},
+		{nil, []*HostSession{claude("idle"), codex("waiting")}, "codex needs_user ;"},
 	} {
 		if got := look(tr, i, step.notes, step.ss...); got != step.want {
 			t.Errorf("look %d: got %q, want %q", i, got, step.want)

@@ -100,7 +100,7 @@ func WatchAlerts(logw io.Writer) {
 		var fresh []*WaitingSession
 		for _, c := range changes {
 			for _, s := range l.Sessions {
-				if c.Event == "needs_user" && s.Host == c.Host && s.Session == c.ID && !lookedAt(s) {
+				if s.Host == c.Host && s.Session == c.ID && !lookedAt(s) {
 					fresh = append(fresh, s)
 				}
 			}
