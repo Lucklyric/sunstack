@@ -64,7 +64,12 @@ func knownHost(name string) error {
 	if name == core.LocalHostName() {
 		return nil
 	}
-	if _, _, ok := hub.HostID(name); !ok {
+	_, _, ok := hub.HostID(name)
+	if !ok { // it may have joined after the last roster this host has
+		_, _ = hub.PullOnce()
+		_, _, ok = hub.HostID(name)
+	}
+	if !ok {
 		return &core.Error{Code: core.ExitFail, Reason: "no_host", Msg: fmt.Sprintf("no host %s in this host's org (sunstack org lists the hosts)", name)}
 	}
 	return nil

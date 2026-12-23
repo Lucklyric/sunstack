@@ -408,6 +408,10 @@ Org (every team and Claude Code or Codex session on this host):
                                                   a turn is a prompt and its replies (default 10)
   sunstack peek <host>:<team>/<agent>[_task]|<host>:<session-id> [--lines N]
                                                   the same on another host that allows it (org allow), at most 50 lines
+  sunstack peek <session>|<host>:<session> --follow
+                                                  a live view of any pane (a session, or %12), here or on another host that
+                                                  allows peek, with its colors; it types nothing and attaches nothing to
+                                                  tmux. q or Ctrl-C ends it. For the user in a terminal, never an agent
   sunstack spawn <host>:<team>/<agent> [--tool T] [--task L] [--note "..."] [--brief FILE] [--yes]
   sunstack spawn --free --team <host>:<team> [--dir SUBDIR] | --beside <host>:<session-id> [--tool T] [--name L] [--yes]
                                                   start a session on another host that allows it (org allow), in its team's
@@ -494,8 +498,8 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack review [--days N] [--host NAME|all] [--json]
                                                   what does not fit in this host's grant log and operation log, over the
                                                   last 7 days (or N). It reads only, states facts and blocks nothing; exit 0
-                                                  with findings too. Every send, spawn, resume and close that one host asks
-                                                  another for is in ~/.sunstack/log/ops.jsonl on both, under one ID: who
+                                                  with findings too. Every send, spawn, resume, close and terminal that one
+                                                  host asks another for is in ~/.sunstack/log/ops.jsonl on both, under one ID: who
                                                   asked (user, agent with its CLI and session, or agent:unknown), the
                                                   target, why it was allowed (user, grant:<id> or reply) and the result,
                                                   never a text. One that cannot be logged is not done (op_log). Rules:
@@ -608,6 +612,25 @@ Org (every team and Claude Code or Codex session on this host):
                                                   grant that covers resume (--grant), the user in a terminal needs none
   sunstack attach <session>                       go to a session's tmux pane: an agent session's name, any session's ID or label,
                                                   or a pane (%12)
+  sunstack attach <host>:<session> [--via stream|ssh] [--here]
+                                                  that host's own tmux in this terminal, at that session's pane, whatever
+                                                  runs in it: windows, splits, copy mode, mouse and every key work as there.
+                                                  Detach (prefix d) leaves; what runs there goes on. For the user in a
+                                                  terminal, never an agent, and only when that host's user gave control:
+                                                  sunstack org trust <this host> --control, there. Inside tmux it opens a
+                                                  window of its own (--here: in this pane), where the prefix key goes to the
+                                                  outer tmux first, so press it twice for the inner one.
+                                                  It goes through the hub, encrypted from host to host. SSH takes over only
+                                                  when that cannot open: an old version there or on the hub, no connector
+                                                  there, the hub unreachable, or a managed host. It then needs an alias
+                                                  (sunstack ssh map). Never after a refusal. The way (path) and why are shown
+                                                  when it opens and closes; --via picks one. A connection that is lost is
+                                                  noticed within 30 seconds and tried again for 60, at the same pane; keys
+                                                  typed meanwhile are dropped. Someone who is attached there keeps their
+                                                  window size. Else the windows take yours, and get theirs back when the last
+                                                  remote viewer has left. Two viewers of one tmux session see the same
+                                                  window. Each terminal is in log/ops.jsonl on both hosts (over SSH: on this
+                                                  one), with its time and how many bytes were typed, never what
   sunstack tmux tree [--by project] [--json]      local Claude Code and Codex sessions by tmux session, window and pane
                                                   or by project, with sessions without a pane listed separately
   sunstack tmux goto <session>                   focus a live CLI session on this server
@@ -2690,7 +2713,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "peek":
-		a, err := parse(rest, "root lines turns", "chat json")
+		a, err := parse(rest, "root lines turns", "chat json follow")
 		if err == nil {
 			err = a.atMost(1, "peek")
 		}
@@ -2702,6 +2725,12 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		if a.has("chat") || a.has("json") || a.flags["turns"] != "" {
 			return peekChat(a, stdout)
+		}
+		if a.has("follow") {
+			if a.has("lines") {
+				return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--follow shows as much as the terminal holds, so it takes no --lines"}
+			}
+			return followPane(a.pos[0], a.flags["root"], stdout)
 		}
 		n := 30
 		if v := a.flags["lines"]; v != "" {
@@ -2872,7 +2901,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return nil
 
 	case "attach":
-		a, err := parse(rest, "root", "")
+		a, err := parse(rest, "root via", "here")
 		if err == nil {
 			err = a.atMost(1, "attach")
 		}
@@ -2881,6 +2910,14 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		}
 		if len(a.pos) < 1 {
 			return missing("session name or ID")
+		}
+		if h, addr, ok := hub.SplitAddress(a.pos[0]); ok && h != core.LocalHostName() {
+			return attachRemote(h, addr, a.flags["via"], a.has("here"), stderr)
+		} else if ok {
+			a.pos[0] = addr
+		}
+		if a.has("via") || a.has("here") {
+			return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--via and --here go with a session on another host"}
 		}
 		p, _ := core.FindProject(a.flags["root"])
 		at, err := core.FindAttach(p, a.pos[0])

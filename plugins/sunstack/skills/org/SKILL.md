@@ -253,6 +253,12 @@ rule above: the hub route first, SSH only where that rule allows it.
 - **Sunstack** covers seeing the host's teams and sessions, listing and reading its sessions,
   and messaging an agent or session there. The user also runs peek on that host, and spawn
   and update once its user trusted this host (`sunstack org trust` there).
+- **The user wants to see or work in a session there themselves**: give them the command, you
+  cannot run it. `sunstack attach <host>:<session>` opens that host's tmux in their terminal,
+  when `terminal` is in `can` for them. `no_control` or `untrusted`: its user runs
+  `sunstack org trust <this host> --control` there. `sunstack peek <host>:<session> --follow` is a
+  live view that takes no keys. Any pane works, also `<host>:%12`. Never open either one for
+  them in a pane, and never reach that host's tmux another way instead.
 - **Close a session there** with `sunstack kill <host>:<session id> --yes`, when `close` is
   in `can`. It does what kill does on this host: the pane closes at once, whatever the
   session is doing, and unsaved work in it is lost. So first read its state
