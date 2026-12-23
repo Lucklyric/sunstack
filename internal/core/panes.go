@@ -110,7 +110,7 @@ type PaneRequest struct {
 	To     string `json:"to,omitempty"`     // move: the window; swap: the other pane
 	Name   string `json:"name,omitempty"`
 	Dir    string `json:"dir,omitempty"`
-	Side   string `json:"side,omitempty"` // split: right, left, above or below
+	Side   string `json:"side,omitempty"` // split, run: right, left, above or below
 	Size   string `json:"size,omitempty"` // of the new pane: cells or a percentage
 	Width  string `json:"width,omitempty"`
 	Height string `json:"height,omitempty"`
@@ -120,12 +120,16 @@ type PaneRequest struct {
 	Focus  bool   `json:"focus,omitempty"`
 	For    int    `json:"for_seconds,omitempty"` // close: how long an undo is possible
 	Now    bool   `json:"now,omitempty"`         // close: at once, with no undo
+	// Run: the command, as one line for a shell. It is in no log.
+	Command string `json:"command,omitempty"`
+	Lines   int    `json:"lines,omitempty"` // result: how many of its last lines
+	Keep    string `json:"keep,omitempty"`  // run: failed closes the pane when it exits with 0
 }
 
 // PaneOps are the operations and what each does, for the log.
 var PaneOps = map[string]string{
 	"new-session": "layout", "new-window": "layout", "split": "layout", "resize": "layout", "zoom": "layout", "swap": "layout", "move": "layout",
-	"rename-window": "layout", "rename-session": "layout", "layout": "layout", "goto": "layout", "hide": "layout", "undo": "layout", "close": "closes",
+	"rename-window": "layout", "rename-session": "layout", "layout": "layout", "goto": "layout", "hide": "layout", "undo": "layout", "close": "closes", "run": "starts",
 }
 
 func init() {
@@ -157,6 +161,13 @@ type PaneResult struct {
 	OtherPane   string `json:"other_pane,omitempty"`   // swap
 	HiddenUntil string `json:"hidden_until,omitempty"` // close; empty for a hide, which has no limit
 	Undo        string `json:"undo,omitempty"`         // the command that takes it back
+
+	// Run.
+	Running  *bool    `json:"running,omitempty"`
+	ExitCode *int     `json:"exit_code,omitempty"`
+	Signal   string   `json:"signal,omitempty"`
+	Lines    []string `json:"lines,omitempty"`
+	Cut      bool     `json:"cut,omitempty"` // older lines were left out
 }
 
 // PaneCaller is who asks for an operation.
@@ -588,7 +599,7 @@ func (o *paneOp) plan() error {
 			return err
 		}
 		start(args)
-	case "split":
+	case "split", "run":
 		at, err := o.shown(r.Target)
 		if err != nil {
 			return err
@@ -608,7 +619,9 @@ func (o *paneOp) plan() error {
 		if err != nil {
 			return err
 		}
-		start(args)
+		if start(args); r.Op == "run" {
+			return o.planRun(at, args, dir)
+		}
 	case "resize":
 		p, err := o.shown(r.Target)
 		if err != nil {

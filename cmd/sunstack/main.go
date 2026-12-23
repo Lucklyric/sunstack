@@ -935,7 +935,7 @@ func run(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// A bare as or hire answers with the list to choose from: that is how
 	// the skills ask for it, not a mistake to count.
 	// A turn that has not ended yet is no failure of sunstack (§47).
-	if (ce == nil || ce.Reason != "missing_arguments" || strings.Count(ce.Stdout, "\n") < 2) && (ce == nil || ce.Code != core.ExitWait) {
+	if (ce == nil || ce.Reason != "missing_arguments" || strings.Count(ce.Stdout, "\n") < 2) && (ce == nil || ce.Code != core.ExitWait && ce.Reason != "exit_code") {
 		core.RecordIssue(is)
 	}
 	if ce != nil {
@@ -2941,6 +2941,9 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 
 	case "tmux":
 		return runTmux(rest, stdin, stdout, stderr)
+
+	case "run":
+		return runOnPane(rest, stdout, stderr)
 
 	case "teams":
 		a, err := parse(rest, "scan", "prune json")

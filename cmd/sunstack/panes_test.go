@@ -28,7 +28,7 @@ func paneCall(t *testing.T, s *tmuxFixture, dir string, code int, args ...string
 	if err := json.Unmarshal([]byte(r.out), &got); err != nil {
 		t.Fatalf("%v: %v: %s%s", args, err, r.out, r.stderr)
 	}
-	if want := map[bool]string{true: "done", false: "refused"}[code == 0]; got.Result != want || got.Schema != 1 || got.Host == "" || code != 0 && got.Reason == "" {
+	if want := map[bool]string{true: "done", false: "refused"}[code == 0]; got.Result != want && got.Op != "run" || got.Schema != 1 || got.Host == "" || code != 0 && got.Op != "run" && got.Reason == "" {
 		t.Fatalf("%v: %s", args, r.out)
 	}
 	return got
@@ -250,6 +250,50 @@ func TestPaneCloseUndo(t *testing.T) {
 	}
 }
 
+// run starts a command in a new pane and can wait for its exit code, also of
+// one that ends at once. Its text is in no log.
+func TestRunInPane(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	s := privateTmux(t, dir, isolatedEnv(t))
+	got := paneCall(t, s, dir, 7, "run", "--wait", "--name", "tests", "--", "echo secret-word; seq 1 40; exit 7")
+	if got.ExitCode == nil || *got.ExitCode != 7 || *got.Running || !got.Cut || len(got.Lines) != core.RunLines || got.Lines[len(got.Lines)-1] != "40" {
+		t.Fatalf("run: %+v", got)
+	}
+	r := sh(t, dir, s.env, "run", "--result", got.Pane, "--lines", "60")
+	expect(t, r, 7, "read it later")
+	if lines := strings.Split(strings.TrimSpace(r.out), "\n"); len(lines) != 41 || lines[0] != "secret-word" {
+		t.Errorf("all its lines: %q", lines)
+	}
+	requireContains(t, sh(t, dir, s.env, "tmux", "tree").out, "tests  ended with 7")
+	requireContains(t, sh(t, dir, s.env, "peek", got.Pane, "--lines", "60").out, "secret-word\n1\n2\n")
+	// Each word as it was typed.
+	r = sh(t, dir, s.env, "run", "--wait", "--close", "--", "printf", "%s|", "a b", "$HOME", "it's")
+	expect(t, r, 0, "words")
+	requireContains(t, r.out, "a b|$HOME|it's|")
+	if n := len(strings.Fields(s.tmux(t, "list-panes", "-a", "-F", "#{pane_id}"))); n != 2 {
+		t.Errorf("%d panes: --close left one", n)
+	}
+	r = sh(t, dir, s.env, "run", "--wait", "--", "kill -9 $$")
+	expect(t, r, 137, "ended by a signal, as a shell reports it")
+	long := paneCall(t, s, dir, 0, "run", "--new-window", "--", "sleep 30")
+	if !*long.Running || long.Where == "" || s.show(t, long.Pane, "#{window_index}") == "0" {
+		t.Errorf("not waited for: %+v", long)
+	}
+	r = sh(t, dir, s.env, "run", "--wait", "--timeout", "1", "--", "sleep 30")
+	expect(t, r, core.ExitWait, "longer than the timeout")
+	expect(t, sh(t, dir, s.env, "run", "--wait"), 2, "no command")
+	home := envValue(s.env, "SUNSTACK_HOME")
+	must(t, filepath.WalkDir(home, func(path string, e os.DirEntry, err error) error {
+		if err == nil && e.Type().IsRegular() {
+			if b, _ := os.ReadFile(path); strings.Contains(string(b), "secret-word") {
+				t.Errorf("%s has the command's text", path)
+			}
+		}
+		return err
+	}))
+}
+
 // An agent is free on its own ground, needs a grant elsewhere, and closes
 // only panes it made.
 func TestPaneGround(t *testing.T) {
@@ -266,7 +310,8 @@ func TestPaneGround(t *testing.T) {
 	if s.show(t, mine, "#{@sunstack_made_by}") != me {
 		t.Error("not marked as its own")
 	}
-	for _, args := range [][]string{{"tmux", "split", theirs}, {"tmux", "rename-session", "tests", "x"}, {"tmux", "hide", theirs}, {"tmux", "split", mine, "--dir", other}, {"tmux", "swap", mine, theirs}} {
+	paneCall(t, &agent, own, 0, "run", "--", "true")
+	for _, args := range [][]string{{"tmux", "split", theirs}, {"tmux", "rename-session", "tests", "x"}, {"tmux", "hide", theirs}, {"tmux", "split", mine, "--dir", other}, {"run", "--on", theirs, "--", "true"}, {"tmux", "swap", mine, theirs}} {
 		if got := paneCall(t, &agent, own, 4, args...); got.Reason != "no_grant" {
 			t.Errorf("%v: %+v", args, got)
 		}
@@ -285,6 +330,9 @@ func TestPaneGround(t *testing.T) {
 	var g core.Grant
 	must(t, json.Unmarshal([]byte(r.out), &g))
 	paneCall(t, &agent, own, 0, "tmux", "split", theirs, "--grant", g.ID)
+	if got := paneCall(t, &agent, own, 4, "run", "--on", theirs, "--grant", g.ID, "--", "true"); got.Reason != "out_of_scope" {
+		t.Errorf("run under a layout grant: %+v", got)
+	}
 	log := readText(t, filepath.Join(envValue(s.env, "SUNSTACK_HOME"), "log", "ops.jsonl"))
 	requireContains(t, log, `"basis":"own"`, `"basis":"grant:`+g.ID, `"basis":"started"`)
 	if out := sh(t, own, s.env, "review", "--json").out; strings.Contains(out, `"no_grant"`) || strings.Contains(out, "outside_grant") {

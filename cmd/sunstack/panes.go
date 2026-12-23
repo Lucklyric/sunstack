@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,8 +17,8 @@ import (
 	"github.com/Lucklyric/sunstack/internal/setup"
 )
 
-// Operations on any pane: sunstack tmux split, close and so on.
-// They act at once, since each can be taken back; only a close with no
+// Operations on any pane: sunstack tmux split, close and so on, and sunstack
+// run. They act at once, since each can be taken back; only a close with no
 // undo asks. The rules are in internal/core/panes.go.
 
 // paneHost takes a host of the org off a target. What is before the colon
@@ -171,7 +172,7 @@ func paneShow(out io.Writer, r *core.PaneResult, asJSON bool) error {
 	if r.Host != core.LocalHostName() {
 		on = " on " + r.Host
 	}
-	what := map[string]string{"close": "closed", "hide": "hidden", "undo": "back", "split": "new pane", "new-window": "new window, pane", "new-session": "new tmux session, pane"}[r.Op]
+	what := map[string]string{"close": "closed", "hide": "hidden", "undo": "back", "split": "new pane", "new-window": "new window, pane", "new-session": "new tmux session, pane", "run": "runs in"}[r.Op]
 	if what == "" {
 		what = r.Op
 	}
@@ -256,6 +257,139 @@ func hiddenCommand(a *args, out io.Writer) error {
 			until = "until " + clockOf(h.Until)
 		}
 		fmt.Fprintln(out, core.VisibleControls(fmt.Sprintf("%-5s %-7s %-12s by %s, was %s  %s  %s", h.Pane, h.Kind, until, h.By, h.From, h.Program, h.Folder)))
+	}
+	return nil
+}
+
+// runOnPane is sunstack run: a command in a new pane.
+func runOnPane(rest []string, out, stderr io.Writer) (err error) {
+	asJSON, command := false, ""
+	opts := rest
+	if i := slices.Index(rest, "--"); i >= 0 {
+		opts = rest[:i]
+		words := rest[i+1:]
+		if command = strings.Join(words, " "); len(words) > 1 {
+			// As typed: each word stays one. A single one is a line for a shell.
+			quoted := make([]string, len(words))
+			for j, w := range words {
+				quoted[j] = core.ShellQuote(w)
+			}
+			command = strings.Join(quoted, " ")
+		}
+	}
+	asJSON = slices.Contains(opts, "--json")
+	defer func() {
+		var e *core.Error
+		if !(errors.As(err, &e) && e.Reason == "exit_code") {
+			paneRefusal(out, "run", err, asJSON)
+		}
+	}()
+	a, err := parse(opts, "on name dir size lines timeout result grant", "right left above below new-window focus wait close json yes")
+	if err != nil {
+		return err
+	}
+	lines := core.RunLines
+	if v := a.flags["lines"]; v != "" {
+		if lines, err = strconv.Atoi(v); err != nil || lines < 1 || lines > core.PaneLines {
+			return workError("usage", fmt.Sprintf("--lines must be 1 to %d", core.PaneLines))
+		}
+	}
+	if a.has("result") {
+		if command != "" || len(a.pos) > 0 {
+			return workError("usage", "--result reads a pane, and takes no command")
+		}
+		host, pane := paneHost(a.flags["result"])
+		res, err := outcome(host, pane, lines)
+		if err != nil {
+			return err
+		}
+		return runEnd(out, res, asJSON)
+	}
+	if command == "" || len(a.pos) > 0 {
+		return workError("usage", "give the command after a lone --")
+	}
+	r := core.PaneRequest{Op: "run", Name: a.flags["name"], Dir: a.flags["dir"], Size: a.flags["size"], New: a.has("new-window"), Focus: a.has("focus"), Command: command}
+	if r.Side, err = oneOf(a, "right", "left", "above", "below"); err != nil {
+		return err
+	}
+	host := ""
+	if host, r.Target = paneHost(a.flags["on"]); r.Target == "" {
+		if r.Target = tmuxPane(); r.Target == "" {
+			return workError("usage", "name the pane to run beside: --on <pane or session>")
+		}
+	}
+	if a.has("close") && !a.has("wait") {
+		r.Keep = "failed"
+	}
+	var limit time.Duration
+	if v := a.flags["timeout"]; v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || !a.has("wait") {
+			return workError("usage", "--timeout takes seconds, with --wait")
+		}
+		limit = time.Duration(n) * time.Second
+	}
+	res, err := paneDo(host, r, a.flags["grant"])
+	if err != nil {
+		return err
+	}
+	if !a.has("wait") {
+		return paneShow(out, res, asJSON)
+	}
+	message := res.Message
+	ended, err := awaitRun(host, res, limit)
+	if err != nil {
+		return err
+	}
+	end, err := outcome(host, res.Pane, lines)
+	if err != nil {
+		return err
+	}
+	end.Op, end.OpID, end.Message = "run", res.OpID, message
+	if !ended {
+		if asJSON {
+			_ = json.NewEncoder(out).Encode(end)
+		}
+		return &core.Error{Code: core.ExitWait, Reason: "exit_code", Msg: "the command in pane " + res.Pane + " still runs: sunstack run --result " + res.Pane}
+	}
+	if a.has("close") && end.ExitCode != nil && *end.ExitCode == 0 {
+		if _, err := paneDo(host, core.PaneRequest{Op: "close", Target: res.Pane, Now: true}, ""); err == nil {
+			end.Pane, end.Where = "", ""
+		}
+	}
+	return runEnd(out, end, asJSON)
+}
+
+// awaitRun waits for the end of a command that runEnd then shows.
+func awaitRun(_ string, r *core.PaneResult, limit time.Duration) (bool, error) {
+	return core.PaneEnds(r.Server, r.Pane, limit)
+}
+
+func outcome(host, pane string, lines int) (*core.PaneResult, error) {
+	return core.PaneOutcome(pane, lines, paneCaller(""))
+}
+
+// runEnd shows a command's last lines, and ends with its exit code.
+func runEnd(out io.Writer, r *core.PaneResult, asJSON bool) error {
+	if asJSON {
+		if err := json.NewEncoder(out).Encode(r); err != nil {
+			return err
+		}
+	} else {
+		for _, l := range r.Lines {
+			fmt.Fprintln(out, core.VisibleControls(l))
+		}
+	}
+	switch {
+	case r.Running != nil && *r.Running:
+		if !asJSON {
+			fmt.Fprintf(out, "sunstack: the command in pane %s still runs\n", r.Pane)
+		}
+		return nil
+	case r.Signal != "":
+		return &core.Error{Code: 128, Reason: "exit_code", Msg: "the command was ended by signal " + r.Signal}
+	case r.ExitCode != nil && *r.ExitCode != 0:
+		return &core.Error{Code: *r.ExitCode, Reason: "exit_code", Msg: fmt.Sprintf("the command ended with exit code %d", *r.ExitCode)}
 	}
 	return nil
 }
