@@ -2244,6 +2244,7 @@ function load() {
       failure = error
     } else {
       apply(raw)
+      nowAt = nowAt && -1 // the look took seconds: what changed meanwhile is newer
     }
     const waiting = afterLoad
     afterLoad = []
@@ -2271,6 +2272,84 @@ function load() {
     loadOthers()
   }
   current?.redraw()
+}
+
+/** The file the connector writes when it hears of a change, and the time of the one last read. */
+const nowPath = join(stateDir, "cache", "now.json")
+let nowAt = 0
+
+interface Now {
+  sessions?: { session_id: string; status: string; pane: string; where: string }[] | null
+}
+
+/**
+ * Follows the connector: it hears of every change in tmux at once and writes the sessions as they
+ * are. The rows take that at once. A session that is not in the data yet needs a whole load.
+ */
+function followNow() {
+  if (file) {
+    return
+  }
+  let at = 0
+  try {
+    at = statSync(nowPath).mtimeMs
+  } catch {
+    return // no connector: the timer loads the data
+  }
+  if (at === nowAt) {
+    return
+  }
+  const first = nowAt === 0
+  nowAt = at
+  if (first) {
+    return
+  }
+  readFile(nowPath, "utf8", (error, raw) => {
+    if (error || !local) {
+      return
+    }
+    try {
+      takeNow((JSON.parse(raw) as Now).sessions ?? [])
+    } catch {
+      // Half written, or another version's: the next change or the timer brings it.
+    }
+  })
+  loadOthers()
+}
+
+function takeNow(rows: NonNullable<Now["sessions"]>) {
+  const now = new Map(rows.filter((row) => row.session_id).map((row) => [row.session_id, row]))
+  const keep = (list: Session[] | null | undefined) =>
+    (list ?? []).filter((session) => {
+      const key = session.session_id ?? ""
+      if (!key || session.kind === "background" || session.status === "not seen") {
+        now.delete(key)
+        return true
+      }
+      const row = now.get(key)
+      now.delete(key)
+      if (!row) {
+        return false
+      }
+      session.status = row.status
+      session.pane = row.pane
+      session.where = row.where
+      return true
+    })
+  for (const team of local?.teams ?? []) {
+    team.free = keep(team.free)
+    for (const agent of team.agents ?? []) {
+      agent.sessions = keep(agent.sessions)
+    }
+  }
+  for (const group of local?.free ?? []) {
+    group.sessions = keep(group.sessions)
+  }
+  rebuild()
+  current?.redraw()
+  if (now.size > 0) {
+    load()
+  }
 }
 
 function loadOrder() {
@@ -2944,6 +3023,7 @@ function readTiles() {
 
 /** The timer's turn: reads the shown pane when its last read is old enough, and the tiles that are due. */
 function tick() {
+  followNow()
   readTiles()
   readChats()
   if (pane && !capturing && (live !== null || Date.now() - lastRead >= POLL - 50)) {
@@ -3041,7 +3121,9 @@ function pump() {
   }
   pumping = true
   const keys = next.text ? ["-l", "--", literal(next.text)] : [next.name]
-  execFile("tmux", ["send-keys", "-t", next.id, ...keys], (error) => {
+  // The mark says that these keys are Sunstack's own, as in the CLI (tmuxsync.go).
+  const mark = [";", "set-option", "-pF", "-t", next.id, "@sunstack_own", "#{e|+:0#{@sunstack_own},1}"]
+  execFile("tmux", ["send-keys", "-t", next.id, ...keys, ...mark], (error) => {
     pumping = false
     if (error) {
       // The pane is gone: what was typed for it goes nowhere else.

@@ -620,6 +620,7 @@ function thumbRows(x: number) {
 /** Whether a menu is open: its box holds a row with the mark of the item the keys are on. */
 const menuOpen = () => app.screen().some((line) => line.includes("│ › "))
 /** Whether live mode is on: the pane's title says so, and nothing else does. */
+interface Row9 { session_id?: string; status: string; pane?: string; where?: string }
 const isLive = () => app.find("LIVE · ") !== null
 /** How often the word "live" is on the screen, in any case. */
 const liveWords = () => (app.screen().join("\n").match(/live/gi) ?? []).length
@@ -3098,6 +3099,30 @@ if (lookRun) {
   await until(() => lines(sunLog, asked9).some((one) => one.includes("attach")), "sunstack attach runs")
   const attach9 = lines(sunLog, asked9).filter((one) => one.includes("attach"))
   must(attach9.length === 1 && attach9[0].includes("attach studio-mini:s-quarry-b1"), `"Go to pane" on another host's session runs: ${attach9.join("; ")}`)
+  // The connector hears of a change in tmux at once and writes the sessions as they are: the rows
+  // follow without a new load of the data.
+  const stateNow = (moved: boolean) => {
+    const org = JSON.parse(sample) as { teams: { free?: Row9[]; agents: { sessions?: Row9[] }[] }[]; free?: { sessions?: Row9[] }[] }
+    const all = [...org.teams.flatMap((team) => [...(team.free ?? []), ...team.agents.flatMap((agent) => agent.sessions ?? [])]), ...(org.free ?? []).flatMap((group) => group.sessions ?? [])]
+    const rows = all.map((one) => ({ session_id: one.session_id, status: moved && one.session_id === "s-orchard-b2" ? "waiting" : one.status, pane: one.pane ?? "", where: moved && one.session_id === "s-orchard-b2" ? "orchard:7.3" : (one.where ?? "") }))
+    mkdirSync(join(scratch, ".sunstack", "cache"), { recursive: true })
+    writeFileSync(join(scratch, ".sunstack", "cache", "now.json"), JSON.stringify({ schema: 1, sessions: rows }))
+  }
+  stateNow(false)
+  tick()
+  choose("csv-export")
+  await observe()
+  const loads9 = lines(sunLog).filter((one) => one.includes("sunstack org")).length
+  await wait(20)
+  stateNow(true)
+  tick()
+  await until(() => app.find("orchard:7.3") !== null, "the moved pane")
+  must(lines(sunLog).filter((one) => one.includes("sunstack org")).length === loads9, `a pane that moved shows its new place, with no load of the data: ${titleRow()}`)
+  await wait(20)
+  stateNow(false)
+  tick()
+  await until(() => app.find("orchard:7.3") === null, "the pane is back")
+  rmSync(join(scratch, ".sunstack", "cache"), { recursive: true })
   choose("builder.core")
   const seen9 = spot(" not seen ")
   // Under the title row: its button "Kill idle sessions…" has the word too.
