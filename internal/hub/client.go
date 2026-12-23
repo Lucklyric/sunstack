@@ -423,7 +423,7 @@ type Sent struct {
 // (§18.8, §19.4). to is "<host>:<address>"; from is "user" or
 // "<team>/<agent>". fromSession, the sending CLI session, is kept only for
 // the user, so a reply can reach a session that works as no agent.
-func Queue(to, from, typ, body, replyTo, fromSession string) (*Sent, error) {
+func Queue(to, from, typ, body, replyTo, fromSession string, op *core.OpInfo) (*Sent, error) {
 	if replyTo == "" {
 		if err := RefuseManaged("sends to another host only a reply to a message it got from that host"); err != nil {
 			return nil, err
@@ -439,7 +439,8 @@ func Queue(to, from, typ, body, replyTo, fromSession string) (*Sent, error) {
 	if typ == "" {
 		typ = "fyi"
 	}
-	l := &Letter{From: from, To: addr, Type: typ, ReplyTo: replyTo, Body: body}
+	line := op.Begin("asked", "", "", hostName, "send", addr)
+	l := &Letter{From: from, To: addr, Type: typ, ReplyTo: replyTo, Body: body, Op: op, log: &line}
 	if from == "user" && core.IsSessionID(fromSession) {
 		l.FromSession = fromSession
 	}
@@ -517,6 +518,13 @@ func queueTo(id, name string, l *Letter, keep bool) (*Sent, error) {
 	}
 	if b, _ := json.Marshal(m); len(b) > MaxFrame {
 		return nil, usageErr("the message is larger than 256 KB")
+	}
+	if l.log != nil {
+		// Before anything leaves: with no line, nothing is asked.
+		l.log.OpID, l.log.FromHost, l.log.Host = m.ID, me.Name, name
+		if err := core.RecordOp(*l.log); err != nil {
+			return nil, err
+		}
 	}
 	s := &Sent{Mail: m, ToName: name, Status: "queued", At: l.At}
 	if keep {
@@ -624,6 +632,14 @@ func record(rc *Receipt) error {
 	if src != "" {
 		os.Remove(src)
 	}
+	if !isControl(s.Letter.Type) && s.Letter.Op != nil {
+		// A control request's result comes with its reply (spawn.go).
+		var err error
+		if rc.Status != "delivered" {
+			err = failErr("refused", "%s", rc.Reason)
+		}
+		core.EndOp(s.Letter.Op.Begin("asked", rc.ID, core.ThisHost().Name, s.ToName, "send", s.Letter.To), err)
+	}
 	return nil
 }
 
@@ -691,6 +707,11 @@ func Deliver(m *Mail) (status, reason string, final bool) {
 	if err := noteImported(m); err != nil {
 		return "", err.Error(), false
 	}
+	line := l.Op.Begin("ran", m.ID, pin.Name, core.LocalHostName(), "send", l.To)
+	if err := core.RecordOp(line); err != nil {
+		return "", err.Error(), false // the hub keeps it and sends it again
+	}
+	defer func() { core.EndOp(line, err) }()
 	sum := sha256.Sum256([]byte(m.ID))
 	opts := core.SendOptions{
 		Body: l.Body, Type: l.Type, ReplyTo: l.ReplyTo,

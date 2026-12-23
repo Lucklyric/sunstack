@@ -177,12 +177,23 @@ func spawnHandler(from, id string, raw json.RawMessage) (any, error) {
 	return SpawnResult{Label: r.Name, Place: r.Where, Pane: r.Pane, Running: r.Running}, nil
 }
 
+// ask sends one operation as a spawn request, with its begin line in this
+// host's log, and returns what writes its result there.
+func ask(hostName string, a SpawnArgs, ttl time.Duration, op *core.OpInfo) (id string, end func(error), err error) {
+	raw, _ := json.Marshal(a)
+	name, target := opOf(raw)
+	line := op.Begin("asked", "", "", hostName, name, target)
+	id, err = requestOp(hostName, "spawn", a, ttl, op, &line)
+	return id, func(err error) { core.EndOp(line, err) }, err
+}
+
 // Spawn asks another host to start a session.
-func Spawn(hostName string, a SpawnArgs) (*SpawnResult, error) {
-	id, err := Request(hostName, "spawn", a, 10*time.Minute)
+func Spawn(hostName string, a SpawnArgs, op *core.OpInfo) (_ *SpawnResult, err error) {
+	id, end, err := ask(hostName, a, 10*time.Minute, op)
 	if err != nil {
 		return nil, err
 	}
+	defer func() { end(err) }()
 	_ = FlushOnce() // the connector moves it on when one runs
 	c, err := Await(id, 60*time.Second)
 	if err != nil {
@@ -197,11 +208,12 @@ func Spawn(hostName string, a SpawnArgs) (*SpawnResult, error) {
 
 // Resume asks another host to start one of its sessions again and give it
 // text. An answer from a host before the request says so (old_version).
-func Resume(hostName, session, text string, temp bool) (*SpawnResult, error) {
-	id, err := Request(hostName, "spawn", SpawnArgs{Resume: session, Note: text, Temp: temp, By: askedBy()}, 10*time.Minute)
+func Resume(hostName, session, text string, temp bool, op *core.OpInfo) (_ *SpawnResult, err error) {
+	id, end, err := ask(hostName, SpawnArgs{Resume: session, Note: text, Temp: temp, By: askedBy()}, 10*time.Minute, op)
 	if err != nil {
 		return nil, err
 	}
+	defer func() { end(err) }()
 	_ = FlushOnce()
 	c, err := Await(id, 150*time.Second)
 	if err != nil {
@@ -254,11 +266,12 @@ func closeRefusal(hostName string, err error) error {
 // Close asks another host to close the pane of one of its sessions. That
 // host runs every check and answers closed, or the reason it closed
 // nothing. A host before the request says so (old_version).
-func Close(hostName, session string) (*core.CloseResult, error) {
-	id, err := Request(hostName, "spawn", SpawnArgs{Close: session, By: askedBy()}, 2*time.Minute)
+func Close(hostName, session string, op *core.OpInfo) (_ *core.CloseResult, err error) {
+	id, end, err := ask(hostName, SpawnArgs{Close: session, By: askedBy()}, 2*time.Minute, op)
 	if err != nil {
 		return nil, err
 	}
+	defer func() { end(err) }()
 	_ = FlushOnce()
 	c, err := Await(id, 45*time.Second)
 	if err != nil {

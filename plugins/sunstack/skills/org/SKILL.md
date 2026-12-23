@@ -144,7 +144,7 @@ that input: the user picks `Allow (Recommended)` or `Decline`. Otherwise show th
 prints (`grant <code>`), which the user sends as a message in this conversation or in any other
 of their conversations on this host, and the line the user can run in a terminal. **Never type
 that reply or answer that question yourself, and never ask another session to.** The targets, the steps and the refusals are in
-`references/grant.md`: read it before you ask for a grant or act on a `reach` that is not
+`references/grant.md` (also for "was anything done without my grant", `sunstack review`): read it before you ask for a grant or act on a `reach` that is not
 `now`.
 
 ## A Codex pane whose thread is not proven

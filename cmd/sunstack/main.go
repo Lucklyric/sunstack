@@ -491,6 +491,26 @@ Org (every team and Claude Code or Codex session on this host):
                                                   for none, and "?" when no connector has looked for a minute
   sunstack alerts next [--client NAME]            go to the session on this host that has waited longest; from there, to
                                                   the next one. For a session on another host it says which and where
+  sunstack review [--days N] [--host NAME|all] [--json]
+                                                  what does not fit in this host's grant log and operation log, over the
+                                                  last 7 days (or N). It reads only, states facts and blocks nothing; exit 0
+                                                  with findings too. Every send, spawn, resume and close that one host asks
+                                                  another for is in ~/.sunstack/log/ops.jsonl on both, under one ID: who
+                                                  asked (user, agent with its CLI and session, or agent:unknown), the
+                                                  target, why it was allowed (user, grant:<id> or reply) and the result,
+                                                  never a text. One that cannot be logged is not done (op_log). Rules:
+                                                    no_grant       an agent's operation with no grant in the log behind it
+                                                    outside_grant  its grant was given to another session, or does not cover
+                                                                   that kind or target
+                                                    after_end      asked after its grant had ended, by this host's clock
+                                                    one_sided      one host has it as done and the other has no line of it;
+                                                                   only with --host, which reads the other host's log
+                                                    refused_often  5 or more refusals of one caller within an hour
+                                                    burst          information: over 20 operations, or over 5 targets, of
+                                                                   one caller within a minute; a team's normal work does this
+                                                  "not checked" (limits in --json) says what a log could not show:
+                                                  log_starts_later, not_comparable, or a host that gave no log. The logs
+                                                  guide, as the grants do: a process with your account can change them
   sunstack prompts [--codex-hooks on|off|ask] [--claude-folders on|off|ask] [--claude-picks on|off] [--codex-picks on|off]
                                                   whether Codex's hook review is answered, in any tmux pane (on: only
                                                   Sunstack's own hooks are trusted, as trust-own does; other hooks are
@@ -1722,7 +1742,11 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 			if a.has("resume") {
 				return resumeRemote(a, to, opts.Body, stdout, stderr)
 			}
-			if who, _ := asker(); who != "" && !core.IsReply(who, p, opts.From, opts.ReplyTo, to) {
+			who, _ := asker()
+			basis := core.OpBasis(who, a.flags["grant"])
+			if who != "" && core.IsReply(who, p, opts.From, opts.ReplyTo, to) {
+				basis = "reply"
+			} else if who != "" {
 				// Another host is never the asking session's own ground. An
 				// answer to what it sent this session needs no grant.
 				h, addr, _ := hub.SplitAddress(to)
@@ -1734,7 +1758,7 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 					return err
 				}
 			}
-			return sendRemote(p, opts, a.has("json"), stdout)
+			return sendRemote(p, opts, basis, a.has("json"), stdout)
 		}
 		who, whoDir := asker()
 		if core.IsReply(who, p, opts.From, opts.ReplyTo, to) {
@@ -3084,6 +3108,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return usageCommand(rest, stdout)
 	case "alerts":
 		return alertsCommand(rest, stdout)
+	case "review":
+		return reviewCommand(rest, stdout)
 	case "events":
 		return eventsCommand(rest, stdout, stderr)
 	case "sessions":
@@ -4015,7 +4041,7 @@ func spawnOnHost(host string, sa hub.SpawnArgs, yes, asJSON bool, stdin io.Reade
 			return nil
 		}
 	}
-	r, err := hub.Spawn(host, sa)
+	r, err := hub.Spawn(host, sa, core.NewOpInfo("user"))
 	if err != nil {
 		return err
 	}
@@ -4256,7 +4282,8 @@ func killRemote(a *args, host, sid string, stdin io.Reader, stdout io.Writer) er
 			return nil
 		}
 	}
-	if who, _ := asker(); who != "" {
+	who, _ := asker()
+	if who != "" {
 		if err := core.UseGrant(who, a.flags["grant"], "resume", core.GrantTarget{Host: host, Session: sid}); err != nil {
 			if e, ok := err.(*core.Error); ok {
 				e.Msg = "closing a session on another host goes under a grant that covers resume for it. " + e.Msg
@@ -4264,7 +4291,7 @@ func killRemote(a *args, host, sid string, stdin io.Reader, stdout io.Writer) er
 			return err
 		}
 	}
-	r, err := hub.Close(host, sid)
+	r, err := hub.Close(host, sid, core.NewOpInfo(core.OpBasis(who, a.flags["grant"])))
 	if err != nil {
 		if e, ok := err.(*core.Error); ok && a.has("json") {
 			_ = json.NewEncoder(stdout).Encode(map[string]any{"schema": 1, "to": to, "result": "refused", "reason": e.Reason, "message": e.Msg})
@@ -4296,13 +4323,14 @@ func resumeRemote(a *args, to, body string, stdout, stderr io.Writer) error {
 	}
 	// The user's yes: a grant for a Claude Code or Codex session, the
 	// command itself for the user in a terminal.
-	if who, _ := asker(); who != "" {
+	who, _ := asker()
+	if who != "" {
 		if err := core.UseGrant(who, a.flags["grant"], "resume", core.GrantTarget{Host: host, Session: sid}); err != nil {
 			return err
 		}
 	}
 	fmt.Fprintf(stderr, "sunstack: resuming session %s on %s: this starts a paid model session there\n", sid, host)
-	r, err := hub.Resume(host, sid, body, temp)
+	r, err := hub.Resume(host, sid, body, temp, core.NewOpInfo(core.OpBasis(who, a.flags["grant"])))
 	if err != nil {
 		return err
 	}

@@ -37,7 +37,7 @@ func TestStagedNameSwap(t *testing.T) {
 	must172(t, takeRoster(roster("assistant", "other"), stamp(time.Now())))
 	takeRoster(roster("retired", "other"), stamp(time.Now()))
 	takeRoster(roster("retired", "assistant"), stamp(time.Now()))
-	if sent, err := Queue("assistant:shop/builder.alice", "user", "fyi", "PRIVATE-MARKER", "", ""); err == nil && sent.Mail.ToHost != "aaaaaaaaaaaaaaaa" {
+	if sent, err := Queue("assistant:shop/builder.alice", "user", "fyi", "PRIVATE-MARKER", "", "", nil); err == nil && sent.Mail.ToHost != "aaaaaaaaaaaaaaaa" {
 		t.Errorf("mail for assistant went to host %s after staged renames", sent.Mail.ToHost)
 	}
 	if g, err := Allow("assistant", []string{"spawn"}); err == nil && g.HostID != "aaaaaaaaaaaaaaaa" {

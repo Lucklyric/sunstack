@@ -90,3 +90,17 @@ Never in any grant: `org allow`, `deny`, `trust` and `update`, and rule and pill
 
 Closing a session has no kind of its own: a grant that covers `resume` for that session covers
 the close (`sunstack kill ... --grant <id>`), and the user still confirms it first.
+
+## Review what was done under grants
+
+`sunstack review --host all --json` reads the grant log and the operation logs of the hosts
+together. It is read only, and you may run it. Every `send`, spawn, resume and close between
+hosts has a line on both, with who asked and why it was allowed, never a text.
+
+- `findings` are facts, not verdicts: `no_grant`, `outside_grant`, `after_end`, `one_sided`,
+  `refused_often`. Tell the user each one with its time, caller and target. What it means is
+  theirs to judge.
+- `burst` has `info: true`: a team's normal work does this. Name it only when asked.
+- `limits` says what could not be checked. Never report "nothing wrong" without them.
+- `op_log` on a command: the line could not be written, so the operation was not done. Tell the
+  user (a full disk, or the rights of `~/.sunstack/log`). Do not try another way.

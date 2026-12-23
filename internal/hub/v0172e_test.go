@@ -33,7 +33,7 @@ func TestReview172cTrustUnrelatedNameDoesNotTransferFormer(t *testing.T) {
 		must172(t, os.WriteFile(pinsPath(), initial, 0600))
 		hb.Name = "assistant"
 		must172(t, takeRoster(&Roster{Hosts: []*Host{ha, hb}}, stamp(time.Now())))
-		s, e := Queue("assistant:shop/builder.alice", "user", "fyi", "B3-PRIVATE-MARKER", "", "")
+		s, e := Queue("assistant:shop/builder.alice", "user", "fyi", "B3-PRIVATE-MARKER", "", "", nil)
 		if e == nil && s.Mail.ToHost == hb.ID {
 			accepted++
 			l, e := open(b, local.Public(), &s.Mail)

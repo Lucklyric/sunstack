@@ -222,6 +222,7 @@ func hubCommand(rest []string, stdin io.Reader, stdout, stderr io.Writer) error 
 		}
 		go sweepHookReviews(stderr)
 		go hub.WatchAlerts(stderr)
+		core.StartOpLog()
 		err = hub.Connect(stderr)
 		if errors.Is(err, hub.ErrRevoked) {
 			// The service manager would start it again every 10 seconds, to
@@ -464,7 +465,7 @@ func orgMembership(rest []string, stdin io.Reader, stdout io.Writer) error {
 
 // sendRemote queues a message for another host and, when no connector runs,
 // hands it to the hub at once (§18.8).
-func sendRemote(p *core.Project, o core.SendOptions, asJSON bool, stdout io.Writer) error {
+func sendRemote(p *core.Project, o core.SendOptions, basis string, asJSON bool, stdout io.Writer) error {
 	from := "user"
 	if o.From != "" {
 		if p == nil {
@@ -481,7 +482,7 @@ func sendRemote(p *core.Project, o core.SendOptions, asJSON bool, stdout io.Writ
 	if o.Op != "" {
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--op is for messages within this host"}
 	}
-	s, err := hub.Queue(o.To, from, o.Type, o.Body, o.ReplyTo, o.FromSession)
+	s, err := hub.Queue(o.To, from, o.Type, o.Body, o.ReplyTo, o.FromSession, core.NewOpInfo(basis))
 	if err != nil {
 		return err
 	}

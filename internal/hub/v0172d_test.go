@@ -48,7 +48,7 @@ func TestReview172bTrustExistingReplacement(t *testing.T) {
 	must172(t, takeRoster(&Roster{Hosts: []*Host{hostB}}, stamp(time.Now()))) // old host was revoked
 	fp, e := Trust("assistant")
 	t.Logf("trust replacement: fingerprint=%s err=%v", fp, e)
-	sent, se := Queue("assistant:shop/builder.alice", "user", "fyi", "marker", "", "")
+	sent, se := Queue("assistant:shop/builder.alice", "user", "fyi", "marker", "", "", nil)
 	t.Logf("send=%v err=%v", sent, se)
 	if e != nil || se != nil {
 		t.Error("explicit trust cannot move the name of a revoked host to an already-pinned replacement")
@@ -79,7 +79,7 @@ func TestReview172bTrustNewReplacementOwnership(t *testing.T) {
 		hostA.Name = "assistant"
 		hostB.Name = "replacement"
 		must172(t, takeRoster(&Roster{Hosts: []*Host{hostA, hostB}}, stamp(time.Now())))
-		s, e := Queue("assistant:shop/builder.alice", "user", "fyi", "PRIVATE-MARKER", "", "")
+		s, e := Queue("assistant:shop/builder.alice", "user", "fyi", "PRIVATE-MARKER", "", "", nil)
 		if e == nil && s.Mail.ToHost == hostA.ID {
 			accepted++
 			letter, de := open(a, localKeys.Public(), &s.Mail)
@@ -219,19 +219,19 @@ func TestReview172bLegitimateRenameAndMove(t *testing.T) {
 	must172(t, takeRoster(roster, stamp(time.Now())))
 	hostA.Name = "retired"
 	must172(t, takeRoster(roster, stamp(time.Now())))
-	s, e := Queue("retired:shop/builder.alice", "user", "fyi", "normal rename", "", "")
+	s, e := Queue("retired:shop/builder.alice", "user", "fyi", "normal rename", "", "", nil)
 	must172(t, e)
 	if s.Mail.ToHost != hostA.ID {
 		t.Fatal("normal rename changed recipient")
 	}
 	hostB.Name = "assistant"
 	must172(t, takeRoster(roster, stamp(time.Now())))
-	if _, e := Queue("assistant:shop/builder.alice", "user", "fyi", "before trust", "", ""); e == nil {
+	if _, e := Queue("assistant:shop/builder.alice", "user", "fyi", "before trust", "", "", nil); e == nil {
 		t.Fatal("blocked rename unexpectedly allowed")
 	}
 	_, e = Trust("assistant")
 	must172(t, e)
-	s, e = Queue("assistant:shop/builder.alice", "user", "fyi", "after trust", "", "")
+	s, e = Queue("assistant:shop/builder.alice", "user", "fyi", "after trust", "", "", nil)
 	must172(t, e)
 	if s.Mail.ToHost != hostB.ID {
 		t.Fatal("explicit move did not address replacement")

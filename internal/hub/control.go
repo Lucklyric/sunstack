@@ -76,6 +76,12 @@ type asked struct {
 // Request seals a control request for the host called hostName and queues
 // it. The caller waits for the reply with Await.
 func Request(hostName, kind string, args any, ttl time.Duration) (string, error) {
+	return requestOp(hostName, kind, args, ttl, nil, nil)
+}
+
+// requestOp is Request for an operation: op says who asks and why it is
+// allowed, and line is its begin line in this host's log, whose ID is set.
+func requestOp(hostName, kind string, args any, ttl time.Duration, op *core.OpInfo, line *core.OpLine) (string, error) {
 	if !slices.Contains(ControlKinds, kind) {
 		return "", usageErr("unknown request %s", kind)
 	}
@@ -95,7 +101,7 @@ func Request(hostName, kind string, args any, ttl time.Duration) (string, error)
 	}
 	exp := stamp(time.Now().Add(ttl))
 	body, _ := json.Marshal(Control{Expires: exp, Args: b})
-	s, err := queueLetter(hostName, &Letter{From: "user", To: "host", Type: kind, Body: string(body)}, true)
+	s, err := queueLetter(hostName, &Letter{From: "user", To: "host", Type: kind, Body: string(body), Op: op, log: line}, true)
 	if err != nil {
 		return "", err
 	}
@@ -218,6 +224,7 @@ type job struct {
 	kind    string
 	args    json.RawMessage
 	expires time.Time
+	op      *core.OpInfo
 }
 
 // Requests run one at a time, except reads (peek): those change nothing, so
@@ -265,6 +272,10 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 	case !Allowed(m.FromHost, l.Type):
 		// Answered at once: an ungranted request takes no journal entry
 		// and no worker slot.
+		if l.Type == "spawn" {
+			op, target := opOf(c.Args)
+			core.EndOp(l.Op.Begin("ran", m.ID, pin.Name, core.LocalHostName(), op, target), failErr(permit(m.FromHost, l.Type), "refused"))
+		}
 		reply(m, pin, l.Type, nil, notAllowed(m.FromHost, pin.Name, l.Type))
 		return "delivered", "", true
 	}
@@ -291,7 +302,7 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 	if err != nil {
 		return "", err.Error(), false
 	}
-	jb := job{mail: m, from: pin, kind: l.Type, args: c.Args, expires: exp}
+	jb := job{mail: m, from: pin, kind: l.Type, args: c.Args, expires: exp, op: l.Op}
 	if pulling() {
 		// A managed host has no worker that outlives the pull: run it now.
 		pullRequests++
@@ -361,7 +372,34 @@ func runJob(jb job) (any, error) {
 			return sessionsHandler(jb.from.Name, a)
 		}
 	}
-	return h(jb.from.Name, jb.mail.ID, jb.args)
+	if jb.kind != "spawn" {
+		return h(jb.from.Name, jb.mail.ID, jb.args)
+	}
+	op, target := opOf(jb.args)
+	line := jb.op.Begin("ran", jb.mail.ID, jb.from.Name, core.LocalHostName(), op, target)
+	if err := core.RecordOp(line); err != nil {
+		return nil, err
+	}
+	res, err := h(jb.from.Name, jb.mail.ID, jb.args)
+	core.EndOp(line, err)
+	return res, err
+}
+
+// opOf names the operation a spawn request asks for, and what it is for.
+func opOf(raw json.RawMessage) (op, target string) {
+	var a SpawnArgs
+	_ = json.Unmarshal(raw, &a)
+	switch {
+	case a.Close != "":
+		return "close", a.Close
+	case a.Resume != "":
+		return "resume", a.Resume
+	case a.Beside != "":
+		return "spawn", a.Beside
+	case a.Agent != "":
+		return "spawn", a.Team + "/" + a.Agent
+	}
+	return "spawn", a.Team
 }
 
 func setStatus(id, status string, r *Mail) error {

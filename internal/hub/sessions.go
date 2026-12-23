@@ -25,7 +25,8 @@ type sessionAsk struct {
 	Count  bool                `json:"count,omitempty"` // op session: count the prompts
 	From   int                 `json:"from,omitempty"`
 	To     int                 `json:"to,omitempty"`
-	By     string              `json:"by,omitempty"` // the asking session, for the read log
+	By     string              `json:"by,omitempty"`   // the asking session, for the read log
+	Since  time.Time           `json:"since,omitzero"` // op review
 }
 
 // askedBy names the agent session this command runs in; "" for the user.
@@ -112,6 +113,9 @@ func sessionsHandler(from string, a peekArgs) (res any, err error) {
 		}
 		return t, nil
 	}
+	if a.Op == "review" {
+		return reviewFor(from, ask.Since), nil
+	}
 	return nil, errors.New("unknown session request " + a.Op)
 }
 
@@ -155,7 +159,8 @@ func AskReason(err error) string {
 		return "no_answer"
 	}
 	switch {
-	case strings.Contains(e.Msg, "a peek is 1 to 50 lines"), strings.Contains(e.Msg, "bad peek request"):
+	case strings.Contains(e.Msg, "a peek is 1 to 50 lines"), strings.Contains(e.Msg, "bad peek request"),
+		strings.Contains(e.Msg, "unknown session request"):
 		return "old_version" // a host that does not know the op
 	case e.Reason == "timeout":
 		return "no_answer"

@@ -116,6 +116,11 @@ type Letter struct {
 	FromSession string `json:"from_session,omitempty"`
 	At          string `json:"at"`
 	Body        string `json:"body"`
+	// Op: who asks and why it is allowed, for the operation log. A host
+	// before the log ignores it.
+	Op *core.OpInfo `json:"op,omitempty"`
+
+	log *core.OpLine // the asking host's begin line, written once the ID is known
 }
 
 func mailAAD(id, from, to string) []byte { return []byte(id + "|" + from + "|" + to) }
