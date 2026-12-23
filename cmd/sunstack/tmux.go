@@ -31,6 +31,9 @@ func runTmux(rest []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	case "goto", "rename-window", "layout", "move", "gather", "open", "restore-session":
 		return runWorkspace(sub, rest, stdin, stdout, stderr)
 	}
+	if _, ok := paneFlags[sub]; ok {
+		return paneCommand(sub, rest, stdin, stdout, stderr)
+	}
 	if sub == "tree" {
 		return tmuxTree(rest, stdout)
 	}

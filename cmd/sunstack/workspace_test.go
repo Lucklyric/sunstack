@@ -67,7 +67,7 @@ func TestWorkspaceWindow(t *testing.T) {
 	}
 	stray := s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "/bin/sh")
 	shell := s.tmux(t, "new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "shell-only", "/bin/sh")
-	if got := workspaceCall(t, s, dir, 1, "rename-window", shell, "other", "--yes"); got.Reason != "no_session" {
+	if got := workspaceCall(t, s, dir, 0, "rename-window", shell, "other", "--yes"); got.PaneResult.Result != "done" || got.Window != "other" || s.tmux(t, "display-message", "-p", "-t", shell, "#{window_name}") != "other" {
 		t.Fatal(got)
 	}
 	layout := func() string {

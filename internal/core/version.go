@@ -109,7 +109,7 @@ func RequireTmux(action string) error {
 	info := TmuxVersion()
 	minimum := "3.2"
 	switch action {
-	case "main-right":
+	case "main-right", "main-bottom":
 		minimum = MinTmux
 	case "popup", "install":
 		minimum = "3.3"

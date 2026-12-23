@@ -28,15 +28,16 @@ type workPlan struct {
 	UserOnly   bool                  `json:"user_only"`
 }
 type workReport struct {
-	Pane        string              `json:"pane,omitempty"`
-	Where       string              `json:"where,omitempty"`
-	NextCommand string              `json:"next_command,omitempty"`
-	Matches     []core.RestoreMatch `json:"matches,omitempty"`
-	Plan        *workPlan           `json:"plan"`
-	Key         string              `json:"plan_id,omitempty"`
-	Done        []string            `json:"done"`
-	Reason      string              `json:"reason,omitempty"`
-	Message     string              `json:"message,omitempty"`
+	*core.PaneResult                     // the fields every operation on a pane has
+	Pane             string              `json:"pane,omitempty"`
+	Where            string              `json:"where,omitempty"`
+	NextCommand      string              `json:"next_command,omitempty"`
+	Matches          []core.RestoreMatch `json:"matches,omitempty"`
+	Plan             *workPlan           `json:"plan"`
+	Key              string              `json:"plan_id,omitempty"`
+	Done             []string            `json:"done"`
+	Reason           string              `json:"reason,omitempty"`
+	Message          string              `json:"message,omitempty"`
 }
 
 func planID(p *workPlan) string {
@@ -50,8 +51,10 @@ func workError(reason, msg string) error {
 func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer) (err error) {
 	report := workReport{Done: []string{}}
 	asJSON := slices.Contains(rest, "--json")
+	report.PaneResult = &core.PaneResult{Schema: 1, Op: sub, Host: core.LocalHostName(), Result: "preview"}
 	defer func() {
 		if err != nil {
+			report.Result = "refused"
 			var advice *core.RestoreAdvice
 			if errors.As(err, &advice) {
 				report.NextCommand, report.Matches = advice.NextCommand, advice.Matches
@@ -113,6 +116,11 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 	}
 	plan, err := planWork(w, sub, a)
 	if err != nil {
+		var ce *core.Error
+		// Not a session's window: any other pane can be moved and so on too.
+		if errors.As(err, &ce) && ce.Reason == "no_session" && slices.Contains([]string{"goto", "move", "layout", "rename-window"}, sub) {
+			return plainWork(sub, a, socket, w.Server, err, &report, in, out, stderr, asJSON)
+		}
 		return err
 	}
 	report.Plan, report.Key = plan, planID(plan)
@@ -153,10 +161,7 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 	}
 	if who, _ := asker(); plan.UserOnly && who != "" && a.has("grant") && plan.Launch == nil {
 		// The user's yes for windows outside this agent's own ground.
-		_, dir := asker()
-		caller := core.PaneCaller{Session: who, Dir: dir, Grant: a.flags["grant"]}
-		caller.Team, _ = core.FindProject("")
-		if err := core.GroundGrant(socket, planWindows(w, plan), caller); err != nil {
+		if err := core.GroundGrant(socket, planWindows(w, plan), paneCaller(a.flags["grant"])); err != nil {
 			return err
 		}
 	} else if plan.UserOnly {
@@ -179,7 +184,22 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 	if err := fresh.Verify(plan.Panes); err != nil {
 		return err
 	}
-	return applyWork(fresh, plan, &report)
+	if err := applyWork(fresh, plan, &report); err != nil {
+		return err
+	}
+	report.Result, report.Server = "done", socket
+	if len(plan.Panes) > 0 {
+		report.at(socket, plan.Panes[0].Pane)
+	}
+	return nil
+}
+
+// at fills in where a pane is now.
+func (r *workReport) at(socket, pane string) {
+	if p := core.PaneFacts(socket, pane); p != nil {
+		r.PaneResult.Session, r.WindowID, r.Window = p.Session, p.WindowI, p.Window
+		r.Pane, r.Where = p.Pane, p.Where
+	}
 }
 
 // planWindows are the windows a plan changes.
@@ -197,6 +217,48 @@ func planWindows(w *core.Workspace, p *workPlan) (ids []string) {
 		}
 	}
 	return ids
+}
+
+// plainWork is goto, move and layout for a pane or window with no session in
+// it: with a plan and a question first, as for one that has.
+func plainWork(sub string, a *args, socket, server string, was error, report *workReport, in io.Reader, out, stderr io.Writer, asJSON bool) error {
+	r := core.PaneRequest{Op: sub, Target: a.pos[0], To: a.flags["to"], New: a.has("new-window"), Layout: a.flags["layout"]}
+	if sub == "rename-window" {
+		r.Name = a.pos[1]
+	}
+	c := paneCaller(a.flags["grant"])
+	c.Socket = socket
+	res, key, err := core.PanePreview(r, c)
+	if err != nil {
+		var ce *core.Error
+		if errors.As(err, &ce) && (ce.Reason == "not_found" || ce.Reason == "no_pane" || ce.Reason == "no_window") {
+			return was
+		}
+		return err
+	}
+	step := map[string]string{"goto": "select " + res.Pane, "layout": "apply " + r.Layout + " to " + res.WindowID, "rename-window": "rename " + res.WindowID + " to " + r.Name, "move": "move " + res.Pane + " to " + orDefault(r.To, "a new window")}[sub]
+	report.PaneResult, report.Key, report.Pane, report.Where = res, key, res.Pane, res.Where
+	report.Plan = &workPlan{Action: sub, Socket: socket, Server: server, Target: a.pos[0], Value: r.Layout, Panes: []core.WorkspacePane{}, Steps: []string{step}}
+	if a.has("plan") && a.flags["plan"] != key {
+		return workError("changed", "the reviewed plan changed, preview again")
+	}
+	if !asJSON {
+		fmt.Fprintln(out, "Plan", key)
+		fmt.Fprintln(out, " ", core.VisibleControls(step))
+	}
+	if !a.has("yes") && (!setup.IsTerminal(os.Stdin) || !setup.Confirm(in, stderr, "Apply this plan?", false)) {
+		return nil
+	}
+	if sub == "goto" {
+		if err := attach(&core.AttachPlace{Label: res.Pane, Session: res.Session, Socket: socket, Pane: res.Pane}, io.Discard); err != nil {
+			return err
+		}
+		res.Result = "done"
+	} else if res, err = core.PaneAct(r, c); err != nil {
+		return err
+	}
+	report.PaneResult, report.Done, report.Pane, report.Where = res, []string{step}, res.Pane, res.Where
+	return nil
 }
 
 func planWork(w *core.Workspace, sub string, a *args) (*workPlan, error) {
@@ -222,8 +284,8 @@ func planWork(w *core.Workspace, sub string, a *args) (*workPlan, error) {
 		p.Panes, p.OtherPanes = members, others
 		if sub == "layout" {
 			p.Value = a.flags["layout"]
-			if p.Value != "tiled" && p.Value != "main-right" {
-				return nil, workError("usage", "--layout must be tiled or main-right")
+			if core.PaneLayouts[p.Value] == "" {
+				return nil, workError("usage", "--layout must be tiled, rows, columns, main-left, main-right, main-top or main-bottom")
 			}
 			p.Steps = []string{"apply " + p.Value + " to " + members[0].Window}
 			if len(others) > 0 {
@@ -296,11 +358,7 @@ func applyWork(w *core.Workspace, p *workPlan, r *workReport) error {
 		// tmux rename-window turns automatic-rename off on this window.
 		err = w.Run("rename-window", "-t", first.Window, p.Value)
 	case "layout":
-		layout := "tiled"
-		if p.Value == "main-right" {
-			layout = "main-vertical-mirrored"
-		}
-		err = w.Run("select-layout", "-t", first.Window, layout)
+		err = w.Run("select-layout", "-t", first.Window, core.PaneLayouts[p.Value])
 	}
 	if err != nil {
 		return err
