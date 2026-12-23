@@ -27,7 +27,7 @@ type OpInfo struct {
 	By      string `json:"by"`                // user, agent, or agent:unknown
 	Tool    string `json:"tool,omitempty"`    // the asking session's CLI
 	Session string `json:"session,omitempty"` // and its ID
-	Basis   string `json:"basis"`             // user, grant:<id>, or reply (an answer to a message it received)
+	Basis   string `json:"basis"`             // user, grant:<id>, reply (an answer to a message it received), own (its own ground) or started (a pane it made)
 }
 
 // NewOpInfo is this caller with the basis its command checked.
@@ -51,15 +51,15 @@ type OpLine struct {
 	At       string `json:"at"`              // this host's clock
 	Event    string `json:"event"`           // log_starts, begin, end, direct_tmux
 	OpID     string `json:"op_id,omitempty"` // the same on both hosts
-	Side     string `json:"side,omitempty"`  // asked (this host asked for it) or ran (it was asked)
+	Side     string `json:"side,omitempty"`  // asked (this host asked for it), ran (it was asked) or here (an operation on this host's own panes)
 	FromHost string `json:"from_host,omitempty"`
 	By       string `json:"by,omitempty"` // not_told: the asking host runs a version before this log
 	Tool     string `json:"tool,omitempty"`
 	Session  string `json:"session,omitempty"`
-	Op       string `json:"op,omitempty"`     // send, spawn, resume, close, terminal
-	Class    string `json:"class,omitempty"`  // types, starts, closes
+	Op       string `json:"op,omitempty"`     // send, spawn, resume, close, terminal, or one of PaneOps
+	Class    string `json:"class,omitempty"`  // types, starts, closes, layout
 	Host     string `json:"host,omitempty"`   // the host it is for
-	Target   string `json:"target,omitempty"` // a session ID, <team>/<agent>, or a team there
+	Target   string `json:"target,omitempty"` // a session ID, <team>/<agent>, or a team there; a pane, a window or a tmux session
 	Basis    string `json:"basis,omitempty"`
 	Result   string `json:"result,omitempty"` // of an end: ok, or the reason code
 	// A terminal: the way it took (stream or ssh) and why, how long it was

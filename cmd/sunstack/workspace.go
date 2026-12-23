@@ -89,7 +89,7 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 	case "layout":
 		values += " layout"
 	}
-	a, err := parse(rest, values, switches)
+	a, err := parse(rest, values+" grant", switches)
 	if err != nil {
 		return err
 	}
@@ -151,7 +151,15 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 			return nil
 		}
 	}
-	if plan.UserOnly {
+	if who, _ := asker(); plan.UserOnly && who != "" && a.has("grant") && plan.Launch == nil {
+		// The user's yes for windows outside this agent's own ground.
+		_, dir := asker()
+		caller := core.PaneCaller{Session: who, Dir: dir, Grant: a.flags["grant"]}
+		caller.Team, _ = core.FindProject("")
+		if err := core.GroundGrant(socket, planWindows(w, plan), caller); err != nil {
+			return err
+		}
+	} else if plan.UserOnly {
 		if len(plan.OtherPanes) > 0 && !setup.IsTerminal(os.Stdin) {
 			return workError("user_only", "confirm this mixed-window change in your own terminal")
 		}
@@ -172,6 +180,23 @@ func runWorkspace(sub string, rest []string, in io.Reader, out, stderr io.Writer
 		return err
 	}
 	return applyWork(fresh, plan, &report)
+}
+
+// planWindows are the windows a plan changes.
+func planWindows(w *core.Workspace, p *workPlan) (ids []string) {
+	named := append([]string{}, p.OtherPanes...)
+	for _, x := range p.Panes {
+		named = append(named, x.Pane)
+	}
+	for _, m := range p.Moves {
+		named = append(named, m.Source, m.Destination)
+	}
+	for _, x := range w.Panes {
+		if slices.Contains(named, x.Pane) && !slices.Contains(ids, x.Window) {
+			ids = append(ids, x.Window)
+		}
+	}
+	return ids
 }
 
 func planWork(w *core.Workspace, sub string, a *args) (*workPlan, error) {

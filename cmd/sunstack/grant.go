@@ -119,6 +119,10 @@ func grantCommand(rest []string, out io.Writer) error {
 				fmt.Fprintln(out, "  drive: prompts typed into those sessions' panes")
 			case "resume":
 				fmt.Fprintln(out, "  resume: starting those sessions again, each a paid model session")
+			case "layout":
+				fmt.Fprintln(out, "  layout: opening, moving, resizing and hiding panes and windows there")
+			case "run":
+				fmt.Fprintln(out, "  run: starting any command there, in a new pane")
 			}
 		}
 		fmt.Fprintf(out, "  it ends at that time, on /clear in that session, when that session ends, or with: sunstack grant end %s\n", g.ID)

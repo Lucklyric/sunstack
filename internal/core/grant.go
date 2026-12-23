@@ -22,8 +22,9 @@ import (
 // and judges nothing. Whether the work still fits the task label is the
 // agent's judgment (the skills).
 
-// GrantKinds are the actions a grant can cover.
-var GrantKinds = []string{"send", "drive", "resume"}
+// GrantKinds are the actions a grant can cover. layout is for windows and
+// panes, run for a command in a new pane (panes.go).
+var GrantKinds = []string{"send", "drive", "resume", "layout", "run"}
 
 const (
 	grantDefault = 8 * time.Hour

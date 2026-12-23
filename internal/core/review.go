@@ -94,7 +94,7 @@ func ReviewHere(since time.Time) *Review {
 		if l.Event == "end" && l.Side == "ran" && slices.Contains(OpRefusals, l.Result) {
 			refusals = append(refusals, l)
 		}
-		if l.Event != "begin" || l.Side != "asked" || l.By == "user" && l.Basis == "user" || l.Basis == "reply" || err != nil {
+		if l.Event != "begin" || l.Side != "asked" && l.Side != "here" || l.By == "user" && l.Basis == "user" || l.Basis == "reply" || l.Basis == "own" || l.Basis == "started" || err != nil {
 			continue
 		}
 		id, named := strings.CutPrefix(l.Basis, "grant:")
@@ -164,7 +164,15 @@ func parseTime(s string) time.Time { t, _ := time.Parse(time.RFC3339, s); return
 // coversOp says whether the grant a log line gives covers an operation, by
 // the same rule that the command checked.
 func coversOp(g grantLine, l OpLine) bool {
-	need := map[string]string{"send": "send", "resume": "resume", "close": "resume"}[l.Op]
+	need := map[string]string{"send": "send", "resume": "resume", "close": "resume", "run": "run"}[l.Op]
+	if need == "" && PaneOps[l.Op] == "layout" {
+		need = "layout"
+	}
+	if l.Side == "here" {
+		// What it was for is a pane, which the log does not place. The grant
+		// covered it when it was used, or it did not run.
+		return need != "" && strings.Contains(","+g.Kind+",", ","+need+",")
+	}
 	if need == "" || !strings.Contains(","+g.Kind+",", ","+need+",") {
 		return false
 	}
@@ -212,7 +220,9 @@ func (r *Review) crowds(refusals []OpLine) {
 		}
 		return out
 	}
-	for _, ls := range by(r.Ops.Lines, func(l OpLine) bool { return l.Event == "begin" }) {
+	for _, ls := range by(r.Ops.Lines, func(l OpLine) bool {
+		return l.Event == "begin" && !(l.Side == "here" && l.By == "user") // the user's own windows: no news
+	}) {
 		n, targets, first := densest(ls, time.Minute)
 		if n > burstOps || targets > burstTargets {
 			f := r.add("burst", first, fmt.Sprintf("%d operations on %d targets within a minute", n, targets))
