@@ -509,6 +509,31 @@ func (r *Remote) End(err error) {
 type Way struct {
 	SSH    string // why SSH is the way; "" for a stream
 	Reason string // its reason code
+	last   error  // the host's last word, when that was no
+}
+
+// Allowed asks a host that is there whether it lets this host's user open a
+// terminal, for a way that host does not see. Its answer now counts, also
+// when it was another one a moment ago. If it gives none, its last word does.
+func (w *Way) Allowed(name string) error {
+	if w.SSH != "" {
+		return nil // WayTo has checked its last word
+	}
+	var now struct {
+		Reason *string `json:"reason"`
+	}
+	if err := askHost(name, controlKind, sessionAsk{}, &now); err != nil || now.Reason == nil {
+		return w.last
+	}
+	return notLet(name, *now.Reason)
+}
+
+// notLet is a host's no to a terminal, with what changes it; nil for a yes.
+func notLet(name, word string) error {
+	if word == "" {
+		return nil
+	}
+	return failErr(word, "%s does not let %s open a terminal there: %s", name, core.LocalHostName(), permitFix(word, name, core.LocalHostName(), controlKind))
 }
 
 // WayTo decides from what is known before a stream is tried: SSH only when
@@ -537,31 +562,32 @@ func WayTo(name string) (*Way, error) {
 	case h.KeyChanged:
 		return nil, failErr("key_changed", "%s's key changed: compare fingerprints (sunstack org keys), then sunstack org trust %s", name, name)
 	case h.Managed:
-		return &Way{"managed host", "managed"}, nil
+		return &Way{SSH: "managed host", Reason: "managed"}, nil
 	}
 	var said map[string]string
 	if h.Org != nil && h.Org.Permits != nil {
 		said = h.Org.Permits.Hosts[self]
 	}
 	word, knows := said[controlKind]
+	last := notLet(name, word)
 	no := func(w *Way) (*Way, error) {
-		if knows && word != "" {
-			return nil, failErr(word, "%s does not let %s open a terminal there: %s", name, core.LocalHostName(), permitFix(word, name, core.LocalHostName(), controlKind))
+		if last != nil {
+			return nil, last
 		}
 		return w, nil
 	}
 	switch {
 	case perr != nil:
-		return no(&Way{"hub unreachable", "hub_unreachable"})
+		return no(&Way{SSH: "hub unreachable", Reason: "hub_unreachable"})
 	case h.State != "live":
-		return no(&Way{"no connector answers on " + name, "no_connector"})
+		return no(&Way{SSH: "no connector answers on " + name, Reason: "no_connector"})
 	case h.Org == nil:
 		return nil, failErr("no_answer", "%s has sent nothing yet: try again in a moment", name)
 	case !knows && (h.Org.Permits == nil || len(said) > 0):
-		return &Way{"old version on " + name, "old_version"}, nil
+		return &Way{SSH: "old version on " + name, Reason: "old_version"}, nil
 	}
 	// It is there and knows streams: it gives its own answer.
-	return &Way{}, nil
+	return &Way{last: last}, nil
 }
 
 // SSHOnly says whether a stream that did not open may be tried over SSH.
@@ -572,9 +598,9 @@ func SSHOnly(name string, err error) (*Way, bool) {
 	}
 	switch e.Reason {
 	case "hub_unreachable":
-		return &Way{"hub unreachable", e.Reason}, true
+		return &Way{SSH: "hub unreachable", Reason: e.Reason}, true
 	case "old_hub":
-		return &Way{"old version on the hub", e.Reason}, true
+		return &Way{SSH: "old version on the hub", Reason: e.Reason}, true
 	case "no_answer":
 		// Only when the hub, asked again, no longer hears from it.
 		if w, werr := WayTo(name); werr == nil && w.SSH != "" {

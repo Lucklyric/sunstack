@@ -247,9 +247,44 @@ func TestRemoteTerminalOverSSH(t *testing.T) {
 		v.shows("path: ssh (" + why + ")")
 		eventually(t, "it ended", func() bool { return !attached() })
 	}
+	seen, _ := filepath.Glob(hub.file("hub/*/seen/*"))
+	aliases := map[string]string{}
+	for _, f := range seen {
+		aliases[filepath.Base(f)] = "kite"
+	}
+	b, _ := json.Marshal(map[string]any{"hosts": aliases})
+	alias := func() { must(t, os.WriteFile(hub.file("ssh.json"), b, 0o600)) }
+	calls := func() int { l, _ := os.ReadFile(filepath.Join(bins, "log")); return strings.Count(string(l), "\n") }
+	// The laptop is there and says no: --via ssh is no way around it, at once
+	// and once the hub knows. A yes counts at once too.
+	alias()
+	expect(t, laptop.run(t, "org", "trust", "hub-host", "--no-control"), 0, "no control")
+	refused := "no_control: laptop does not let hub-host open a terminal there: on laptop, in a terminal: sunstack org trust hub-host --control"
+	v.run("attach " + target + " --via ssh")
+	v.shows(refused)
+	soon(t, "the hub knows of the no", func() bool {
+		return strings.Contains(hub.run(t, "org", "--by", "host").out, "no terminal (no_control)")
+	})
+	clear()
+	v.run("attach " + target + " --via ssh")
+	v.shows(refused)
+	if n := calls(); n != 0 {
+		t.Errorf("ssh ran %d times after a no", n)
+	}
+	expect(t, laptop.run(t, "org", "trust", "hub-host", "--control"), 0, "control again")
+	clear()
+	v.run("attach " + target + " --via ssh")
+	eventually(t, "a terminal over ssh as asked", attached)
+	v.keys("C-b", "d")
+	v.shows("path: ssh (chosen with --via ssh)")
+	eventually(t, "it ended", func() bool { return !attached() })
+	soon(t, "the hub knows of the yes", func() bool {
+		return !strings.Contains(hub.run(t, "org", "--by", "host").out, "no terminal (no_control)")
+	})
+	must(t, os.Remove(hub.file("ssh.json")))
+	clear()
 	// The laptop's connector is gone, and the hub has not heard of it for long.
 	stop()
-	seen, _ := filepath.Glob(hub.file("hub/*/seen/*"))
 	away := func() {
 		for _, f := range seen {
 			must(t, os.WriteFile(f, []byte(time.Now().Add(-2*time.Minute).UTC().Format(time.RFC3339)+" - laptop\n"), 0o600))
@@ -259,12 +294,7 @@ func TestRemoteTerminalOverSSH(t *testing.T) {
 	v.run("attach " + target)
 	v.shows("no_ssh_alias: no stream to laptop (no connector answers on laptop)")
 	v.shows("sunstack ssh setup laptop")
-	aliases := map[string]string{}
-	for _, f := range seen {
-		aliases[filepath.Base(f)] = "kite"
-	}
-	b, _ := json.Marshal(map[string]any{"hosts": aliases})
-	must(t, os.WriteFile(hub.file("ssh.json"), b, 0o600))
+	alias()
 	overSSH("no connector answers on laptop")
 	clear()
 	v.run("attach " + target + " --via stream")
@@ -298,17 +328,17 @@ func TestRemoteTerminalOverSSH(t *testing.T) {
 	overSSH("hub unreachable")
 	// Its last word was no: SSH is no way around it, asked for or not.
 	word(`"control": ""`, `"control": "no_control"`)
-	n := strings.Count(readText(t, filepath.Join(bins, "log")), "\n")
+	n := calls()
 	for _, via := range []string{"", " --via ssh"} {
 		clear()
 		v.run("attach " + target + via)
 		v.shows("no_control: laptop does not let hub-host open a terminal there")
 	}
-	if got := strings.Count(readText(t, filepath.Join(bins, "log")), "\n"); got != n || n != 3 {
+	if got := calls(); got != n || n != 4 {
 		t.Errorf("ssh ran %d times, then %d", n, got)
 	}
 	logs := readText(t, hub.file("log/ops.jsonl"))
-	if strings.Count(logs, `"path":"ssh"`) != 6 {
+	if strings.Count(logs, `"path":"ssh"`) != 8 {
 		t.Errorf("the log of the SSH terminals:\n%s", logs)
 	}
 	if out := hub.run(t, "review", "--json").out; !strings.Contains(out, `"findings":[]`) {

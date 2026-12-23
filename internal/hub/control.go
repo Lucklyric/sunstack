@@ -371,6 +371,9 @@ func runJob(jb job) (any, error) {
 	if jb.kind == "peek" {
 		// A session request (sessions.go) records who asks.
 		var a peekArgs
+		if json.Unmarshal(jb.args, &a) == nil && a.Op == controlKind {
+			return map[string]string{"reason": permit(jb.mail.FromHost, controlKind)}, nil
+		}
 		if json.Unmarshal(jb.args, &a) == nil && a.Op != "" {
 			return sessionsHandler(jb.from.Name, a)
 		}

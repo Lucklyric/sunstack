@@ -73,6 +73,9 @@ func attachBy(host, target, name, via string, stderr io.Writer) error {
 	case err != nil:
 		return err
 	case via == "ssh":
+		if err := way.Allowed(host); err != nil {
+			return err
+		}
 		return attachSSH(host, target, name, "chosen with --via ssh", stderr)
 	case way.SSH != "" && via == "stream":
 		return &core.Error{Code: core.ExitFail, Reason: way.Reason, Msg: "no stream to " + host + ": " + way.SSH}
