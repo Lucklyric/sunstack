@@ -130,7 +130,37 @@ func Snapshot() ([]byte, error) {
 	stripActivity(o)
 	o.SSH = core.SSHPeers()
 	o.Permits = Permits()
-	return snapshotOf(o)
+	core.PatchOrg(o) // its panes, and what tmux told of since the look
+	b, err := snapshotOf(o)
+	if err == nil {
+		lastSnapMu.Lock()
+		lastSnap = b
+		lastSnapMu.Unlock()
+	}
+	return b, err
+}
+
+// lastSnap is this process's last snapshot. After a change in tmux only its
+// sessions and panes are brought up to date: the rest takes a second.
+var (
+	lastSnapMu sync.Mutex
+	lastSnap   []byte
+)
+
+// quickSnapshot is the last snapshot with the sessions and panes of now, or
+// nil when there is none yet.
+func quickSnapshot() []byte {
+	lastSnapMu.Lock()
+	defer lastSnapMu.Unlock()
+	var o core.Org
+	if lastSnap == nil || json.Unmarshal(lastSnap, &o) != nil || !core.PatchOrg(&o) {
+		return nil
+	}
+	b, err := encodeSnapshot(&o)
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 // lineCut is the longest board line another host gets (§29.2).
@@ -171,7 +201,7 @@ func encodeSnapshot(o *core.Org) ([]byte, error) {
 	}
 	// The counts of sessions that do not run go first: another host then
 	// reads them as unknown, and asks this host for its list.
-	o.SessionCounts, o.SessionCountsHome, o.SessionCountsRest = nil, "", nil
+	o.SessionCounts, o.SessionCountsHome, o.SessionCountsRest, o.Panes = nil, "", nil, nil
 	if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {
 		return b, err
 	}
@@ -396,7 +426,9 @@ func saveSnap(sn *Snap, hubTime string) error {
 	if !idRe.MatchString(sn.Host) {
 		return errors.New("bad host id")
 	}
-	return writeJSON(filepath.Join(remoteDir(), sn.Host+".json"), &cachedSnap{Snap: *sn, HubTime: hubTime, LocalTime: stamp(time.Now())}, 0o600)
+	err := writeJSON(filepath.Join(remoteDir(), sn.Host+".json"), &cachedSnap{Snap: *sn, HubTime: hubTime, LocalTime: stamp(time.Now())}, 0o600)
+	core.TellChange()
+	return err
 }
 
 func cachedHosts() *Roster {

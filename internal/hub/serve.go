@@ -384,6 +384,7 @@ func (s store) putSnap(id string, raw []byte) error {
 	if err := writeJSON(s.snapFile(id), &Snap{Host: id, ReceivedAt: stamp(time.Now()), Snapshot: json.RawMessage(raw)}, 0o600); err != nil {
 		return err
 	}
+	core.TellChange()
 	if r, err := s.roster(); err == nil {
 		for _, h := range r.Hosts {
 			if h.ID != id {

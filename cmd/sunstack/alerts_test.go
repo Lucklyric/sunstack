@@ -92,6 +92,7 @@ func TestAlerts(t *testing.T) {
 	// The user looks at that pane now: counted, not told.
 	state("idle")
 	count("■ 1")
+	time.Sleep(1100 * time.Millisecond) // the list has the times to the second
 	state("waiting")
 	count("■ 2")
 	var v struct {

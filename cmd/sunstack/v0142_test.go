@@ -190,8 +190,8 @@ func TestNudgeMarkerBeforeEnter(t *testing.T) {
 	// A tmux wrapper that runs the recipient's check as soon as Enter is sent.
 	shim := t.TempDir()
 	script := "#!/bin/sh\n\"" + real + "\" \"$@\"; rc=$?\n" +
-		"for a in \"$@\"; do last=$a; done\n" +
-		"if [ \"$last\" = Enter ]; then \"" + bin + "\" check reviewer --token " + tok + " --root \"" + p + "\" >/dev/null 2>&1; fi\nexit $rc\n"
+		"enter=; for a in \"$@\"; do if [ \"$a\" = Enter ]; then enter=1; fi; done\n" +
+		"if [ -n \"$enter\" ]; then \"" + bin + "\" check reviewer --token " + tok + " --root \"" + p + "\" >/dev/null 2>&1; fi\nexit $rc\n"
 	must(t, os.WriteFile(filepath.Join(shim, "tmux"), []byte(script), 0o755))
 	env := append(append([]string{}, s.env...), "PATH="+shim+string(os.PathListSeparator)+os.Getenv("PATH"))
 

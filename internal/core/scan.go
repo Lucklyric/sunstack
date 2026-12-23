@@ -393,15 +393,7 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 // calls it interactive. Only the file Claude Code keeps for each process
 // says how it was started.
 func claudeHeadless(dir string, pid int, sid string) bool {
-	if dir == "" {
-		dir = DefaultClaudeDir()
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "sessions", strconv.Itoa(pid)+".json"))
-	var f struct {
-		SessionID  string `json:"sessionId"`
-		Entrypoint string `json:"entrypoint"`
-	}
-	return err == nil && json.Unmarshal(b, &f) == nil && f.SessionID == sid && f.Entrypoint == "sdk-cli"
+	return claudeFile(dir, pid, sid).Entrypoint == headless
 }
 
 // codexSessions finds codex processes with a terminal and the thread each
@@ -411,12 +403,12 @@ func codexSessions() ([]*HostSession, error) { return codexSessionsIn(tmuxPanes(
 
 func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes ...string) ([]*HostSession, error) {
 	if runtime.GOOS == "windows" || os.Getenv("SUNSTACK_CODEX_SCAN") == "off" {
-		publishCodexFacts(codexFacts{})
+		scannedCodexFacts(codexFacts{})
 		return nil, nil
 	}
 	pool, err := readCodexPool()
 	if err != nil {
-		publishCodexFacts(codexFacts{blind: true})
+		scannedCodexFacts(codexFacts{blind: true})
 		return nil, err
 	}
 	pool.homes = homes
@@ -425,7 +417,7 @@ func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes
 	facts := codexFacts{open: map[string]bool{}, loose: map[string]bool{}}
 	// Published when this look is complete: the connector scans from more
 	// than one goroutine, and a published value is never written again.
-	defer func() { publishCodexFacts(facts) }()
+	defer func() { scannedCodexFacts(facts) }()
 	for _, f := range pool.shared {
 		if strings.HasSuffix(f, ".jsonl") && strings.HasPrefix(filepath.Base(f), "rollout-") && inCodexHomes(f, homes) {
 			facts.open[realPath(f)] = true
@@ -561,11 +553,21 @@ func mayRunUnproven(sid string, issues []ScanIssue) error {
 var (
 	codexLiveMu sync.Mutex
 	codexLive   codexFacts
+	codexScan   codexFacts // the last scan's own
 )
 
 func publishCodexFacts(f codexFacts) {
 	codexLiveMu.Lock()
 	codexLive = f
+	codexLiveMu.Unlock()
+}
+
+// scannedCodexFacts publishes what a scan proved, and keeps it for the look
+// the scan is part of: a reader of an older look may publish that one's.
+func scannedCodexFacts(f codexFacts) {
+	publishCodexFacts(f)
+	codexLiveMu.Lock()
+	codexScan = f
 	codexLiveMu.Unlock()
 }
 
@@ -1108,6 +1110,8 @@ type paneInfo struct {
 	server, resume                                 string
 	launcher                                       string // @sunstack_launcher: "<name> <pid>"
 	order                                          int    // its place in tmux's list
+	tty, windowID, cwd                             string
+	in, own, seen                                  int64 // inputs (tmuxsync.go)
 }
 
 // tmuxPanes maps terminal names (ttys001, pts/3) to panes, on the default
@@ -1147,7 +1151,7 @@ func tmuxPanes() map[string]paneInfo {
 		sockets = append(sockets, strings.SplitN(t, ",", 2)[0])
 	}
 	for _, sock := range sockets {
-		cmd, done := quick("tmux", TmuxArgs(sock, "list-panes", "-a", "-F", "#{pane_tty}\t#{pane_id}\t#{session_name}:#{window_index}.#{pane_index}\t#{@sunstack_label}\t#{pane_current_command}\t#{@sunstack_launcher}\t#{@sunstack_started_by}\t#{window_name}\t#{pid}\t#{@sunstack_resume}")...)
+		cmd, done := quick("tmux", TmuxArgs(sock, "list-panes", "-a", "-F", paneFormat)...)
 		defer done()
 		if sock == "" {
 			// The default server: inside another server, $TMUX would
@@ -1175,13 +1179,10 @@ func tmuxPanes() map[string]paneInfo {
 				continue
 			}
 		}
-		for _, l := range strings.Split(string(b), "\n") {
-			f := strings.Split(l, "\t")
-			if len(f) == 10 {
-				tty := strings.TrimPrefix(f[0], "/dev/")
-				if _, seen := out[tty]; !seen {
-					out[tty] = paneInfo{id: f[1], where: f[2], socket: sock, label: f[3], cmd: f[4], launcher: f[5], starter: f[6], window: f[7], server: f[8], resume: f[9], order: len(out)}
-				}
+		for _, p := range parsePanes(sock, string(b)) {
+			if _, seen := out[p.tty]; !seen {
+				p.order = len(out)
+				out[p.tty] = p
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -18,18 +19,30 @@ type Watcher struct {
 	// them. A reader that asks for the state now leaves it unset.
 	History bool
 
-	last   time.Time // when the last look at this host began
+	last   time.Time // of the last look at this host
+	stamp  time.Time // of what the connector knows, when it was last read
 	took   time.Time // when this process took it
 	failed int       // looks at this host in a row that were incomplete
 }
 
-// WatchEvery is how often a watcher looks for a new look.
+// WatchEvery is how often a watcher looks for a new look. A change the
+// connector tells of ends the wait at once.
 const WatchEvery = time.Second
+
+// Rest waits until there may be something new, at most for most.
+func (w *Watcher) Rest(most time.Duration) {
+	for end := time.Now().Add(most); time.Now().Before(end); time.Sleep(min(100*time.Millisecond, max(time.Until(end), 0))) {
+		if fi, err := os.Stat(core.ChangeStamp()); err == nil && !fi.ModTime().Equal(w.stamp) {
+			w.stamp = fi.ModTime()
+			return
+		}
+	}
+}
 
 func (w *Watcher) covers(host string) bool { return w.Hosts == nil || slices.Contains(w.Hosts, host) }
 
 // Poll takes the looks that are new and returns the changes they show.
-func (w *Watcher) Poll() (changes []core.Change, hosts []*core.HostChange) {
+func (w *Watcher) Poll() (changes []core.Change, panes []core.PaneChange, hosts []*core.HostChange) {
 	now := time.Now()
 	lost := func(host, reason string) {
 		if c := w.Lost(host, reason, now); c != nil {
@@ -42,6 +55,7 @@ func (w *Watcher) Poll() (changes []core.Change, hosts []*core.HostChange) {
 		due := now.Sub(w.took) > snapEvery()*3/2
 		if l, failed, ok := core.LookHere(w.Sessions(me), w.last, due, w.History); ok {
 			w.last, w.took = l.At, time.Now()
+			panes = append(panes, w.SeePanes(l)...)
 			changes = append(changes, w.See(l)...)
 			reason := ""
 			// One incomplete look is a process that ended meanwhile.
@@ -55,14 +69,16 @@ func (w *Watcher) Poll() (changes []core.Change, hosts []*core.HostChange) {
 	}
 	v := LoadView(now)
 	if v == nil {
-		return changes, hosts
+		return changes, panes, hosts
 	}
 	for _, h := range v.Hosts {
 		if h.You || !w.covers(h.Name) {
 			continue
 		}
 		if h.Org != nil {
-			changes = append(changes, w.See(core.LookAt(h.Org, h.Name, w.Sessions(h.Name)))...)
+			l := core.LookAt(h.Org, h.Name, w.Sessions(h.Name))
+			panes = append(panes, w.SeePanes(l)...)
+			changes = append(changes, w.See(l)...)
 		}
 		_, _, _, already := w.Seen(h.Name, "")
 		switch {
@@ -77,5 +93,5 @@ func (w *Watcher) Poll() (changes []core.Change, hosts []*core.HostChange) {
 			lost(h.Name, "no_contact")
 		}
 	}
-	return changes, hosts
+	return changes, panes, hosts
 }

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -33,8 +34,10 @@ type SeenSession struct {
 // look proves about the ones the tracker saw running before.
 type Look struct {
 	Host     string
-	At       time.Time // when the look began, on that host's clock
+	Began    time.Time // on that host's clock
+	At       time.Time // when it was complete
 	Sessions []SeenSession
+	Panes    []SeenPane // nil: not known
 }
 
 // Change is one line of sunstack events.
@@ -48,6 +51,25 @@ type Change struct {
 	// looks on either side of it, on the host the session is on.
 	After string `json:"after,omitempty"`
 	At    string `json:"at"`
+}
+
+// PaneChange is a tmux pane that opened, closed or moved, with or without a
+// session in it.
+type PaneChange struct {
+	Schema int    `json:"schema"`
+	Event  string `json:"event"` // see PaneKinds
+	Host   string `json:"host"`
+	SeenPane
+	From  string `json:"from,omitempty"` // where it was
+	After string `json:"after,omitempty"`
+	At    string `json:"at"`
+}
+
+// PaneKinds are the events of panes, each with its one rule.
+var PaneKinds = [][2]string{
+	{"pane_opened", "a tmux pane that was not there at the look before"},
+	{"pane_closed", "a tmux pane that is no more"},
+	{"pane_moved", "it is in another window, or its window, its tmux session or its place there has another number or name; not when it only moved up for one that opened or closed"},
 }
 
 // HostChange is a host whose sessions cannot be seen now, or can be again.
@@ -93,9 +115,10 @@ func changeKind(from, to string) string {
 }
 
 type trackedHost struct {
-	at       time.Time
-	sessions map[string]SeenSession
-	lost     string
+	at, began time.Time
+	sessions  map[string]SeenSession
+	panes     map[string]SeenPane // nil: not known yet
+	lost      string
 }
 
 // Tracker holds the last look at each host.
@@ -131,10 +154,13 @@ func (t *Tracker) See(l Look) []Change {
 			}
 			continue
 		}
+		if !known && !first && s.State == "unknown" {
+			continue // it appears once its state can be told
+		}
 		if s.State != "not_running" {
 			next[s.ID] = s
 		}
-		c := Change{Schema: 1, Host: l.Host, SeenSession: s, From: before.State, After: liveStamp(h.at), At: liveStamp(l.At)}
+		c := Change{Schema: 1, Host: l.Host, SeenSession: s, From: before.State, After: liveStamp(h.began), At: liveStamp(l.At)}
 		switch {
 		case first, !known && (s.State == "not_running" || s.State == "unknown"), known && before.State == s.State:
 			continue
@@ -145,7 +171,48 @@ func (t *Tracker) See(l Look) []Change {
 		}
 		out = append(out, c)
 	}
-	h.at, h.sessions = l.At, next
+	h.at, h.began, h.sessions = l.At, l.Began, next
+	return out
+}
+
+// SeePanes compares the panes of a look with those of the look before. It
+// comes before See, which takes the look's time.
+func (t *Tracker) SeePanes(l Look) []PaneChange {
+	h := t.host(l.Host)
+	if l.Panes == nil || l.At.Before(h.at) {
+		return nil
+	}
+	next, windows, windowsBefore := map[string]SeenPane{}, map[string]int{}, map[string]int{}
+	key := func(p SeenPane) string { return p.Server + p.Pane }
+	var out []PaneChange
+	add := func(event string, p SeenPane, from string) {
+		out = append(out, PaneChange{Schema: 1, Event: event, Host: l.Host, SeenPane: p, From: from, After: liveStamp(h.at), At: liveStamp(l.At)})
+	}
+	for _, p := range h.panes {
+		windowsBefore[p.Server+p.Window]++
+	}
+	for _, p := range l.Panes {
+		next[key(p)] = p
+		windows[p.Server+p.Window]++
+	}
+	for _, p := range l.Panes {
+		was, known := h.panes[key(p)]
+		window := func(where string) string { return where[:max(0, strings.LastIndex(where, "."))] }
+		switch w := p.Server + p.Window; {
+		case h.panes == nil:
+		case !known:
+			add("pane_opened", p, "")
+		case was.Window != p.Window || window(was.Where) != window(p.Where) || was.Where != p.Where && windows[w] == windowsBefore[w]:
+			add("pane_moved", p, was.Where)
+		}
+	}
+	for k, p := range h.panes {
+		if _, still := next[k]; !still {
+			add("pane_closed", p, "")
+		}
+	}
+	slices.SortStableFunc(out, func(a, b PaneChange) int { return strings.Compare(a.Event+a.Pane, b.Event+b.Pane) })
+	h.panes = next
 	return out
 }
 
@@ -213,13 +280,29 @@ func (s SeenSession) Place() (pane, socket string) {
 func LookHere(before []SeenSession, last time.Time, own, history bool) (l Look, failed []string, ok bool) {
 	lookMu.Lock()
 	defer lookMu.Unlock()
-	live, notes, _, at, ok := cachedLookOf(history)
-	if !ok || !at.After(last) {
+	kept := keptLook(func(l *liveLook, changed time.Time) bool {
+		// What tmux told of is in it at once, and the state of a session
+		// that was typed into once its CLI had the time to start.
+		return history || l.At.After(changed) || l.Followed && l.Seen.After(changed.Add(settleFor))
+	})
+	var live []*HostSession
+	var notes []string
+	if kept != nil && kept.Seen.After(last) {
+		live, notes = kept.hostSessions(), kept.Notes
+		l.Began, l.At, l.Panes = kept.At, kept.Seen, kept.Panes
+	} else {
 		if !own {
 			return Look{}, nil, false
 		}
-		at = time.Now()
+		lookMu.Unlock() // a scan takes seconds
+		scanMu.Lock()
+		l.Began = time.Now()
 		live, notes, _ = scanWithIssues(claudeConfigDirs(false), nil)
+		l.Panes = seenPanes(slices.Collect(maps.Values(tmuxPanes())), live)
+		scanMu.Unlock()
+		lookMu.Lock()
+		publishCodexFacts(codexScan)
+		l.At = time.Now()
 	}
 	classify(live, discoverTeams(live, false))
 	// joinRecords says what the look proves about each session that ran.
@@ -231,7 +314,7 @@ func LookHere(before []SeenSession, last time.Time, own, history bool) (l Look, 
 			rows = append(rows, &r)
 		}
 	}
-	l = Look{Host: localHostName(), At: at}
+	l.Host = localHostName()
 	for _, r := range joinRecords(rows, live, notes, nil) {
 		if h := r.live; h != nil && h.Transcript != "" {
 			r.path = h.Transcript
@@ -267,7 +350,7 @@ func agentLabel(label string) string {
 // run with no proven window, and the snapshot does not say.
 func LookAt(o *Org, host string, before []SeenSession) Look {
 	at, _ := time.Parse("2006-01-02T15:04:05Z", o.At)
-	l := Look{Host: host, At: at}
+	l := Look{Host: host, Began: at, At: at, Panes: o.Panes}
 	rows, _, _, _ := SnapshotRows(o, host, SessionFilter{}, "", "")
 	here := map[string]bool{}
 	for _, r := range rows {

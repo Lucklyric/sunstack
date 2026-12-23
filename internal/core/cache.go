@@ -72,9 +72,14 @@ type liveSession struct {
 }
 
 type liveLook struct {
-	V          int           `json:"v"`
-	Sunstack   string        `json:"sunstack"`
-	At         time.Time     `json:"at"` // when the look began
+	V        int       `json:"v"`
+	Sunstack string    `json:"sunstack"`
+	At       time.Time `json:"at"` // when the look began
+	// Seen is when it was last brought up to what tmux said (tmuxsync.go),
+	// and Followed that it is at every change there.
+	Seen       time.Time     `json:"seen"`
+	Followed   bool          `json:"followed,omitempty"`
+	Panes      []SeenPane    `json:"panes"` // nil: not known
 	PID        int           `json:"pid"`
 	Started    string        `json:"started"`
 	Sessions   []liveSession `json:"sessions"`
@@ -85,9 +90,9 @@ type liveLook struct {
 	CodexLoose []string      `json:"codex_loose,omitempty"`
 }
 
-// saveLiveLook keeps a whole look that began at began.
-func saveLiveLook(began time.Time, sessions []*HostSession, notes []string, issues []ScanIssue) {
-	l := liveLook{V: cacheVersion, Sunstack: IssueVersion, At: began.UTC(), PID: os.Getpid(), Started: ProcStart(os.Getpid()), Notes: notes, Issues: issues}
+// newLiveLook is a whole look that began at began.
+func newLiveLook(began time.Time, sessions []*HostSession, notes []string, issues []ScanIssue) *liveLook {
+	l := &liveLook{Seen: time.Now().UTC(), V: cacheVersion, Sunstack: IssueVersion, At: began.UTC(), PID: os.Getpid(), Started: ProcStart(os.Getpid()), Notes: notes, Issues: issues}
 	for _, s := range sessions {
 		l.Sessions = append(l.Sessions, liveSession{HostSession: s, Socket: s.socket, Window: s.window, Starter: s.starter, Dup: s.Dup, Transcript: s.Transcript, ConfigDir: s.ConfigDir, SameAgent: s.SameAgent})
 	}
@@ -99,7 +104,24 @@ func saveLiveLook(began time.Time, sessions []*HostSession, notes []string, issu
 	for p := range facts.loose {
 		l.CodexLoose = append(l.CodexLoose, p)
 	}
-	writeCache("live.json", l)
+	return l
+}
+
+func saveLiveLook(began time.Time, sessions []*HostSession, notes []string, issues []ScanIssue) {
+	writeCache("live.json", newLiveLook(began, sessions, notes, issues))
+}
+
+// hostSessions are the sessions of a look with every field they had.
+func (l *liveLook) hostSessions() (sessions []*HostSession) {
+	for _, s := range l.Sessions {
+		if s.HostSession == nil {
+			continue
+		}
+		h := s.HostSession
+		h.socket, h.window, h.starter, h.Dup, h.Transcript, h.ConfigDir, h.SameAgent = s.Socket, s.Window, s.Starter, s.Dup, s.Transcript, s.ConfigDir, s.SameAgent
+		sessions = append(sessions, h)
+	}
+	return sessions
 }
 
 // liveChanged notes that Sunstack typed into, opened or closed a pane: a
@@ -121,29 +143,33 @@ var tmuxChanges = map[string]bool{"send-keys": true, "paste-buffer": true, "spli
 // cachedLook returns the connector's look when a read may use it, and makes
 // its Codex facts the current ones.
 func cachedLook() (sessions []*HostSession, notes []string, issues []ScanIssue, at time.Time, ok bool) {
-	return cachedLookOf(false)
+	l := keptLook(func(l *liveLook, changed time.Time) bool { return l.At.After(changed) })
+	if l == nil {
+		return
+	}
+	return l.hostSessions(), l.Notes, l.Issues, l.At, true
 }
 
-// cachedLookOf also returns a look that began before Sunstack last acted on
-// a pane when past is set: it is not how things are now, but it is how they
-// were, which is what a history needs.
-func cachedLookOf(past bool) (sessions []*HostSession, notes []string, issues []ScanIssue, at time.Time, ok bool) {
+// keptLook is the connector's look, or nil when it is too old, another
+// version's or its writer is gone, or when fits says that it does not fit
+// with Sunstack's last action on a pane.
+func keptLook(fits func(l *liveLook, changed time.Time) bool) *liveLook {
 	data, err := os.ReadFile(cacheFile("live.json"))
 	if err != nil {
-		return
+		return nil
 	}
 	var l liveLook
 	if json.Unmarshal(data, &l) != nil || l.V != cacheVersion || l.Sunstack != IssueVersion {
-		return
+		return nil
 	}
 	if age := time.Since(l.At); age < 0 || age > LiveMaxAge {
-		return
+		return nil
 	}
-	if st, err := os.Stat(cacheFile("live-after")); err == nil && !past && !l.At.After(st.ModTime()) {
-		return
+	if st, err := os.Stat(cacheFile("live-after")); err == nil && !fits(&l, st.ModTime()) {
+		return nil
 	}
 	if l.PID <= 0 || procGone(l.PID, l.Started) {
-		return
+		return nil
 	}
 	facts := codexFacts{blind: l.CodexBlind, open: map[string]bool{}, loose: map[string]bool{}}
 	for _, p := range l.CodexOpen {
@@ -153,15 +179,7 @@ func cachedLookOf(past bool) (sessions []*HostSession, notes []string, issues []
 		facts.loose[p] = true
 	}
 	publishCodexFacts(facts)
-	for _, s := range l.Sessions {
-		if s.HostSession == nil {
-			continue
-		}
-		h := s.HostSession
-		h.socket, h.window, h.starter, h.Dup, h.Transcript, h.ConfigDir, h.SameAgent = s.Socket, s.Window, s.Starter, s.Dup, s.Transcript, s.ConfigDir, s.SameAgent
-		sessions = append(sessions, h)
-	}
-	return sessions, l.Notes, l.Issues, l.At, true
+	return &l
 }
 
 // cachedLookFor is cachedLook for a caller that may use it.

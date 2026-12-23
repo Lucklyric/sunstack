@@ -74,7 +74,7 @@ const alertEvery = 2 * time.Second
 func WatchAlerts(logw io.Writer) {
 	var w *Watcher
 	since := map[string]string{} // host and session, to when it began to wait
-	for ; ; time.Sleep(alertEvery) {
+	for ; ; rest(w) {
 		if !LoadAlerts().On {
 			if w != nil {
 				w = nil
@@ -92,7 +92,7 @@ func WatchAlerts(logw io.Writer) {
 				}
 			}
 		}
-		changes, _ := w.Poll()
+		changes, _, _ := w.Poll()
 		l := waitingNow(w, since)
 		if err := writeJSON(waitingPath(), l, 0o600); err != nil {
 			fmt.Fprintf(logw, "%s alerts: %v\n", stamp(time.Now()), err)
@@ -111,6 +111,14 @@ func WatchAlerts(logw io.Writer) {
 			}
 		}
 	}
+}
+
+func rest(w *Watcher) {
+	if w == nil {
+		time.Sleep(alertEvery)
+		return
+	}
+	w.Rest(alertEvery)
 }
 
 // waitingNow is the list from what the watcher sees now. A host that cannot

@@ -49,7 +49,7 @@ func OpBasis(session, grant string) string {
 type OpLine struct {
 	V        int    `json:"v"`
 	At       string `json:"at"`              // this host's clock
-	Event    string `json:"event"`           // log_starts, begin, end
+	Event    string `json:"event"`           // log_starts, begin, end, direct_tmux
 	OpID     string `json:"op_id,omitempty"` // the same on both hosts
 	Side     string `json:"side,omitempty"`  // asked (this host asked for it) or ran (it was asked)
 	FromHost string `json:"from_host,omitempty"`
@@ -69,6 +69,13 @@ type OpLine struct {
 	Reason  string `json:"reason,omitempty"`
 	Seconds int    `json:"seconds,omitempty"`
 	Typed   int64  `json:"typed_bytes,omitempty"`
+	// Event direct_tmux: a tmux command that was not Sunstack's typed into
+	// (op input) or closed (op close) a pane that held a session. Count is
+	// how many inputs, from First to At. With the reason not_followed they
+	// came while no connector ran, and which session was there is not known.
+	Pane  string `json:"pane,omitempty"`
+	Count int64  `json:"count,omitempty"`
+	First string `json:"first,omitempty"`
 }
 
 // OpClasses is what each operation does on the other host.

@@ -36,6 +36,7 @@ var ReviewRules = [][2]string{
 	{"one_sided", "one of the two hosts has the operation as done and the other has no line of it"},
 	{"refused_often", "5 or more refusals of one caller within an hour"},
 	{"burst", "information: more than 20 operations, or more than 5 targets, of one caller within a minute"},
+	{"direct_tmux", "information: a tmux command that was not Sunstack's typed into or closed a pane that held a session; tmux does not say whose it was"},
 }
 
 // OpRefusals are the results of an operation this host does not let the
@@ -119,8 +120,43 @@ func ReviewHere(since time.Time) *Review {
 			}
 		}
 	}
+	r.direct()
 	r.crowds(refusals)
 	return r
+}
+
+// direct adds one information for each session and operation of direct tmux
+// commands.
+func (r *Review) direct() {
+	at := map[string]int{}
+	for _, l := range r.Ops.Lines {
+		if l.Event != directTmux {
+			continue
+		}
+		target := l.Session
+		if target == "" {
+			target = "pane " + l.Pane
+		}
+		n := int(max(l.Count, 1))
+		if i, ok := at[l.Op+target+l.Reason]; ok {
+			r.Findings[i].Count += n
+			continue
+		}
+		at[l.Op+target+l.Reason] = len(r.Findings)
+		first := l.First
+		if first == "" {
+			first = l.At
+		}
+		r.Findings = append(r.Findings, Finding{Rule: "direct_tmux", Info: true, Host: r.Host, At: first, By: "not_told", Op: l.Op, Target: r.Host + ":" + target, Count: n})
+	}
+	for i := range r.Findings {
+		if f := &r.Findings[i]; f.Rule == "direct_tmux" {
+			f.Message = "closed with tmux itself"
+			if f.Op == "input" {
+				f.Message = fmt.Sprintf("%d input(s) sent with tmux itself", f.Count)
+			}
+		}
+	}
 }
 
 func parseTime(s string) time.Time { t, _ := time.Parse(time.RFC3339, s); return t }

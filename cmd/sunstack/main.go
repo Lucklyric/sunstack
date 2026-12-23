@@ -349,7 +349,12 @@ Org (every team and Claude Code or Codex session on this host):
                                                   no_snapshot, scan_failed_<tool>). A line has the session, tool, host,
                                                   folder, state, the state before (from) and the times of the looks on
                                                   either side of the change (after, at). label is a name Sunstack gave;
-                                                  no prompt, reply or title is in it. The sessions are looked at every 10
+                                                  no prompt, reply or title is in it. For every tmux pane, with or without
+                                                  a session: pane_opened, pane_closed and pane_moved, with the pane, its
+                                                  place (where) and command. While this host's connector runs, what changes
+                                                  in tmux shows within a second, whoever changed it, and within two on
+                                                  another host: panes, and the state of a session that was typed into or
+                                                  closed. Else the sessions are looked at every 10
                                                   seconds (15 with no connector on this host), so a turn or a session that
                                                   starts and ends between two looks is not reported. A Codex session has
                                                   an ID, and so appears, from its first prompt on. Runs of claude -p,
@@ -514,6 +519,9 @@ Org (every team and Claude Code or Codex session on this host):
                                                     refused_often  5 or more refusals of one caller within an hour
                                                     burst          information: over 20 operations, or over 5 targets, of
                                                                    one caller within a minute; a team's normal work does this
+                                                    direct_tmux    information: a tmux command that was not Sunstack's
+                                                                   typed into or closed a session's pane: how often,
+                                                                   never what. tmux does not say whose it was
                                                   "not checked" (limits in --json) says what a log could not show:
                                                   log_starts_later, not_comparable, or a host that gave no log. The logs
                                                   guide, as the grants do: a process with your account can change them

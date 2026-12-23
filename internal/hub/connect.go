@@ -213,6 +213,19 @@ func session(cl *client, logw io.Writer, up *atomic.Bool) error {
 	defer snapTick.Stop()
 	mailTick := time.NewTicker(time.Second)
 	defer mailTick.Stop()
+	upload := func(b []byte) error {
+		mu.Lock()
+		defer mu.Unlock()
+		sum := sha256.Sum256(withoutAt(b))
+		if sum == lastSum && time.Since(lastSent) <= 5*time.Minute {
+			return errSame
+		}
+		_, err := cl.call("POST", "/v1/push", b)
+		if err == nil {
+			lastSum, lastSent = sum, time.Now()
+		}
+		return err
+	}
 	pushSnap := func() error {
 		b, err := Snapshot()
 		if err != nil {
@@ -221,13 +234,7 @@ func session(cl *client, logw io.Writer, up *atomic.Bool) error {
 		}
 		// The time of the scan is not a change.
 		if err == nil {
-			if sum := sha256.Sum256(withoutAt(b)); sum != lastSum || time.Since(lastSent) > 5*time.Minute {
-				mu.Lock()
-				_, err = cl.call("POST", "/v1/push", b)
-				mu.Unlock()
-				if err == nil {
-					lastSum, lastSent = sum, time.Now()
-				}
+			if err = upload(b); err != errSame {
 				return err
 			}
 		}
@@ -259,6 +266,10 @@ func session(cl *client, logw io.Writer, up *atomic.Bool) error {
 	if !member() {
 		return errLeft
 	}
+	// What tmux tells of goes out at once (core.FollowTmux), also what it
+	// tells during the first upload. lookBell asks for a whole look now: a
+	// session may have started.
+	changed, look := bells.wait(syncBell), bells.wait(lookBell)
 	if err := pushSnap(); err != nil {
 		return err
 	}
@@ -269,7 +280,15 @@ func session(cl *client, logw io.Writer, up *atomic.Bool) error {
 	pushed := make(chan error, 1)
 	pushing := false
 	rung := bells.wait(outboxBell)
+	quick, quicking, again := make(chan error, 1), false, false
+	var looked time.Time
+	wanted := false
 	for {
+		// Not one after another without a pause: a look costs seconds of CPU.
+		if wanted && !pushing && time.Since(looked) > snapEvery()/2 {
+			wanted, pushing, looked = false, true, time.Now()
+			go func() { pushed <- pushSnap() }()
+		}
 		var err error
 		select {
 		case err = <-ended:
@@ -284,6 +303,19 @@ func session(cl *client, logw io.Writer, up *atomic.Bool) error {
 				pushing = true
 				go func() { pushed <- pushSnap() }()
 			}
+		case <-changed:
+			changed = bells.wait(syncBell)
+			if again = quicking; !quicking {
+				quicking = true
+				go func() { quick <- pushQuick(upload) }()
+			}
+		case err = <-quick:
+			if quicking = again; again {
+				again = false
+				go func() { quick <- pushQuick(upload) }()
+			}
+		case <-look:
+			look, wanted = bells.wait(lookBell), true
 		case err = <-pushed:
 			pushing = false
 		case <-mailTick.C:
@@ -307,6 +339,30 @@ func session(cl *client, logw io.Writer, up *atomic.Bool) error {
 			return err
 		}
 	}
+}
+
+const (
+	syncBell = "sync"
+	lookBell = "look"
+)
+
+// FollowTmux keeps this host's part in step with tmux while the connector
+// runs, also while the hub cannot be reached.
+func FollowTmux() {
+	core.FollowTmux(func() { bells.ring(syncBell) }, func() { bells.ring(lookBell) })
+}
+
+var errSame = errors.New("the hub has this snapshot")
+
+func pushQuick(upload func([]byte) error) error {
+	b := quickSnapshot()
+	if b == nil {
+		return nil
+	}
+	if err := upload(b); err != errSame {
+		return err
+	}
+	return nil
 }
 
 // A failed receipt write needs a fresh watch to replay that receipt.

@@ -1,0 +1,61 @@
+package core
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// What the follower makes of tmux's word, with no tmux: an input into a
+// shell is no session's, also when a session starts there a moment later;
+// a look at all processes that began before a session started does not end
+// it; and the end of a server closes its panes and says nothing of how.
+func TestFollower(t *testing.T) {
+	t.Setenv("SUNSTACK_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SUNSTACK_TMUX_SOCKET", "/nowhere/tmux")
+	me := os.Getpid() // a process that runs
+	f := &tmuxFollower{on: true, servers: map[string]*followedServer{}}
+	tell := func(in int) bool {
+		return f.take("/s", "/s\t\n"+fmt.Sprintf("/dev/ttys900\t%%1\tdemo:0.0\t\tsh\t\t\tsh\t77\t\t%d\t\t\t@1\t/billing\n", in))
+	}
+	began := time.Now()
+	f.whole(began, nil, nil, nil)
+	tell(0)
+	tell(2) // typed into the shell: it starts the CLI
+	kite := &HostSession{Tool: "codex", Kind: "interactive", SessionID: "kite", PID: me, TTY: "ttys900", Status: "busy", Cwd: "/billing"}
+	has := func() bool {
+		l := keptLook(func(*liveLook, time.Time) bool { return true })
+		return l != nil && len(l.Sessions) == 1 && l.Sessions[0].Pane == "%1"
+	}
+	f.adopt(kite, f.servers["/s"].panes["%1"].paneInfo)
+	if !has() {
+		t.Fatal("the session that started is not in the look")
+	}
+	if f.whole(began, nil, nil, nil); !has() {
+		t.Error("a look that began before the session started ended it")
+	}
+	if f.servers["/s"].panes["%1"].count != 0 {
+		t.Error("what started the session is counted as typed into it")
+	}
+	tell(5)
+	p := f.servers["/s"].panes["%1"]
+	if p.count != 3 {
+		t.Errorf("%d direct inputs, want 3", p.count)
+	}
+	f.logInput(p)
+	f.take("/s", "")
+	f.judge("/s")
+	b, _ := os.ReadFile(OpLogPath())
+	if n := strings.Count(string(b), "direct_tmux"); n != 1 || !strings.Contains(string(b), `"session":"kite","op":"input","pane":"%1","count":3`) {
+		t.Errorf("the log:\n%s", b)
+	}
+	if l := keptLook(func(*liveLook, time.Time) bool { return true }); l == nil || len(l.Panes) != 0 {
+		t.Errorf("a server that ended still has panes: %+v", l)
+	}
+	if f.whole(time.Now(), nil, nil, nil); has() {
+		t.Error("a look that began after it and has no such session did not end it")
+	}
+}

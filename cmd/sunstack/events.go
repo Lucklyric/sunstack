@@ -32,7 +32,7 @@ func eventsCommand(rest []string, stdout, stderr io.Writer) error {
 	}
 	enc := json.NewEncoder(stdout)
 	for first := true; ; first = false {
-		changes, hosts := w.Poll()
+		changes, panes, hosts := w.Poll()
 		for _, c := range hosts {
 			if a.has("json") {
 				err = enc.Encode(c)
@@ -56,10 +56,20 @@ func eventsCommand(rest []string, stdout, stderr io.Writer) error {
 				return nil
 			}
 		}
+		for _, c := range panes {
+			if a.has("json") {
+				err = enc.Encode(c)
+			} else {
+				_, err = fmt.Fprintln(stdout, core.VisibleControls(paneLine(c)))
+			}
+			if err != nil {
+				return nil
+			}
+		}
 		if first {
 			fmt.Fprintln(stderr, "sunstack: watching for changes; the states now are in sunstack sessions (Ctrl-C stops)")
 		}
-		time.Sleep(hub.WatchEvery)
+		w.Rest(hub.WatchEvery)
 	}
 }
 
@@ -82,6 +92,7 @@ func knownHost(name string) error {
 var eventWords = map[string]string{
 	"appeared": "appeared", "turn_started": "turn started", "turn_ended": "turn ended", "needs_user": "needs you", "answered": "answered, goes on",
 	"at_prompt": "back at its prompt", "gone": "gone", "unclear": "state unclear", "clear": "state clear again",
+	"pane_opened": "pane opened", "pane_closed": "pane closed", "pane_moved": "pane moved",
 	"host_lost": "host cannot be seen", "host_back": "host can be seen again",
 }
 
@@ -101,6 +112,18 @@ func seenName(s core.SeenSession) string {
 
 func changeLine(c core.Change) string {
 	return fmt.Sprintf("%s  %s  %s  %s (%s)  %s  %s", c.At, c.Host, c.Tool, eventWords[c.Event], stateWords(c.State, c.Reason), seenName(c.SeenSession), c.Folder)
+}
+
+func paneLine(c core.PaneChange) string {
+	what := c.Command
+	if c.Session != "" {
+		what = c.Tool + " " + c.Session
+	}
+	from := ""
+	if c.From != "" {
+		from = " (from " + c.From + ")"
+	}
+	return fmt.Sprintf("%s  %s  tmux  %s  %s %s%s  %s  %s", c.At, c.Host, eventWords[c.Event], c.Pane, c.Where, from, what, c.Folder)
 }
 
 func hostLine(c *core.HostChange) string {
@@ -207,8 +230,8 @@ func waitForCommand(a *args, stdout io.Writer) (err error) {
 		if ans.Result != "" {
 			break
 		}
-		time.Sleep(min(hub.WatchEvery, limit-time.Since(began)))
-		changes, _ := w.Poll()
+		w.Rest(min(hub.WatchEvery, limit-time.Since(began)))
+		changes, _, _ := w.Poll()
 		for _, c := range changes {
 			for _, t := range ans.Sessions {
 				if t.Host == c.Host && t.ID == c.ID {

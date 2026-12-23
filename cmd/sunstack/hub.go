@@ -222,6 +222,7 @@ func hubCommand(rest []string, stdin io.Reader, stdout, stderr io.Writer) error 
 		}
 		go sweepHookReviews(stderr)
 		go hub.WatchAlerts(stderr)
+		go hub.FollowTmux()
 		core.StartOpLog()
 		core.ReleaseAllSizes() // before a viewer can come back
 		err = hub.Connect(stderr)

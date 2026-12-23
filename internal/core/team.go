@@ -644,10 +644,15 @@ func TmuxArgs(socket string, args ...string) []string {
 	if len(args) > 0 && tmuxChanges[args[0]] {
 		liveChanged() // a kept look at the processes is older than this
 	}
+	out := []string{"-u"}
 	if socket != "" {
-		return append([]string{"-u", "-S", socket}, args...)
+		out = append(out, "-S", socket)
 	}
-	return append([]string{"-u"}, args...)
+	out = append(out, args...)
+	if len(args) > 0 {
+		out = append(out, ownMark(args)...)
+	}
+	return out
 }
 
 // TmuxWhere resolves a pane ID on the claim's tmux server to

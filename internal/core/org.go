@@ -47,16 +47,19 @@ type Org struct {
 	// Local views only: panes and process IDs stay out of the hub snapshot.
 	Unlisted []ScanIssue `json:"-"`
 
-	Schema    int            `json:"schema"`
-	Host      HostInfo       `json:"host"`
-	At        string         `json:"at"`
-	Teams     []*OrgTeam     `json:"teams"`
-	Free      []*FreeGroup   `json:"free"` // sessions outside any team
-	Attention []string       `json:"attention"`
-	Notes     []string       `json:"notes,omitempty"`
-	SSH       []SSHPeer      `json:"ssh,omitempty"`     // set only in the snapshot that crosses hosts
-	Trimmed   string         `json:"trimmed,omitempty"` // what the snapshot that crosses hosts left out to fit
-	Issues    map[string]int `json:"issues,omitempty"`  // issue counts by code, last 7 days (§26)
+	Schema    int          `json:"schema"`
+	Host      HostInfo     `json:"host"`
+	At        string       `json:"at"`
+	Teams     []*OrgTeam   `json:"teams"`
+	Free      []*FreeGroup `json:"free"` // sessions outside any team
+	Attention []string     `json:"attention"`
+	// Panes: every tmux pane, also one with no session. Set for the
+	// snapshot another host gets; nil is not known.
+	Panes   []SeenPane     `json:"panes,omitempty"`
+	Notes   []string       `json:"notes,omitempty"`
+	SSH     []SSHPeer      `json:"ssh,omitempty"`     // set only in the snapshot that crosses hosts
+	Trimmed string         `json:"trimmed,omitempty"` // what the snapshot that crosses hosts left out to fit
+	Issues  map[string]int `json:"issues,omitempty"`  // issue counts by code, last 7 days (§26)
 	// Sessions that ended in the last 7 days (RecentClosed), newest first.
 	// One whose claim still stands names its agent (role and label) and
 	// pane, and is also under its agent, as not seen.
@@ -108,17 +111,24 @@ type FreeGroup struct {
 // its snapshot and for its alerts.
 var lookMu sync.Mutex
 
+// scanMu keeps two scans of the processes apart. A scan takes seconds, and a
+// change that tmux tells of does not wait for it.
+var scanMu sync.Mutex
+
 // BuildOrg collects the snapshot. Teams found in a session's folder that are
 // not indexed yet are registered on the way.
 func BuildOrg() *Org {
-	lookMu.Lock()
-	defer lookMu.Unlock()
-	o := &Org{Schema: OrgSchema, Host: ThisHost(), At: now()}
+	scanMu.Lock()
+	defer scanMu.Unlock()
 	began := time.Now()
 	sessions, notes, issues := scanWithIssues(nil, nil)
+	lookMu.Lock()
+	defer lookMu.Unlock()
+	publishCodexFacts(codexScan)
 	if KeepLiveLook {
-		saveLiveLook(began, sessions, notes, issues)
+		sessions = follower.whole(began, sessions, notes, issues)
 	}
+	o := &Org{Schema: OrgSchema, Host: ThisHost(), At: now()}
 	o.Notes, o.Unlisted = notes, issues
 	for _, s := range sessions {
 		if s.Kind == "background" && s.ConfigDir != "" && s.SessionID != "" {

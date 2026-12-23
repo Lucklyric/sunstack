@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
 )
@@ -246,5 +247,15 @@ func TestRemoteClose(t *testing.T) {
 	r = laptop.run(t, "kill", to("agent"), "--yes")
 	if r.code == 0 || !strings.Contains(r.stderr, "restricted") || !strings.Contains(r.stderr, "sunstack org allow laptop spawn") {
 		t.Errorf("a close after deny spawn: exit %d %s", r.code, r.stderr)
+	}
+
+	// tmux told the connector of all this, and of none of it as someone
+	// else's: Sunstack marks what it types and closes.
+	if got := s.tmux(t, "show-options", "-gqv", "@sunstack_ended"); !strings.Contains(got, "own:%") {
+		t.Errorf("no close of Sunstack's is marked: %q", got)
+	}
+	time.Sleep(3 * time.Second) // a line comes once the pane is quiet
+	if log := readText(t, hubHost.file("log/ops.jsonl")); strings.Contains(log, "direct_tmux") {
+		t.Errorf("Sunstack's own work is in the log as somebody's tmux command:\n%s", log)
 	}
 }
