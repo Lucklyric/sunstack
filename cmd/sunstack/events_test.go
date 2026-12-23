@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -97,6 +98,20 @@ func TestEventsAndWaitFor(t *testing.T) {
 			return r, v
 		}
 	}
+	// A plugin's claude -p comes and goes on both hosts, and is no session.
+	const helper = "00000000-0000-4000-8000-0000000000e9"
+	for _, h := range []*orgHost{hub, laptop} {
+		dir := filepath.Join(h.home, ".claude", "sessions")
+		must(t, os.MkdirAll(dir, 0o755))
+		must(t, os.WriteFile(filepath.Join(dir, strconv.Itoa(os.Getpid())+".json"), []byte(`{"sessionId":"`+helper+`","entrypoint":"sdk-cli"}`), 0o600))
+	}
+	put(hub, a, "idle", b, "idle", c, "idle", helper, "busy")
+	put(laptop, far, "busy", helper, "busy")
+	soon(t, "both helpers in the list", func() bool {
+		return strings.Count(hub.run(t, "sessions", "--host", "all", "--state", "active", "--json").out, helper) == 2
+	})
+	time.Sleep(1200 * time.Millisecond) // events has looked since
+	put(laptop, far, "busy")
 	put(hub, a, "busy", b, "idle", c, "idle")
 	expectEvent("turn_started", "hub-host", a, "idle", "active")
 	both := waiting(a, b, "--for", "idle")

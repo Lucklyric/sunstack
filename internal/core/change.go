@@ -335,5 +335,8 @@ func PaneSession(seen []SeenSession, pane, socket string) (SeenSession, bool) {
 	return SeenSession{}, false
 }
 
+// Headless says that it is a run of claude -p, which has no user at it.
+func (s SeenSession) Headless() bool { return s.row != nil && s.row.headless }
+
 // Row is the session as a row of the list, for a refusal's candidates.
 func (s SeenSession) Row() *Session { return s.row }

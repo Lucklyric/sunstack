@@ -62,6 +62,7 @@ type Session struct {
 	path      string       // the record file
 	at        time.Time    // LastActive
 	label     string       // another host's agent session: <id>_<task>@<host>
+	headless  bool         // a run of claude -p
 	subagents int          // subagent threads of this session (Codex)
 	live      *HostSession // the running process, when the scan lists it
 }
@@ -208,6 +209,7 @@ func SnapshotRows(o *Org, host string, f SessionFilter, reason, asOf string) (ro
 		total++
 		r := &Session{ID: s.SessionID, Tool: s.Tool, Host: host, Folder: s.Cwd, LastActive: s.Activity.LastActive, Name: s.Name, SourceReason: reason, AsOf: asOf}
 		r.State, r.Reason = sessionState(s.Status)
+		r.headless = s.Headless
 		if s.Label != "" {
 			r.Name, r.label = s.Label, s.Label
 		}
@@ -545,7 +547,7 @@ func joinRecords(rows []*Session, live []*HostSession, notes []string, scanned m
 			byLive[l.SessionID] = s
 			rows = append(rows, s)
 		}
-		s.live = l
+		s.live, s.headless = l, l.Headless
 		s.State, s.Reason = sessionState(l.Status)
 		if s.Folder == "" {
 			s.Folder = l.Cwd

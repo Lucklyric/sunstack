@@ -39,9 +39,11 @@ type HostSession struct {
 	Status    string `json:"status"`            // idle, busy, waiting, blocked, stale, unknown
 	Reach     string `json:"reach"`             // nudge (a tmux pane: woken at once), next prompt (no pane), background
 	Pending   int    `json:"pending,omitempty"` // messages in its host inbox (sessions without an agent)
-	TTY       string `json:"tty,omitempty"`
-	Pane      string `json:"pane,omitempty"`
-	Where     string `json:"where,omitempty"` // tmux session:window.pane
+	// A run of claude -p: no window and nobody at it, often a plugin's helper.
+	Headless bool   `json:"headless,omitempty"`
+	TTY      string `json:"tty,omitempty"`
+	Pane     string `json:"pane,omitempty"`
+	Where    string `json:"where,omitempty"` // tmux session:window.pane
 	// How a Codex pane was tied to its thread when no process evidence did:
 	// screen (the pane shows prompts of this thread only) or stated (an
 	// agent or the user said so, not verified).
@@ -366,6 +368,7 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 		if s.Status == "" {
 			s.Status = "unknown"
 		}
+		s.Headless = claudeHeadless(dir, e.PID, e.SessionID)
 		if s.SessionID != "" {
 			if t := claudeTranscriptIn(dir, s.SessionID); t != "" {
 				s.Transcript = t
@@ -384,6 +387,21 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+// claudeHeadless reports whether a listed process is claude -p. The list
+// calls it interactive. Only the file Claude Code keeps for each process
+// says how it was started.
+func claudeHeadless(dir string, pid int, sid string) bool {
+	if dir == "" {
+		dir = DefaultClaudeDir()
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "sessions", strconv.Itoa(pid)+".json"))
+	var f struct {
+		SessionID  string `json:"sessionId"`
+		Entrypoint string `json:"entrypoint"`
+	}
+	return err == nil && json.Unmarshal(b, &f) == nil && f.SessionID == sid && f.Entrypoint == "sdk-cli"
 }
 
 // codexSessions finds codex processes with a terminal and the thread each

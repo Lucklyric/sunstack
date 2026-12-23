@@ -44,6 +44,9 @@ func eventsCommand(rest []string, stdout, stderr io.Writer) error {
 			}
 		}
 		for _, c := range changes {
+			if c.Headless() {
+				continue // claude -p: a plugin's helper, or a script's
+			}
 			if a.has("json") {
 				err = enc.Encode(c)
 			} else {
