@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,14 +16,15 @@ import (
 // viewerPane is the user's terminal: a pane of a tmux server of its own.
 type viewerPane struct {
 	*tmuxFixture
-	t   *testing.T
-	env string
+	t    *testing.T
+	env  string
+	runs int
 }
 
 // newViewer is a terminal on h, with a script that runs sunstack as h's user.
 func newViewer(t *testing.T, h *orgHost, extra ...string) *viewerPane {
 	t.Helper()
-	v := &viewerPane{privateTmux(t, h.home, isolatedEnv(t)), t, filepath.Join(t.TempDir(), "s")}
+	v := &viewerPane{privateTmux(t, h.home, isolatedEnv(t)), t, filepath.Join(t.TempDir(), "s"), 0}
 	script := "#!/bin/sh\nunset TMUX TMUX_PANE\nexport"
 	for _, e := range append(append([]string{}, h.env...), extra...) {
 		k, val, _ := strings.Cut(e, "=")
@@ -31,20 +34,76 @@ func newViewer(t *testing.T, h *orgHost, extra ...string) *viewerPane {
 	return v
 }
 
-func (v *viewerPane) run(args string) { v.keys(v.env+" "+args, "Enter") }
+// run types a sunstack command, with a mark that tells its output from that
+// of the runs before.
+func (v *viewerPane) run(args string) {
+	v.runs++
+	v.keys(v.env+" "+args+" "+v.mark(), "Enter")
+}
+func (v *viewerPane) mark() string { return fmt.Sprintf("# run %d.", v.runs) }
+
+// output is what the last run shows: all since its mark, or the screen of
+// the terminal it has opened.
+func (v *viewerPane) output() string {
+	if v.tmux(v.t, "display-message", "-p", "-t", v.pane, "#{alternate_on}") == "1" {
+		return v.tmux(v.t, "capture-pane", "-p", "-J", "-t", v.pane)
+	}
+	_, out, _ := strings.Cut(v.screen(), v.mark())
+	return out
+}
 func (v *viewerPane) keys(k ...string) {
 	v.t.Helper()
 	v.tmux(v.t, append([]string{"send-keys", "-t", v.pane}, k...)...)
 }
 func (v *viewerPane) shows(what string) {
 	v.t.Helper()
-	for i := 0; i < 150; i++ {
-		if strings.Contains(v.screen(), what) {
+	v.until("shows "+what, func() bool { return strings.Contains(v.output(), what) })
+}
+
+// until waits for a state, and shows the viewer's screen when it never comes.
+func (v *viewerPane) until(what string, f func() bool) {
+	v.t.Helper()
+	for i := 0; i < 300; i++ {
+		if f() {
 			return
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 	}
-	v.t.Fatalf("the viewer does not show %q:\n%s", what, v.screen())
+	v.t.Fatalf("timed out: the viewer: %s:\n%s", what, v.screen())
+}
+
+// inside waits until the other host's tmux is drawn here: from then on it
+// gets every key.
+func (v *viewerPane) inside() {
+	v.t.Helper()
+	v.until("is in the terminal", func() bool {
+		return v.tmux(v.t, "display-message", "-p", "-t", v.pane, "#{alternate_on}") == "1" && strings.Contains(v.output(), "[tests]")
+	})
+}
+
+// leave detaches as a user does, and waits for each step: the prefix has
+// arrived at far, and attach says that it left, and how it was connected.
+func (v *viewerPane) leave(far *tmuxFixture, target, path string) {
+	v.t.Helper()
+	v.inside()
+	v.keys("C-b")
+	v.until("its prefix key arrives", func() bool {
+		return strings.Contains(far.tmux(v.t, "list-clients", "-F", "#{client_prefix}"), "1")
+	})
+	v.keys("d")
+	v.until("left "+target+", "+path, func() bool {
+		_, last, ok := strings.Cut(v.output(), "sunstack: left "+target+" after ")
+		return ok && strings.Contains(last, path)
+	})
+}
+
+// attachable is a tmux server for viewers. Keys from a script come faster
+// than from a hand, and tmux would take them for pasted text.
+func attachable(t *testing.T) *tmuxFixture {
+	t.Helper()
+	far := privateTmux(t, t.TempDir(), isolatedEnv(t))
+	far.tmux(t, "set-option", "-g", "assume-paste-time", "0")
+	return far
 }
 func (v *viewerPane) screen() string {
 	return v.tmux(v.t, "capture-pane", "-p", "-J", "-S", "-200", "-t", v.pane)
@@ -56,7 +115,7 @@ func (v *viewerPane) screen() string {
 // leaves the windows as they were. Nothing typed is in a log.
 func TestRemoteTerminal(t *testing.T) {
 	t.Parallel()
-	far := privateTmux(t, t.TempDir(), isolatedEnv(t))
+	far := attachable(t)
 	hub, addr, hosts := newOrg(t, "laptop") // the user sits at the hub
 	laptop := hosts[0]
 	laptop.env = append(laptop.env, "SUNSTACK_TMUX_SOCKET="+far.socket)
@@ -89,13 +148,17 @@ func TestRemoteTerminal(t *testing.T) {
 		t.Fatalf("an agent's session: %+v", r)
 	}
 
-	// Open, type, split with that tmux's own key.
-	v.keys("clear", "Enter")
-	v.run("attach " + target)
-	if !clientsSoon(t, clients, 1) {
-		t.Fatalf("no terminal:\n%s", v.screen())
+	// Open and type. What is typed while it opens counts too.
+	ahead := func(v *viewerPane, keys, shows string) {
+		t.Helper()
+		v.run("attach " + target)
+		v.until("runs", func() bool {
+			return !slices.Contains([]string{"s", "sh", "bash", "dash"}, v.tmux(t, "display-message", "-p", "-t", v.pane, "#{pane_current_command}"))
+		})
+		v.keys(keys, "Enter")
+		v.shows(shows)
 	}
-	v.keys("echo se''cret-one", "Enter")
+	ahead(v, "echo se''cret-one", "secret-one")
 	eventually(t, "the typed line runs there", func() bool { return strings.Contains(far.tmux(t, "capture-pane", "-p", "-t", far.pane), "secret-one") })
 	v.shows("secret-one")
 	if windows() == before {
@@ -103,10 +166,8 @@ func TestRemoteTerminal(t *testing.T) {
 	}
 	// A second viewer of the same session.
 	w := newViewer(t, hub)
-	w.run("attach " + target)
-	w.shows("secret-one")
-	w.keys("C-b", "d")
-	w.shows("path: stream")
+	ahead(w, "echo se''cret-two", "secret-two")
+	w.leave(far, target, "path: stream")
 	if windows() == before || clients() != 1 {
 		t.Fatalf("the first viewer to leave put the sizes back: %d clients", clients())
 	}
@@ -117,24 +178,21 @@ func TestRemoteTerminal(t *testing.T) {
 	v.keys("echo lost-keys", "Enter")
 	eventually(t, "the client there ended", func() bool { return clients() == 0 })
 	stopLaptop, _ = laptop.connector(t)
-	eventually(t, "the terminal is back", func() bool { return clients() == 1 })
+	v.inside()
 	v.keys("echo ba''ck-again", "Enter")
 	eventually(t, "it takes keys again", func() bool { return strings.Contains(far.tmux(t, "capture-pane", "-p", "-t", far.pane), "back-again") })
 	if strings.Contains(far.tmux(t, "capture-pane", "-p", "-t", far.pane), "lost-keys") {
 		t.Error("keys typed while the connection was down were replayed")
 	}
 	// The user detaches: every window is as it was.
-	v.keys("C-b", "d")
-	v.shows("left " + target)
+	v.leave(far, target, "path: stream")
 	eventually(t, "the sizes are back", func() bool { return windows() == before })
 	if o := far.tmux(t, "show-options", "-wqv", "-t", far.pane, "window-size"); o != "" {
 		t.Errorf("the window keeps a fixed size: %s", o)
 	}
 
 	// Taken back while it is open.
-	v.keys("clear", "Enter")
-	v.run("attach " + target)
-	eventually(t, "open once more", func() bool { return clients() == 1 })
+	ahead(v, "echo se''cret-three", "secret-three")
 	expect(t, laptop.run(t, "org", "trust", "hub-host", "--no-control"), 0, "no control")
 	v.shows("revoked: laptop took the permission back")
 	eventually(t, "nothing is left there", func() bool { return clients() == 0 && windows() == before })
@@ -155,17 +213,6 @@ func TestRemoteTerminal(t *testing.T) {
 	if len(a.Findings) != 0 || len(a.Compared) != 1 || a.Compared[0].Matched < 4 {
 		t.Errorf("the review of it: %+v", a)
 	}
-}
-
-// clientsSoon waits up to 15 s for n clients.
-func clientsSoon(t *testing.T, clients func() int, n int) bool {
-	for i := 0; i < 150; i++ {
-		if clients() == n {
-			return true
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	return false
 }
 
 // A connector that dies takes the terminal with it. When it starts again and
@@ -200,7 +247,7 @@ func TestRemoteTerminalCrash(t *testing.T) {
 // hub's user open a terminal on its tmux server far.
 func terminalHosts(t *testing.T) (hub, laptop *orgHost, far *tmuxFixture, stop func()) {
 	t.Helper()
-	far = privateTmux(t, t.TempDir(), isolatedEnv(t))
+	far = attachable(t)
 	hub, addr, hosts := newOrg(t, "laptop")
 	laptop = hosts[0]
 	laptop.env = append(laptop.env, "SUNSTACK_TMUX_SOCKET="+far.socket)
@@ -235,16 +282,11 @@ func TestRemoteTerminalOverSSH(t *testing.T) {
 	}
 	must(t, os.WriteFile(filepath.Join(bins, "ssh"), []byte(script+"\nexec sh -c \"$last\"\n"), 0o755))
 	v := newViewer(t, hub, "PATH="+bins+":"+os.Getenv("PATH"))
-	clear := func() { v.keys("clear", "Enter"); v.tmux(t, "clear-history", "-t", v.pane) }
 	attached := func() bool { return far.tmux(t, "list-clients", "-F", "#{client_pid}") != "" }
 	overSSH := func(why string) {
 		t.Helper()
-		clear()
 		v.run("attach " + target)
-		eventually(t, "a terminal over ssh: "+why, attached)
-		v.keys("C-b", "d")
-		v.shows("left " + target)
-		v.shows("path: ssh (" + why + ")")
+		v.leave(far, target, "path: ssh ("+why+")")
 		eventually(t, "it ended", func() bool { return !attached() })
 	}
 	seen, _ := filepath.Glob(hub.file("hub/*/seen/*"))
@@ -265,24 +307,19 @@ func TestRemoteTerminalOverSSH(t *testing.T) {
 	soon(t, "the hub knows of the no", func() bool {
 		return strings.Contains(hub.run(t, "org", "--by", "host").out, "no terminal (no_control)")
 	})
-	clear()
 	v.run("attach " + target + " --via ssh")
 	v.shows(refused)
 	if n := calls(); n != 0 {
 		t.Errorf("ssh ran %d times after a no", n)
 	}
 	expect(t, laptop.run(t, "org", "trust", "hub-host", "--control"), 0, "control again")
-	clear()
 	v.run("attach " + target + " --via ssh")
-	eventually(t, "a terminal over ssh as asked", attached)
-	v.keys("C-b", "d")
-	v.shows("path: ssh (chosen with --via ssh)")
+	v.leave(far, target, "path: ssh (chosen with --via ssh)")
 	eventually(t, "it ended", func() bool { return !attached() })
 	soon(t, "the hub knows of the yes", func() bool {
 		return !strings.Contains(hub.run(t, "org", "--by", "host").out, "no terminal (no_control)")
 	})
 	must(t, os.Remove(hub.file("ssh.json")))
-	clear()
 	// The laptop's connector is gone, and the hub has not heard of it for long.
 	// The hub is stopped while its file says so: a request it still handles
 	// would write that the laptop was there just now.
@@ -301,7 +338,6 @@ func TestRemoteTerminalOverSSH(t *testing.T) {
 	v.shows("sunstack ssh setup laptop")
 	alias()
 	overSSH("no connector answers on laptop")
-	clear()
 	v.run("attach " + target + " --via stream")
 	v.shows("no_connector: no stream to laptop")
 	// A version before streams: its last word names no such permission.
@@ -335,7 +371,6 @@ func TestRemoteTerminalOverSSH(t *testing.T) {
 	word(`"control": ""`, `"control": "no_control"`)
 	n := calls()
 	for _, via := range []string{"", " --via ssh"} {
-		clear()
 		v.run("attach " + target + via)
 		v.shows("no_control: laptop does not let hub-host open a terminal there")
 	}
