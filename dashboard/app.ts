@@ -2389,11 +2389,30 @@ function quit() {
   stop()
 }
 
-/** Goes to a session's tmux pane. The dashboard stays open over it, except in a popup, which closes. */
+/** Whether a session of another host has a pane there, which `sunstack attach` opens here. */
+function opensThere(node: Node | undefined) {
+  return !!node && !node.host.local && !!node.session?.pane
+}
+
+/**
+ * Goes to a session's tmux pane. The dashboard stays open over it, except in a popup, which closes.
+ * For another host `sunstack attach` opens that host's tmux in a new window here, and that window
+ * says why when it cannot.
+ */
 function go(node: Node) {
   const pane = node.session?.pane ?? ""
-  if (!node.host.local) {
-    say(`${node.label} is on ${node.host.name}: it cannot be opened from here`)
+  if (!node.host.local && !pane) {
+    say(`${node.label} is on ${node.host.name} and has no tmux pane there: there is nothing to open`)
+  } else if (!node.host.local && process.env.TMUX) {
+    const there = `${node.host.name}:${node.session?.session_id || pane}`
+    execFile("sunstack", ["attach", there], (error, _stdout, stderr) => {
+      if (!error && popup) {
+        quit()
+        return
+      }
+      say(error ? firstLine(stderr) || firstLine(error.message) : `opened ${node.label} on ${node.host.name} in a new window`)
+      current?.redraw()
+    })
   } else if (!pane) {
     say(noPaneWhy(node, "there is no pane to go to"))
   } else if (!process.env.TMUX) {
@@ -2477,7 +2496,7 @@ function menuItems(node: Node): MenuItem[] {
     const shown = node.hidden || hiddenEntry(session, node.path, nodes.get(node.parent)?.agent?.id ?? "")
     return [
       ...attach,
-      { action: "go", label: `Go to pane${none}`, enabled: here && !!session.pane, danger: false, why: noPaneWhy(node, "there is no pane to go to") },
+      { action: "go", label: `Go to pane${none}`, enabled: !!session.pane, danger: false, why: noPaneWhy(node, "there is no pane to go to") },
       { action: "copy", label: `Copy tmux target${none}`, enabled: !!target(session), danger: false, why: noPaneWhy(node, "there is no tmux target to copy") },
       { action: "pin", label: pinOf(node) ? "Unpin" : "Pin", enabled: here, danger: false },
       { action: "hide", label: shown ? "Unhide" : "Hide (this dashboard only)", enabled: true, danger: false },
@@ -6099,7 +6118,7 @@ function detailLines(node: Node, width: number) {
     launcherLines(lines, width, node, session)
     if (!here) {
       gap(lines)
-      field(lines, width, "note", "On another host: it cannot be opened from here.", waiting)
+      field(lines, width, "note", opensThere(node) ? "On another host: Go to pane opens its tmux here." : "On another host, with no tmux pane: it cannot be opened from here.", waiting)
     }
     if (session.doing) {
       gap(lines)
@@ -7108,7 +7127,7 @@ function toolsFor(node: Node | undefined): Tool[] {
       // A background session with no pane: a view of it opens beside the dashboard.
       list.push({ action: "attach", label: "Attach", on: false, danger: false, rank: 0 })
     }
-    if (livePane(node)) {
+    if (livePane(node) || opensThere(node)) {
       // The first to go when the row is narrow: it is in the ⋯ menu too.
       list.push({ action: "go", label: "Go to pane", on: false, danger: false, rank: 4 })
     }

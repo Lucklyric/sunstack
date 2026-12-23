@@ -3089,6 +3089,15 @@ if (lookRun) {
   app.click(go9.x + 3, go9.y)
   await until(() => count(tmuxLog) > calls9, "tmux is called")
   printed("   a click on it: the stand-in tmux got", lines(tmuxLog, calls9))
+  // Another host's session opens the same way: sunstack attach has the host and the session.
+  choose("nightly-import")
+  await observe()
+  const there9 = spot(" Go to pane ")
+  const asked9 = count(sunLog)
+  app.click(there9.x + 3, there9.y)
+  await until(() => lines(sunLog, asked9).some((one) => one.includes("attach")), "sunstack attach runs")
+  const attach9 = lines(sunLog, asked9).filter((one) => one.includes("attach"))
+  must(attach9.length === 1 && attach9[0].includes("attach studio-mini:s-quarry-b1"), `"Go to pane" on another host's session runs: ${attach9.join("; ")}`)
   choose("builder.core")
   const seen9 = spot(" not seen ")
   // Under the title row: its button "Kill idle sessions…" has the word too.
