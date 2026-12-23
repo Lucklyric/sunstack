@@ -39,12 +39,12 @@ func TestGrantInLog(t *testing.T) {
 		t.Errorf("with no grants: %s\n%s\n%s", before, none, noneJSON)
 	}
 	// The first grant of this log is slow: its ps takes more than a second, so
-	// the record's time and the time its line is written differ. While the log
-	// is locked for that line, ps notes the records that can be seen.
+	// the record's time and the time its line is written differ. While the lock
+	// for that line is prepared, ps notes the records that can be seen.
 	ps, err := exec.LookPath("ps")
 	must(t, err)
 	slow, seen := t.TempDir(), filepath.Join(t.TempDir(), "seen")
-	must(t, os.WriteFile(filepath.Join(slow, "ps"), []byte("#!/bin/sh\nif [ -d '"+filepath.Join(home, "log", "grants.lock")+"' ]; then ls '"+home+"' '"+filepath.Join(home, "grants")+"' >'"+seen+"' 2>/dev/null; else sleep 1.1; fi\nexec '"+ps+"' \"$@\"\n"), 0o755))
+	must(t, os.WriteFile(filepath.Join(slow, "ps"), []byte("#!/bin/sh\nif ls -d '"+filepath.Join(home, "log")+"'/.grants.lock.new.* >/dev/null 2>&1; then ls '"+home+"' '"+filepath.Join(home, "grants")+"' >'"+seen+"' 2>/dev/null; else sleep 1.1; fi\nexec '"+ps+"' \"$@\"\n"), 0o755))
 	r := sh(t, dir, append(append([]string{}, env...), "PATH="+slow+string(os.PathListSeparator)+os.Getenv("PATH")), "grant", kite, "--task", "review billing", "--to", "team:billing", "--kinds", "send,drive", "--json")
 	expect(t, r, 0, "give a grant")
 	var given struct{ ID string }

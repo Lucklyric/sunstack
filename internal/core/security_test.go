@@ -173,11 +173,7 @@ func TestPausedReclaimerRetainsGuard(t *testing.T) {
 }
 
 func TestLockOwnerWriteFailure(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "owner"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if unlock, err := publishOwner(dir); err == nil || unlock != nil {
+	if unlock, err := lockDir(filepath.Join(t.TempDir(), "missing", "lock"), "it"); err == nil || unlock != nil {
 		t.Fatal("granted lock with no owner record")
 	}
 }

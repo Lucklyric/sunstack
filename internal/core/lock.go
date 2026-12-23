@@ -6,13 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"time"
 )
 
 // Lock attempts, spaced by lockWait. A leftover lock whose owner process is
 // gone (interrupt, kill -9) is removed once and retried; _local is per host,
 // so the recorded pid is on this machine and a dead process cannot be
-// mid-rename. A lock with no readable owner is reported as busy (design §8).
+// mid-rename. A lock is made with its owner in it (prepareLock); one with no
+// owner for ownerless is a leftover too.
 var (
 	lockTries = 10
 	lockWait  = 200 * time.Millisecond
@@ -50,20 +52,23 @@ func LockDir(dir, name string) (func(), error) {
 
 // lockDir takes the mkdir lock at dir; name is used in the busy message.
 func lockDir(dir, id string) (func(), error) {
+	mine, err := prepareLock(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(mine) // gone when it became the lock
 	reclaimed := false
 	for i := 0; ; i++ {
-		err := os.Mkdir(dir, 0o755)
-		if err == nil {
-			break
-		}
-		if !os.IsExist(err) {
+		got, err := takeLock(mine, dir)
+		if err != nil {
 			// Windows refuses a folder still being deleted (the last
 			// holder's unlock) with access denied: wait and retry.
 			if runtime.GOOS != "windows" || !os.IsPermission(err) || i+1 >= lockTries {
 				return nil, fail(ExitFail, "fs", "%v", err)
 			}
-			time.Sleep(lockWait)
-			continue
+		}
+		if got {
+			return func() { os.RemoveAll(dir) }, nil
 		}
 		if i+1 >= lockTries {
 			owner, _ := os.ReadFile(filepath.Join(dir, "owner"))
@@ -80,19 +85,57 @@ func lockDir(dir, id string) (func(), error) {
 		}
 		time.Sleep(lockWait)
 	}
-	return publishOwner(dir)
 }
 
-func publishOwner(dir string) (func(), error) {
+// ownStart is when this process started, for its locks.
+var ownStart = sync.OnceValue(func() string { return ProcStart(os.Getpid()) })
+
+// prepareLock makes the folder that becomes the lock at dir, with its owner
+// in it. So a lock never exists without its owner, however its holder ends.
+func prepareLock(dir string) (string, error) {
+	mine, err := os.MkdirTemp(filepath.Dir(dir), "."+filepath.Base(dir)+".new.")
+	if err == nil {
+		err = os.Chmod(mine, 0o755)
+	}
 	owner := fmt.Sprintf("%s pid %d", now(), os.Getpid())
-	if st := ProcStart(os.Getpid()); st != "" {
+	if st := ownStart(); st != "" {
 		owner += " start " + st
 	}
-	if err := replaceAtomic(filepath.Join(dir, "owner"), []byte(owner+"\n"), 0o644); err != nil {
-		os.Remove(dir) // only the empty directory just acquired
-		return nil, fail(ExitFail, "fs", "could not record lock owner: %v", err)
+	if err == nil {
+		err = os.WriteFile(filepath.Join(mine, "owner"), []byte(owner+"\n"), 0o644)
 	}
-	return func() { os.RemoveAll(dir) }, nil
+	if err != nil {
+		os.RemoveAll(mine)
+		return "", fail(ExitFail, "fs", "could not record lock owner: %v", err)
+	}
+	return mine, nil
+}
+
+// ownerless is how long a lock may be without its owner: an older sunstack
+// writes it a moment after the lock, and an unlock removes it a moment
+// before. After that nobody holds it.
+const ownerless = 10 * time.Second
+
+// takeLock puts the prepared folder in the lock's place, unless it is taken.
+func takeLock(mine, dir string) (bool, error) {
+	st, err := os.Lstat(dir)
+	switch {
+	case err == nil:
+		in, err := os.ReadDir(dir)
+		if err != nil || len(in) > 0 || time.Since(st.ModTime()) < ownerless {
+			return false, nil
+		}
+		_ = os.Remove(dir) // only while it is empty
+	case !os.IsNotExist(err):
+		return false, err
+	}
+	if err := os.Rename(mine, dir); err != nil {
+		if os.IsExist(err) { // someone was faster
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
 }
 
 // reclaimDead removes the lock at dir if its owner is still the dead one
@@ -126,17 +169,22 @@ func LockDirOnce(dir string) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
 		return nil, fail(ExitFail, "fs", "%v", err)
 	}
-	err := os.Mkdir(dir, 0o755)
-	if os.IsExist(err) {
+	mine, err := prepareLock(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(mine)
+	got, err := takeLock(mine, dir)
+	if err == nil && !got {
 		owner, _ := os.ReadFile(filepath.Join(dir, "owner"))
 		if !ownerDead(owner) {
 			return nil, fail(ExitClaim, "busy", "%s is held (%s)", filepath.Base(dir), trimNL(owner))
 		}
 		reclaimDead(dir, owner)
-		err = os.Mkdir(dir, 0o755)
+		got, err = takeLock(mine, dir)
 	}
-	if err != nil {
-		return nil, fail(ExitClaim, "busy", "%v", err)
+	if err != nil || !got {
+		return nil, fail(ExitClaim, "busy", "%s is held: %v", filepath.Base(dir), err)
 	}
-	return publishOwner(dir)
+	return func() { os.RemoveAll(dir) }, nil
 }

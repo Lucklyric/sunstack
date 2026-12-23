@@ -127,6 +127,9 @@ func (p *Project) Health() []Check {
 	// Runtime.
 	locks, _ := os.ReadDir(p.local("locks"))
 	for _, l := range locks {
+		if strings.HasPrefix(l.Name(), ".") {
+			continue // being prepared, not a lock yet
+		}
 		info, err := l.Info()
 		age := "unknown age"
 		if err == nil {
