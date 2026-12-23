@@ -3179,15 +3179,19 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return health(a.flags["root"], stdout)
 
 	case "install", "update", "uninstall":
-		a, err := parse(rest, "", "claude codex yes skip-binary")
+		a, err := parse(rest, "", strings.Join(core.CLINames(), " ")+" yes skip-binary")
 		if err != nil {
 			return err
 		}
-		t := setup.Detect(setup.Targets{Claude: a.has("claude"), Codex: a.has("codex")})
-		if !t.Claude && !t.Codex {
-			return &core.Error{Code: core.ExitFail, Reason: "no_cli", Msg: "neither claude nor codex found on PATH"}
+		// The CLIs asked for, else the ones on PATH.
+		clis := slices.DeleteFunc(core.CLINames(), func(name string) bool { return !a.has(name) })
+		if len(clis) == 0 {
+			clis = setup.OnPath()
 		}
-		return lifecycle(cmd, t, a.has("yes"), a.has("skip-binary"), rest, stdin, stdout)
+		if len(clis) == 0 {
+			return &core.Error{Code: core.ExitFail, Reason: "no_cli", Msg: "neither " + strings.Join(core.CLINames(), " nor ") + " found on PATH"}
+		}
+		return lifecycle(cmd, clis, a.has("yes"), a.has("skip-binary"), rest, stdin, stdout)
 	}
 	if skillOnly[cmd] {
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "unknown command: " + cmd + " is a skill, not a command: run /sunstack:" + cmd + " in Claude Code or $sunstack:" + cmd + " in Codex"}
@@ -3213,7 +3217,7 @@ func restartConnector(out io.Writer, restart func() error) {
 	}
 }
 
-func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string, stdin io.Reader, out io.Writer) error {
+func lifecycle(cmd string, clis []string, yes, skipBinary bool, args []string, stdin io.Reader, out io.Writer) error {
 	var failed []string
 	step := func(name string, err error) {
 		if err != nil {
@@ -3221,42 +3225,10 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 			fmt.Fprintf(out, "! %s failed: %v\n", name, err)
 		}
 	}
+	steps := &setup.Steps{In: stdin, Out: out, Yes: yes, Step: step, Failed: func(what string) { failed = append(failed, what) }}
 	switch cmd {
 	case "install":
-		if t.Claude {
-			step("claude plugin", setup.InstallClaude(out))
-			for _, d := range setup.UpdateClaudeDirs(out) {
-				failed = append(failed, "claude plugin in "+d)
-			}
-			for _, n := range setup.UpdateLaunchers(out, "claude") {
-				failed = append(failed, "claude plugin through launcher "+n)
-			}
-			if setup.HasClaudeRules() {
-				fmt.Fprintf(out, "Claude Code already has the sunstack permission rules\n")
-			} else if yes || setup.Confirm(stdin, out, fmt.Sprintf("Update %s: allow %q (no prompt before each call), and ask before sunstack amend, hire, rename, fire, kill, direct, answer and halt (you approve every rule change and every new or deleted agent)?", setup.ClaudeSettingsPath(), setup.AllowRule), false) {
-				_, err := setup.SetClaudeRules(true)
-				step("permission rules", err)
-				if err == nil {
-					fmt.Fprintf(out, "added allow %s and ask %s (previous file kept as settings.json.bak)\n", setup.AllowRule, strings.Join(setup.AskRules, ", "))
-				}
-			} else {
-				fmt.Fprintf(out, "skipped the permission rules; rerun with --yes, or add allow %q and ask %s yourself\n", setup.AllowRule, strings.Join(setup.AskRules, ", "))
-			}
-		}
-		if t.Codex {
-			step("codex plugin", setup.InstallCodex(out))
-			for _, n := range setup.UpdateLaunchers(out, "codex") {
-				failed = append(failed, "codex plugin through launcher "+n)
-			}
-			err := setup.SetCodexRules(true)
-			step("codex rule", err)
-			if err == nil {
-				fmt.Fprintf(out, "wrote %s: Codex may ask or route an automatic review before sunstack amend, hire, rename, fire, kill, direct, answer and halt\n", setup.CodexRulesPath())
-			}
-			if setup.CodexAutoReviewsApprovals() {
-				fmt.Fprintln(out, "note: your Codex config sets approvals_reviewer, so Codex approval prompts go to an automatic reviewer, not to you. The rule then cannot guarantee you see each amend; the skill still asks you before every rule change.")
-			}
-		}
+		setup.Install(clis, steps)
 	case "update":
 		switch {
 		case skipBinary:
@@ -3291,39 +3263,7 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 			fmt.Fprintf(out, "installing sunstack-dashboard %s\n", version)
 			step("dashboard install", setup.SelfUpdate(version))
 		}
-		if t.Claude {
-			step("claude plugin", setup.UpdateClaude(out))
-			for _, d := range setup.UpdateClaudeDirs(out) {
-				failed = append(failed, "claude plugin in "+d)
-			}
-			for _, n := range setup.UpdateLaunchers(out, "claude") {
-				failed = append(failed, "claude plugin through launcher "+n)
-			}
-			// The user allowed sunstack before; add any ask rules a newer version needs.
-			if setup.HasAllowRule() && !setup.HasClaudeRules() {
-				_, err := setup.SetClaudeRules(true)
-				step("permission rules", err)
-				if err == nil {
-					fmt.Fprintf(out, "updated the ask rules: %s\n", strings.Join(setup.AskRules, ", "))
-				}
-			}
-		}
-		if t.Codex {
-			step("codex plugin", setup.UpdateCodex(out))
-			for _, n := range setup.UpdateLaunchers(out, "codex") {
-				failed = append(failed, "codex plugin through launcher "+n)
-			}
-			if setup.CodexRulesState() == "outdated" {
-				step("codex rule", setup.SetCodexRules(true))
-			}
-			// Codex binds a plugin hook's trust to the plugin's files, so a
-			// new plugin version brings its hook review back.
-			how := "answer it in each pane, run sunstack prompts --codex-hooks on so sunstack answers it (it trusts only Sunstack's own hooks), or ask a session for sunstack prompts trust-own <pane>"
-			if core.LoadPrompts().CodexHooks == "on" {
-				how = "sunstack answers it and trusts only Sunstack's own hooks (sunstack prompts --codex-hooks is on)"
-			}
-			fmt.Fprintf(out, "Codex asks for its hook review at the next start of each session when the plugin changed. On this host: %s\n", how)
-		}
+		setup.Update(clis, steps)
 		// The side panel is gone: an older install's tmux file and hooks go too.
 		tmuxMigrate(out)
 		// Bring the teams on this host up to this version: safe steps now,
@@ -3359,17 +3299,7 @@ func lifecycle(cmd string, t setup.Targets, yes, skipBinary bool, args []string,
 			restartConnector(out, hub.RestartService)
 		}
 	case "uninstall":
-		if t.Claude {
-			step("claude plugin", setup.UninstallClaude(out))
-			if yes || setup.Confirm(stdin, out, fmt.Sprintf("Remove the sunstack permission rules from %s?", setup.ClaudeSettingsPath()), false) {
-				_, err := setup.SetClaudeRules(false)
-				step("permission rules", err)
-			}
-		}
-		if t.Codex {
-			step("codex plugin", setup.UninstallCodex(out))
-			step("codex rule", setup.SetCodexRules(false))
-		}
+		setup.Uninstall(clis, steps)
 	}
 	if len(failed) > 0 {
 		return &core.Error{Code: core.ExitFail, Reason: cmd + "_failed", Msg: strings.Join(failed, ", ")}
@@ -3448,57 +3378,7 @@ func health(root string, out io.Writer) error {
 func installChecks() []core.Check {
 	var cs []core.Check
 	cs = append(cs, core.Check{Level: "ok", Area: "install", Msg: "sunstack " + version})
-	if _, err := exec.LookPath("claude"); err == nil {
-		if setup.HasClaudeRules() {
-			cs = append(cs, core.Check{Level: "ok", Area: "install", Msg: "Claude Code allows sunstack and asks before amend, hire, rename, fire, kill, direct, answer and halt"})
-		} else {
-			if setup.HasAllowRule() {
-				cs = append(cs, core.Check{Level: "warn", Area: "migrate", Msg: "Claude Code permission rules are from an older sunstack", Fix: "sunstack update"})
-			} else {
-				cs = append(cs, core.Check{Level: "warn", Area: "install", Msg: "Claude Code permission rules are missing", Fix: "sunstack install --claude"})
-			}
-		}
-	}
-	if _, err := exec.LookPath("codex"); err == nil {
-		switch setup.CodexRulesState() {
-		case "current":
-			cs = append(cs, core.Check{Level: "ok", Area: "install", Msg: "Codex may ask or route an automatic review before amend, hire, rename, fire, kill, direct, answer and halt (" + setup.CodexRulesPath() + ")"})
-		case "outdated":
-			cs = append(cs, core.Check{Level: "warn", Area: "migrate", Msg: "Codex rules are from an older sunstack", Fix: "sunstack update"})
-		case "foreign":
-			cs = append(cs, core.Check{Level: "warn", Area: "install", Msg: setup.CodexRulesPath() + " was not written by sunstack", Fix: "merge the sunstack rules by hand"})
-		default:
-			cs = append(cs, core.Check{Level: "warn", Area: "install", Msg: "Codex rules for amend, hire, rename, fire, kill, direct, answer and halt are missing", Fix: "sunstack install --codex"})
-		}
-		if cfg, err := core.LoadLaunch(); err == nil {
-			var names []string
-			for name, l := range cfg.Launchers {
-				if l.Tool == "codex" && l.Env["CODEX_HOME"] != "" {
-					names = append(names, name)
-				}
-			}
-			sort.Strings(names)
-			seen := map[string]bool{setup.CodexRulesPath(): true}
-			for _, name := range names {
-				path := filepath.Join(core.ExpandHome(cfg.Launchers[name].Env["CODEX_HOME"]), "rules", "sunstack.rules")
-				if seen[path] {
-					continue
-				}
-				seen[path] = true
-				state := setup.CodexRulesStateAt(path)
-				c := core.Check{Level: "ok", Area: "install", Msg: "Codex launcher " + name + ": rules " + state}
-				if state != "current" {
-					c.Level = "warn"
-					c.Fix = "review the rules in that launcher's CODEX_HOME"
-				}
-				cs = append(cs, c)
-			}
-		}
-		if setup.CodexAutoReviewsApprovals() {
-			cs = append(cs, core.Check{Level: "warn", Area: "install", Msg: "Codex approvals_reviewer sends approval prompts to an automatic reviewer; rule changes rely on the skill asking you"})
-		}
-	}
-	return cs
+	return append(cs, setup.Checks()...)
 }
 
 // nextCommand prints sunstack next: inside a team (or with --root) that

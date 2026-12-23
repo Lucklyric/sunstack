@@ -198,6 +198,10 @@ func claudeEnv(dir string) []string {
 // ClaudeEnv is claudeEnv for other packages (sunstack update).
 func ClaudeEnv(dir string) []string { return claudeEnv(dir) }
 
+// PlainEnv is this environment without the variable that a launcher or a
+// wrapper sets to choose the config folder.
+func PlainEnv() []string { return claudeEnv("") }
+
 // claudeTranscriptIn finds session sid's transcript: first in config folder
 // dir, then in every known folder.
 func claudeTranscriptIn(dir, sid string) string {
