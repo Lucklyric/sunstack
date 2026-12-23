@@ -265,6 +265,10 @@ func session(cl *client, logw io.Writer, up *atomic.Bool) error {
 	if up != nil {
 		up.Store(true) // the stream answered and took this host's snapshot
 	}
+	// A look at the processes takes seconds. Mail does not wait for it.
+	pushed := make(chan error, 1)
+	pushing := false
+	rung := bells.wait(outboxBell)
 	for {
 		var err error
 		select {
@@ -276,11 +280,23 @@ func session(cl *client, logw io.Writer, up *atomic.Bool) error {
 			}
 			connIssues.Flush(time.Now())
 			cleanAsked() // requests nobody waits for any more, and their replies (§34.12)
-			err = pushSnap()
+			if !pushing {
+				pushing = true
+				go func() { pushed <- pushSnap() }()
+			}
+		case err = <-pushed:
+			pushing = false
 		case <-mailTick.C:
 			if !member() {
 				return errLeft
 			}
+			rung = bells.wait(outboxBell)
+			err = flush()
+		case <-rung:
+			if !member() {
+				return errLeft
+			}
+			rung = bells.wait(outboxBell)
 			err = flush()
 		}
 		if err != nil {

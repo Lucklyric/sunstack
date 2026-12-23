@@ -124,6 +124,62 @@ func TestWatchResendsUnackedMail(t *testing.T) {
 	}
 }
 
+// What arrives at the hub wakes the stream of the host it is for. The poll
+// is an hour here, so only the wake can send it.
+func TestArrivalWakesWatch(t *testing.T) {
+	t.Setenv("SUNSTACK_HOME", t.TempDir())
+	s := store{dir: t.TempDir()}
+	from, me := &Host{ID: "aaaaaaaaaaaaaaaa", Name: "laptop", CanSend: true}, &Host{ID: "bbbbbbbbbbbbbbbb", Name: "server", CanSend: true}
+	if err := writeJSON(s.hostsFile(), &Roster{Schema: 1, OrgID: "0123456789abcdef", OrgName: "o", Hosts: []*Host{from, me}}, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	poll := pollEvery
+	pollEvery = time.Hour
+	t.Cleanup(func() { pollEvery = poll })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pr, pw := io.Pipe()
+	go (&Server{s: s}).watch(&pipeWriter{httptest.NewRecorder(), pw}, httptest.NewRequest("GET", "/v1/watch", nil).WithContext(ctx), me)
+	ops := make(chan string, 20)
+	go func() {
+		for sc := bufio.NewScanner(pr); sc.Scan(); {
+			var f frame
+			_ = json.Unmarshal(sc.Bytes(), &f)
+			ops <- f.Op
+		}
+	}()
+	want := func(op string) {
+		t.Helper()
+		for {
+			select {
+			case got := <-ops:
+				if got == op {
+					return
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("no %s frame", op)
+			}
+		}
+	}
+	want("roster") // the stream is up and waits
+	if f := s.putMail(from.ID, &Mail{ID: core.NewMessageID("user"), FromHost: from.ID, ToHost: me.ID, Eph: "e", Sealed: "s", Sig: "g"}); f.Op != "stored" {
+		t.Fatalf("putMail: %+v", f)
+	}
+	want("mail")
+	if err := s.putSnap(from.ID, []byte(`{"schema":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	want("snap")
+}
+
+// pipeWriter is a response whose body can be read while it is written.
+type pipeWriter struct {
+	*httptest.ResponseRecorder
+	w io.Writer
+}
+
+func (p *pipeWriter) Write(b []byte) (int, error) { return p.w.Write(b) }
+
 // The connector says why a delivery was not final, so a message the hub
 // keeps re-sending is visible in hub-connect.log; and it sends no ack.
 func TestHandleLogsNonFinalDelivery(t *testing.T) {

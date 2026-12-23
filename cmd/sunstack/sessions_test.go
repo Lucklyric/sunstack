@@ -363,6 +363,13 @@ func TestSessionDetail(t *testing.T) {
 // under that host's peek grant. A host that does not answer gives the rows
 // of its last snapshot, with a reason code and the snapshot's time. The
 // snapshot carries a count per folder for the sessions that do not run.
+func states(l core.SessionList) (out []string) {
+	for _, s := range l.Sessions {
+		out = append(out, s.State)
+	}
+	return out
+}
+
 func TestRemoteSessions(t *testing.T) {
 	t.Parallel()
 	hubHost, addr, hosts := newOrg(t, "laptop")
@@ -405,7 +412,9 @@ func TestRemoteSessions(t *testing.T) {
 	var remote core.SessionList
 	soon(t, "the hub-host answers the laptop", func() bool {
 		remote = list(laptop, "--host", "hub-host")
-		return len(remote.Hosts) == 1 && remote.Hosts[0].Source == "answer"
+		// It answers from its connector's look, which may be from just
+		// before the session was there.
+		return len(remote.Hosts) == 1 && remote.Hosts[0].Source == "answer" && strings.Contains(fmt.Sprint(states(remote)), "active")
 	})
 	own := list(hubHost)
 	if len(remote.Sessions) != 2 || remote.Total != own.Total {

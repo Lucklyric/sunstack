@@ -271,6 +271,25 @@ func TestRemoteSpawn(t *testing.T) {
 		args = append(args, e.Cwd+" "+strings.Join(e.Args, " "))
 	}
 	requireContains(t, strings.Join(args, "|"), "say hello", "/web")
+
+	// A read is answered beside a slow request: a CLI that does not stay up
+	// is waited for, for seconds.
+	s.tmux(t, "set-environment", "-g", "SUNSTACK_TEST_MODE", "exit")
+	panes := func() int { return len(strings.Fields(s.tmux(t, "list-panes", "-a", "-F", "#{pane_id}"))) }
+	before, slow := panes(), make(chan struct{})
+	go func() {
+		defer close(slow)
+		sh(t, laptop.home, laptop.env, "spawn", "--free", "--team", "hub-host:shop", "--name", "slow", "--tool", "codex", "--yes")
+	}()
+	soon(t, "the slow spawn began", func() bool { return panes() > before })
+	r = laptop.run(t, "sessions", "--host", "hub-host", "--json")
+	requireContains(t, r.out, `"source": "answer"`)
+	select {
+	case <-slow:
+		t.Error("the read was answered only after the slow spawn")
+	default:
+	}
+	<-slow
 }
 
 // Remote update (§20.6): the asked host updates, answers with its version,

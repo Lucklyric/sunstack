@@ -161,7 +161,7 @@ func Await(id string, timeout time.Duration) (*Control, error) {
 		if time.Now().After(deadline) {
 			return nil, failErr("timeout", "no reply from %s yet (request %s); its connector may be down", a.Host, id)
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(30 * time.Millisecond)
 	}
 }
 
@@ -220,9 +220,14 @@ type job struct {
 	expires time.Time
 }
 
+// Requests run one at a time, except reads (peek): those change nothing, so
+// up to readers of them run beside a slow request and beside each other.
+const readers = 4
+
 var (
 	jobsOnce sync.Once
 	jobs     chan job
+	reads    chan job
 )
 
 // Handlers run requests on this host; they return the reply's result.
@@ -302,20 +307,27 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 		return "delivered", "", true
 	}
 	jobsOnce.Do(func() {
-		jobs = make(chan job, 8)
-		go worker()
+		jobs, reads = make(chan job, 8), make(chan job, 32)
+		go worker(jobs)
+		for range readers {
+			go worker(reads)
+		}
 	})
+	queue := jobs
+	if jb.kind == "peek" {
+		queue = reads
+	}
 	select {
-	case jobs <- jb:
+	case queue <- jb:
 	default:
 		reply(m, pin, l.Type, nil, errors.New("this host is busy with other requests; try again"))
 	}
 	return "delivered", "", true
 }
 
-// worker runs control requests one at a time, checking the grant again
+// worker runs the requests of one queue in turn, checking the grant again
 // just before acting.
-func worker() {
+func worker(jobs <-chan job) {
 	for jb := range jobs {
 		if err := setStatus(jb.mail.ID, "running", nil); err != nil {
 			reply(jb.mail, jb.from, jb.kind, nil, errors.New("not run: could not record it: "+err.Error()))
@@ -358,7 +370,9 @@ func setStatus(id, status string, r *Mail) error {
 	j := loadJournal()
 	if e := j[id]; e != nil {
 		e.Status = status
-		if r != nil {
+		if r != nil && e.Kind != "peek" {
+			// A read's reply can be large and is in the outbox: a read that
+			// is asked again is simply a new request.
 			e.Reply = r
 		}
 		return saveJournal(j)

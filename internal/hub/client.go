@@ -527,6 +527,7 @@ func queueTo(id, name string, l *Letter, keep bool) (*Sent, error) {
 	if err := writeJSON(filepath.Join(outboxDir(), m.ID+".json"), s, 0o600); err != nil {
 		return nil, err
 	}
+	bells.ring(outboxBell)
 	return s, nil
 }
 

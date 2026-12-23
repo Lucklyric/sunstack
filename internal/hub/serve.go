@@ -379,7 +379,17 @@ func (s store) putSnap(id string, raw []byte) error {
 		return errors.New("snapshot larger than 256 KB")
 	}
 	raw = sent
-	return writeJSON(s.snapFile(id), &Snap{Host: id, ReceivedAt: stamp(time.Now()), Snapshot: json.RawMessage(raw)}, 0o600)
+	if err := writeJSON(s.snapFile(id), &Snap{Host: id, ReceivedAt: stamp(time.Now()), Snapshot: json.RawMessage(raw)}, 0o600); err != nil {
+		return err
+	}
+	if r, err := s.roster(); err == nil {
+		for _, h := range r.Hosts {
+			if h.ID != id {
+				bells.ring(h.ID)
+			}
+		}
+	}
+	return nil
 }
 
 func (s store) pull(id string) (*frame, error) {
@@ -457,6 +467,7 @@ func (s store) putMail(from string, m *Mail) frame {
 	if err := writeFile(path, append(b, '\n'), 0o600); err != nil {
 		return refuse("hub could not store the message", false)
 	}
+	bells.ring(to.ID)
 	if to.Managed {
 		wakeManaged()
 	}
@@ -480,6 +491,7 @@ func (s store) ack(host, id, status, reason string) {
 	rc := &Receipt{ID: id, ToHost: host, Status: status, Reason: reason, At: stamp(time.Now())}
 	if writeJSON(filepath.Join(s.receiptDir(m.FromHost), id+".json"), rc, 0o600) == nil {
 		os.Remove(path)
+		bells.ring(m.FromHost)
 	}
 }
 
@@ -522,6 +534,7 @@ func (sv *Server) watch(w http.ResponseWriter, r *http.Request, me *Host) {
 	tick := time.NewTicker(pollEvery)
 	defer tick.Stop()
 	for {
+		rung := bells.wait(me.ID)
 		ro, err := s.liveRoster()
 		if err != nil {
 			return // An interrupted watch reconnects. Only a valid roster can revoke.
@@ -582,6 +595,7 @@ func (sv *Server) watch(w http.ResponseWriter, r *http.Request, me *Host) {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-rung:
 		case <-tick.C:
 		}
 	}
