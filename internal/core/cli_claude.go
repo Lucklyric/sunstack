@@ -28,6 +28,25 @@ func newClaude() *cliModule {
 		readFile:   claudeReadFile,
 		question:   claudeQuestion,
 
+		scanned:   claudeScanned,
+		scan:      func(in *scanInput) ([]*HostSession, error) { return claudeSessionsFrom(in.dirs) },
+		records:   claudeRecords,
+		foundDirs: func() []string { return claudeConfigDirs(false) },
+		keptDirs:  readClaudeDirs,
+		home:      DefaultClaudeDir,
+		running:   claudeRunning,
+		stateNow:  claudeStateNow,
+		attach: func(job, dir string) string {
+			cmd := "claude attach " + ShellQuote(job)
+			if dir != "" {
+				cmd = "CLAUDE_CONFIG_DIR=" + ShellQuote(dir) + " " + cmd
+			}
+			return cmd
+		},
+
+		named:    regexp.MustCompile(`(?i)(^|[^a-z0-9_])((spawn|launch|start|drive|open|another|second)[a-z ]{0,24} claude([^a-z0-9_]|$)|claude +(pane|co-?worker|worker|instance|cli))`),
+		coworker: "a Claude Code co-worker",
+
 		screen: claudeScreen,
 		trust:  []trustScreen{claudeFolderTrust},
 

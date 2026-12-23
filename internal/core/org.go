@@ -107,7 +107,7 @@ type FreeGroup struct {
 }
 
 // lookMu keeps two looks of one process apart: what a look proves about
-// threads with no window (codexFacts) is shared, and the connector looks for
+// threads with no window (heldRecords) is shared, and the connector looks for
 // its snapshot and for its alerts.
 var lookMu sync.Mutex
 
@@ -124,7 +124,7 @@ func BuildOrg() *Org {
 	sessions, notes, issues := scanWithIssues(nil, nil)
 	lookMu.Lock()
 	defer lookMu.Unlock()
-	publishCodexFacts(codexScan)
+	publishScan()
 	if KeepLiveLook {
 		sessions = follower.whole(began, sessions, notes, issues)
 	}
@@ -214,7 +214,7 @@ func (s *HostSession) setTeam(teams []*Project) {
 // TreeSessions reads the same session sources as org, without registering
 // teams, updating caches, pruning history or scanning unrelated boards.
 func TreeSessions(socket string) ([]*HostSession, []string, []ScanIssue) {
-	dirs := claudeConfigDirs(false)
+	dirs := foundDirs()
 	live, notes, issues := scanWithIssues(dirs, nil)
 	teams := discoverTeams(live, false)
 	claims := classify(live, teams)

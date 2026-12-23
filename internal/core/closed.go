@@ -2,10 +2,8 @@ package core
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"time"
 )
 
@@ -39,20 +37,6 @@ func SetClosedLimits(days, max int) {
 
 var notSlug = regexp.MustCompile(`[^a-zA-Z0-9]`)
 
-// claudeScanned and codexScanned say whether the scan listed that tool's
-// sessions at all: without it, an open session would look closed.
-func claudeScanned() bool {
-	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") != "" {
-		return true
-	}
-	_, err := exec.LookPath("claude")
-	return err == nil
-}
-
-func codexScanned() bool {
-	return runtime.GOOS != "windows" && os.Getenv("SUNSTACK_CODEX_SCAN") != "off"
-}
-
 // RecentClosed lists the sessions that ended in the last 7 days, newest
 // first, at most 20: the not_running rows of the session list (sessions.go),
 // in the older views' form. A tool whose scan did not run, or was
@@ -66,7 +50,7 @@ func RecentClosed(open []*HostSession, notes []string) []*HostSession {
 // of the sessions that do not run: the recent rows, and a count per folder.
 func closedAndCounts(open []*HostSession, notes []string) ([]*HostSession, []*Session) {
 	pruneRan()
-	rows := joinSessions(open, notes, readClaudeDirs())
+	rows := joinSessions(open, notes, keptDirs())
 	return closedRows(rows), rows
 }
 
@@ -167,28 +151,4 @@ func closedRows(rows []*Session) []*HostSession {
 		out = append(out, s)
 	}
 	return out
-}
-
-// codexRolloutFor finds a Codex thread's rollout, filed by the day it began:
-// the day of its prompt and the 7 before.
-func codexRolloutFor(sid string, at time.Time) string {
-	return codexRolloutIn(codexHome(), sid, at)
-}
-
-func codexRolloutIn(home, sid string, at time.Time) string {
-	for d := 0; d <= 7; d++ {
-		day := at.AddDate(0, 0, -d)
-		pattern := filepath.Join(home, "sessions", day.Format("2006"), day.Format("01"), day.Format("02"), "rollout-*-"+sid+".jsonl")
-		if m, _ := filepath.Glob(pattern); len(m) > 0 {
-			return m[0]
-		}
-	}
-	// A resumed thread can be much older than its latest prompt.
-	if IsSessionID(sid) {
-		m, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl"))
-		if len(m) == 1 {
-			return m[0]
-		}
-	}
-	return ""
 }

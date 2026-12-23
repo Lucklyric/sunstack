@@ -1,6 +1,9 @@
 package core
 
-import "os"
+import (
+	"os"
+	"regexp"
+)
 
 // The module of Codex. How a window is tied to its thread is in
 // cli_codex_thread.go, cli_codex_screenpair.go and cli_codex_place.go.
@@ -29,6 +32,24 @@ func newCodex() *cliModule {
 		commandRan:  codexCommandRan,
 		question:    codexQuestion,
 
+		scanned:         codexScanned,
+		scan:            codexScan,
+		records:         codexRecords,
+		recordElsewhere: codexRecordElsewhere,
+		home:            codexHome,
+		running:         codexRunning,
+		stateNow:        codexStateNow,
+		waitsOnScreen:   true,
+		held:            codexHeld,
+		heldElsewhere:   codexHeldElsewhere,
+		launched:        launchedThread,
+		commandsApart:   true,
+		callerPlace:     codexCallerPlace,
+		sandboxed:       codexSandboxed,
+
+		named:    regexp.MustCompile(`(?i)(^|[^a-z0-9_])codex([^a-z0-9_]|$)`),
+		coworker: "Codex",
+
 		screen:     codexScreen,
 		lateScreen: codexLateScreen,
 
@@ -48,6 +69,6 @@ func newCodex() *cliModule {
 	}
 }
 
-// CodexSandboxed reports whether this command runs inside Codex's sandbox,
+// codexSandboxed reports whether this command runs inside Codex's sandbox,
 // which blocks the tmux socket and ps: there it cannot find its own pane.
-func CodexSandboxed() bool { return os.Getenv("CODEX_SANDBOX") != "" }
+func codexSandboxed() bool { return os.Getenv("CODEX_SANDBOX") != "" }

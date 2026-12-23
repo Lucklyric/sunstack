@@ -830,7 +830,7 @@ func tmuxSocket() string {
 	if t := os.Getenv("TMUX"); t != "" {
 		return strings.SplitN(t, ",", 2)[0]
 	}
-	return core.CodexCaller().Socket
+	return core.CallerByProcess().Socket
 }
 
 // tmuxPane is the caller's pane: $TMUX_PANE, or for a Codex session whose
@@ -839,7 +839,7 @@ func tmuxPane() string {
 	if p := os.Getenv("TMUX_PANE"); p != "" {
 		return p
 	}
-	return core.CodexCaller().Pane
+	return core.CallerByProcess().Pane
 }
 
 // tmuxServer is the tmux server's process ID, the second field of $TMUX. It
@@ -849,7 +849,7 @@ func tmuxServer() string {
 	if f := strings.Split(os.Getenv("TMUX"), ","); len(f) >= 2 {
 		return f[1]
 	}
-	return core.CodexCaller().Server
+	return core.CallerByProcess().Server
 }
 
 // skillOnly names the plugin's skills that have no command of their own.
@@ -4504,7 +4504,7 @@ var callerPlace = sync.OnceValues(func() (pane, socket string) {
 	if pane = tmuxPane(); pane != "" {
 		return pane, tmuxSocket()
 	}
-	if tool, sid := detectTool(); tool == "codex" {
+	if tool, sid := detectTool(); core.CLICommandsApart(tool) {
 		return core.PaneOfSession(sid)
 	}
 	return "", ""
@@ -4617,8 +4617,8 @@ func nameIssue(tool, sid string) (core.Issue, bool) {
 	dir, _ := os.Getwd()
 	if pane == "" {
 		where := "no tmux pane of it was found, so only the CLI title names it"
-		if tool == "codex" && core.CodexSandboxed() {
-			where = "the Codex sandbox hides its tmux pane, so whether sunstack has a name for it was not checked"
+		if core.CLISandboxed(tool) {
+			where = "the " + core.CLILabel(tool) + " sandbox hides its tmux pane, so whether sunstack has a name for it was not checked"
 		}
 		if core.OwnTitle(core.FolderSlug(dir), title) {
 			return core.Issue{Kind: "info", Owner: "user", Text: fmt.Sprintf("titled %q (%s)", title, where)}, true

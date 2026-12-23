@@ -1348,7 +1348,9 @@ func (sc *scanCache) get() *scanCache {
 				sc.unproven[i.Pane] = true
 			}
 		} else {
-			sc.missed["claude"], sc.missed["codex"] = scanMissed(notes, "claude"), scanMissed(notes, "codex")
+			for _, name := range CLINames() {
+				sc.missed[name] = scanMissed(notes, name)
+			}
 		}
 		sc.dup, sc.done = DuplicateSessions(sc.all), true
 	}
@@ -1361,7 +1363,7 @@ func (sc *scanCache) get() *scanCache {
 // claim from before v0.17.2 run the claimed session (§34.1, §34.10).
 func claimPaneHeld(c *Live, sc *scanCache) string {
 	s := sc.get()
-	if s.missed[c.Tool] || c.Tool == "codex" && s.unproven[c.TmuxPane] {
+	if s.missed[c.Tool] || cliOf(c.Tool).held != nil && s.unproven[c.TmuxPane] {
 		return "could not list " + c.Tool + " sessions to confirm its pane"
 	}
 	if c.Session != "" && s.dup[c.Session] != nil {

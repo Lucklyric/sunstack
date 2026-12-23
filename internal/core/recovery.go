@@ -223,7 +223,7 @@ func RecoverLost(socket string, apply, auto bool, out io.Writer) error {
 			dest = l.r.Place.target()
 		}
 		fmt.Fprintf(out, "%s %s %s at %s", l.p.Root, c.Label(l.id), c.Session, VisibleControls(dest))
-		if c.Tool == "codex" && !codexScanned() || c.Tool == "claude" && !claudeScanned() {
+		if !cliScanned(c.Tool) {
 			fmt.Fprintln(out, " pending: session scan disabled")
 			pending++
 			continue

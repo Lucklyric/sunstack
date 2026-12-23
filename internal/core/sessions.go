@@ -1,9 +1,6 @@
 package core
 
 import (
-	"bufio"
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -360,8 +357,8 @@ func ListSessions(f SessionFilter) (*SessionList, error) {
 		return true
 	}
 	var dirs []string
-	if f.Tool != "codex" {
-		dirs = claudeConfigDirs(false)
+	if f.Tool == "" || cliOf(f.Tool).foundDirs != nil {
+		dirs = foundDirs()
 	}
 	records, archived := sessionRecords(dirs, f.Archived)
 	out.Archived = archived
@@ -372,19 +369,23 @@ func ListSessions(f SessionFilter) (*SessionList, error) {
 	for _, st := range f.States {
 		running = running || st != "not_running"
 	}
-	want := map[string]bool{"claude": running && f.Tool != "codex", "codex": running && f.Tool != "claude"}
+	want := map[string]bool{}
+	for _, name := range CLINames() {
+		want[name] = running && (f.Tool == "" || f.Tool == name)
+	}
 	for _, s := range records {
 		if !s.Archived && keeps(s) {
 			want[s.Tool] = true
 		}
 	}
 	var live []*HostSession
-	if want["claude"] || want["codex"] {
+	tools := slices.DeleteFunc(CLINames(), func(name string) bool { return !want[name] })
+	if len(tools) > 0 {
 		if l, notes, _, at, ok := cachedLookFor(f.Cached); ok {
-			// The connector's look covers both tools.
-			live, out.Notes, out.LiveAsOf, want = l, notes, liveStamp(at), map[string]bool{"claude": true, "codex": true}
+			// The connector's look covers every tool.
+			live, out.Notes, out.LiveAsOf, want = l, notes, liveStamp(at), nil
 		} else {
-			live, out.Notes, _ = scanTools(dirs, nil, want["claude"], want["codex"])
+			live, out.Notes, _ = scanTools(dirs, nil, tools)
 		}
 	}
 	defer saveRecords()
@@ -504,31 +505,32 @@ func joinRecords(rows []*Session, live []*HostSession, notes []string, scanned m
 		byLive[s.ID] = s
 	}
 	// What an absent process proves, per tool.
-	absent := map[string][2]string{"claude": {"not_running", ""}, "codex": {"not_running", ""}}
-	switch {
-	case !claudeScanned() || scanned != nil && !scanned["claude"]:
-		absent["claude"] = [2]string{"unknown", "no_scan"}
-	case scanMissed(notes, "claude"):
-		absent["claude"] = [2]string{"unknown", "scan_failed"}
+	absent := map[string][2]string{}
+	for _, name := range CLINames() {
+		switch {
+		case !cliScanned(name) || scanned != nil && !scanned[name]:
+			absent[name] = [2]string{"unknown", "no_scan"}
+		case scanFailed(notes, name):
+			absent[name] = [2]string{"unknown", "scan_failed"}
+		default:
+			absent[name] = [2]string{"not_running", ""}
+		}
 	}
-	codex := codexFactsNow()
-	switch {
-	case !codexScanned() || scanned != nil && !scanned["codex"]:
-		absent["codex"] = [2]string{"unknown", "no_scan"}
-	case codex.blind:
-		absent["codex"] = [2]string{"unknown", "scan_failed"}
+	var held heldRecords
+	if h := cliOf(unprovenCLI()).held; h != nil {
+		held = h.now()
 	}
 	for _, s := range rows {
 		a := absent[s.Tool]
 		s.State, s.Reason = a[0], a[1]
-		// A Codex thread a running Codex process holds open, with no window
+		// A session whose record a running process holds open, with no window
 		// proven for it: it may run in a window that is in no tmux pane, in
-		// the app, or nowhere (the shared process keeps a thread's file open
-		// after its window closed). Where a Codex window of its folder has
-		// no proven thread, it may be that window's.
-		if s.Tool == "codex" && a[0] == "not_running" && !s.Archived && codex.open[realPath(s.path)] {
+		// the app, or nowhere (a shared process keeps a record open after its
+		// window closed). Where a window of its folder has no proven session,
+		// it may be that window's.
+		if cliOf(s.Tool).held != nil && a[0] == "not_running" && !s.Archived && held.open[realPath(s.path)] {
 			s.State, s.Reason = "unknown", "held_no_window"
-			if s.Folder != "" && codex.loose[realPath(s.Folder)] {
+			if s.Folder != "" && held.loose[realPath(s.Folder)] {
 				s.Reason = "ambiguous_thread"
 			}
 		}
@@ -581,164 +583,13 @@ func joinRecords(rows []*Session, live []*HostSession, notes []string, scanned m
 // An archived thread is stored compressed, so only its file name and last
 // write are read: its ID, and no folder.
 func sessionRecords(dirs []string, withArchived bool) (rows []*Session, archived int) {
-	seen := map[string]bool{}
-	for _, d := range append([]string{DefaultClaudeDir()}, dirs...) {
-		files, _ := filepath.Glob(filepath.Join(d, "projects", "*", "*.jsonl"))
-		for _, f := range files {
-			id := strings.TrimSuffix(filepath.Base(f), ".jsonl")
-			st, err := os.Stat(f)
-			if err != nil || !IsSessionID(id) || seen["claude "+id] {
-				continue
-			}
-			seen["claude "+id] = true
-			s := &Session{ID: id, Tool: "claude", path: f, at: st.ModTime(), origin: "cli"}
-			head := recordFact(f, st, func(r *recordFacts) **recordHead { return &r.Head }, func() (h recordHead) {
-				h.Folder, h.Name, h.Origin = claudeHead(f)
-				return h
-			})
-			s.Folder, s.Name, s.origin = head.Folder, head.Name, head.Origin
-			rows = append(rows, s)
-		}
-	}
-	homes := []string{codexHome()}
-	if cfg, err := LoadLaunch(); err == nil {
-		homes = cfg.codexHomes()
-	}
-	children := map[string]int{}
-	byID := map[string]*Session{}
-	for _, home := range homes {
-		files, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "rollout-*.jsonl"))
-		for _, f := range files {
-			st, err := os.Stat(f)
-			if err != nil {
-				continue
-			}
-			var m struct {
-				ID      string `json:"id"` // the older form, with no payload
-				Payload struct {
-					ID         string          `json:"id"`
-					Cwd        string          `json:"cwd"`
-					Source     json.RawMessage `json:"source,omitempty"`
-					Originator string          `json:"originator"`
-					Parent     string          `json:"parent_thread_id"`
-				} `json:"payload"`
-			}
-			// Only what the list needs of the first line is kept.
-			meta := recordFact(f, st, func(r *recordFacts) **json.RawMessage { return &r.Codex }, func() json.RawMessage {
-				_ = json.Unmarshal(firstLine(f), &m)
-				raw, _ := json.Marshal(m)
-				return raw
-			})
-			_ = json.Unmarshal(meta, &m)
-			id := m.Payload.ID
-			if id == "" {
-				id = m.ID
-			}
-			if base := strings.TrimSuffix(filepath.Base(f), ".jsonl"); id == "" && len(base) > 36 {
-				id = base[len(base)-36:]
-			}
-			if !IsSessionID(id) {
-				continue
-			}
-			if m.Payload.Parent != "" || len(m.Payload.Source) > 0 && m.Payload.Source[0] != '"' {
-				children[m.Payload.Parent]++
-				continue
-			}
-			if old := byID[id]; old != nil && !st.ModTime().After(old.at) {
-				continue
-			}
-			s := &Session{ID: id, Tool: "codex", Folder: m.Payload.Cwd, path: f, at: st.ModTime(), origin: "app"}
-			var source string
-			_ = json.Unmarshal(m.Payload.Source, &source)
-			switch {
-			case source == "exec":
-				s.origin = "exec"
-			case m.Payload.Originator == "codex-tui" || m.Payload.Originator == "" && source == "cli":
-				s.origin = "cli"
-			}
-			if old := byID[id]; old != nil {
-				*old = *s
-				continue
-			}
-			byID[id] = s
-			rows = append(rows, s)
-		}
-	}
-	for id, n := range children {
-		if s := byID[id]; s != nil {
-			s.subagents = n
-		}
-	}
-	for _, home := range homes {
-		files, _ := filepath.Glob(filepath.Join(home, "archived_sessions", "rollout-*"))
-		for _, f := range files {
-			base := strings.TrimSuffix(strings.TrimSuffix(filepath.Base(f), ".zst"), ".jsonl")
-			st, err := os.Stat(f)
-			if err != nil || len(base) < 36 || !IsSessionID(base[len(base)-36:]) || byID[base[len(base)-36:]] != nil {
-				continue
-			}
-			if !withArchived {
-				archived++
-				continue
-			}
-			s := &Session{ID: base[len(base)-36:], Tool: "codex", Archived: true, path: f, at: st.ModTime(), origin: "app"}
-			byID[s.ID] = s
-			rows = append(rows, s)
+	for _, name := range CLINames() {
+		if f := cliOf(name).records; f != nil {
+			r, n := f(dirs, withArchived)
+			rows, archived = append(rows, r...), archived+n
 		}
 	}
 	return rows, archived
-}
-
-// claudeHead reads the start of a Claude Code transcript: the working
-// folder of its first record that names one, the name the user gave the
-// session, and where it was started from. A transcript whose first 256 KB
-// name no folder gets it from its end.
-func claudeHead(path string) (folder, name, origin string) {
-	origin = "cli"
-	f, err := os.Open(path)
-	if err != nil {
-		return
-	}
-	defer f.Close()
-	scan := func(data []byte) {
-		for _, l := range bytes.Split(data, []byte("\n")) {
-			if folder != "" && !bytes.Contains(l, []byte(`"custom-title"`)) {
-				continue
-			}
-			var e struct {
-				Type       string `json:"type"`
-				Cwd        string `json:"cwd"`
-				Title      string `json:"customTitle"`
-				Entrypoint string `json:"entrypoint"`
-			}
-			if json.Unmarshal(l, &e) != nil {
-				continue
-			}
-			if e.Type == "custom-title" && e.Title != "" {
-				name = oneLine(e.Title)
-			}
-			if folder == "" && e.Cwd != "" {
-				folder = e.Cwd
-				if e.Entrypoint != "" && e.Entrypoint != "cli" {
-					origin = "app"
-				}
-			}
-		}
-	}
-	head := make([]byte, 256<<10)
-	n, _ := bufio.NewReader(f).Read(head)
-	for n < len(head) {
-		m, err := f.Read(head[n:])
-		if m == 0 || err != nil {
-			break
-		}
-		n += m
-	}
-	scan(head[:n])
-	if folder == "" {
-		scan(tail(path, 64<<10))
-	}
-	return
 }
 
 // Text is the list grouped by working folder, the folders in the order of

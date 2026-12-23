@@ -107,17 +107,6 @@ func stamp(layout, side []byte) []byte {
 
 var claimArg = regexp.MustCompile(`(--token(?:[ \t]+|=)["']?)[a-zA-Z0-9_-]+`)
 
-// Include non-default Codex accounts in both identification and duplicate checks.
-func (cfg *LaunchConfig) codexHomes() []string {
-	homes := []string{codexHome()}
-	for _, l := range cfg.Launchers {
-		if d := expandHome(l.Env["CODEX_HOME"]); l.Tool == "codex" && d != "" && !slices.ContainsFunc(homes, func(h string) bool { return SamePath(h, d) }) {
-			homes = append(homes, d)
-		}
-	}
-	return homes
-}
-
 // SaveTmux joins the plugin's tab-separated layout to the live session
 // scan. Only the position survives a restart, never the old pane ID.
 func SaveTmux(path, socket string, out io.Writer) error {
@@ -163,7 +152,7 @@ func SaveTmux(path, socket string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	sessions, notes := scanSessionsIn(cfg.codexHomes()...)
+	sessions, notes := ScanSessions()
 	for _, note := range notes {
 		fmt.Fprintln(out, note)
 	}
@@ -179,7 +168,7 @@ func SaveTmux(path, socket string, out io.Writer) error {
 		pos := f[1] + ":" + f[2] + "." + f[5]
 		p := panes[pos]
 		matches := byPane[p.id]
-		if len(matches) == 0 && f[9] != "claude" && f[9] != "codex" && !strings.Contains(f[10], "claude") && !strings.Contains(f[10], "codex") {
+		if len(matches) == 0 && !slices.ContainsFunc(CLINames(), func(name string) bool { return f[9] == name || strings.Contains(f[10], name) }) {
 			continue
 		}
 		cwd := strings.Replace(strings.TrimPrefix(f[7], ":"), `\ `, " ", 1)

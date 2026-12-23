@@ -4,12 +4,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -113,23 +113,38 @@ func scanWithFailures(dirs []string, blocked map[string]string) ([]*HostSession,
 }
 
 func scanWithIssues(dirs []string, blocked map[string]string) ([]*HostSession, []string, []ScanIssue) {
-	return scanTools(dirs, blocked, true, true)
+	return scanTools(dirs, blocked, CLINames())
 }
 
 // scanTools looks at the processes of the tools asked for only. A view that
 // needs one tool's sessions does not pay for the other's look (each takes
 // about a second on a busy host).
-func scanTools(dirs []string, blocked map[string]string, claude, codex bool) ([]*HostSession, []string, []ScanIssue) {
+func scanTools(dirs []string, blocked map[string]string, tools []string) ([]*HostSession, []string, []ScanIssue) {
+	in := &scanInput{dirs: dirs, blocked: blocked, panes: tmuxPanes()}
 	cfg, err := LoadLaunch()
-	if err != nil {
-		ss, notes, issues := scanSessionsOf(dirs, blocked, claude, codex, codexHome())
-		if codex {
-			notes = append(notes, "Codex sessions not listed: "+err.Error())
-		}
-		return ss, notes, issues
+	if err == nil {
+		in.cfg = cfg
 	}
-	return scanSessionsOf(dirs, blocked, claude, codex, cfg.codexHomes()...)
+	ss, notes, issues := scanSessionsOf(in, tools)
+	for _, name := range tools {
+		if c := cliOf(name); err != nil && c.launcherHome {
+			notes = append(notes, c.label+notListed+": "+err.Error())
+		}
+	}
+	return ss, notes, issues
 }
+
+// scanInput is what a scan of one CLI starts from.
+type scanInput struct {
+	dirs    []string // the folders found already; nil: find them
+	blocked map[string]string
+	panes   map[string]paneInfo
+	cfg     *LaunchConfig // nil when it cannot be read
+}
+
+// notListed follows a CLI's label in the note of a scan that could not list
+// its sessions.
+const notListed = " sessions not listed"
 
 // ScanIssue is a Codex window the scan left unlisted, with the reason code.
 // ambiguous_thread: several windows in one folder share a writer and no
@@ -151,47 +166,32 @@ type ScanIssue struct {
 	Candidates     []ThreadCandidate `json:"candidates,omitempty"`
 }
 
-type codexScanError struct {
+// unprovenError is a scan that left windows out.
+type unprovenError struct {
 	msg    string
 	issues []ScanIssue
 }
 
-func (e *codexScanError) Error() string { return e.msg }
+func (e *unprovenError) Error() string { return e.msg }
 
-func scanSessionsIn(homes ...string) ([]*HostSession, []string) {
-	return scanSessionsFrom(nil, nil, homes...)
-}
-
-func scanSessionsFrom(dirs []string, blocked map[string]string, homes ...string) ([]*HostSession, []string) {
-	ss, notes, _ := scanSessionsIssues(dirs, blocked, homes...)
-	return ss, notes
-}
-
-func scanSessionsIssues(dirs []string, blocked map[string]string, homes ...string) ([]*HostSession, []string, []ScanIssue) {
-	return scanSessionsOf(dirs, blocked, true, true, homes...)
-}
-
-func scanSessionsOf(dirs []string, blocked map[string]string, claude, codex bool, homes ...string) ([]*HostSession, []string, []ScanIssue) {
+func scanSessionsOf(in *scanInput, tools []string) ([]*HostSession, []string, []ScanIssue) {
 	var out []*HostSession
 	var notes []string
 	var issues []ScanIssue
-	panes := tmuxPanes()
-	if claude {
-		cl, err := claudeSessionsFrom(dirs)
-		if err != nil {
-			notes = append(notes, "Claude Code sessions not listed: "+err.Error())
+	panes := in.panes
+	for _, name := range CLINames() {
+		c := cliOf(name)
+		if c.scan == nil || !slices.Contains(tools, name) {
+			continue
 		}
-		out = append(out, cl...)
-	}
-	if codex {
-		cx, err := codexSessionsIn(panes, blocked, homes...)
+		list, err := c.scan(in)
 		if err != nil {
-			notes = append(notes, "Codex sessions not listed: "+err.Error())
-			if e, ok := err.(*codexScanError); ok {
-				issues = e.issues
+			notes = append(notes, c.label+notListed+": "+err.Error())
+			if e, ok := err.(*unprovenError); ok {
+				issues = append(issues, e.issues...)
 			}
 		}
-		out = append(out, cx...)
+		out = append(out, list...)
 	}
 	for _, s := range out {
 		if s.TTY == "" && s.PID > 0 {
@@ -219,10 +219,11 @@ func scanSessionsOf(dirs []string, blocked map[string]string, claude, codex bool
 			s.Reach = "next prompt"
 		}
 		s.Pending = HostPending(s.SessionID)
-		// Codex reports no waiting state of its own; an approval prompt in the
-		// middle of a turn leaves it busy, so the pane is read in either case.
-		if s.Tool == "codex" && s.Pane != "" {
-			if screen := paneScreen(s.socket, s.Pane); screen != "" && paneWaits("codex", screen) {
+		// For a CLI that reports no waiting state of its own: an approval
+		// prompt in the middle of a turn leaves it busy, so the pane is read in
+		// either case.
+		if cliOf(s.Tool).waitsOnScreen && s.Pane != "" {
+			if screen := paneScreen(s.socket, s.Pane); screen != "" && paneWaits(s.Tool, screen) {
 				s.Status = "waiting"
 			}
 		}
@@ -255,423 +256,6 @@ func hasDialog(screen string) bool {
 		}
 	}
 	return false
-}
-
-// claudeSessions reads `claude agents --json` for the default config folder
-// and every other one this host runs (ClaudeConfigDirs). SUNSTACK_CLAUDE_AGENTS
-// names a file with the default folder's JSON instead (tests); another
-// folder's then comes from its sunstack-agents.json.
-func claudeSessions() ([]*HostSession, error) { return claudeSessionsFrom(nil) }
-
-func claudeSessionsFrom(dirs []string) ([]*HostSession, error) {
-	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") == "" {
-		if _, err := exec.LookPath("claude"); err != nil {
-			return nil, nil
-		}
-	}
-	out, defErr := claudeSessionsIn("")
-	failed := 0
-	if dirs == nil {
-		dirs = ClaudeConfigDirs()
-	}
-	for _, d := range dirs {
-		list, err := claudeSessionsIn(d)
-		if err != nil {
-			failed++ // the folder's name may name an account: the note goes into the org snapshot
-			continue
-		}
-		out = append(out, list...)
-	}
-	switch {
-	case defErr != nil && failed > 0:
-		return out, fmt.Errorf("%v; and %d other Claude config folder(s) could not be listed", defErr, failed)
-	case defErr != nil:
-		return out, defErr // the other folders' sessions are still listed
-	case failed > 0:
-		return out, fmt.Errorf("%d other Claude config folder(s) could not be listed", failed)
-	}
-	return out, nil
-}
-
-const backgroundStaleAfter = 7 * 24 * time.Hour
-
-// Claude's agent list gives a job's start time. Its state file records
-// the last change, including time spent waiting without a transcript.
-func backgroundUpdated(dir, job, sid string) time.Time {
-	if job == "" || job == "." || job == ".." || filepath.Base(job) != job {
-		return time.Time{}
-	}
-	if dir == "" {
-		dir = DefaultClaudeDir()
-	}
-	f, err := os.OpenInRoot(filepath.Join(dir, "jobs"), filepath.Join(job, "state.json"))
-	if err != nil {
-		return time.Time{}
-	}
-	defer f.Close()
-	var state struct {
-		SessionID string    `json:"sessionId"`
-		UpdatedAt time.Time `json:"updatedAt"`
-	}
-	if json.NewDecoder(f).Decode(&state) != nil || state.SessionID != "" && sid != "" && state.SessionID != sid {
-		return time.Time{}
-	}
-	return state.UpdatedAt
-}
-
-// claudeSessionsIn lists the sessions of one config folder ("" the default).
-func claudeSessionsIn(dir string) ([]*HostSession, error) {
-	var data []byte
-	if f := os.Getenv("SUNSTACK_CLAUDE_AGENTS"); f != "" {
-		if dir != "" {
-			f = filepath.Join(dir, "sunstack-agents.json")
-		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			if dir != "" && os.IsNotExist(err) {
-				return nil, nil
-			}
-			return nil, err
-		}
-		data = b
-	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "claude", "agents", "--json")
-		cmd.Env = claudeEnv(dir)    // never only the folder the caller runs on
-		cmd.WaitDelay = time.Second // a child holding the pipe open must not hold the scan
-		b, err := cmd.Output()
-		if err != nil {
-			return nil, err
-		}
-		data = b
-	}
-	var list []struct {
-		PID       int    `json:"pid"`
-		SessionID string `json:"sessionId"`
-		Cwd       string `json:"cwd"`
-		Kind      string `json:"kind"`
-		ID        string `json:"id"` // a background session's job ID
-		Name      string `json:"name"`
-		Status    string `json:"status"`
-		State     string `json:"state"`
-	}
-	if err := json.Unmarshal(data, &list); err != nil {
-		return nil, err
-	}
-	var out []*HostSession
-	for _, e := range list {
-		s := &HostSession{Tool: "claude", Kind: e.Kind, PID: e.PID, SessionID: e.SessionID, Name: e.Name, Cwd: e.Cwd, Status: e.Status, ConfigDir: dir}
-		if s.Status == "" {
-			s.Status = e.State // background sessions report a state instead
-		}
-		if s.Status == "" {
-			s.Status = "unknown"
-		}
-		s.Headless = claudeHeadless(dir, e.PID, e.SessionID)
-		if s.SessionID != "" {
-			if t := claudeTranscriptIn(dir, s.SessionID); t != "" {
-				s.Transcript = t
-				s.Activity = claudeActivity(s.Transcript)
-			}
-		}
-		if s.Kind == "background" {
-			s.Job = e.ID
-			if updated := backgroundUpdated(dir, e.ID, s.SessionID); !updated.IsZero() {
-				s.Activity.LastActive = updated.UTC().Format(time.RFC3339Nano)
-				if time.Since(updated) > backgroundStaleAfter {
-					s.Status = "stale"
-				}
-			}
-		}
-		out = append(out, s)
-	}
-	return out, nil
-}
-
-// claudeHeadless reports whether a listed process is claude -p. The list
-// calls it interactive. Only the file Claude Code keeps for each process
-// says how it was started.
-func claudeHeadless(dir string, pid int, sid string) bool {
-	return claudeFile(dir, pid, sid).Entrypoint == headless
-}
-
-// codexSessions finds codex processes with a terminal and the thread each
-// holds open, or, for Codex 0.172 and later, the thread the shared
-// background process writes for it.
-func codexSessions() ([]*HostSession, error) { return codexSessionsIn(tmuxPanes(), nil, codexHome()) }
-
-func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes ...string) ([]*HostSession, error) {
-	if runtime.GOOS == "windows" || os.Getenv("SUNSTACK_CODEX_SCAN") == "off" {
-		scannedCodexFacts(codexFacts{})
-		return nil, nil
-	}
-	pool, err := readCodexPool()
-	if err != nil {
-		scannedCodexFacts(codexFacts{blind: true})
-		return nil, err
-	}
-	pool.homes = homes
-	// What this look at the processes proves about threads with no window
-	// of their own: the session list reads it (sessions.go).
-	facts := codexFacts{open: map[string]bool{}, loose: map[string]bool{}}
-	// Published when this look is complete: the connector scans from more
-	// than one goroutine, and a published value is never written again.
-	defer func() { scannedCodexFacts(facts) }()
-	for _, f := range pool.shared {
-		if strings.HasSuffix(f, ".jsonl") && strings.HasPrefix(filepath.Base(f), "rollout-") && inCodexHomes(f, homes) {
-			facts.open[realPath(f)] = true
-		}
-	}
-	for _, w := range pool.windows {
-		facts.blind = facts.blind || w.unreadable
-	}
-	facts.blind = facts.blind || len(pool.failed) > 0
-	pool.matchRecorded(panes)
-	pool.matchScreens(panes)
-	var list []*HostSession
-	var issues []ScanIssue
-	var ambiguousPane bool
-	for _, w := range pool.windows {
-		rollout, ambiguous := pool.pair(w)
-		if rollout == "" {
-			facts.unpaired = append(facts.unpaired, w.pid)
-		}
-		if rollout == "" && w.cwd != "" {
-			facts.loose[realPath(w.cwd)] = true
-		}
-		if ambiguous || w.unreadable {
-			reason := strconv.Itoa(w.pid)
-			issue := ScanIssue{PID: w.pid, Reason: "unreadable"}
-			if ambiguous {
-				reason += " (ambiguous thread)"
-				issue.Reason = "ambiguous_thread"
-				issue.Folder, issue.Compare, issue.VisiblePrompts, issue.Candidates = w.cwd, w.compare, w.visible, w.cands
-				if p, ok := panes[w.tty]; ok {
-					reason += " in pane " + p.id
-					issue.Pane, issue.Where = p.id, p.where
-					ambiguousPane = true
-				}
-			}
-			if blocked != nil && w.tty != "" {
-				blocked[w.tty] = reason
-			} else {
-				pool.failed = append(pool.failed, reason)
-				issues = append(issues, issue)
-			}
-			continue
-		}
-		if rollout == "" || !inCodexHomes(rollout, homes) {
-			continue // a helper, another Codex home's process, or no thread to tell
-		}
-		s := &HostSession{Tool: "codex", Kind: "interactive", PID: w.pid, TTY: w.tty, Cwd: w.cwd, Transcript: rollout, PaneProof: w.proof}
-		s.SessionID, s.Status, s.Activity = codexRollout(rollout)
-		if s.Cwd == "" {
-			s.Cwd = rolloutCwd(rollout)
-		}
-		list = append(list, s)
-	}
-	if len(pool.failed) > 0 {
-		note := strings.Join(pool.failed, ", ")
-		if ambiguousPane {
-			note += ". Several Codex windows in one folder share one writer, and nothing ties a window's process to its thread. To label each affected pane, run sunstack name <label> in that pane or sunstack name <pane> <label> from its tmux server. A label alone cannot verify a thread. A prompt sent with sunstack drive <pane> ties that pane to the thread that records it."
-		}
-		return list, &codexScanError{msg: fmt.Sprintf("could not inspect codex process(es) %s", note), issues: issues}
-	}
-	return list, nil
-}
-
-// codexFacts is what the last process scan proved about Codex threads with
-// no window of their own: the rollout files a running Codex process holds
-// open, the folders where a Codex window has no proven thread (loose), and
-// whether the look was incomplete (blind), so that an absent file proves
-// nothing. The shared process keeps a thread's file open after its window
-// closed, so an open file alone does not prove a session runs.
-type codexFacts struct {
-	blind bool
-	open  map[string]bool
-	loose map[string]bool
-	// unpaired are the windows with no proven thread.
-	unpaired []int
-}
-
-// ambiguousOnly reports whether the look at the processes was complete and
-// its notes only name Codex windows whose thread cannot be told: every
-// session the scan lists is then proven, and a window is left out only for
-// a thread that a Codex process holds. issues are those of the same scan.
-func ambiguousOnly(notes []string, issues []ScanIssue) bool {
-	if len(notes) == 0 {
-		return true
-	}
-	if len(notes) > 1 || len(issues) == 0 || !strings.HasPrefix(notes[0], "Codex sessions not listed") || codexFactsNow().blind {
-		return false
-	}
-	for _, i := range issues {
-		if i.Reason != "ambiguous_thread" {
-			return false
-		}
-	}
-	return true
-}
-
-// mayRunUnproven refuses a resume of a Codex session that a window with no
-// proven thread may already run: one started as codex resume <sid>, or, with
-// a Codex process holding the record, an ambiguous one. The last scan was
-// complete (ambiguousOnly).
-func mayRunUnproven(sid string, issues []ScanIssue) error {
-	facts := codexFactsNow()
-	at := map[int]string{}
-	var panes []string
-	for _, i := range issues {
-		if i.Pane != "" {
-			at[i.PID] = " in pane " + i.Pane
-			panes = append(panes, i.Pane)
-		}
-	}
-	for _, pid := range facts.unpaired {
-		if startedToResume(pid, sid) {
-			return fail(ExitFail, "ambiguous_thread", "Codex process %d%s was started to resume session %s, and its thread is not proven yet: look at that window, and answer or close it there. Nothing was started", pid, at[pid], sid)
-		}
-	}
-	if len(issues) == 0 {
-		return nil
-	}
-	for path := range facts.open {
-		if transcriptID("codex", path) != sid {
-			continue
-		}
-		if len(panes) == 0 {
-			return fail(ExitFail, "ambiguous_thread", "a Codex process holds the record of session %s, and a Codex window outside tmux may show it: close Codex where it runs. Nothing was started", sid)
-		}
-		return fail(ExitFail, "ambiguous_thread", "a Codex process holds the record of session %s, and a Codex window with no proven thread may show it: settle pane %s first (sunstack pair <pane> <session id> states its thread, a prompt sent with sunstack drive <pane> proves it, or close it). Nothing was started", sid, strings.Join(panes, ", "))
-	}
-	return nil
-}
-
-// codexLive is the last complete look, set by each scan. A command scans
-// once, so the closed list and the session list read the same look.
-var (
-	codexLiveMu sync.Mutex
-	codexLive   codexFacts
-	codexScan   codexFacts // the last scan's own
-)
-
-func publishCodexFacts(f codexFacts) {
-	codexLiveMu.Lock()
-	codexLive = f
-	codexLiveMu.Unlock()
-}
-
-// scannedCodexFacts publishes what a scan proved, and keeps it for the look
-// the scan is part of: a reader of an older look may publish that one's.
-func scannedCodexFacts(f codexFacts) {
-	publishCodexFacts(f)
-	codexLiveMu.Lock()
-	codexScan = f
-	codexLiveMu.Unlock()
-}
-
-func codexFactsNow() codexFacts {
-	codexLiveMu.Lock()
-	defer codexLiveMu.Unlock()
-	return codexLive
-}
-
-// codexWindow is a codex process with a terminal.
-type codexWindow struct {
-	pid                  int
-	tty, cwd             string
-	rollout              string // held directly or verified against a recorded session
-	conflict, unreadable bool
-	started              time.Time
-	// From the screen comparison (screenpair.go): how the thread was found
-	// (screen or stated), or, for a window that stays ambiguous, its facts.
-	proof, compare string
-	visible        int
-	cands          []ThreadCandidate
-}
-
-// codexPool is one look at this user's codex processes: the windows, and the
-// files the shared background processes (no terminal) hold open.
-type codexPool struct {
-	homes   []string
-	windows []codexWindow
-	shared  []string
-	failed  []string
-}
-
-func readCodexPool() (*codexPool, error) {
-	pc, done := quick("ps", "-axo", "pid=,tty=,lstart=,comm=")
-	pc.Env = append(os.Environ(), "TZ=UTC", "LC_ALL=C") // one format to parse
-	out, err := pc.Output()
-	done()
-	if err != nil {
-		return nil, err
-	}
-	pool := &codexPool{}
-	for _, l := range strings.Split(string(out), "\n") {
-		f := strings.Fields(l)
-		// pid, tty, lstart as five fields (Sat Oct 24 14:58:22 2026), comm.
-		if len(f) < 8 || filepath.Base(strings.Join(f[7:], " ")) != "codex" {
-			continue
-		}
-		pid, _ := strconv.Atoi(f[0])
-		files, cwd, ferr := openFiles(pid)
-		if f[1] == "??" || f[1] == "?" {
-			if ferr != nil {
-				pool.failed = append(pool.failed, f[0]+" (shared process)")
-				continue
-			}
-			pool.shared = append(pool.shared, files...)
-			continue
-		}
-		rollout := mainRollout(files)
-		if ferr != nil && rollout == "" {
-			// The check failed before it found the transcript: that is not
-			// the same as "no session here".
-			if processAlive(pid) {
-				pool.windows = append(pool.windows, codexWindow{pid: pid, tty: strings.TrimPrefix(f[1], "/dev/"), unreadable: true})
-			}
-			continue
-		}
-		started, _ := time.ParseInLocation("Mon Jan 2 15:04:05 2006", strings.Join(f[2:7], " "), time.UTC)
-		pool.windows = append(pool.windows, codexWindow{pid: pid, tty: strings.TrimPrefix(f[1], "/dev/"), cwd: cwd, rollout: rollout, started: started})
-	}
-	return pool, nil
-}
-
-// threadFor is the thread the shared process writes for window w, or "" when
-// it cannot be told: another window without its own thread works in the same
-// folder, or several threads there could be its.
-func (pool *codexPool) threadFor(w codexWindow) string {
-	path, _ := pool.pair(w)
-	return path
-}
-
-// pair distinguishes a window without a thread from an ambiguous match.
-func (pool *codexPool) pair(w codexWindow) (path string, ambiguous bool) {
-	if w.conflict {
-		return "", true
-	}
-	if w.rollout != "" {
-		return w.rollout, false
-	}
-	if w.cwd == "" {
-		return "", false
-	}
-	for _, o := range pool.windows {
-		if o.pid != w.pid && o.rollout == "" && realPath(o.cwd) == realPath(w.cwd) {
-			return "", true
-		}
-	}
-	all, after := sharedThreads(pool.shared, w.cwd, w.started, pool.homes...)
-	switch {
-	case len(after) == 1:
-		return after[0], false
-	case len(after) == 0 && len(all) == 1:
-		return all[0], false
-	}
-	return "", len(all) > 0
 }
 
 // openFiles lists the files a process holds open and its working directory.
@@ -735,159 +319,6 @@ func processAlive(pid int) bool {
 	cmd := exec.CommandContext(ctx, "ps", "-p", strconv.Itoa(pid))
 	cmd.WaitDelay = time.Second
 	return cmd.Run() == nil || ctx.Err() != nil
-}
-
-// inCodexHome reports whether a transcript lies under this user's Codex home
-// ($CODEX_HOME, else ~/.codex). A codex process that writes elsewhere runs
-// with another home and is not one of this host's sessions.
-func inCodexHome(rollout string) bool {
-	return inHome(rollout, codexHome())
-}
-
-func inCodexHomes(path string, homes []string) bool {
-	if len(homes) == 0 {
-		return inCodexHome(path)
-	}
-	for _, home := range homes {
-		if inHome(path, home) {
-			return true
-		}
-	}
-	return false
-}
-
-func inHome(rollout, home string) bool {
-	if home == "" {
-		home = codexHome()
-	}
-	rel, err := filepath.Rel(realPath(home), realPath(rollout))
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
-}
-
-// mainRollout prefers a top-level session to a subagent thread.
-func mainRollout(files []string) string {
-	var cands []string
-	for _, f := range files {
-		if strings.HasSuffix(f, ".jsonl") && strings.HasPrefix(filepath.Base(f), "rollout-") {
-			cands = append(cands, f)
-		}
-	}
-	for _, f := range cands {
-		if src, ok := rolloutSource(f); ok && src {
-			return f
-		}
-	}
-	if len(cands) > 0 {
-		return cands[0]
-	}
-	return ""
-}
-
-// sharedCodexRollout finds the thread of the Codex window pid (working in
-// cwd, started at started) that a shared Codex process writes (codexPool).
-func sharedCodexRollout(pid int, cwd string, started time.Time) string {
-	if cwd == "" || runtime.GOOS == "windows" {
-		return ""
-	}
-	pool, err := readCodexPool()
-	if err != nil {
-		return ""
-	}
-	pool.matchRecorded(tmuxPanes())
-	for _, w := range pool.windows {
-		if w.pid == pid && SamePath(w.cwd, cwd) {
-			return pool.threadFor(w)
-		}
-	}
-	return ""
-}
-
-// pickSharedRollout picks the window's thread among the files a shared
-// process holds open: the top-level threads of its folder, the one that began
-// after the window started (a thread begins with its first prompt), else the
-// only one there (a resumed thread). Several possible threads: "", since
-// another client (an app, a second window) may own the newest.
-func pickSharedRollout(files []string, cwd string, started time.Time) string {
-	pool := codexPool{shared: files}
-	return pool.threadFor(codexWindow{cwd: cwd, started: started})
-}
-
-// sharedCodexThreads lists the top-level threads a shared Codex process
-// writes for the folder: those begun since the window started, else all of
-// them. Drive picks among them by the prompt it typed.
-func sharedCodexThreads(cwd string, started time.Time) []string {
-	if cwd == "" {
-		return nil
-	}
-	pool, err := readCodexPool()
-	if err != nil {
-		return nil
-	}
-	all, after := sharedThreads(pool.shared, cwd, started, codexHome())
-	if len(after) > 0 {
-		return after
-	}
-	return all
-}
-
-// sharedThreads reads the threads among files: every top-level one of the
-// folder, and those begun at or after started.
-func sharedThreads(files []string, cwd string, started time.Time, homes ...string) (all, after []string) {
-	seen := map[string]bool{}
-	for _, f := range files {
-		if seen[f] || !strings.HasSuffix(f, ".jsonl") || !strings.HasPrefix(filepath.Base(f), "rollout-") || !inCodexHomes(f, homes) {
-			continue
-		}
-		seen[f] = true
-		var m struct {
-			Type    string `json:"type"`
-			Payload struct {
-				Timestamp time.Time       `json:"timestamp"`
-				Cwd       string          `json:"cwd"`
-				Source    json.RawMessage `json:"source"`
-			} `json:"payload"`
-		}
-		if json.Unmarshal(firstLine(f), &m) != nil || m.Type != "session_meta" {
-			continue
-		}
-		if len(m.Payload.Source) > 0 && m.Payload.Source[0] != '"' {
-			continue // a subagent's thread
-		}
-		if realPath(m.Payload.Cwd) != realPath(cwd) {
-			continue
-		}
-		all = append(all, f)
-		if !m.Payload.Timestamp.Before(started) {
-			after = append(after, f)
-		}
-	}
-	return all, after
-}
-
-// rolloutSource reads the session_meta line: ok, and whether the thread is a
-// top-level session rather than a subagent.
-func rolloutSource(path string) (bool, bool) {
-	line := firstLine(path)
-	var m struct {
-		Type    string `json:"type"`
-		Payload struct {
-			Source json.RawMessage `json:"source"`
-		} `json:"payload"`
-	}
-	if json.Unmarshal(line, &m) != nil || m.Type != "session_meta" {
-		return false, false
-	}
-	return true, len(m.Payload.Source) == 0 || m.Payload.Source[0] == '"'
-}
-
-func rolloutCwd(path string) string {
-	var m struct {
-		Payload struct {
-			Cwd string `json:"cwd"`
-		} `json:"payload"`
-	}
-	_ = json.Unmarshal(firstLine(path), &m)
-	return m.Payload.Cwd
 }
 
 func firstLine(path string) []byte {
@@ -1069,10 +500,132 @@ func (s *HostSession) Socket() string { return s.socket }
 // notes: then an absent session proves nothing (§34.1).
 func scanMissed(notes []string, tool string) bool {
 	for _, n := range notes {
-		if (tool != "codex" && strings.HasPrefix(n, "Claude Code sessions not listed")) ||
-			(tool != "claude" && strings.HasPrefix(n, "Codex sessions not listed")) {
-			return true
+		for _, c := range cliModules {
+			if (tool == "" || tool == c.name) && strings.HasPrefix(n, c.label+notListed) {
+				return true
+			}
 		}
 	}
 	return false
 }
+
+// ambiguousOnly reports whether the look at the processes was complete and
+// its notes only name windows whose session cannot be told: every
+// session the scan lists is then proven, and a window is left out only for
+// a session whose record a process holds. issues are those of the same scan.
+func ambiguousOnly(notes []string, issues []ScanIssue) bool {
+	if len(notes) == 0 {
+		return true
+	}
+	c := cliOf(unprovenCLI())
+	if len(notes) > 1 || len(issues) == 0 || c.held == nil || !strings.HasPrefix(notes[0], c.label+notListed) || c.held.now().blind {
+		return false
+	}
+	for _, i := range issues {
+		if i.Reason != "ambiguous_thread" {
+			return false
+		}
+	}
+	return true
+}
+
+// heldRecords is what the last process scan proved about sessions with no
+// window of their own, for a CLI whose windows do not tell their session: the
+// records a running process holds open, the folders where a window has no
+// proven session (loose), and whether the look was incomplete (blind), so
+// that an absent record proves nothing. A process can keep a record open
+// after its window closed, so an open one alone does not prove a session
+// runs.
+type heldRecords struct {
+	blind bool
+	open  map[string]bool
+	loose map[string]bool
+	// unpaired are the windows with no proven session.
+	unpaired []int
+}
+
+// heldStore keeps the last complete look, set by each scan. A command scans
+// once, so the closed list and the session list read the same look.
+type heldStore struct {
+	mu         sync.Mutex
+	live, last heldRecords // last: the last scan's own
+}
+
+func (h *heldStore) publish(f heldRecords) {
+	h.mu.Lock()
+	h.live = f
+	h.mu.Unlock()
+}
+
+// scanned publishes what a scan proved, and keeps it for the look the scan is
+// part of: a reader of an older look may publish that one's.
+func (h *heldStore) scanned(f heldRecords) {
+	h.mu.Lock()
+	h.live, h.last = f, f
+	h.mu.Unlock()
+}
+
+func (h *heldStore) now() heldRecords {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.live
+}
+
+// publishScan publishes again what the last scan proved.
+func publishScan() {
+	if h := cliOf(unprovenCLI()).held; h != nil {
+		h.mu.Lock()
+		h.live = h.last
+		h.mu.Unlock()
+	}
+}
+
+// unprovenCLI is the CLI whose windows a scan can leave out because they do
+// not tell their session.
+func unprovenCLI() string {
+	for _, c := range cliModules {
+		if c.held != nil {
+			return c.name
+		}
+	}
+	return ""
+}
+
+// scanFailed reports whether the scan of a CLI was incomplete, so that an
+// absent session proves nothing.
+func scanFailed(notes []string, tool string) bool {
+	if h := cliOf(tool).held; h != nil {
+		return h.now().blind
+	}
+	return scanMissed(notes, tool)
+}
+
+// cliScanned says whether a scan lists that CLI's sessions on this host at
+// all: without it, an open session would look closed.
+func cliScanned(tool string) bool {
+	f := cliOf(tool).scanned
+	return f != nil && f()
+}
+
+// foundDirs are the config folders this host's CLIs run on, beside their
+// default ones. keptDirs are the ones found before.
+func foundDirs() []string {
+	for _, c := range cliModules {
+		if c.foundDirs != nil {
+			return c.foundDirs()
+		}
+	}
+	return nil
+}
+
+func keptDirs() []string {
+	for _, c := range cliModules {
+		if c.keptDirs != nil {
+			return c.keptDirs()
+		}
+	}
+	return nil
+}
+
+// SamePath reports whether two paths name the same folder.
+func SamePath(a, b string) bool { return realPath(a) == realPath(b) }

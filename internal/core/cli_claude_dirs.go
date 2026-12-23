@@ -232,9 +232,6 @@ func ClaudeHasSunstack(dir string) bool {
 	return ok
 }
 
-// SamePath reports whether two paths name the same folder.
-func SamePath(a, b string) bool { return realPath(a) == realPath(b) }
-
 // claudeSessionsOf lists only the sessions of the config folder Claude
 // process pid runs on, so a lookup for one pane does not scan every folder.
 func claudeSessionsOf(pid int) ([]*HostSession, error) {

@@ -297,11 +297,11 @@ func LookHere(before []SeenSession, last time.Time, own, history bool) (l Look, 
 		lookMu.Unlock() // a scan takes seconds
 		scanMu.Lock()
 		l.Began = time.Now()
-		live, notes, _ = scanWithIssues(claudeConfigDirs(false), nil)
+		live, notes, _ = scanWithIssues(foundDirs(), nil)
 		l.Panes = seenPanes(slices.Collect(maps.Values(tmuxPanes())), live)
 		scanMu.Unlock()
 		lookMu.Lock()
-		publishCodexFacts(codexScan)
+		publishScan()
 		l.At = time.Now()
 	}
 	classify(live, discoverTeams(live, false))
@@ -329,11 +329,10 @@ func LookHere(before []SeenSession, last time.Time, own, history bool) (l Look, 
 		s.Label = agentLabel(s.Label)
 		l.Sessions = append(l.Sessions, s)
 	}
-	if scanMissed(notes, "claude") {
-		failed = append(failed, "claude")
-	}
-	if codexFactsNow().blind {
-		failed = append(failed, "codex")
+	for _, name := range CLINames() {
+		if scanFailed(notes, name) {
+			failed = append(failed, name)
+		}
 	}
 	return l, failed, true
 }
@@ -363,10 +362,10 @@ func LookAt(o *Org, host string, before []SeenSession) Look {
 		}
 		s.State, s.Reason = "not_running", ""
 		switch {
-		case scanMissed(o.Notes, "claude") && s.Tool == "claude":
-			s.State, s.Reason = "unknown", "scan_failed"
-		case s.Tool == "codex":
+		case cliOf(s.Tool).held != nil:
 			s.State, s.Reason = "unknown", "not_listed"
+		case scanMissed(o.Notes, s.Tool):
+			s.State, s.Reason = "unknown", "scan_failed"
 		}
 		l.Sessions = append(l.Sessions, s)
 	}

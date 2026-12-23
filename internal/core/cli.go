@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -65,6 +66,33 @@ type cliModule struct {
 	recordOf       func(socket, pane string, pid int, started time.Time) string // the file of a running process
 	recordByPrompt func(socket, pane string, tr *transcript) *transcript        // or found by the prompt just typed
 	usage          *cliUsage                                                    // its tokens
+
+	// Running sessions.
+	scanned         func() bool                                                    // a scan can list them on this host
+	scan            func(in *scanInput) ([]*HostSession, error)                    // from the processes
+	records         func(dirs []string, archived bool) (rows []*Session, left int) // every record; left: archived ones not asked for
+	recordElsewhere func(sid string) string                                        // the file of a session in another home
+	foundDirs       func() []string                                                // its other config folders, looked for now
+	keptDirs        func() []string                                                // or as found before
+	home            func() string                                                  // the default folder that homeVar replaces
+	running         func(p paneInfo, pid int) *HostSession                         // the session of one process
+	stateNow        func(s *liveSession, p *followedPane)                          // its state, with no look at other processes
+	waitsOnScreen   bool                                                           // it reports no waiting state: its pane is read
+	attach          func(job, dir string) string                                   // the command that shows a background session
+
+	// For a CLI whose windows do not tell their session.
+	held          *heldStore                                                                             // what the last scan proved of its records
+	heldElsewhere func(sid string, issues []ScanIssue) (unheld bool, err error)                          // may a session be resumed
+	launched      func(o ReopenOptions, pane string, pid int, started time.Time, ss []*HostSession) bool // a resume runs that session
+
+	// Its commands can run away from its pane's terminal, without the tmux
+	// variables, so the pane of a caller is found another way.
+	commandsApart bool
+	callerPlace   func(id, socket, server string) launchTarget
+	sandboxed     func() bool // this command runs in its sandbox, which hides tmux and ps
+
+	named    *regexp.Regexp // a prompt that names it as a co-worker
+	coworker string         // which the hint then calls so
 
 	// The screen in a tmux pane.
 	screen     *cliScreen
@@ -187,6 +215,75 @@ func CheckCLI(tool, what string) error {
 	return nil
 }
 
+// homedCLI is the CLI whose records are where its launcher says, else one
+// with none.
+func homedCLI() *cliModule {
+	for _, c := range cliModules {
+		if c.launcherHome {
+			return c
+		}
+	}
+	return &cliModule{home: func() string { return "" }}
+}
+
+// callerSession is the session ID this CLI gave the command, and whether all
+// its variables agree on it.
+func (c *cliModule) callerSession() (id string, same bool) {
+	same = true
+	for _, k := range c.sessionVars {
+		v := os.Getenv(k)
+		if id == "" {
+			id = v
+		}
+		same = same && (v == "" || v == id)
+	}
+	return id, same
+}
+
+// sandboxedIn is the label of the CLI whose sandbox this command runs in,
+// which hides tmux and ps, empty for none.
+func sandboxedIn() string {
+	for _, c := range cliModules {
+		if c.sandboxed != nil && c.sandboxed() {
+			return c.label
+		}
+	}
+	return ""
+}
+
+// CLISandboxed reports whether this command runs in that CLI's sandbox, so
+// that it cannot find its own pane.
+func CLISandboxed(tool string) bool {
+	f := cliOf(tool).sandboxed
+	return f != nil && f()
+}
+
+// CLICommandsApart reports whether that CLI can run a command away from its
+// pane's terminal.
+func CLICommandsApart(tool string) bool { return cliOf(tool).commandsApart }
+
+// CLILabel is the CLI as the user reads it.
+func CLILabel(tool string) string { return toolName(tool) }
+
+// AttachCommand shows a background session of that CLI, empty for a CLI with
+// none. dir is its config folder when that is not the default one.
+func AttachCommand(tool, job, dir string) string {
+	if f := cliOf(tool).attach; f != nil {
+		return f(job, dir)
+	}
+	return ""
+}
+
+// cliOfPane is the CLI that tmux's name of a pane's command tells, or "".
+func cliOfPane(cmd string) string {
+	for _, c := range cliModules {
+		if c.paneName != nil && c.paneName(cmd) {
+			return c.name
+		}
+	}
+	return ""
+}
+
 // cliInFront are the names in the order to look for one in the foreground of
 // a pane: a CLI that another one runs is there beside it.
 func cliInFront() []string {
@@ -228,6 +325,8 @@ func (c *cliModule) can() []string {
 		{"title", c.title != nil},
 		{"usage", c.usage != nil},
 		{"type", c.screen != nil},
+		{"sessions", c.scan != nil},
+		{"background", c.attach != nil},
 	} {
 		if a.has {
 			can = append(can, a.name)

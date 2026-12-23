@@ -5,7 +5,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 // Only display the launcher alias. Its command, account and claim stay local.
@@ -44,14 +43,8 @@ func ambiguousRestore(lost []lostSession) error {
 		team, _ := l.p.Team()
 		active := l.c.LastContact
 		path, _ := findTranscript(l.c.Session)
-		if l.c.Tool == "codex" && path == "" {
-			if cfg, err := LoadLaunch(); err == nil {
-				for _, home := range cfg.codexHomes() {
-					if path = codexRolloutIn(home, l.c.Session, time.Now()); path != "" {
-						break
-					}
-				}
-			}
+		if f := cliOf(l.c.Tool).recordElsewhere; f != nil && path == "" {
+			path = f(l.c.Session)
 		}
 		if stamp := modTime(path); stamp > active {
 			active = stamp
@@ -98,7 +91,7 @@ func (w *Workspace) RestorePlan(ref string) (*WorkspaceLaunch, error) {
 	if l.r.Launcher == "" {
 		return nil, fail(ExitFail, "unknown_launcher", "no recorded launcher for %s", ref)
 	}
-	if l.c.Tool == "claude" && !claudeScanned() || l.c.Tool == "codex" && !codexScanned() {
+	if !cliScanned(l.c.Tool) {
 		return nil, fail(ExitFail, "scan_failed", "session scan disabled")
 	}
 	if err := canOpen(l.p); err != nil {

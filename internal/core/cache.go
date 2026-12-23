@@ -96,7 +96,7 @@ func newLiveLook(began time.Time, sessions []*HostSession, notes []string, issue
 	for _, s := range sessions {
 		l.Sessions = append(l.Sessions, liveSession{HostSession: s, Socket: s.socket, Window: s.window, Starter: s.starter, Dup: s.Dup, Transcript: s.Transcript, ConfigDir: s.ConfigDir, SameAgent: s.SameAgent})
 	}
-	facts := codexFactsNow()
+	facts := cliOf(unprovenCLI()).held.now()
 	l.CodexBlind = facts.blind
 	for p := range facts.open {
 		l.CodexOpen = append(l.CodexOpen, p)
@@ -171,14 +171,14 @@ func keptLook(fits func(l *liveLook, changed time.Time) bool) *liveLook {
 	if l.PID <= 0 || procGone(l.PID, l.Started) {
 		return nil
 	}
-	facts := codexFacts{blind: l.CodexBlind, open: map[string]bool{}, loose: map[string]bool{}}
+	facts := heldRecords{blind: l.CodexBlind, open: map[string]bool{}, loose: map[string]bool{}}
 	for _, p := range l.CodexOpen {
 		facts.open[p] = true
 	}
 	for _, p := range l.CodexLoose {
 		facts.loose[p] = true
 	}
-	publishCodexFacts(facts)
+	cliOf(unprovenCLI()).held.publish(facts)
 	return &l
 }
 

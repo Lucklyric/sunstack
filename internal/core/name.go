@@ -91,8 +91,8 @@ func NameSession(p *Project, o NameOptions) (*NameResult, error) {
 	}
 	// A session that works as no agent keeps its name on its pane.
 	if pane == "" || socket == "" {
-		if o.Target == "" && CodexSandboxed() {
-			return nil, fail(ExitFail, "sandbox", "the Codex sandbox keeps sunstack from reaching tmux, so it cannot find this session's pane; run sunstack name again outside the sandbox (with escalated permissions)")
+		if in := sandboxedIn(); o.Target == "" && in != "" {
+			return nil, fail(ExitFail, "sandbox", "the %s sandbox keeps sunstack from reaching tmux, so it cannot find this session's pane; run sunstack name again outside the sandbox (with escalated permissions)", in)
 		}
 		return nil, fail(ExitFail, "no_pane", "this session is not in a tmux pane, so sunstack has nowhere to keep its name")
 	}

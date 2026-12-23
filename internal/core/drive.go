@@ -1054,9 +1054,7 @@ func finish(res *DriveResult, tr *transcript, socket, pane, target string, timeo
 const askLeadIn = `(?:(?:(?:could|can|would)[ \t]+you|please|hey|ok|so|then)[ \t,]+){0,6}`
 
 var (
-	nudgeAsk    = regexp.MustCompile(`(?i)^` + askLeadIn + `((ask|let|check|have)\s+sunstack[\s,:]+|use\s+sunstack\s+to\s+|sunstack\s*,\s*)[^\s,:]`)
-	nudgeCodex  = regexp.MustCompile(`(?i)(^|[^a-z0-9_])codex([^a-z0-9_]|$)`)
-	nudgeClaude = regexp.MustCompile(`(?i)(^|[^a-z0-9_])((spawn|launch|start|drive|open|another|second)[a-z ]{0,24} claude([^a-z0-9_]|$)|claude +(pane|co-?worker|worker|instance|cli))`)
+	nudgeAsk = regexp.MustCompile(`(?i)^` + askLeadIn + `((ask|let|check|have)\s+sunstack[\s,:]+|use\s+sunstack\s+to\s+|sunstack\s*,\s*)[^\s,:]`)
 )
 
 // PromptNudge gives a request addressed to Sunstack priority over a worker
@@ -1074,12 +1072,12 @@ func PromptNudge(prompt string) string {
 		return ""
 	}
 	who := ""
-	switch {
-	case nudgeCodex.MatchString(prompt):
-		who = "Codex"
-	case nudgeClaude.MatchString(prompt):
-		who = "a Claude Code co-worker"
-	default:
+	for _, name := range cliInFront() {
+		if c := cliOf(name); who == "" && c.named != nil && c.named.MatchString(prompt) {
+			who = c.coworker
+		}
+	}
+	if who == "" {
 		return ""
 	}
 	return " [sunstack] This prompt names " + who + ". If it asks " + who + " to do something, load the Sunstack drive skill first: the co-worker runs in a tmux pane beside this one (sunstack spawn --free, sunstack drive), never headless. Skip this when the skill is already loaded, or " + who + " is only the topic."

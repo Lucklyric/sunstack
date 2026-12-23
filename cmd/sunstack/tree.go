@@ -144,10 +144,7 @@ func makeTree(all []*core.HostSession, byProject bool) sessionTree {
 		if s.Reach != "nudge" || s.Pane == "" {
 			switch {
 			case s.Kind == "background" && s.Job != "":
-				r.Resume = "claude attach " + core.ShellQuote(s.Job)
-				if s.ConfigDir != "" {
-					r.Resume = "CLAUDE_CONFIG_DIR=" + core.ShellQuote(s.ConfigDir) + " " + r.Resume
-				}
+				r.Resume = core.AttachCommand(s.Tool, s.Job, s.ConfigDir)
 			case s.Status == "closed" && core.IsSessionID(s.SessionID):
 				r.Resume = "sunstack reopen " + s.SessionID
 				if core.ValidLauncherName(s.Launcher) {

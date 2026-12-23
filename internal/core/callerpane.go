@@ -11,13 +11,17 @@ import (
 // TmuxPlace is a pane with its server's socket and process ID.
 type TmuxPlace struct{ Pane, Socket, Server string }
 
-// CodexCaller is CallerPane for a Codex caller whose shell has no tmux
+// CallerByProcess is CallerPane for a caller whose CLI can drop the tmux
+// variables from its shell (commandsApart), when that shell has no tmux
 // variables, found once per command; empty for any other caller.
-var CodexCaller = sync.OnceValue(func() TmuxPlace {
+var CallerByProcess = sync.OnceValue(func() TmuxPlace {
 	if os.Getenv("TMUX") != "" || os.Getenv("TMUX_PANE") != "" {
 		return TmuxPlace{}
 	}
-	if !slices.ContainsFunc(codexCLI.sessionVars, func(k string) bool { return os.Getenv(k) != "" }) {
+	if !slices.ContainsFunc(CLINames(), func(name string) bool {
+		id, _ := cliOf(name).callerSession()
+		return cliOf(name).commandsApart && id != ""
+	}) {
 		return TmuxPlace{}
 	}
 	pane, socket, server := CallerPane()
@@ -30,7 +34,7 @@ func selfPane() string {
 	if p := os.Getenv("TMUX_PANE"); p != "" {
 		return p
 	}
-	return CodexCaller().Pane
+	return CallerByProcess().Pane
 }
 
 // CallerPane finds the tmux pane this command runs under when its shell has
@@ -65,7 +69,7 @@ func CallerPane() (pane, socket, server string) {
 		cmd, done = quick("ps", "-o", "comm=", "-p", strconv.Itoa(pid))
 		program, err := cmd.Output()
 		done()
-		if err != nil || cliProcess(string(program)) == codexCLI {
+		if err != nil || (cliProcess(string(program)) != nil && cliProcess(string(program)).commandsApart) {
 			break
 		}
 		pid, _ = strconv.Atoi(f[0])
@@ -80,7 +84,7 @@ func CallerPane() (pane, socket, server string) {
 // returns nothing unless exactly one pane runs id: a wrong pane is worse
 // than none.
 func PaneOfSession(id string) (pane, socket string) {
-	if !IsSessionID(id) || CodexSandboxed() {
+	if !IsSessionID(id) || sandboxedIn() != "" {
 		return "", ""
 	}
 	sessions, notes, issues := scanWithIssues(nil, nil)

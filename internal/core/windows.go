@@ -159,10 +159,11 @@ func WindowIssues(sessions []*HostSession, keep func(*HostSession) bool) []Issue
 			sort.Strings(ids)
 			for _, id := range ids {
 				pw := servers[sock][id]
-				if !claudePane(pw.cmd) || listed[sock+"\x00"+id] {
+				name := cliOfPane(pw.cmd)
+				if name == "" || listed[sock+"\x00"+id] {
 					continue
 				}
-				add(sock, pw, "an unlisted claude (pane "+id+")", Slug(filepath.Base(pw.dir)), folderGone(pw.dir))
+				add(sock, pw, "an unlisted "+name+" (pane "+id+")", Slug(filepath.Base(pw.dir)), folderGone(pw.dir))
 			}
 		}
 	}

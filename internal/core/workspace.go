@@ -40,7 +40,7 @@ func InspectWorkspace(socket string) (*Workspace, error) {
 		return nil, fail(ExitFail, "no_tmux", "cannot identify the tmux server")
 	}
 	blocked := map[string]string{}
-	ss, notes := scanWithFailures(claudeConfigDirs(false), blocked)
+	ss, notes := scanWithFailures(foundDirs(), blocked)
 	if len(notes) > 0 {
 		return nil, fail(ExitFail, "scan_failed", "%s", strings.Join(notes, ", "))
 	}

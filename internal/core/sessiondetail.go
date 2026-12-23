@@ -105,12 +105,12 @@ func resolveIn(ref string, cached bool) (*Session, []ScanIssue, time.Time, error
 		case useLook:
 			live, notes, issues, want = look, lookNotes, lookIssues, nil
 		default:
-			live, notes, issues = scanTools(dirs, nil, want["claude"], want["codex"])
+			live, notes, issues = scanTools(dirs, nil, []string{exact.Tool})
 		}
 		all = joinRecords(records, live, notes, want)
 	} else {
 		// A name, or a session with no record yet: the whole look.
-		dirs = claudeConfigDirs(false)
+		dirs = foundDirs()
 		var live []*HostSession
 		var notes []string
 		if useLook {

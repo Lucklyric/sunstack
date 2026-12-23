@@ -733,7 +733,7 @@ func CLIAncestor() int {
 		b, err := cmd.Output()
 		done()
 		name := strings.ToLower(filepath.Base(strings.TrimSpace(string(b))))
-		if err == nil && (strings.Contains(name, "claude") || strings.Contains(name, "codex") || name == "node") {
+		if err == nil && (name == "node" || slices.ContainsFunc(CLINames(), func(n string) bool { return strings.Contains(name, n) })) {
 			return pid
 		}
 	}

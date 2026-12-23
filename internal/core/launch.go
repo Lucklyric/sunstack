@@ -380,21 +380,6 @@ func expandHome(s string) string {
 	return s
 }
 
-// launcherConfigDirs are the Claude config folders this host's launchers set.
-func launcherConfigDirs() []string {
-	c, err := LoadLaunch()
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, l := range c.Launchers {
-		if d := l.Env["CLAUDE_CONFIG_DIR"]; l.Tool == "claude" && d != "" {
-			out = append(out, expandHome(d))
-		}
-	}
-	return out
-}
-
 // AgentLauncher is the launcher: line of an agent's role file, or "".
 func AgentLauncher(p *Project, id string) (string, bool) {
 	return frontmatterValue(p.RolePath(id), "launcher")

@@ -95,7 +95,7 @@ func confirmedReopen(o ReopenOptions, tool, pane string, deadline time.Time, pro
 				}
 			}
 		}
-		if tool == "codex" && launchedThread(o, pane, pid, started, ss) {
+		if f := cliOf(tool).launched; f != nil && f(o, pane, pid, started, ss) {
 			// The mark ResumeHook sets where hooks run in the CLI itself, so
 			// that later scans agree.
 			if _, err := quickTmux(o.Socket, "set-option", "-p", "-t", pane, "@sunstack_resume", o.SessionID+" "+strconv.Itoa(pid)); err == nil {

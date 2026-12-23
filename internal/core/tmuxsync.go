@@ -4,12 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -451,30 +449,13 @@ func (f *tmuxFollower) adopt(s *HostSession, at paneInfo) bool {
 // sessionIn is the session of the CLI in the foreground of a pane, from what
 // its own process has, or only that CLI's name.
 func sessionIn(p paneInfo) (*HostSession, string) {
-	if pid, _, ok := paneToolProc(p.socket, p.id, "claude"); ok {
-		for _, dir := range append([]string{""}, readClaudeDirs()...) {
-			c := claudeFile(dir, pid, "")
-			if c.SessionID == "" || c.Status == "" {
-				continue
+	for _, name := range CLINames() {
+		if pid, _, ok := paneToolProc(p.socket, p.id, name); ok {
+			if f := cliOf(name).running; f != nil {
+				return f(p, pid), name
 			}
-			s := &HostSession{Tool: "claude", Kind: "interactive", PID: pid, SessionID: c.SessionID, Cwd: c.Cwd, Status: c.Status, TTY: p.tty, ConfigDir: dir, Headless: c.Entrypoint == headless}
-			s.Transcript = claudeTranscriptIn(dir, c.SessionID)
-			return s, "claude"
+			return nil, name
 		}
-		return nil, "claude"
-	}
-	if pid, _, ok := paneToolProc(p.socket, p.id, "codex"); ok {
-		files, cwd, err := openFiles(pid)
-		r := mainRollout(files)
-		if err != nil && r == "" || r == "" || !inCodexHomes(r, []string{codexHome()}) {
-			return nil, "codex"
-		}
-		s := &HostSession{Tool: "codex", Kind: "interactive", PID: pid, TTY: p.tty, Cwd: cwd, Transcript: r}
-		s.SessionID, s.Status, s.Activity = codexRollout(r)
-		if s.SessionID == "" || s.Status == "" {
-			return nil, "codex" // its file has only begun
-		}
-		return s, "codex"
 	}
 	return nil, ""
 }
@@ -589,10 +570,10 @@ func (f *tmuxFollower) refresh(now, since time.Time) *liveLook {
 		kept = append(kept, s)
 	}
 	l.Sessions = kept
-	for _, i := range l.Issues { // a Codex window whose thread is not known
+	for _, i := range l.Issues { // a window whose session is not known
 		for _, p := range byTTY {
 			if i.Pane == p.id && !held[p] {
-				held[p], p.session, p.tool = true, "", "codex"
+				held[p], p.session, p.tool = true, "", unprovenCLI()
 			}
 		}
 	}
@@ -612,23 +593,8 @@ func (f *tmuxFollower) refresh(now, since time.Time) *liveLook {
 // stateNow reads the state of one running session from what its CLI keeps,
 // without a look at the other processes.
 func (s *liveSession) stateNow(p *followedPane) {
-	switch s.Tool {
-	case "claude":
-		if st := claudeFile(s.ConfigDir, s.PID, s.SessionID).Status; st == "busy" || st == "idle" || st == "waiting" {
-			s.Status = st
-		}
-	case "codex":
-		if s.Transcript == "" {
-			return
-		}
-		if _, st, a := codexRollout(s.Transcript); st != "" {
-			s.Status, s.Activity = st, a
-		}
-		if p != nil {
-			if screen := paneScreen(p.socket, p.id); screen != "" && paneWaits("codex", screen) {
-				s.Status = "waiting"
-			}
-		}
+	if f := cliOf(s.Tool).stateNow; f != nil {
+		f(s, p)
 	}
 }
 
@@ -773,27 +739,4 @@ func PatchOrg(o *Org) bool {
 	}
 	o.patch(&l)
 	return true
-}
-
-type claudeState struct {
-	SessionID  string `json:"sessionId"`
-	Entrypoint string `json:"entrypoint"`
-	Status     string `json:"status"`
-	Cwd        string `json:"cwd"`
-}
-
-// headless is the entrypoint of claude -p.
-const headless = "sdk-cli"
-
-// claudeFile is what Claude Code keeps for one of its processes, empty when
-// it is not of the session sid ("" for any).
-func claudeFile(dir string, pid int, sid string) (c claudeState) {
-	if dir == "" {
-		dir = DefaultClaudeDir()
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "sessions", fmt.Sprint(pid)+".json"))
-	if err != nil || json.Unmarshal(b, &c) != nil || sid != "" && c.SessionID != sid {
-		return claudeState{}
-	}
-	return c
 }

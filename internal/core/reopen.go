@@ -72,7 +72,7 @@ func CloseTempPane(socket, pane, tool string) (closed bool, why string) {
 
 // sessionOrigin finds a session's tool and folder from its transcript. With
 // inHome only a CLI whose records are where its launcher says is meant, and
-// home is that place.
+// home is that place, of the one CLI that has it.
 func sessionOrigin(sid, home string, inHome bool) (tool, cwd string, ok bool) {
 	for _, name := range CLINames() {
 		f := cliOf(name).origin
@@ -92,9 +92,11 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 	if !IsSessionID(o.SessionID) {
 		return nil, fail(ExitUsage, "usage", "reopen takes a session ID (sunstack org --by host shows them)")
 	}
-	// Pick one Codex home before looking up the transcript. A recorded
-	// launcher identifies the account even outside the original project.
-	home := codexHome()
+	// For a CLI with a home per launcher, pick one before looking up the
+	// transcript. A recorded launcher identifies the account even outside the
+	// original project.
+	homed := homedCLI()
+	home := homed.home()
 	cfg, err := LoadLaunch()
 	if err != nil {
 		return nil, err
@@ -119,10 +121,10 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 		}
 	}
 	if name == "" {
-		name = cfg.Default["codex"]
+		name = cfg.Default[homed.name]
 	}
-	if l := cfg.Launchers[name]; l.Tool == "codex" && l.Env["CODEX_HOME"] != "" {
-		home = expandHome(l.Env["CODEX_HOME"])
+	if l := cfg.Launchers[name]; l.Tool == homed.name && l.Env[homed.homeVar] != "" {
+		home = expandHome(l.Env[homed.homeVar])
 	}
 	tool, cwd, ok := sessionOrigin(o.SessionID, home, cliOf(o.Launcher).launcherHome || cliOf(cfg.Launchers[o.Launcher].Tool).launcherHome)
 	if !ok {
@@ -170,7 +172,7 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 			}
 		}
 	}
-	if tool == "codex" && asks.Ask == "" && recorded != "" && cfg.Launchers[recorded].Tool == "codex" {
+	if tool == homed.name && asks.Ask == "" && recorded != "" && cfg.Launchers[recorded].Tool == tool {
 		asks.Ask = name
 	}
 	if o.expected != "" && (original == nil || original.live.Token != o.expected || original.live.Tool != tool || !paneGone(original.live)) {
@@ -184,20 +186,18 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 		return nil, err
 	}
 	cmd := launch.Launcher.Prefix() + " " + cliOf(tool).resumeWord + " " + o.SessionID
-	if tool == "codex" {
-		selected := expandHome(launch.Launcher.Env["CODEX_HOME"])
+	if tool == homed.name {
+		selected := expandHome(launch.Launcher.Env[homed.homeVar])
 		if selected == "" {
-			selected = codexHome()
+			selected = homed.home()
 		}
 		if !SamePath(selected, home) {
-			return nil, fail(ExitFail, "not_found", "the launcher selects a different Codex home; specify --launcher to identify the account")
+			return nil, fail(ExitFail, "not_found", "the launcher selects a different %s home; specify --launcher to identify the account", homed.label)
 		}
-	} else {
-		home = codexHome()
 	}
 	// Whether this session still runs is a question about its own tool: a
 	// window of the other tool that the scan cannot read does not block it.
-	sessions, notes, issues := scanSessionsOf(nil, nil, tool == "claude", tool == "codex", cfg.codexHomes()...)
+	sessions, notes, issues := scanTools(nil, nil, []string{tool})
 	if !ambiguousOnly(notes, issues) {
 		return nil, fail(ExitFail, "scan_failed", "could not check whether session %s is still open (%s); try again", o.SessionID, strings.Join(notes, "; "))
 	}
@@ -219,14 +219,9 @@ func Reopen(o ReopenOptions) (*ReopenResult, error) {
 			return nil, fail(ExitFail, "running", "session %s is still open (%s); exit it there first (/exit), then rerun", o.SessionID, where)
 		}
 	}
-	if tool == "codex" && codexScanned() {
-		if err := mayRunUnproven(o.SessionID, issues); err != nil {
+	if f := cliOf(tool).heldElsewhere; f != nil && cliScanned(tool) {
+		if o.unheld, err = f(o.SessionID, issues); err != nil {
 			return nil, err
-		}
-		facts := codexFactsNow() // of the scan just made
-		o.unheld = !facts.blind
-		for path := range facts.open {
-			o.unheld = o.unheld && transcriptID("codex", path) != o.SessionID
 		}
 	}
 	if o.Pane != "" {
