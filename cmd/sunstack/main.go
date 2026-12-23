@@ -450,12 +450,13 @@ Org (every team and Claude Code or Codex session on this host):
                                                   the user saw it, a note added to the pick, Esc, no answer and a
                                                   timeout give none. A scope too long for one question (512 bytes) has
                                                   only the reply and the terminal line.
-                                                  Known gap: Sunstack trusts what the CLI's hook reports. A process
-                                                  with your account can run sunstack hook by hand with made-up input,
-                                                  or enter a prompt without Sunstack (tmux send-keys, codex exec
-                                                  resume), and so give a session a grant you never gave, by a reply or
-                                                  by a pick. A grant stops a session that follows the rules, not one that
-                                                  works around them. Every grant is in sunstack grant and in the log
+                                                  A grant guides sessions that follow the rules. It is not a security
+                                                  boundary: a process with your account can give a session a grant you
+                                                  never gave. It can run sunstack hook by hand with made-up input,
+                                                  enter a prompt without Sunstack (tmux send-keys, codex exec resume),
+                                                  run the terminal line with the CLI's variables removed, or write a
+                                                  grant record by hand. sunstack org --attention lists every live grant
+                                                  of this host, and marks one that is not in the log
   sunstack grant [--all] [--json]                 the live grants: session, task, targets, kinds, since, until, uses
                                                   (--all: also the ones that ended in the last 7 days, with why).
                                                   "not in the log": no line in the log gives this grant with this

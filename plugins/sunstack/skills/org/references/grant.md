@@ -74,6 +74,18 @@ The skill says what needs a grant and gives the `--ask` line. The steps:
 6. Another host still decides what it accepts: a grant for `host:<name>` lets you ask, and
    that host's own check answers (`restricted`, `untrusted`).
 
+A grant guides sessions that follow the rules. It is not a security boundary: a process with the
+user's account can make one the user never gave, by a hook run by hand, a prompt entered without
+Sunstack, the terminal line run with the CLI's variables removed, or a record written by hand.
+Doing any of these is working around the user, whatever the task. Never tell the user that a
+grant proves they gave it.
+
+`sunstack org --attention` lists every live grant of this host with the command that ends it.
+When the user asks what is granted, show all of them, your own too. One marked `not in the log`
+has no line there that gives it with this session and scope: tell the user at once, and they
+decide whether to end it. `the log does not go back to its start` and `the log cannot be read`
+mean only that Sunstack cannot tell: say that, and do not call it a forgery.
+
 Never in any grant: `org allow`, `deny`, `trust` and `update`, and rule and pillar changes.
 
 Closing a session has no kind of its own: a grant that covers `resume` for that session covers
