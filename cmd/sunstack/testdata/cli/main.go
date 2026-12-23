@@ -714,7 +714,7 @@ func interactive(tool string, args []string) {
 	switch mode {
 	case "unsafelabel", "unsafechange", "unsafewrap", "unsafenofooter", "unsafefooter", "unsafeafter":
 		mode = "codexhooks"
-	case "unsafetitle", "unsafeafterclaude":
+	case "unsafetitle", "unsafeafterclaude", "claudefolder", "unsafefolderwarns", "clauderepository":
 		mode = "claudetrust"
 	case "drafttext":
 		mode = ""
@@ -747,6 +747,9 @@ func interactive(tool string, args []string) {
 		"codexhooks":  {"Review hooks", "Trust all and continue", "Continue without trusting (hooks won't run)"},
 		"claudetrust": {"No, exit", "Yes, I trust this folder"},
 	}[mode]
+	if twist == "clauderepository" {
+		trust[1] = "Yes, I trust this repository"
+	}
 	if twist == "unsafelabel" {
 		trust[1] = "Do NOT select Trust all and continue"
 	}
@@ -976,6 +979,18 @@ func interactive(tool string, args []string) {
 				if twist == "unsafeafter" {
 					fmt.Print("\r\nWARNING: Enter also authorizes all future hooks without review.")
 				}
+			} else if twist == "claudefolder" || twist == "unsafefolderwarns" || twist == "clauderepository" {
+				// As Claude Code 2.1.355 draws it.
+				what := map[bool]string{true: "folder", false: "repository"}[twist != "clauderepository"]
+				fmt.Print("──────────────────────────────\r\n Trust this " + what + "?\r\n\r\n /work/billing\r\n\r\n")
+				if twist == "unsafefolderwarns" {
+					fmt.Print(" This folder runs a hook at the start.\r\n")
+				}
+				fmt.Print(" Files here can run code without asking. Learn more\r\n\r\n")
+				for i, o := range trust {
+					fmt.Printf("%s%s\r\n", map[bool]string{true: " ❯ ", false: "   "}[i == sel], o)
+				}
+				fmt.Print("\r\n enter to confirm · esc to cancel")
 			} else {
 				title := " Quick safety check: Is this a project you created or one you trust? (Like your own code, a well-known open source\r\n project, or work from your team). If not, take a moment to review what's in this folder first.\r\n"
 				if twist == "unsafetitle" {

@@ -1,0 +1,40 @@
+
+──────────────────────────────
+ Trust this folder?
+
+ │ /work/demo-0123456789/orde
+ │ rs-and-totals-of-all-shops
+ │ /kit/kite
+
+ Files here can run code
+ without asking.
+ Learn more
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to
+ cancel
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

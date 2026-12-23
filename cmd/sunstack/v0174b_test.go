@@ -13,7 +13,7 @@ import (
 
 func TestTrustWatchUnsafeScreens(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"unsafelabel", "unsafeinput", "unsafechange", "unsafewrap", "unsafenofooter", "unsafefooter", "unsafetitle", "unsafeafter", "unsafeafterclaude"} {
+	for _, mode := range []string{"unsafelabel", "unsafeinput", "unsafechange", "unsafewrap", "unsafenofooter", "unsafefooter", "unsafetitle", "unsafeafter", "unsafeafterclaude", "unsafefolderwarns"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			p := fixture(t)
@@ -21,7 +21,7 @@ func TestTrustWatchUnsafeScreens(t *testing.T) {
 			expect(t, sh(t, p, s.env, "prompts", "--codex-hooks", "on"), 0, "prompts")
 			s.tmux(t, "set-environment", "-g", "SUNSTACK_TEST_MODE", mode)
 			tool := "codex"
-			if mode == "unsafetitle" || mode == "unsafeafterclaude" {
+			if mode == "unsafetitle" || mode == "unsafeafterclaude" || mode == "unsafefolderwarns" {
 				tool = "claude"
 				expect(t, sh(t, p, s.env, "prompts", "--claude-folders", "on"), 0, "prompts")
 			}

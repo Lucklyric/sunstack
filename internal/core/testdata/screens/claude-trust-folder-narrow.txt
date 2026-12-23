@@ -1,0 +1,40 @@
+
+──────────────────────────────────────────────────
+ Trust this folder?
+
+ │ /work/demo-0123456789/orders-and-totals-of-all
+ │ -shops/kit/a-rather-long-folder-name-for-kite/
+ │ and-another-long-one-below-it/billing-demo-wit
+ │ h-a-long-name
+
+ Files here can run code without asking.
+ Learn more
+
+ ❯ No, exit
+   Yes, I trust this folder
+
+ enter to confirm · esc to cancel
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

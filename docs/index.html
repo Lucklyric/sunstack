@@ -2709,7 +2709,9 @@ not run until the user reviews it (<code>/hooks</code>), and &quot;Trust all&quo
 this in every Codex pane in tmux that shows the review, also ones Sunstack did not start
 (the hub connector looks every few seconds; <code>sunstack prompts sweep</code> looks now and lists
 the panes that wait); for Claude, it answers
-&quot;Yes, I trust this folder&quot; only in a team folder, in sessions Sunstack starts. To choose, the user runs
+&quot;Yes, I trust this folder&quot; only in a team folder, in sessions Sunstack starts, and never
+the one that asks for a whole repository (a start below its top, or in a worktree). To
+choose, the user runs
 <code>sunstack prompts --codex-hooks &lt;on|off&gt;</code> or <code>--claude-folders &lt;on|off&gt;</code> in their own
 terminal (on: answer it from now on, off: never); it is refused from this session.</li>
 <li><strong>Only when the user asks for it, for that pane:</strong> <code>sunstack prompts trust-own &lt;pane&gt;</code>.

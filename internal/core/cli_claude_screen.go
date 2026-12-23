@@ -80,3 +80,64 @@ var claudeFolderTrust = trustScreen{
 	titleMore: true,
 	inTeam:    true,
 }
+
+// claudeFolderTrustNow is that check as Claude Code 2.1.355 shows it. It names
+// the folder of the session.
+var claudeFolderTrustNow = trustScreen{
+	tool: "claude", title: "Trust this folder?", marker: "❯", setting: "claude", flag: "--claude-folders", mark: "Claude Code's folder trust check",
+	bodyIs:  claudeTrustText,
+	options: []string{"No, exit", "Yes, I trust this folder"}, answer: 1,
+	footer: "enter to confirm · esc to cancel",
+	short:  "Claude Code folder trust check",
+	choice: func(p Prompts) string { return p.ClaudeFolders },
+	inTeam: true,
+}
+
+// claudeRepositoryTrust shows when the session starts below the top of a git
+// repository or in a worktree of it. Its yes trusts the whole repository, so
+// more than the folder that the user's setting is for: it is never answered.
+var claudeRepositoryTrust = trustScreen{
+	tool: "claude", title: "Trust this repository?", marker: "❯", setting: "claude", flag: "--claude-folders", mark: "Claude Code's trust check for the whole repository",
+	bodyIs: func(lines []string) bool {
+		for i, l := range lines {
+			if strings.HasPrefix(strings.TrimPrefix(l, "│ "), "Opened from /") {
+				from := append([]string{lines[0]}, lines[i:]...)
+				from[1] = strings.Replace(from[1], "Opened from ", "", 1)
+				return claudeTrustText(from) && claudePathLines(lines[1:i])
+			}
+		}
+		return claudeTrustText(lines)
+	},
+	options: []string{"No, exit", "Yes, I trust this repository"}, answer: 1,
+	footer: "enter to confirm · esc to cancel",
+	short:  "Claude Code repository trust check",
+	choice: func(Prompts) string { return "off" },
+}
+
+// claudeTrustText matches the lines from the title to the options: the
+// title, the folder, and the known sentence. Any other line, such as a
+// warning, makes it a screen Sunstack does not know.
+func claudeTrustText(lines []string) bool {
+	for i := 2; i < len(lines); i++ {
+		if !strings.HasPrefix(lines[i], "│ ") {
+			text := strings.Join(lines[i:], " ")
+			known := "Files here can run code without asking. Learn more"
+			return claudePathLines(lines[1:i]) && (text == known || text == known+": https://code.claude.com/docs/en/permissions")
+		}
+	}
+	return false
+}
+
+// claudePathLines matches how it draws a path: on one line, or over several,
+// each behind a bar.
+func claudePathLines(lines []string) bool {
+	if len(lines) == 1 {
+		return strings.HasPrefix(strings.TrimPrefix(lines[0], "│ "), "/")
+	}
+	for i, l := range lines {
+		if t, bar := strings.CutPrefix(l, "│ "); !bar || i == 0 && !strings.HasPrefix(t, "/") {
+			return false
+		}
+	}
+	return len(lines) > 0
+}

@@ -140,7 +140,9 @@ and an agent's `launchers:` list are in `references/launchers.md`. Read it befor
      this in every Codex pane in tmux that shows the review, also ones Sunstack did not start
      (the hub connector looks every few seconds; `sunstack prompts sweep` looks now and lists
      the panes that wait); for Claude, it answers
-     "Yes, I trust this folder" only in a team folder, in sessions Sunstack starts. To choose, the user runs
+     "Yes, I trust this folder" only in a team folder, in sessions Sunstack starts, and never
+     the one that asks for a whole repository (a start below its top, or in a worktree). To
+     choose, the user runs
      `sunstack prompts --codex-hooks <on|off>` or `--claude-folders <on|off>` in their own
      terminal (on: answer it from now on, off: never); it is refused from this session.
    - **Only when the user asks for it, for that pane:** `sunstack prompts trust-own <pane>`.

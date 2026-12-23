@@ -60,8 +60,9 @@ func SavePrompts(p Prompts) error {
 // order, which of them is the answer, and the selection marker.
 type trustScreen struct {
 	tool, mark, title, marker, setting, flag, footer string
-	short                                            string         // the mark without "'s"
-	body                                             *regexp.Regexp // the text from the title to the options, lines joined by one space
+	short                                            string                    // the mark without "'s"
+	body                                             *regexp.Regexp            // the text from the title to the options, lines joined by one space
+	bodyIs                                           func(lines []string) bool // instead of body, where a line of that text varies
 	options                                          []string
 	answer                                           int
 
@@ -133,7 +134,7 @@ func parseMenu(screen string, ts trustScreen) (int, bool) {
 			body = append(body, strings.Join(strings.Fields(t), " "))
 		}
 	}
-	if opt < 0 || !ts.body.MatchString(strings.Join(body, " ")) {
+	if opt < 0 || ts.bodyIs != nil && !ts.bodyIs(body) || ts.bodyIs == nil && !ts.body.MatchString(strings.Join(body, " ")) {
 		return 0, false
 	}
 	next, sel, footer := 0, -1, false

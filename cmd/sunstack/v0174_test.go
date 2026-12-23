@@ -48,8 +48,13 @@ func TestSpawnAnswersTrustScreens(t *testing.T) {
 		{"codex", "codexhooks", "--codex-hooks", "ask", "", false},
 		{"claude", "claudetrust", "--claude-folders", "on", "Yes, I trust this folder", true},
 		{"claude", "claudetrust", "--claude-folders", "off", "", false},
+		{"claude", "claudefolder", "--claude-folders", "on", "Yes, I trust this folder", true},
+		{"claude", "claudefolder", "--claude-folders", "ask", "", false},
+		{"claude", "claudefolder", "--claude-folders", "off", "", false},
+		// Its yes is for more than the folder.
+		{"claude", "clauderepository", "--claude-folders", "on", "", false},
 	} {
-		t.Run(c.tool+"-"+c.value, func(t *testing.T) {
+		t.Run(c.mode+"-"+c.value, func(t *testing.T) {
 			p := fixture(t)
 			s := privateTmux(t, p, isolatedEnv(t))
 			expect(t, sh(t, p, s.env, "prompts", c.flag, c.value), 0, "prompts")

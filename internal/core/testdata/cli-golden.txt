@@ -46,6 +46,76 @@ screen claude-nudge-typed.txt as codex
   ready false, started false, box ready false, waits false, blocked false, insert true, leading space false, trust title false
   exact false
   no box
+screen claude-trust-folder-cut.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 12 of 12
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
+  exact false
+  no box
+screen claude-trust-folder-cut.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 12 of 12
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen claude-trust-folder-narrow.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 11 of 11
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
+  exact false
+  menu Claude Code's folder trust check: option 0 true, narrow false
+  no box
+screen claude-trust-folder-narrow.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 11 of 11
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Claude Code's folder trust check: option 0 true, narrow false
+  no box
+screen claude-trust-folder-nolink.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
+  exact false
+  menu Claude Code's folder trust check: option 0 true, narrow false
+  no box
+screen claude-trust-folder-nolink.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Claude Code's folder trust check: option 0 true, narrow false
+  no box
+screen claude-trust-folder.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
+  exact false
+  menu Claude Code's folder trust check: option 0 true, narrow false
+  no box
+screen claude-trust-folder.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Claude Code's folder trust check: option 0 true, narrow false
+  no box
+screen claude-trust-repository.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
+  exact false
+  menu Claude Code's trust check for the whole repository: option 0 true, narrow false
+  no box
+screen claude-trust-repository.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 7 of 7
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Claude Code's trust check for the whole repository: option 0 true, narrow false
+  no box
+screen claude-trust-worktree.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 8 of 8
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title true
+  exact false
+  menu Claude Code's trust check for the whole repository: option 0 true, narrow false
+  no box
+screen claude-trust-worktree.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 8 of 8
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  menu Claude Code's trust check for the whole repository: option 0 true, narrow false
+  no box
 screen codex-draft-plus-nudge.txt as claude
   input line "" false, text "" false, rows 0-0 false, area 15 of 15
   ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
