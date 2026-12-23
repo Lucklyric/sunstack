@@ -808,17 +808,11 @@ func teamFile(pos []string) string {
 	return "PILLARS.md"
 }
 
-// detectTool names the calling agent CLI from its environment.
+// detectTool names the calling CLI and its session, for the commands that
+// work with that session: Claude Code and Codex.
 func detectTool() (tool, session string) {
-	if s := os.Getenv("CLAUDE_CODE_SESSION_ID"); s != "" || os.Getenv("CLAUDECODE") != "" {
-		return "claude", s
-	}
-	// Codex sets CODEX_THREAD_ID for every command; older builds may have
-	// used CODEX_SESSION_ID.
-	for _, k := range []string{"CODEX_THREAD_ID", "CODEX_SESSION_ID"} {
-		if s := os.Getenv(k); s != "" {
-			return "codex", s
-		}
+	if c := core.CallerCLI(); c.Tool == "claude" || c.Tool == "codex" {
+		return c.Tool, c.Session
 	}
 	return "", ""
 }
@@ -4056,15 +4050,8 @@ func hostWaitingLines(sid string) []string {
 	return out
 }
 
-// agentSession says whether this runs from a Claude Code or Codex session.
-func agentSession() bool {
-	for _, k := range []string{"CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"} {
-		if os.Getenv(k) != "" {
-			return true
-		}
-	}
-	return false
-}
+// agentSession says whether this runs from an agent's CLI session.
+func agentSession() bool { return core.CallerCLI().Agent }
 
 // sessionNameLine names this session for the prompt hook (§36): its claim in
 // the team, from the claim files alone, else the label sunstack gave a free
@@ -4346,12 +4333,13 @@ func resumeRemote(a *args, to, body string, stdout, stderr io.Writer) error {
 // terminal. A CLI session whose ID is not known yet is "-", which no grant
 // names.
 func asker() (session, dir string) {
-	if core.UserOnly("") == nil {
+	c := core.Caller()
+	if !c.Agent {
 		return "", ""
 	}
 	dir, _ = os.Getwd()
-	if _, sid := detectTool(); core.IsSessionID(sid) {
-		return sid, dir
+	if core.IsSessionID(c.Session) {
+		return c.Session, dir
 	}
 	return "-", dir
 }

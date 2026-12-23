@@ -46,7 +46,14 @@ func TestUnknownPlacementPaths(t *testing.T) {
 			case "reopen":
 				sid := standInSID(720)
 				transcript(t, env, "claude", sid, dir)
-				args = []string{"reopen", sid}
+				// The older variable alone names an agent's session too, so it
+				// resumes under a grant.
+				claudeList(t, env, map[string]any{"pid": os.Getpid(), "sessionId": standInSID(721), "cwd": dir, "kind": "interactive", "status": "idle"})
+				r := sh(t, dir, env, "grant", standInSID(721), "--task", "demo", "--to", sid, "--kinds", "resume", "--json")
+				expect(t, r, 0, "the user's grant")
+				var g struct{ ID string }
+				must(t, json.Unmarshal([]byte(r.out), &g))
+				args = []string{"reopen", sid, "--grant", g.ID}
 			case "open":
 				args = []string{"tmux", "open", dir, "--tool", "claude", "--yes"}
 			}

@@ -3,7 +3,6 @@ package hub
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -29,15 +28,16 @@ type sessionAsk struct {
 	By     string              `json:"by,omitempty"` // the asking session, for the read log
 }
 
-// askedBy names the session this command runs in, when a CLI set it.
+// askedBy names the agent session this command runs in; "" for the user.
 func askedBy() string {
-	if s := os.Getenv("CLAUDE_CODE_SESSION_ID"); s != "" || os.Getenv("CLAUDECODE") != "" {
-		return strings.TrimSpace("claude session " + s)
+	c := core.Caller()
+	switch {
+	case !c.Agent:
+		return ""
+	case c.Tool == "" || c.Session == "":
+		return strings.TrimSpace(c.Tool + " " + c.By())
 	}
-	if s := os.Getenv("CODEX_THREAD_ID"); s != "" {
-		return "codex session " + s
-	}
-	return ""
+	return c.Tool + " session " + c.Session
 }
 
 // askWait is how long one host is waited for.

@@ -71,7 +71,7 @@ func sh(t *testing.T, dir string, env []string, args ...string) result {
 func cleanEnv() []string {
 	var env []string
 	for _, e := range os.Environ() {
-		if strings.HasPrefix(e, "TMUX") || strings.HasPrefix(e, "CLAUDE") || strings.HasPrefix(e, "CODEX") {
+		if strings.HasPrefix(e, "TMUX") || strings.HasPrefix(e, "CLAUDE") || strings.HasPrefix(e, "CODEX") || strings.HasPrefix(e, "ANTIGRAVITY") {
 			continue
 		}
 		env = append(env, e)

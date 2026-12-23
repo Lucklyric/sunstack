@@ -60,10 +60,7 @@ func RecordIssue(e IssueEntry) {
 	}
 	e.Code = IssueCode(e.Code)
 	if e.Session == "" {
-		e.Session = os.Getenv("CLAUDE_CODE_SESSION_ID")
-		if e.Session == "" {
-			e.Session = os.Getenv("CODEX_THREAD_ID")
-		}
+		e.Session = CallerCLI().Session
 	}
 	if len(e.Session) > 64 {
 		e.Session = "" // not a session ID

@@ -42,11 +42,13 @@ func TestAlerts(t *testing.T) {
 	claudeList(t, laptop.env, far)
 
 	requireContains(t, hub.run(t, "alerts").out, "alerts are off")
-	r := sh(t, hub.home, append(append([]string{}, hub.env...), "CLAUDECODE=1"), "alerts", "on")
-	if r.code != 2 || !strings.Contains(r.stderr, "user_only") {
-		t.Fatalf("an agent turned alerts on: %+v", r)
+	for _, mark := range []string{"CLAUDECODE=1", "CODEX_THREAD_ID=x", "ANTIGRAVITY_AGENT=1"} { // one per CLI
+		r := sh(t, hub.home, append(append([]string{}, hub.env...), mark), "alerts", "on")
+		if r.code != 2 || !strings.Contains(r.stderr, "user_only") {
+			t.Fatalf("an agent turned alerts on (%s): %+v", mark, r)
+		}
 	}
-	r = hub.run(t, "alerts", "on")
+	r := hub.run(t, "alerts", "on")
 	expect(t, r, 0, "alerts on")
 	requireContains(t, r.out, "set -ga status-right", "alerts count", "bind-key N", "alerts next")
 	if _, err := os.Stat(filepath.Join(home, ".tmux.conf")); err == nil {
