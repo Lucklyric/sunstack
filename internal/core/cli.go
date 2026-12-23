@@ -1,7 +1,6 @@
 package core
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -300,8 +299,8 @@ type CLIAbilities struct {
 	Can       []string `json:"can"`
 }
 
-// ListCLIs is the registry with each CLI's abilities. No command prints it
-// yet.
+// ListCLIs is the registry with each CLI's abilities, in the form for JSON. No
+// command prints it yet.
 func ListCLIs() []CLIAbilities {
 	out := []CLIAbilities{}
 	for _, c := range cliModules {
@@ -334,9 +333,6 @@ func (c *cliModule) can() []string {
 	}
 	return can
 }
-
-// CLIsJSON is ListCLIs as JSON.
-func CLIsJSON() ([]byte, error) { return json.Marshal(ListCLIs()) }
 
 // callerVar reports whether a variable names a CLI session: a pane started
 // from one must not inherit it.

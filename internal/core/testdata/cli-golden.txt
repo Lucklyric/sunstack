@@ -214,3 +214,6 @@ commands for ""
   check nudge false, named after "", pane false
   driven "count the orders" <nil>, "" usage: a session's CLI must be claude or codex
   launcher named so: usage: launcher name "": lowercase letters, digits and -, at most 32 characters; of that tool: usage: a launcher's tool must be claude or codex
+{"name":"claude","label":"Claude Code","supported":true,"can":["start","read_only","resume","question","chat","title","usage","type","sessions","background"]}
+{"name":"codex","label":"Codex","supported":true,"can":["start","read_only","resume","question","chat","title","usage","type","sessions"]}
+{"name":"agy","label":"Antigravity CLI","supported":false,"can":[]}

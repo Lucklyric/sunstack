@@ -1062,7 +1062,7 @@ var (
 func PromptNudge(prompt string) string {
 	prompt = strings.TrimSpace(prompt)
 	lower := strings.ToLower(prompt)
-	if strings.HasPrefix(lower, "/sunstack:") || strings.HasPrefix(lower, "$sunstack:") {
+	if slices.ContainsFunc(CLINames(), func(name string) bool { return strings.HasPrefix(lower, cliOf(name).skillMark+"sunstack:") }) {
 		return ""
 	}
 	if nudgeAsk.MatchString(prompt) {

@@ -2,6 +2,7 @@ package core
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -140,6 +141,10 @@ func TestCLIGolden(t *testing.T) {
 		say("  launcher named so: %v; of that tool: %v", CheckLauncher(tool, Launcher{Tool: "claude"}), CheckLauncher("kite", Launcher{Tool: tool}))
 	}
 	t.Setenv("HOME", home)
+	for _, c := range ListCLIs() {
+		b, _ := json.Marshal(c)
+		say("%s", b)
+	}
 
 	if f := os.Getenv("GOLDEN_OUT"); f != "" {
 		if err := os.WriteFile(f, []byte(out.String()), 0o600); err != nil {

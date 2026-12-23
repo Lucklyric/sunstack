@@ -160,7 +160,7 @@ type codexWindow struct {
 	rollout              string // held directly or verified against a recorded session
 	conflict, unreadable bool
 	started              time.Time
-	// From the screen comparison (screenpair.go): how the thread was found
+	// From the screen comparison (cli_codex_screenpair.go): how the thread was found
 	// (screen or stated), or, for a window that stays ambiguous, its facts.
 	proof, compare string
 	visible        int

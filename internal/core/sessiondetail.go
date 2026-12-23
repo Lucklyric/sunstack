@@ -89,7 +89,7 @@ func resolveIn(ref string, cached bool) (*Session, []ScanIssue, time.Time, error
 	}
 	// The records answer an ID, or the start of one, by themselves. Then
 	// only that session's tool is looked at among the processes.
-	dirs := readClaudeDirs()
+	dirs := keptDirs()
 	records, _ := sessionRecords(dirs, true)
 	var issues []ScanIssue
 	var all []*Session
