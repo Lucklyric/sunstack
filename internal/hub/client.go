@@ -163,6 +163,22 @@ func quickSnapshot() []byte {
 	return b
 }
 
+// OrgHere is this host as the others see it, as the connector of this process
+// last had it, with the sessions and panes of now. Nil before its first look.
+func OrgHere() *core.Org {
+	b := quickSnapshot()
+	if b == nil {
+		lastSnapMu.Lock()
+		b = lastSnap
+		lastSnapMu.Unlock()
+	}
+	var o core.Org
+	if b == nil || json.Unmarshal(b, &o) != nil {
+		return nil
+	}
+	return &o
+}
+
 // lineCut is the longest board line another host gets (§29.2).
 const lineCut = 400
 

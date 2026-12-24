@@ -121,6 +121,10 @@ func rest(w *Watcher) {
 	w.Rest(alertEvery)
 }
 
+// WaitingNow is waitingNow for another reader with its own watcher, which
+// keeps in since when each session began to wait.
+func WaitingNow(w *Watcher, since map[string]string) *WaitingList { return waitingNow(w, since) }
+
 // waitingNow is the list from what the watcher sees now. A host that cannot
 // be seen has no part in it.
 func waitingNow(w *Watcher, since map[string]string) *WaitingList {

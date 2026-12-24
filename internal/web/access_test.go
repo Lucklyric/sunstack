@@ -64,7 +64,7 @@ func TestAccess(t *testing.T) {
 	t.Setenv("SUNSTACK_HOME", t.TempDir())
 	t.Setenv("SUNSTACK_HOST_NAME", "kite")
 	secret := core.NewToken()
-	direct := httptest.NewServer(Protect(secret, []string{"Ana@example.com", "jörg@example.com"}, Handler()))
+	direct := httptest.NewServer(Protect(secret, []string{"Ana@example.com", "jörg@example.com"}, Handler(Here{})))
 	defer direct.Close()
 	target := direct.URL + "/" + secret
 	ana := serve(t, target, login("ana@example.com"))

@@ -697,7 +697,7 @@ func (o *Org) patch(l *liveLook) {
 			delete(now, k)
 			switch {
 			case n != nil:
-				s.Status, s.Pane, s.Where, s.Reach = n.Status, n.Pane, n.Where, n.Reach
+				s.Status, s.Pane, s.Where, s.Reach, s.Hidden = n.Status, n.Pane, n.Where, n.Reach, n.Hidden
 				s.Activity.LastActive = n.Activity.LastActive
 			case claimed:
 				s.Status, s.Reach, s.PID = "not seen", "none", 0

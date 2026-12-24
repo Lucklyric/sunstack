@@ -33,6 +33,8 @@ type TmuxPane struct {
 	Folder  string `json:"folder,omitempty"`
 	Width   int    `json:"width"`
 	Height  int    `json:"height"`
+	Left    int    `json:"left"` // its place in the window, in cells
+	Top     int    `json:"top"`
 	Active  bool   `json:"active"`          // the current pane of its window
 	Zoomed  bool   `json:"zoomed"`          // its window is zoomed on it
 	Ended   bool   `json:"ended,omitempty"` // its program ended, and the pane was kept
@@ -58,7 +60,7 @@ const madeByMark = "@sunstack_made_by"
 
 var tmuxPaneFormat = strings.Join([]string{"#{pid}", "#{session_id}", "#{session_name}", "#{window_id}", "#{window_index}", "#{window_name}", "#{window_layout}", "#{window_zoomed_flag}",
 	"#{automatic-rename}", "#{pane_id}", "#{pane_index}", "#{pane_active}", "#{pane_width}", "#{pane_height}", "#{pane_dead}", "#{pane_dead_status}", "#{pane_dead_signal}",
-	"#{pane_current_command}", "#{pane_tty}", "#{@sunstack_label}", "#{@sunstack_run}", "#{" + madeByMark + "}", "#{@sunstack_started_by}", "#{" + undoMark + "}", "#{" + hiddenMark + "}", "#{pane_current_path}"}, "\t")
+	"#{pane_current_command}", "#{pane_tty}", "#{@sunstack_label}", "#{@sunstack_run}", "#{" + madeByMark + "}", "#{@sunstack_started_by}", "#{" + undoMark + "}", "#{" + hiddenMark + "}", "#{pane_left}", "#{pane_top}", "#{pane_current_path}"}, "\t")
 
 // tmuxPaneList reads every pane of a server. Of a window that is linked in
 // several tmux sessions, the first place counts.
@@ -70,15 +72,15 @@ func tmuxPaneList(socket string) ([]*TmuxPane, error) {
 	seen := map[string]bool{}
 	var ps []*TmuxPane
 	for _, row := range paneRows(out) {
-		f := strings.SplitN(row, "\t", 26)
-		if len(f) != 26 || seen[f[9]] {
+		f := strings.SplitN(row, "\t", 28)
+		if len(f) != 28 || seen[f[9]] {
 			continue
 		}
 		seen[f[9]] = true
 		n := func(i int) int { v, _ := strconv.Atoi(f[i]); return v }
 		p := &TmuxPane{server: f[0], sessionID: f[1], Session: f[2], WindowI: f[3], windowIndex: n(4), Window: f[5], layout: f[6], windowZoomed: f[7] == "1", auto: f[8] == "1",
 			Pane: f[9], index: n(10), Active: f[11] == "1", Width: n(12), Height: n(13), Ended: f[14] == "1", Signal: f[16], Program: f[17], tty: strings.TrimPrefix(f[18], "/dev/"),
-			Name: f[19], madeBy: f[21], starter: f[22], undo: f[23], Folder: f[25]}
+			Name: f[19], madeBy: f[21], starter: f[22], undo: f[23], Left: n(25), Top: n(26), Folder: f[27]}
 		p.Where = f[2] + ":" + f[4] + "." + f[10]
 		p.Zoomed = p.windowZoomed && p.Active
 		if p.Name == "" {
@@ -814,6 +816,23 @@ func GroundGrant(socket string, windows []string, c PaneCaller) error {
 	}
 	_, err = o.allowed()
 	return err
+}
+
+// HostPanes are the panes of the default server, none when it does not run.
+// What only holds the hidden session open is left out.
+func HostPanes() ([]*TmuxPane, error) {
+	socket, _ := DefaultSocket()
+	out := []*TmuxPane{}
+	if !tmuxRuns(socket) {
+		return out, nil
+	}
+	ps, err := tmuxPaneList(socket)
+	for _, p := range ps {
+		if p.Session != HiddenSession || p.Hidden != nil {
+			out = append(out, p)
+		}
+	}
+	return out, err
 }
 
 // AllPanes are the panes of the default server and the caller's, by server.

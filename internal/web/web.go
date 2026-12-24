@@ -162,7 +162,7 @@ func start(c Config) (stop func(), err error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	srv := &http.Server{
-		Handler:           &access{secret: c.Secret, logins: c.Logins, seen: seen, next: Handler()},
+		Handler:           &access{secret: c.Secret, logins: c.Logins, seen: seen, next: Handler(Here{})},
 		ReadHeaderTimeout: 10 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 		BaseContext:       func(net.Listener) context.Context { return ctx },

@@ -94,6 +94,9 @@ func sessionState(status string) (state, reason string) {
 	return "unknown", "cli_state"
 }
 
+// StateOf is a session's state (SessionStates) from its status in an org view.
+func StateOf(status string) string { state, _ := sessionState(status); return state }
+
 func legacyStatus(s *Session) string {
 	if s.live != nil {
 		return s.live.Status

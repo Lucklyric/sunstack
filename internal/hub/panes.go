@@ -28,7 +28,7 @@ var reasonRe = regexp.MustCompile(`^[a-z][a-z_]{1,30}$`)
 // PaneAsk is the request: one operation (do) or one read.
 type PaneAsk struct {
 	Do   *core.PaneRequest `json:"do,omitempty"`
-	Read string            `json:"read,omitempty"` // tree, peek, hidden, result, or preview (of do)
+	Read string            `json:"read,omitempty"` // tree, panes, peek, hidden, result, or preview (of do)
 	By   string            `json:"by,omitempty"`   // the asking agent's session; empty for the user
 
 	Target   string `json:"target,omitempty"` // peek, result
@@ -121,6 +121,8 @@ func panesHandler(from, _ string, raw json.RawMessage) (res any, err error) {
 			return nil, failErr("too_large", "the tree of this host is larger than one answer: ask with --sessions")
 		}
 		return t, nil
+	case "panes":
+		return core.HostPanes()
 	case "hidden":
 		ps, err := core.HiddenPanes("")
 		return ps, err
@@ -176,7 +178,7 @@ func askPanes(hostName string, a PaneAsk, op *core.OpInfo, wait time.Duration, o
 	if err != nil {
 		var e *core.Error
 		if errors.As(err, &e) && e.Reason == "refused" {
-			if strings.Contains(e.Msg, "before v0.10") || strings.Contains(e.Msg, "message type") {
+			if strings.Contains(e.Msg, "before v0.10") || strings.Contains(e.Msg, "message type") || strings.Contains(e.Msg, "unknown panes request") {
 				return id, old
 			}
 			// The other host's own refusal, with its reason code again.
