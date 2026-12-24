@@ -23,6 +23,7 @@ type State struct {
 	Tools   map[string]string `json:"tools"` // each CLI's name as the user reads it
 	Hosts   []*Host           `json:"hosts"`
 	Waiting []Waiting         `json:"waiting"` // the longest wait first
+	News    int64             `json:"news"`    // the number of the newest thing that happened
 }
 
 // Host is one host of the org.
@@ -77,6 +78,10 @@ type Source interface {
 	// the user's answer to one.
 	Asks(host string) ([]core.PaneAsked, error)
 	Answer(host, login string, r core.PaneRequest) error
+	// News is what happened, the newest first, before one when it is not 0.
+	// Seen is the last that a login has looked at; upTo sets it.
+	News(before int64) []News
+	Seen(login string, upTo int64) (int64, error)
 }
 
 // Here is this host's connector and what it knows of the org.
@@ -127,6 +132,10 @@ func (Here) Answer(host, login string, r core.PaneRequest) error {
 	return err
 }
 
+func (Here) News(before int64) []News { return feed.page(before) }
+
+func (Here) Seen(login string, upTo int64) (int64, error) { return seenBy(login, upTo) }
+
 // Chat is what sunstack session --chat reads, for every CLI.
 func (Here) Chat(host, session string, turns int) (*core.SessionTurns, error) {
 	if host == core.LocalHostName() {
@@ -137,7 +146,7 @@ func (Here) Chat(host, session string, turns int) (*core.SessionTurns, error) {
 
 func stateNow(w *hub.Watcher, since map[string]string) *State {
 	now := time.Now()
-	s := &State{Schema: 1, At: stamp(now), Host: core.LocalHostName(), Tools: map[string]string{}, Hosts: []*Host{}, Waiting: []Waiting{}}
+	s := &State{Schema: 1, At: stamp(now), Host: core.LocalHostName(), Tools: map[string]string{}, Hosts: []*Host{}, Waiting: []Waiting{}, News: feed.last()}
 	for _, c := range core.ListCLIs() {
 		s.Tools[c.Name] = c.Label
 	}

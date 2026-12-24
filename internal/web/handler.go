@@ -128,6 +128,28 @@ func Handler(from Source) http.Handler {
 		}
 		answer(w, map[string]any{"schema": 1, "result": "done"})
 	})
+	mux.HandleFunc("GET /api/news", func(w http.ResponseWriter, r *http.Request) {
+		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+		seen, err := from.Seen(r.Header.Get(loginHeader), 0)
+		if err != nil {
+			failed(w, err)
+			return
+		}
+		answer(w, map[string]any{"schema": 1, "news": from.News(before), "seen": seen})
+	})
+	mux.HandleFunc("POST /api/news/seen", func(w http.ResponseWriter, r *http.Request) {
+		var q struct{ N int64 }
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&q) != nil || q.N < 1 {
+			failed(w, &core.Error{Reason: "usage", Msg: "name the last one"})
+			return
+		}
+		seen, err := from.Seen(r.Header.Get(loginHeader), q.N)
+		if err != nil {
+			failed(w, err)
+			return
+		}
+		answer(w, map[string]any{"schema": 1, "seen": seen})
+	})
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, map[string]any{"schema": 1, "login": r.Header.Get(loginHeader), "host": core.LocalHostName()})
 	})

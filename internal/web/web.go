@@ -130,7 +130,7 @@ func Run(logw io.Writer) {
 			os.Remove(statusPath())
 			continue
 		}
-		end, err := start(c)
+		end, err := start(c, logw)
 		if err != nil {
 			now = Config{} // tried again
 			if said != err.Error() {
@@ -144,7 +144,7 @@ func Run(logw io.Writer) {
 	}
 }
 
-func start(c Config) (stop func(), err error) {
+func start(c Config, logw io.Writer) (stop func(), err error) {
 	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(c.Port)))
 	if err != nil {
 		return nil, err
@@ -172,7 +172,9 @@ func start(c Config) (stop func(), err error) {
 			Status{PID: os.Getpid(), Error: err.Error()}.write()
 		}
 	}()
-	return func() { cancel(); _ = srv.Close() }, nil
+	followed := make(chan struct{})
+	go func() { feed.follow(ctx, logw); close(followed) }()
+	return func() { cancel(); _ = srv.Close(); <-followed }, nil
 }
 
 // Protect puts the access rules before a handler, for a sample of the app.

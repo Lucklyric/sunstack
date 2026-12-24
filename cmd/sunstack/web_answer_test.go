@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
+	"github.com/Lucklyric/sunstack/internal/web"
 )
 
 // askingCLI is a stand-in CLI in a pane of a host that asks what real ones asked.
@@ -287,5 +288,48 @@ func TestWebAnswerCodex(t *testing.T) {
 	}
 	if got := strings.Join(c.answers(t), " "); got != "3 1" {
 		t.Errorf("the CLI got %s", got)
+	}
+}
+
+// What happens is told also when no page was open, for both hosts, without
+// a word of a conversation. A page is told that there is something new.
+func TestWebNews(t *testing.T) {
+	t.Parallel()
+	l := newWebLab(t)
+	p := openPage(t, l.address)
+	p.until(t, "the laptop", func(s web.State) bool { return hostIn(s, "laptop").State == "live" })
+	time.Sleep(1500 * time.Millisecond) // the feed has seen how things stand
+	l.set[billingSID]("waiting")
+	l.set[kiteSID]("idle")
+	extra := l.here.tmux(t, "new-window", "-d", "-P", "-F", "#{pane_id}", "exec sleep 600")
+	var v struct {
+		News []web.News
+		Seen int64
+	}
+	has := func(event, host, session string) func() bool {
+		return func() bool {
+			_, body := webGet(t, l.address+"/api/news")
+			v.News = nil
+			must(t, json.Unmarshal([]byte(body), &v))
+			if strings.Contains(body, "Secret") {
+				t.Fatalf("a title in the news: %s", body)
+			}
+			return slices.ContainsFunc(v.News, func(n web.News) bool { return n.Event == event && n.Host == host && n.Session == session })
+		}
+	}
+	soon(t, "billing waits", has("needs_user", "hub-host", billingSID))
+	soon(t, "kite's turn ended", has("turn_ended", "laptop", kiteSID))
+	soon(t, "the new pane is known", func() bool {
+		_, body := webGet(t, l.address+"/api/state")
+		return strings.Contains(body, `"`+extra+`"`)
+	})
+	l.here.tmux(t, "kill-pane", "-t", extra)
+	soon(t, "the pane closed", has("pane_closed", "hub-host", ""))
+	s, _ := p.until(t, "the number of the news", func(s web.State) bool { return s.News >= v.News[0].N })
+	if code, _, _ := post(context.Background(), l.address, "/api/news/seen", map[string]any{"n": s.News}, nil); code != 200 {
+		t.Errorf("seen: %d", code)
+	}
+	if has("", "", "")(); v.Seen != s.News {
+		t.Errorf("seen %d, want %d", v.Seen, s.News)
 	}
 }
