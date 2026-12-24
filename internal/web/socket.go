@@ -67,7 +67,11 @@ func upgrade(w http.ResponseWriter, r *http.Request) (*socket, error) {
 		conn.Close()
 		return nil, err
 	}
-	return &socket{conn: conn, r: rw.Reader}, nil
+	// What came with the request, then the connection itself: the server's
+	// own reader ends the request's context when a read fails, as if the app
+	// was turned off.
+	first := io.LimitReader(rw.Reader, int64(rw.Reader.Buffered()))
+	return &socket{conn: conn, r: bufio.NewReader(io.MultiReader(first, conn))}, nil
 }
 
 func (s *socket) send(kind byte, p []byte) error {
