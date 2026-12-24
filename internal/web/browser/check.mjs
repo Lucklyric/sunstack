@@ -119,6 +119,12 @@ for (const size of ['phone', 'wide']) {
     await page.waitForFunction(() => [...document.querySelectorAll('.term span')].some((el) => el.textContent === 'Do you want to proceed?' && getComputedStyle(el).fontWeight === '700')) // drawn again at each change
     say(true, 'colors and weight are kept')
     if (size === 'wide') say(await page.locator('.term span', { hasText: 'BLUE' }).evaluate((el) => { const c = getComputedStyle(el); return c.color !== getComputedStyle(el.closest('.term')).color && c.backgroundColor !== 'rgba(0, 0, 0, 0)' }), 'plain text on a color can be read')
+    const symbols = await page.evaluate(async () => {
+      await document.fonts.ready
+      const width = (t) => { const s = document.createElement('span'); s.textContent = t; document.querySelector('.term').append(s); const w = s.getBoundingClientRect().width; s.remove(); return w }
+      return { loaded: [...document.fonts].some((f) => f.family.includes('Symbols') && f.status === 'loaded'), off: Math.abs(width('\ue0a0'.repeat(20)) / width('M'.repeat(20)) - 1) }
+    })
+    say(symbols.loaded && symbols.off < 0.04, `the symbols of Nerd Fonts are there, one cell wide ${JSON.stringify(symbols)}`)
     let bad = await fits(page)
     say(bad === '', `it fits ${bad}`)
     if (size === 'wide') await page.locator('.term', { hasText: 'Watching for changes' }).waitFor()

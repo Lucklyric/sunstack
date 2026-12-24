@@ -1,11 +1,15 @@
 /* Dark only: black, graphite surfaces, white for what to do next. Color is
    for states alone, and no state has only a color. */
+/* The symbols of Nerd Fonts, which prompts and status lines use. A browser
+   loads the file only when one of them is on the page. */
+@font-face{font-family:Symbols;src:url(symbols.woff2) format("woff2");font-display:swap;size-adjust:60.2%; /* one cell */
+  unicode-range:U+23FB-23FE,U+2B58,U+E000-E00A,U+E0A0-E0D7,U+E200-E2A9,U+E300-E3E3,U+E5FA-E6B7,U+E700-E8E3,U+EA60-EC1E,U+ED00-EFCE,U+F000-F381,U+F400-F533,U+F0001-F1AF0}
 :root{
   color-scheme:dark;
   --bg:#000;--surface:#141416;--raise:#1F1F22;--press:#2A2A2E;--line:#29292D;
   --ink:#F4F4F5;--soft:#A0A0A8;--wait:#FFB224;--work:#6BB3FF;--rest:#6F6F78;
   --term:#0B0B0D;--term-ink:#DCDCE0;
-  --bar:52px;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --bar:52px;--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:Symbols,ui-monospace,"SF Mono",Menlo,Consolas,monospace;
 }
 *{box-sizing:border-box;margin:0}
 [hidden]{display:none!important}

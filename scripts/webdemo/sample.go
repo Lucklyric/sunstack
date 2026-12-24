@@ -141,7 +141,7 @@ func (d *sample) Chat(host, session string, turns int) (*core.SessionTurns, erro
 const esc = "\x1b["
 
 var screens = map[string]string{
-	"studio:%0": esc + "2m❯ add the invoice status column" + esc + "0m\n\nThe migration adds one column and fills it for\n1,204 rows.\n\n  npm run migrate -- --env staging\n\n" + esc + "1;33mDo you want to proceed?" + esc + "0m\n" + esc + "36m❯ 1. Yes" + esc + "0m\n  2. No\n\n" + esc + "2mEsc to cancel" + esc + "0m",
+	"studio:%0": esc + "2m❯ add the invoice status column" + esc + "0m\n\nThe migration adds one column and fills it for\n1,204 rows.\n\n  npm run migrate -- --env staging\n\n" + esc + "1;33mDo you want to proceed?" + esc + "0m\n" + esc + "36m❯ 1. Yes" + esc + "0m\n  2. No\n\n" + esc + "2mEsc to cancel" + esc + "0m\n\n" + esc + "30;44m \ue0a0 main " + esc + "0;34m\ue0b0" + esc + "0m \uf07b invoices \U000f0954 14:20",
 	"studio:%1": esc + "2m› review the invoice change" + esc + "0m\n\n" + esc + "32m•" + esc + "0m Reading src/invoice/status.ts\n" + esc + "32m•" + esc + "0m Reading src/invoice/status.test.ts\n\n" + esc + "7m Working " + esc + "0m (6m 12s)",
 	"studio:%2": "$ npm test -- --watch\n\n " + esc + "38;5;42m48 passed" + esc + "0m " + esc + "44m BLUE " + esc + "0m\n  0 failed\n\n" + esc + "38;2;150;170;200mWatching for changes <i>everywhere</i>" + esc + "0m",
 	"kite:%2":   "› build the monthly export\n\nThe export is ready except for one choice.\n\nWhich currency should the export use?\n› 1. CAD\n  2. USD",
