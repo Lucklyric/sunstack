@@ -6,6 +6,7 @@ import { icon, sign, tool } from './icons.js'
 import { conversation } from './chat.js'
 import { place } from './lists.js'
 import { liveScreen } from './screen.js'
+import { question } from './asks.js'
 
 const desk = matchMedia('(min-width: 900px)')
 const cli = (s) => h(`span.cli.${s.tool}`, { 'aria-hidden': 'true' }, tool(s.tool, toolName(s.tool)))
@@ -17,9 +18,10 @@ export function openPane(route) {
   const parts = h('div.seg.phone', { role: 'tablist' }, ['screen', 'chat'].map((x) => h('button', { role: 'tab', onclick: () => { tab = x; update(); if (x === 'chat') chat?.toEnd() }, 'data-tab': x }, x === 'screen' ? 'Screen' : 'Conversation')))
   const fit = h('button.quiet.phone', { onclick: () => { small = !small; update() } })
   const tiles = h('div.tiles'), talk = h('section.talk', { 'aria-label': 'Conversation' }), who = h('p.who')
+  const quick = h('div.quick')
   const gone = h('div', { hidden: true }, h('h1', {}, 'It is no longer there'), h('p.gone', {}, 'The pane or session was closed.'), h('a.btn', { href: '#machines' }, 'Show machines'))
   const away = h('p.soft', {}, 'Its screen can be shown when the machine is connected.')
-  const view = h('div.view', {}, head, about, parts, tiles, fit, talk, picker)
+  const view = h('div.view', {}, head, about, quick, parts, tiles, fit, talk, picker)
   const shown = new Map() // pane -> its tile
   let chat, chatOf = null, small = false, wanted = new Set()
 
@@ -61,6 +63,11 @@ export function openPane(route) {
     who.hidden = Boolean(w) && !desk.matches // the head says it on a phone
     swap(who, name(), state(), s && labels(s).title && h('span.title', {}, labels(s).title))
 
+    // What it asks is above the screen, on a wide window above the talk.
+    const q = s?.state === 'pending' && host.state === 'live' && question({ ...s, host })
+    quick.hidden = !q || !(q.el || q.why)
+    swap(quick, q && (q.el ?? (q.why && h('p.sub', {}, `Answer it on its screen: ${q.why}.`))))
+
     // The panes of the window, to go from one to the next. A swipe does too.
     picker.hidden = !w || w.panes.length < 2
     if (!picker.hidden) {
@@ -97,6 +104,8 @@ export function openPane(route) {
       chat = s?.id ? conversation(host.name, s.id) : undefined
       talk.replaceChildren(who, chat ? chat.el : h('p.soft', {}, s ? 'This session has no record yet.' : 'No agent runs in this pane, so there is no conversation.'))
     }
+    const above = desk.matches || !w ? who : about
+    if (quick.previousSibling !== above) above.after(quick)
     chat?.update(s)
   }
 

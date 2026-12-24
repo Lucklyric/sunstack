@@ -4,6 +4,7 @@
 import { h, STATES, ago, clock, link, overviewLink, plural, sessionLink, stateTag } from './ui.js'
 import { icon, logo, sign, tool } from './icons.js'
 import { tail } from './screen.js'
+import { bell, question } from './asks.js'
 import { folderName, found, hasAgent, hosts, inside, labels, model, projects as byProject, sessionFound, sessions, summary, toolName, waiting, windowFound, windowOf, windows } from './model.js'
 
 // map draws a window as its real split layout. It is a picture: the words
@@ -44,6 +45,18 @@ function row(s, withState) {
 
 const nothing = () => model.find && h('p.soft', {}, `Nothing here has “${model.find}” in it.`)
 
+// askCard is a session that waits: its question with the choices, or the end
+// of its screen when only its window can answer it.
+export function askCard(s) {
+  const q = question(s)
+  return h('article.ask', {},
+    h('div.who', {}, mark(s), h('span', {}, h('b', {}, labels(s).name), h('span.sub', {}, on(s))), s.since && h('span.chip', {}, ago(s.since) === 'now' ? 'just now' : ago(s.since))),
+    h('p.title', {}, labels(s).title || folderName(s)),
+    q.el ?? (s.pane && tail(s.host.name, s.pane)),
+    q.why && h('p.sub.only', {}, `Answer it in its window: ${q.why}.`), q.left && h('p.sub.only', {}, q.left),
+    h(q.el ? 'a.btn.second' : 'a.btn', { href: goTo(s), 'data-k': `ask ${s.host.name} ${s.id}` }, 'Open'))
+}
+
 // ---- Activity ----
 
 export function now() {
@@ -58,11 +71,7 @@ export function now() {
   const away = hosts().filter((x) => x.state !== 'live' && found(x.name))
   return h('div.now', {},
     h('div.top', {}, h('h1', {}, every.length ? `${every.length} waiting for you` : 'Nothing waits for you')),
-    wait.length > 0 && h('div.asks', {}, wait.map((s) => h('article.ask', {},
-      h('div.who', {}, mark(s), h('span', {}, h('b', {}, labels(s).name), h('span.sub', {}, on(s))), s.since && h('span.chip', {}, ago(s.since) === 'now' ? 'just now' : ago(s.since))),
-      h('p.title', {}, labels(s).title || folderName(s)),
-      s.pane && tail(s.host.name, s.pane),
-      h('a.btn', { href: goTo(s), 'data-k': `ask ${s.host.name} ${s.id}` }, 'Open')))),
+    wait.length > 0 && h('div.asks', {}, wait.map(askCard)),
     group('active'), group('idle'), group('unknown'),
     live.length === 0 && h('p.soft', {}, 'No agent session runs on a connected host.'),
     shown.length === 0 && nothing(),
@@ -150,6 +159,7 @@ export function side(route) {
   return [
     h('div.brand', {}, logo(), 'Sunstack'),
     PAGES.map(([page, text]) => h('a.nav', { href: `#${page}`, 'data-k': page, 'aria-current': route.page === page && 'page' }, icon(page), h('span', {}, text), page === 'now' && n > 0 && h('span.count', {}, `${n} waiting`))),
+    h('a.nav', { href: '#news', 'data-k': 'news', 'aria-current': route.page === 'news' && 'page' }, icon('bell'), h('span', {}, 'Notifications'), bell().n > 0 && h('span.num', {}, bell().text)),
     hosts().map((x) => [
       h('h2', {}, x.name, x.state !== 'live' && h('span.sub', {}, 'not connected')),
       windows(x).filter((w) => hasAgent(w) || w.hidden || x.state !== 'live').map((w) => {

@@ -102,6 +102,37 @@ svg{display:block;flex:none}
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 22px;font-weight:600;background:var(--ink);color:#000;border-radius:22px}
 .tail{font:12.5px/1.45 var(--mono);white-space:pre-wrap;background:#000;color:var(--term-ink);padding:12px 14px;border-radius:14px;margin-bottom:14px;width:100%}
 
+/* its question: the plain yes and no act at once, what keeps a permission
+   looks different and asks once more */
+.question{margin-bottom:14px}
+.question>*+*{margin-top:8px}
+.asks-for{font-weight:500}
+.file{font:13px/1.4 var(--mono);color:var(--soft)}
+.question .code{white-space:pre-wrap;max-height:40dvh;overflow:auto;background:#000}
+.added{color:#7EE0A0}.removed{color:#FF9C94}
+.choices{display:grid;gap:8px;margin-top:12px}
+.choice{min-height:48px;padding:10px 18px;border-radius:24px;background:var(--raise);font-weight:600;line-height:1.3}
+.choice:hover{background:var(--press)}
+.choice.yes{background:var(--ink);color:#000}
+.choice.keeps{background:none;box-shadow:inset 0 0 0 1.5px var(--wait)}
+.choice.keeps .sub{color:var(--wait)}
+.choice:disabled{opacity:.5}
+.said-so{font-weight:600}
+.only{margin-bottom:12px}
+.btn.second{background:none;color:var(--soft);padding:0 12px;font-weight:500}
+.quick{margin-bottom:12px;padding:14px 16px 2px;border-radius:18px;background:var(--surface)}
+
+/* notifications */
+#bell{position:relative;flex:none;color:var(--ink)}
+#bell .count{position:absolute;top:-4px;right:-6px}
+.part{padding:0 4px 8px}
+.event-sign{background:var(--press);color:var(--ink)}.event-sign .sign{width:18px;height:18px}
+.event-sign.needs_user{color:var(--wait)}
+.row.event b,.row.event .sub{white-space:normal}
+div.row.event:hover{background:none}
+.new{padding:0 8px;border-radius:1em;background:var(--ink);color:#000;font-weight:600}
+.older{margin-top:20px}
+
 /* machines */
 .machine{margin-bottom:36px}
 .machine header{padding:0 4px}
@@ -167,6 +198,7 @@ svg{display:block;flex:none}
   #main{padding:18px 32px 32px}
   .now{max-width:900px}
   .asks{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+  .quick{margin:0 0 10px;padding:12px 14px 0;flex:none;max-height:60%;overflow:auto}
   .ask{display:flex;flex-direction:column}.ask .btn{align-self:start;margin-top:auto}
   .groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:0 20px;align-items:start}
   .phone{display:none!important}

@@ -53,6 +53,21 @@ const PAGES = {
   machines: [line('M4 5h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 17H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 5zM12 5v12M8 20.5h8')],
   screens: [line('M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z')],
   back: [line('M14.5 5L8 12l6.5 7', 2.4)],
+  bell: [line('M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10zM10 20a2.2 2.2 0 0 0 4 0')],
   find: [line('M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5L20.5 20.5')],
 }
 export const icon = (name) => svg('icon', '0 0 24 24', PAGES[name])
+
+const EVENTS = {
+  needs_user: SIGNS.pending, turn_ended: [line('M5 12.5l4.5 4.5L19 7.5', 3)], answered: [line('M5 12h13M13 6.5l5.5 5.5-5.5 5.5', 2.6)], at_prompt: SIGNS.idle,
+  appeared: [line('M12 5v14M5 12h14', 3)], gone: [line('M7 7h10v10H7z', 3)], pane_closed: [line('M6 6l12 12M18 6L6 18', 3)],
+  host_lost: [line('M4 5h16v11H4zM4 20.5L20 2.5', 2)], host_back: [line('M4 5h16v11H4zM8.5 20.5h7', 2)], not_watched: SIGNS.unknown,
+}
+// event is the sign of something that happened. The words beside it say it.
+export function event(name) {
+  const el = document.createElement('span')
+  el.className = `mark event-sign ${name}`
+  el.setAttribute('aria-hidden', 'true')
+  el.append(svg('sign', '0 0 24 24', EVENTS[name] ?? SIGNS.unknown))
+  return el
+}

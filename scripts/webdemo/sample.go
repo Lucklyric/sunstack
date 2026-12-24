@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,13 +18,15 @@ type sample struct {
 	panes   map[string][]*core.TmuxPane
 	bell    chan struct{} // closed at each change
 	replied bool
+	given   []int // the answers
+	seen    int64
 }
 
 func ago(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
 
 func newSample() *sample {
-	d := &sample{panes: map[string][]*core.TmuxPane{}, bell: make(chan struct{})}
-	d.state = &web.State{Schema: 1, Host: "studio", Tools: map[string]string{}}
+	d := &sample{panes: map[string][]*core.TmuxPane{}, bell: make(chan struct{}), seen: 4}
+	d.state = &web.State{Schema: 1, Host: "studio", News: 7, Tools: map[string]string{}}
 	for _, c := range core.ListCLIs() {
 		d.state.Tools[c.Name] = c.Label
 	}
@@ -90,7 +93,7 @@ func (d *sample) change(name string) {
 	switch name {
 	case "answered": // billing goes on
 		studio.Sessions[0].State, studio.Sessions[0].Active, s.Waiting = "active", ago(0), s.Waiting[:1]
-		d.replied = true
+		d.replied, s.News = true, 8
 	case "closed": // the pane of docs is gone
 		studio.Sessions = append(studio.Sessions[:2:2], studio.Sessions[3:]...)
 		studio.Panes = append(studio.Panes[:3:3], studio.Panes[4:]...)
@@ -169,12 +172,61 @@ func (d *sample) View(stop <-chan struct{}, host, pane string, show func(string)
 	}
 }
 
-func (d *sample) Asks(host string) ([]core.PaneAsked, error) { return nil, nil }
+// Asks: billing's command can be answered, and kite's question is refused.
+func (d *sample) Asks(host string) ([]core.PaneAsked, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if host == "kite" {
+		return []core.PaneAsked{{Session: d.state.Hosts[1].Sessions[1].ID, Pane: "%2", Ask: &core.Ask{ID: "q2", Kind: "choice", Title: "Which currency should the export use?",
+			Choices: []core.AskChoice{{Text: "CAD", Note: "Canadian dollars", Kind: "pick"}, {Text: "USD", Note: "US dollars", Kind: "pick"}, {Text: "Type something else", Kind: "text"}}}}}, nil
+	}
+	if d.replied || host != "studio" {
+		return nil, nil
+	}
+	return []core.PaneAsked{{Session: d.state.Hosts[0].Sessions[0].ID, Pane: "%0", Ask: &core.Ask{ID: "q1", Kind: "command", Title: "Do you want to proceed?",
+		About: "npm run migrate -- --env staging && psql staging -c \"SELECT status, count(*) FROM invoices GROUP BY status\"", Notes: []string{"Run the migration on the staging copy <b>now</b>"},
+		Choices: []core.AskChoice{{Text: "Yes", Kind: "yes"}, {Text: "Yes, and always allow access to /work/invoices from this project", Kind: "keeps"}, {Text: "No", Kind: "no"}}}}}, nil
+}
 
-func (d *sample) Answer(host, login string, r core.PaneRequest) error { return nil }
+func (d *sample) Answer(host, login string, r core.PaneRequest) error {
+	switch {
+	case host == "kite":
+		return &core.Error{Reason: "no_control", Msg: "kite does not let studio control: on kite, in a terminal: sunstack org trust studio --control"}
+	case r.Ask != "q1" || d.replied:
+		return &core.Error{Reason: "already_answered", Msg: "it was already answered"}
+	}
+	d.mu.Lock()
+	d.given = append(d.given, r.Choice)
+	d.mu.Unlock()
+	time.AfterFunc(700*time.Millisecond, func() { d.change("answered") })
+	return nil
+}
 
-func (d *sample) News(before int64) []web.News { return nil }
+func (d *sample) News(before int64) []web.News {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s := d.state.Hosts
+	list := []web.News{
+		{N: 1, At: ago(26 * time.Hour), Event: "appeared", Host: "studio", Session: s[0].Sessions[0].ID, Tool: s[0].Sessions[0].Tool, Name: "billing"},
+		{N: 2, At: ago(25 * time.Hour), Event: "not_watched", Since: ago(27 * time.Hour)},
+		{N: 3, At: ago(3 * time.Hour), Event: "host_lost", Host: "attic", Reason: "no_contact"},
+		{N: 4, At: ago(40 * time.Minute), Event: "gone", Host: "kite", Session: "00000000-0000-4000-8000-000000000800", Tool: s[1].Sessions[0].Tool, Name: "old <b>report</b>"},
+		{N: 5, At: ago(14 * time.Minute), Event: "turn_ended", Host: "studio", Session: s[0].Sessions[len(s[0].Sessions)-1].ID, Tool: s[0].Sessions[len(s[0].Sessions)-1].Tool, Name: "shop-ui"},
+		{N: 6, At: ago(9 * time.Minute), Event: "needs_user", Host: "kite", Session: s[1].Sessions[1].ID, Tool: s[1].Sessions[1].Tool, Name: "data"},
+		{N: 7, At: ago(5 * time.Minute), Event: "pane_closed", Host: "studio", Pane: "%99", Name: "npm"},
+	}
+	if d.replied {
+		list = append(list, web.News{N: 8, At: ago(0), Event: "answered", Host: "studio", Session: s[0].Sessions[0].ID, Tool: s[0].Sessions[0].Tool, Name: "billing"})
+	}
+	slices.Reverse(list)
+	return slices.DeleteFunc(list, func(n web.News) bool { return before > 0 && n.N >= before })
+}
 
-func (d *sample) Seen(login string, upTo int64) (int64, error) { return 0, nil }
+func (d *sample) Seen(login string, upTo int64) (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.seen = max(d.seen, upTo)
+	return d.seen, nil
+}
 
 func (d *sample) Panes(host string) ([]*core.TmuxPane, error) { return d.panes[host], nil }

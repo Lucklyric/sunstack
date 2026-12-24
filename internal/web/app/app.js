@@ -1,8 +1,10 @@
 // The page: its connection to the server, and which part is shown.
-import { swap } from './ui.js'
-import { logo } from './icons.js'
+import { h, swap } from './ui.js'
+import { icon, logo } from './icons.js'
 import { hosts, model } from './model.js'
 import { machines, now, projects, side, tabs } from './lists.js'
+import { askAll, bell, lookedAt, readNews } from './asks.js'
+import { notifications } from './news.js'
 import { openOverview } from './overview.js'
 import { openPane } from './pane.js'
 import { sweepTails } from './screen.js'
@@ -15,7 +17,7 @@ function route() {
   return { page: LISTS[page] ? page : 'now' }
 }
 
-const LISTS = { now, projects, machines }
+const LISTS = { now, projects, machines, news: notifications }
 let open, openAt // the pane or session that is shown
 
 function draw() {
@@ -25,6 +27,10 @@ function draw() {
   document.body.classList.toggle('inside', !list)
   swap($('side'), side(r))
   swap($('tabs'), tabs(r))
+  lookedAt(r.page === 'news')
+  const b = bell()
+  $('bell').setAttribute('aria-label', b.say)
+  swap($('bell'), icon('bell'), b.n > 0 && h('span.count', {}, b.text))
   const at = LISTS[r.page] ? '' : location.hash
   if (at !== openAt && !(at && open?.take(r))) {
     open?.close()
@@ -103,6 +109,8 @@ function connect() {
     model.state = JSON.parse(e.data)
     draw()
     askWindows()
+    askAll()
+    readNews()
   })
   stream.addEventListener('here', () => { heard = Date.now(); lost(false) })
   stream.onerror = () => {
