@@ -45,7 +45,7 @@ func TestTmuxSync(t *testing.T) {
 	soon(t, "the laptop's look", func() bool { return strings.Contains(laptop.run(t, "sessions", "--json").out, kite) })
 
 	soon(t, "its panes at the hub", func() bool {
-		snaps, _ := filepath.Glob(hub.file("hub/*/snap*/*"))
+		snaps, _ := filepath.Glob(hub.file("hub/*/snap*/[^.]*")) // not the hub's temporary files
 		return slices.ContainsFunc(snaps, func(f string) bool { return strings.Contains(readText(t, f), `"panes"`) })
 	})
 	here, _ := laptop.watchEvents(t)

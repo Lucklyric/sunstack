@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -186,6 +187,9 @@ func TestRetitleOwnPane(t *testing.T) {
 		}
 		eventually(t, "the input box", func() bool {
 			return core.CLIReady("codex", s.tmux(t, "capture-pane", "-p", "-t", pane))
+		})
+		eventually(t, "the three transcripts", func() bool {
+			return !slices.ContainsFunc(held, func(f string) bool { _, err := os.Stat(f); return err != nil })
 		})
 		must(t, d.show(pids, held))
 		requireContains(t, sh(t, dir, s.env, "tmux", "tree", "--json").out, "ambiguous_thread")
