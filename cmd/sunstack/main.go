@@ -506,17 +506,19 @@ Org (every team and Claude Code or Codex session on this host):
                                                   for none, and "?" when no connector has looked for a minute
   sunstack alerts next [--client NAME]            go to the session on this host that has waited longest; from there, to
                                                   the next one. For a session on another host it says which and where
-  sunstack web on --login LOGIN[,LOGIN] [--port N] | on --also LOGIN | off | [--json]
+  sunstack web on --login LOGIN[,LOGIN] [--port N] [--read-only] | on --also LOGIN | off | [--json]
                                                   the web app, for a phone or a browser: what waits on the user on every host of
                                                   the org, each host's tmux windows, a pane's live screen and a session's
-                                                  conversation. A tap answers a question that is known in full, as the user; all
-                                                  else only reads. This host's connector serves it, on this machine's
+                                                  conversation. The user also answers questions, writes to sessions, changes
+                                                  windows, and starts, resumes and ends sessions there, unless it is on with
+                                                  --read-only. This host's connector serves it, on this machine's
                                                   own address (port 7732). on prints the tailscale serve command that opens it to
                                                   your tailnet: you run it, once. Tailscale says who asks, and only the logins
                                                   given here get in (--also adds one); they can read everything the app shows and
-                                                  answer. An answer on another host needs its control (org trust --control).
+                                                  do all of this. On another host that needs its control (org trust --control).
                                                   Off by default; only the user turns it on or off, in a terminal. What a
-                                                  browser opens is in ~/.sunstack/log/reads.jsonl and each answer in ops.jsonl,
+                                                  browser opens is in ~/.sunstack/log/reads.jsonl and what is done there in
+                                                  ops.jsonl,
                                                   with the login and no text.
                                                   With no argument: the setting, and whether a request has come through
   sunstack review [--days N] [--host NAME|all] [--json]
