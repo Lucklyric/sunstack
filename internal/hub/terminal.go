@@ -4,14 +4,10 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
-
-	"github.com/creack/pty"
 
 	"github.com/Lucklyric/sunstack/internal/core"
 )
@@ -37,6 +33,9 @@ type StreamAsk struct {
 	// Server: set when the viewer comes back after a lost connection. Target
 	// is then the pane it had, on this tmux server.
 	Server string `json:"server,omitempty"`
+	// Fit: the pane fills its window, and the window takes the viewer's size,
+	// until the viewer leaves. A host before this field leaves them as they are.
+	Fit bool `json:"fit,omitempty"`
 }
 
 // StreamEnd is why a stream ended, as the side that ended it says.
@@ -46,13 +45,6 @@ type StreamEnd struct {
 }
 
 // ---- the asked host ----
-
-// viewers counts the open terminals by tmux session, so the last one to
-// leave puts the window sizes back.
-var viewers = struct {
-	sync.Mutex
-	n map[string]int
-}{n: map[string]int{}}
 
 var streamsHere atomic.Int32
 
@@ -209,7 +201,7 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 		core.EndOp(line, err)
 		return endOf(err)
 	}
-	if jb.op == nil || jb.op.By != "user" {
+	if jb.op == nil || jb.op.By != "user" && !strings.HasPrefix(jb.op.By, "web:") {
 		return refused(failErr("user_only", "a terminal on another host is for the user, not an agent's session"))
 	}
 	if err := mayStream(jb, controlKind); err != nil {
@@ -225,7 +217,7 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 	if err != nil {
 		return refused(err)
 	}
-	cmd, err := v.Attach(a.Term, a.Server != "")
+	c, err := newTmuxClient(v, a)
 	if err != nil {
 		return refused(err)
 	}
@@ -233,51 +225,20 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 		return endOf(err)
 	}
 	began := time.Now()
-	var typed atomic.Int64
 	defer func() {
-		line.Seconds, line.Typed = int(time.Since(began).Seconds()), typed.Load()
+		line.Seconds, line.Typed = int(time.Since(began).Seconds()), c.typed.Load()
 		var err error
 		if end.Reason != "detached" {
 			err = failErr(end.Reason, "%s", end.Message)
 		}
 		core.EndOp(line, err)
 	}()
-	key := v.Server + v.Session
-	viewers.Lock()
-	if err = v.HoldSizes(); err == nil {
-		viewers.n[key]++
-	}
-	viewers.Unlock()
-	if err != nil {
+	defer c.close()
+	if err := c.start(); err != nil {
 		return endOf(err)
-	}
-	defer func() {
-		viewers.Lock()
-		defer viewers.Unlock()
-		if viewers.n[key]--; viewers.n[key] <= 0 {
-			delete(viewers.n, key)
-			v.ReleaseSizes()
-		}
-	}()
-	tty, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(a.Cols), Rows: uint16(a.Rows)})
-	if err != nil {
-		return StreamEnd{"tmux", fmt.Sprintf("tmux could not attach: %v", err)}
 	}
 	var once sync.Once
 	stop := func(e StreamEnd) { once.Do(func() { end = e; close(w.ended) }) }
-	gone := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(gone) }()
-	defer func() {
-		// The client ends with its terminal on every way out.
-		_ = cmd.Process.Signal(syscall.SIGHUP)
-		select {
-		case <-gone:
-		case <-time.After(2 * time.Second):
-			_ = cmd.Process.Kill()
-			<-gone
-		}
-		tty.Close()
-	}()
 	opened, _ := json.Marshal(v)
 	if w.send(frameOpened, opened) != nil {
 		return StreamEnd{Reason: "lost"}
@@ -286,31 +247,7 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 	read := make(chan struct{})
 	go func() { // tmux to the viewer
 		defer close(read)
-		buf := make([]byte, frameMax)
-		said := ""
-		for {
-			n, err := tty.Read(buf)
-			if n > 200 {
-				said = "" // a screen, no error message
-			} else if n > 0 {
-				said = string(core.OnlyColors(buf[:n]))
-			}
-			if n > 0 && w.send(frameData, buf[:n]) != nil {
-				stop(StreamEnd{Reason: "lost"})
-				return
-			}
-			if err != nil {
-				select {
-				case <-gone:
-					if cmd.ProcessState.ExitCode() > 0 {
-						stop(StreamEnd{"tmux", "tmux there did not attach: " + strings.TrimSpace(said)})
-					}
-				case <-time.After(2 * time.Second):
-				}
-				stop(StreamEnd{Reason: "detached"})
-				return
-			}
-		}
+		stop(c.copy(func(p []byte) error { return w.send(frameData, p) }))
 	}()
 	w.reads = true
 	go func() { // the viewer to tmux
@@ -325,10 +262,9 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 				stop(StreamEnd{Reason: "lost"}) // no effect after detached
 				return
 			case kind == frameData:
-				typed.Add(int64(len(p)))
-				_, _ = tty.Write(p) // a client that ended is noticed by its output
+				c.write(p)
 			case kind == frameSize && len(p) == 4:
-				_ = pty.Setsize(tty, &pty.Winsize{Cols: binary.BigEndian.Uint16(p), Rows: binary.BigEndian.Uint16(p[2:])})
+				c.resize(int(binary.BigEndian.Uint16(p)), int(binary.BigEndian.Uint16(p[2:])))
 			}
 		}
 	}()

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -200,6 +201,10 @@ type heldWindow struct {
 	Height int    `json:"height"`
 	Layout string `json:"layout"`
 	Option string `json:"option,omitempty"` // the window's own window-size, when it had one
+	// Fitted: a viewer gave it its own size, also for others who look at it.
+	// Zoomed is the pane that it filled the window with.
+	Fitted bool   `json:"fitted,omitempty"`
+	Zoomed string `json:"zoomed,omitempty"`
 }
 
 type heldSizes struct {
@@ -244,6 +249,49 @@ func (v *ViewPane) HoldSizes() error {
 	return writeAtomic(v.sizesPath(), b)
 }
 
+// Fit gives the pane's window the size of the viewer's terminal and fills it
+// with the pane. It is for a small screen, where panes side by side cannot be
+// read. HoldSizes has to come before it, and ReleaseSizes takes it back.
+func (v *ViewPane) Fit(cols, rows int) error {
+	out, err := v.tmux("display-message", "-p", "-t", v.Pane, "#{window_id}\t#{window_panes}\t#{window_zoomed_flag}\t#{status}")
+	f := strings.Split(strings.TrimSpace(string(out)), "\t")
+	if err != nil || len(f) != 4 {
+		return fail(ExitFail, "no_pane", "pane %s is gone", v.Pane)
+	}
+	var h heldSizes
+	b, err := os.ReadFile(v.sizesPath())
+	if err == nil {
+		err = json.Unmarshal(b, &h)
+	}
+	i := slices.IndexFunc(h.Windows, func(w heldWindow) bool { return w.ID == f[0] })
+	if err != nil || i < 0 {
+		return fail(ExitFail, "tmux", "the size of window %s is not written down", f[0])
+	}
+	w := &h.Windows[i]
+	zoom := f[1] != "1" && f[2] == "0"
+	if !w.Fitted || zoom {
+		if w.Fitted = true; zoom {
+			w.Zoomed = v.Pane
+		}
+		if b, err = json.Marshal(h); err == nil {
+			err = writeAtomic(v.sizesPath(), b)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if zoom {
+		_, _ = v.tmux("resize-pane", "-Z", "-t", v.Pane)
+	}
+	status := map[string]int{"off": 0, "2": 2, "3": 3, "4": 4, "5": 5}
+	lines, known := status[f[3]]
+	if !known {
+		lines = 1
+	}
+	_, err = v.tmux("resize-window", "-t", w.ID, "-x", strconv.Itoa(max(cols, 1)), "-y", strconv.Itoa(max(rows-lines, 1)))
+	return err
+}
+
 // ReleaseSizes puts the sizes back. Call it when no viewer of the session is
 // left. A window someone is attached to keeps the size it has.
 func (v *ViewPane) ReleaseSizes() { releaseSizes(v.sizesPath()) }
@@ -271,10 +319,22 @@ func releaseSizes(path string) {
 	for _, w := range h.Windows {
 		out, err := v.tmux("display-message", "-p", "-t", w.ID, "#{pid}\t#{session_attached}\t#{window_active_clients}\t#{window_width}\t#{window_height}")
 		f := strings.Split(strings.TrimSpace(string(out)), "\t")
-		if err != nil || len(f) != 5 || f[0] != h.Server || f[1] != "0" || f[2] != "0" && f[2] != "" {
+		if err != nil || len(f) != 5 || f[0] != h.Server {
 			continue
 		}
-		if f[3] == strconv.Itoa(w.Width) && f[4] == strconv.Itoa(w.Height) {
+		if w.Zoomed != "" {
+			if z, err := v.tmux("display-message", "-p", "-t", w.Zoomed, "#{window_id} #{window_zoomed_flag}"); err == nil && strings.TrimSpace(string(z)) == w.ID+" 1" {
+				_, _ = v.tmux("resize-pane", "-Z", "-t", w.Zoomed)
+			}
+		}
+		if f[1] != "0" || f[2] != "0" && f[2] != "" {
+			if w.Fitted { // it takes the size of who looks at it again
+				v.windowSize(w)
+				_, _ = v.tmux("select-layout", "-t", w.ID, w.Layout)
+			}
+			continue
+		}
+		if !w.Fitted && f[3] == strconv.Itoa(w.Width) && f[4] == strconv.Itoa(w.Height) {
 			continue
 		}
 		_, _ = v.tmux("resize-window", "-t", w.ID, "-x", strconv.Itoa(w.Width), "-y", strconv.Itoa(w.Height))
@@ -282,10 +342,15 @@ func releaseSizes(path string) {
 		_, _ = v.tmux("select-layout", "-t", w.ID, w.Layout)
 		// resize-window fixes the size for good: the next real client must
 		// be able to change it again.
-		if w.Option == "" {
-			_, _ = v.tmux("set-option", "-wu", "-t", w.ID, "window-size")
-		} else {
-			_, _ = v.tmux("set-option", "-w", "-t", w.ID, "window-size", w.Option)
-		}
+		v.windowSize(w)
+	}
+}
+
+// windowSize gives a window its own window-size option again.
+func (v *ViewPane) windowSize(w heldWindow) {
+	if w.Option == "" {
+		_, _ = v.tmux("set-option", "-wu", "-t", w.ID, "window-size")
+	} else {
+		_, _ = v.tmux("set-option", "-w", "-t", w.ID, "window-size", w.Option)
 	}
 }
