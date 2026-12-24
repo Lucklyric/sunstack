@@ -1,0 +1,53 @@
+// Building blocks of the pages.
+
+// h makes an element. Text goes in as text, never as HTML.
+export function h(tag, props = {}, ...children) {
+  const [name, ...classes] = tag.split('.')
+  const el = document.createElement(name || 'div')
+  if (classes.length) el.className = classes.join(' ')
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue
+    if (k === 'style') Object.assign(el.style, v)
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v)
+    else el.setAttribute(k, v === true ? '' : v)
+  }
+  el.append(...children.flat(Infinity).filter((c) => c !== undefined && c !== null && c !== false && c !== ''))
+  return el
+}
+
+// Each state has a word and a sign, so that no color stands alone.
+export const STATES = {
+  pending: { word: 'Needs you', sign: '■' },
+  active: { word: 'Working', sign: '▶' },
+  idle: { word: 'Idle', sign: '○' },
+  unknown: { word: 'State not known', sign: '?' },
+}
+
+export function stateTag(state) {
+  const s = STATES[state] ?? STATES.unknown
+  return h(`span.state.${state}`, {}, h('span.sign', { 'aria-hidden': 'true' }, s.sign), ` ${s.word}`)
+}
+
+export function ago(iso) {
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000)
+  if (!iso || Number.isNaN(s)) return ''
+  if (s < 60) return 'now'
+  if (s < 3600) return `${Math.floor(s / 60)} min`
+  if (s < 86400) return `${Math.floor(s / 3600)} h`
+  return `${Math.floor(s / 86400)} d`
+}
+
+export const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+
+// swap puts new content into a part of the page and keeps the keyboard's
+// place: an element with the same data-k gets the focus again.
+export function swap(el, ...children) {
+  const k = el.contains(document.activeElement) ? document.activeElement.dataset.k : undefined
+  el.replaceChildren(...children.flat(Infinity).filter(Boolean))
+  if (k) [...el.querySelectorAll('[data-k]')].find((x) => x.dataset.k === k)?.focus({ preventScroll: true })
+}
+
+export const link = (host, pane) => `#p/${encodeURIComponent(host)}/${encodeURIComponent(pane)}`
+export const sessionLink = (host, id) => `#s/${encodeURIComponent(host)}/${encodeURIComponent(id)}`

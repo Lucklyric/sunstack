@@ -1,0 +1,115 @@
+package main
+
+import (
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/Lucklyric/sunstack/internal/core"
+	"github.com/Lucklyric/sunstack/internal/web"
+)
+
+// sample is a made-up org: two hosts that are connected and one that is not.
+type sample struct {
+	mu    sync.Mutex
+	state *web.State
+	panes map[string][]*core.TmuxPane
+	bell  chan struct{} // closed at each change
+}
+
+func ago(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
+
+func newSample() *sample {
+	d := &sample{panes: map[string][]*core.TmuxPane{}, bell: make(chan struct{})}
+	d.state = &web.State{Schema: 1, Host: "studio", Tools: map[string]string{}}
+	for _, c := range core.ListCLIs() {
+		d.state.Tools[c.Name] = c.Label
+	}
+	clis := core.ListCLIs()
+	tool := func(i int) string { return clis[i%len(clis)].Name }
+	host := func(name string, you bool) *web.Host {
+		h := &web.Host{Name: name, You: you, State: "live", Version: "0.0.0", Sessions: []web.Session{}, Panes: []core.SeenPane{}}
+		d.state.Hosts = append(d.state.Hosts, h)
+		return h
+	}
+	n := 0
+	// add puts a pane into a window; with a state, a session is in it.
+	add := func(h *web.Host, tmux string, win int, window, id string, box [4]int, program string, s *web.Session) string {
+		pane := fmt.Sprintf("%%%d", len(h.Panes))
+		index := 0
+		for _, p := range d.panes[h.Name] {
+			if p.WindowI == id {
+				index++
+			}
+		}
+		where := fmt.Sprintf("%s:%d.%d", tmux, win, index)
+		seen := core.SeenPane{Pane: pane, Server: "a", Where: where, Window: id, Command: program, Folder: "/work/" + window}
+		p := &core.TmuxPane{Pane: pane, Where: where, Session: tmux, Window: window, WindowI: id, Program: program, Folder: "/work/" + window,
+			Left: box[0], Top: box[1], Width: box[2], Height: box[3], Active: index == 0}
+		if s != nil {
+			n++
+			s.ID, s.Pane, s.Where, s.Folder = fmt.Sprintf("00000000-0000-4000-8000-%012d", n), pane, where, "/work/"+window
+			seen.Session, seen.Tool = s.ID, s.Tool
+			h.Sessions = append(h.Sessions, *s)
+		}
+		h.Panes, d.panes[h.Name] = append(h.Panes, seen), append(d.panes[h.Name], p)
+		return pane
+	}
+	studio := host("studio", true)
+	add(studio, "billing", 0, "invoice work", "@0", [4]int{0, 0, 100, 50}, "node", &web.Session{Tool: tool(0), Name: "billing", Title: "Invoice status column", State: "pending", Active: ago(2 * time.Minute)})
+	add(studio, "billing", 0, "invoice work", "@0", [4]int{101, 0, 79, 24}, "node", &web.Session{Tool: tool(1), Name: "review", Title: "Review of the invoice change", State: "active", Active: ago(20 * time.Second)})
+	add(studio, "billing", 0, "invoice work", "@0", [4]int{101, 25, 79, 25}, "npm", nil)
+	add(studio, "billing", 1, "docs", "@1", [4]int{0, 0, 180, 50}, "node", &web.Session{Tool: tool(0), Name: "docs", Title: "Setup page", State: "idle", Active: ago(3 * time.Hour)})
+	add(studio, "shop", 0, "cart", "@2", [4]int{0, 0, 180, 25}, "node", &web.Session{Tool: tool(2), Name: "shop-ui", Title: "Cart on small screens <b>not bold</b>", State: "idle", Active: ago(14 * time.Minute)})
+	add(studio, "shop", 0, "cart", "@2", [4]int{0, 26, 180, 24}, "npm", nil)
+	add(studio, core.HiddenSession, 1, "old notes", "@3", [4]int{0, 0, 90, 30}, "nvim", nil)
+	d.panes["studio"][6].Hidden = &core.HiddenPane{Kind: "closed", By: "user", At: ago(time.Minute), Until: time.Now().Add(9 * time.Minute).UTC().Format(time.RFC3339), From: "shop:1.0"}
+	kite := host("kite", false)
+	add(kite, "office", 0, "weekly report", "@0", [4]int{0, 0, 90, 50}, "node", &web.Session{Tool: tool(0), Name: "report", Title: "Weekly report", State: "active", Active: ago(time.Minute)})
+	add(kite, "office", 0, "weekly report", "@0", [4]int{91, 0, 89, 50}, "nvim", nil)
+	add(kite, "office", 1, "export", "@1", [4]int{0, 0, 180, 50}, "node", &web.Session{Tool: tool(1), Name: "data", Title: "Monthly export", State: "pending", Active: ago(9 * time.Minute)})
+	kite.Sessions = append(kite.Sessions, web.Session{ID: "00000000-0000-4000-8000-000000000900", Tool: tool(0), Name: "research", Title: "Payment providers", State: "active", Folder: "/work/research", Active: ago(5 * time.Minute)})
+	attic := host("attic", false)
+	add(attic, "backup", 0, "nightly copy", "@0", [4]int{0, 0, 180, 50}, "node", &web.Session{Tool: tool(0), Name: "copy", State: "active", Active: ago(3 * time.Hour)})
+	attic.State, attic.SeenAt = "offline", ago(3*time.Hour)
+	d.state.Waiting = []web.Waiting{{Host: "kite", Session: kite.Sessions[1].ID, Since: ago(9 * time.Minute)}, {Host: "studio", Session: studio.Sessions[0].ID, Since: ago(2 * time.Minute)}}
+	return d
+}
+
+// change is one of the test hooks.
+func (d *sample) change(name string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s := *d.state
+	s.Hosts = append([]*web.Host{}, s.Hosts...)
+	studio := *s.Hosts[0]
+	studio.Sessions = append([]web.Session{}, studio.Sessions...)
+	s.Hosts[0] = &studio
+	switch name {
+	case "answered": // billing goes on
+		studio.Sessions[0].State, s.Waiting = "active", s.Waiting[:1]
+	case "closed": // the pane of docs is gone
+		studio.Sessions = append(studio.Sessions[:2:2], studio.Sessions[3:]...)
+		studio.Panes = append(studio.Panes[:3:3], studio.Panes[4:]...)
+	}
+	d.state = &s
+	close(d.bell)
+	d.bell = make(chan struct{})
+}
+
+func (d *sample) States(stop <-chan struct{}, show func(*web.State)) {
+	for {
+		d.mu.Lock()
+		s, bell := *d.state, d.bell
+		d.mu.Unlock()
+		s.At = ago(0)
+		show(&s)
+		select {
+		case <-stop:
+			return
+		case <-bell:
+		}
+	}
+}
+
+func (d *sample) Panes(host string) ([]*core.TmuxPane, error) { return d.panes[host], nil }

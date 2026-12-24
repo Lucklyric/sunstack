@@ -2,11 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#E6EBF1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16202E" media="(prefers-color-scheme: dark)">
 <title>Sunstack</title>
+<link rel="stylesheet" href="app.css">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="app.webmanifest" crossorigin="use-credentials">
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<main id="main"><h1>Sunstack</h1><p id="who"></p></main>
+<div id="app">
+<aside id="side" aria-label="Hosts and windows"></aside>
+<div>
+<p id="lost" role="status" hidden></p>
+<main id="main"><p class="soft">Connecting</p></main>
+</div>
+</div>
+<nav id="tabs" aria-label="Pages"></nav>
 </body>
 </html>

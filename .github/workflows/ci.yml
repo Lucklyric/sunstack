@@ -54,6 +54,14 @@ jobs:
       - run: scripts/build-dashboard.sh
       - run: node check.ts
         working-directory: dashboard
+      # The web app in a browser, on made-up data.
+      - name: web app check
+        if: matrix.os == 'ubuntu-latest'
+        working-directory: internal/web/browser
+        run: |
+          yarn install --frozen-lockfile
+          npx playwright install --with-deps --only-shell chromium
+          node check.mjs
       - name: live check (needs tmux and python3)
         working-directory: dashboard
         run: |

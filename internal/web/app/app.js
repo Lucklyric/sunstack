@@ -1,2 +1,85 @@
-const me = await (await fetch('api/me')).json()
-document.getElementById('who').textContent = `Signed in as ${me.login}, on ${me.host}`
+// The page: its connection to the server, and which part is shown.
+import { swap } from './ui.js'
+import { hosts, model } from './model.js'
+import { machines, now, side, tabs } from './lists.js'
+import { detail } from './pane.js'
+
+const $ = (id) => document.getElementById(id)
+
+function route() {
+  const [page, host, id] = location.hash.slice(1).split('/').map(decodeURIComponent)
+  if ((page === 'p' || page === 's') && host && id) return { page, host, id }
+  return { page: page === 'machines' ? page : 'now' }
+}
+
+const PAGES = { now, machines, p: detail, s: detail }
+
+function draw() {
+  if (!model.state) return
+  const r = route()
+  swap($('side'), side(r))
+  swap($('tabs'), tabs(r))
+  swap($('main'), PAGES[r.page](r))
+}
+
+addEventListener('hashchange', () => { draw(); scrollTo(0, 0); $('main').querySelector('h1')?.focus?.() })
+setInterval(draw, 30000) // the ages
+
+// ---- the hosts' windows ----
+
+const asked = new Map() // host -> the panes it had when it was asked
+
+async function askWindows() {
+  await Promise.all(hosts().map(async (x) => {
+    const key = JSON.stringify(x.panes)
+    if (x.state !== 'live' || asked.get(x.name) === key) return
+    asked.set(x.name, key)
+    try {
+      const res = await fetch(`api/tree?host=${encodeURIComponent(x.name)}`)
+      const v = await res.json()
+      model.trees.set(x.name, res.ok ? { panes: v.panes } : { error: v.message })
+    } catch {
+      asked.delete(x.name) // the connection is lost: again with the next state
+      return
+    }
+    draw()
+  }))
+}
+// A window's new name is no change of its panes.
+setInterval(() => { if (!document.hidden) { asked.clear(); askWindows() } }, 30000)
+
+// ---- the connection ----
+
+let stream, heard = 0, lostAt = 0
+
+function lost(yes) {
+  if (yes && !lostAt) lostAt = Date.now()
+  if (!yes) lostAt = 0
+  $('lost').hidden = !yes
+  document.documentElement.classList.toggle('lost', yes)
+  if (yes) $('lost').textContent = `Connection lost at ${new Date(lostAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}. What you see is from then. Trying again.`
+}
+
+function connect() {
+  stream?.close()
+  heard = Date.now()
+  stream = new EventSource('api/events')
+  stream.addEventListener('state', (e) => {
+    heard = Date.now()
+    lost(false)
+    model.state = JSON.parse(e.data)
+    draw()
+    askWindows()
+  })
+  stream.addEventListener('here', () => { heard = Date.now(); lost(false) })
+  stream.onerror = () => {
+    lost(true)
+    if (stream.readyState === EventSource.CLOSED) setTimeout(connect, 3000)
+  }
+}
+
+// A phone that slept, or a network that went away, says nothing by itself.
+setInterval(() => { if (Date.now() - heard > 25000) { lost(true); connect() } }, 5000)
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - heard > 12000) connect() })
+
+connect()

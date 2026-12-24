@@ -52,7 +52,7 @@ func Handler(from Source) http.Handler {
 					return
 				}
 			case <-time.After(quiet):
-				if out("", nil) != nil {
+				if out("here", nil) != nil {
 					return
 				}
 			case <-r.Context().Done():
@@ -84,21 +84,16 @@ func Handler(from Source) http.Handler {
 // none for longer says that the connection is lost.
 const quiet = 10 * time.Second
 
-// events starts a stream of server-sent events. What it returns sends one,
-// or a comment when it has no name.
+// events starts a stream of server-sent events. What it returns sends one.
 func events(w http.ResponseWriter) func(name string, v any) error {
 	w.Header().Set("Content-Type", "text/event-stream")
 	flush := http.NewResponseController(w)
 	return func(name string, v any) error {
-		text := ": still here\n\n"
-		if name != "" {
-			b, err := json.Marshal(v)
-			if err != nil {
-				return err
-			}
-			text = "event: " + name + "\ndata: " + string(b) + "\n\n"
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
 		}
-		if _, err := io.WriteString(w, text); err != nil {
+		if _, err := io.WriteString(w, "event: "+name+"\ndata: "+string(b)+"\n\n"); err != nil {
 			return err
 		}
 		return flush.Flush()

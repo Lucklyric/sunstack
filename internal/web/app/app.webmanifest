@@ -1,0 +1,12 @@
+{
+  "name": "Sunstack",
+  "short_name": "Sunstack",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#16202E",
+  "theme_color": "#16202E",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
