@@ -20,21 +20,23 @@ import (
 // and every other one this host runs (ClaudeConfigDirs). SUNSTACK_CLAUDE_AGENTS
 // names a file with the default folder's JSON instead (tests); another
 // folder's then comes from its sunstack-agents.json.
-func claudeSessions() ([]*HostSession, error) { return claudeSessionsFrom(nil) }
+func claudeSessions() ([]*HostSession, error) { return claudeSessionsFrom(nil, 0) }
 
-func claudeSessionsFrom(dirs []string) ([]*HostSession, error) {
+// claudeSessionsFrom lists the sessions of the default folder and dirs: all,
+// or only that of the process only.
+func claudeSessionsFrom(dirs []string, only int) ([]*HostSession, error) {
 	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") == "" {
 		if _, err := exec.LookPath("claude"); err != nil {
 			return nil, nil
 		}
 	}
-	out, defErr := claudeSessionsIn("")
+	out, defErr := claudeSessionsIn("", only)
 	failed := 0
 	if dirs == nil {
 		dirs = ClaudeConfigDirs()
 	}
 	for _, d := range dirs {
-		list, err := claudeSessionsIn(d)
+		list, err := claudeSessionsIn(d, only)
 		if err != nil {
 			failed++ // the folder's name may name an account: the note goes into the org snapshot
 			continue
@@ -78,8 +80,9 @@ func backgroundUpdated(dir, job, sid string) time.Time {
 	return state.UpdatedAt
 }
 
-// claudeSessionsIn lists the sessions of one config folder ("" the default).
-func claudeSessionsIn(dir string) ([]*HostSession, error) {
+// claudeSessionsIn lists the sessions of one config folder ("" the default):
+// all, or only that of the process only.
+func claudeSessionsIn(dir string, only int) ([]*HostSession, error) {
 	var data []byte
 	if f := os.Getenv("SUNSTACK_CLAUDE_AGENTS"); f != "" {
 		if dir != "" {
@@ -120,6 +123,9 @@ func claudeSessionsIn(dir string) ([]*HostSession, error) {
 	}
 	var out []*HostSession
 	for _, e := range list {
+		if only != 0 && e.PID != only {
+			continue // its records are looked up and read for nothing
+		}
 		s := &HostSession{Tool: "claude", Kind: e.Kind, PID: e.PID, SessionID: e.SessionID, Name: e.Name, Cwd: e.Cwd, Status: e.Status, ConfigDir: dir}
 		if s.Status == "" {
 			s.Status = e.State // background sessions report a state instead

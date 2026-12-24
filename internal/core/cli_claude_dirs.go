@@ -236,13 +236,13 @@ func ClaudeHasSunstack(dir string) bool {
 	return ok
 }
 
-// claudeSessionsOf lists only the sessions of the config folder Claude
-// process pid runs on, so a lookup for one pane does not scan every folder.
+// claudeSessionsOf lists only the session of Claude process pid, from the
+// config folder it runs on, so a lookup for one pane does not scan them all.
 func claudeSessionsOf(pid int) ([]*HostSession, error) {
 	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") != "" {
-		return claudeSessions() // tests list their folders in files
+		return claudeSessionsFrom(nil, pid) // tests list their folders in files
 	}
-	return claudeSessionsIn(processClaudeDir(pid))
+	return claudeSessionsIn(processClaudeDir(pid), pid)
 }
 
 // processClaudeDir is the CLAUDE_CONFIG_DIR process pid runs with, or "".

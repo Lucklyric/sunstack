@@ -29,7 +29,7 @@ func newClaude() *cliModule {
 		question:   claudeQuestion,
 
 		scanned:   claudeScanned,
-		scan:      func(in *scanInput) ([]*HostSession, error) { return claudeSessionsFrom(in.dirs) },
+		scan:      func(in *scanInput) ([]*HostSession, error) { return claudeSessionsFrom(in.dirs, 0) },
 		records:   claudeRecords,
 		foundDirs: func() []string { return claudeConfigDirs(false) },
 		keptDirs:  readClaudeDirs,
