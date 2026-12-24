@@ -1,7 +1,7 @@
 // One window with its panes, or one session. It stays as it is while the
 // state changes around it: what is read or marked in it is not drawn again.
-import { clock, h, link, STATES, stateTag, swap } from './ui.js'
-import { hostOf, sessionAt, toolName, windowOf } from './model.js'
+import { clock, h, link, overviewLink, STATES, stateTag, swap } from './ui.js'
+import { hostOf, model, sessionAt, toolName, windowOf } from './model.js'
 import { conversation } from './chat.js'
 import { place } from './lists.js'
 import { liveScreen } from './screen.js'
@@ -17,7 +17,7 @@ export function openPane(route) {
   const tiles = h('div.tiles'), talk = h('section.talk', { 'aria-label': 'Conversation' }), who = h('p.who')
   const gone = h('div', { hidden: true }, h('h1', {}, 'It is no longer there'), h('p.gone', {}, 'The pane or session was closed.'), h('a.btn', { href: '#machines' }, 'Show machines'))
   const away = h('p.soft', {}, 'Its screen can be shown when the machine is connected.')
-  const view = h('div.view', {}, head, about, picker, parts, tiles, fit, talk)
+  const view = h('div.view', {}, head, about, parts, tiles, fit, talk, picker)
   const shown = new Map() // pane -> its tile
   let chat, chatOf = null, small = false, wanted = new Set()
 
@@ -49,20 +49,22 @@ export function openPane(route) {
     const until = p?.hidden && (p.hidden.until ? `closed, ends at ${clock(p.hidden.until)}` : 'hidden')
     const at = w ? `${w.hidden ? `${until},` : w.tmux} on ${host.name}` : `No tmux pane, on ${host.name}`
     const old = host.state !== 'live' && h('p.note', {}, `${host.name} is not connected. ${host.seen_at ? `The state is from ${clock(host.seen_at)}.` : ''}`)
-    swap(head, h('h1', {}, w ? w.name : s.name), h('p.soft', {}, at), old)
+    swap(head, h('a.round.phone', { href: `#${model.list}`, 'aria-label': 'Back', 'data-k': 'back' }, '‹'),
+      h('div', {}, h('h1', {}, w ? w.name : s.name), h('p.sub', {}, at)),
+      w && !w.hidden && host.state === 'live' && h('a.round', { href: overviewLink(host.name, p.id), 'aria-label': 'Show every screen of this tmux session', 'data-k': 'all' }, h('span.grid', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'))),
+      old)
     const state = () => (s ? [stateTag(s.state, host.state !== 'live' && host.seen_at), h('span.soft', {}, ` ${toolName(s.tool)}`)] : h('span.soft', {}, p.ended ? `Ended${p.exit === undefined ? '' : ` with exit code ${p.exit}`}` : p.program !== p.name && p.program))
     const name = () => w && [h('b', {}, p.name), ' ']
     swap(about, name(), state())
+    who.hidden = Boolean(w) && !desk.matches // the head says it on a phone
     swap(who, name(), state(), s?.title && h('span.title', {}, s.title))
 
-    // The picture of the window chooses the pane on a phone. Its smallest
-    // part must be large enough to touch.
+    // The panes of the window, to go from one to the next. A swipe does too.
     picker.hidden = !w || w.panes.length < 2
     if (!picker.hidden) {
-      const least = Math.min(...w.panes.map((x) => x.box[3] / w.height))
-      picker.style.height = `${Math.min(280, Math.max(100, 50 / least))}px`
-      swap(picker, w.panes.map((x) => h(`a.${x.state}`, { href: link(host.name, x.id), 'data-k': x.id, 'aria-current': x.id === p.id && 'true', style: place(x, w) },
-        h('span', {}, STATES[x.state] && `${STATES[x.state].sign} `, x.name))))
+      swap(picker, w.panes.map((x) => h(`a.${x.state}`, { href: link(host.name, x.id), 'data-k': x.id, 'aria-current': x.id === p.id && 'true' },
+        STATES[x.state] && h('i', { 'aria-hidden': 'true' }, STATES[x.state].sign), h('span', {}, x.name))))
+      picker.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
 
     const wide = desk.matches, screens = !w || host.state !== 'live' ? [] : wide ? w.panes : [p]
@@ -95,6 +97,25 @@ export function openPane(route) {
     }
     chat?.update(s)
   }
+
+  // A swipe to the side goes to the next pane, and before the first one back
+  // to the list. A screen that is wider than the phone scrolls first.
+  let from
+  view.addEventListener('touchstart', (e) => {
+    const t = e.touches[0], box = e.target.closest('.term, .code, .picker')
+    from = e.touches.length === 1 ? { x: t.clientX, y: t.clientY, box, left: box?.scrollLeft } : undefined
+  }, { passive: true })
+  view.addEventListener('touchend', (e) => {
+    const t = e.changedTouches[0], was = from
+    from = undefined
+    if (!was || desk.matches || was.box?.classList.contains('picker')) return
+    const x = t.clientX - was.x
+    if (Math.abs(x) < 70 || Math.abs(x) < 2 * Math.abs(t.clientY - was.y) || (was.box && was.box.scrollLeft !== was.left)) return
+    const panes = windowOf(hostOf(route.host), route.id)?.panes ?? []
+    const next = panes.findIndex((p) => p.id === route.id) + (x < 0 ? 1 : -1)
+    if (panes[next]) location.hash = link(route.host, panes[next].id)
+    else if (x > 0) location.hash = model.list
+  }, { passive: true })
 
   desk.addEventListener('change', update)
   return {

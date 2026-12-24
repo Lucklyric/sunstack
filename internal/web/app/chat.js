@@ -7,7 +7,7 @@ const FEW = 20
 function paragraphs(text) {
   return text.split(/^```.*$/m).map((part, i) => {
     const t = part.replace(/^\n+|\n+$/g, '')
-    return t && h(i % 2 ? 'pre.code' : 'p', i % 2 ? { tabindex: 0 } : {}, t)
+    return t && (i % 2 ? h('pre.code', { tabindex: 0 }, t) : h('p', {}, t.split(/`([^`\n]+)`/).map((x, n) => (n % 2 ? h('code', {}, x) : x))))
   })
 }
 
@@ -53,7 +53,7 @@ export function conversation(host, id) {
     note.hidden = all.length > 0
     note.textContent = 'Nothing was said yet.'
     more.hidden = asked > FEW || all.filter((t) => t.role === 'user').length < FEW
-    list.replaceChildren(...all.map((t) => h(`div.turn.${t.role === 'user' ? 'you' : 'it'}`, {}, h('span.who.small.soft', {}, t.role === 'user' ? 'You' : 'Agent'), paragraphs(t.text))))
+    list.replaceChildren(...all.map((t) => h(`div.turn.${t.role === 'user' ? 'you' : 'it'}`, {}, h('span.said', {}, t.role === 'user' ? 'You' : 'Agent'), paragraphs(t.text))))
     if (end) toEnd()
     else if (asked > FEW) b.scrollTop = b.scrollHeight - below // what was read stays where it is
   }

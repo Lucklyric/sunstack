@@ -148,6 +148,43 @@ for (const size of ['phone', 'wide']) {
     say(true, 'a pane that closes is said to be gone')
   }))
 }
+for (const size of ['phone', 'wide']) {
+  all.push(scenario('ways', size, async ({ page, open, say }) => {
+    await open('projects')
+    const t = await text(page)
+    say(t.indexOf('invoice work') < t.indexOf('docs') && t.includes('Also open here: npm'), 'Projects has the sessions of each folder, what waits first, and its other panes')
+    let bad = await fits(page)
+    say(bad === '', `Projects fits ${bad}`)
+    await page.keyboard.press('/')
+    await page.keyboard.type('codex kite')
+    await page.locator('.row', { hasText: 'Monthly export' }).waitFor()
+    say(await page.locator('#main .row').count() === 1, 'find leaves what has every word, on any host')
+    await page.keyboard.press('Enter')
+    await page.locator('h1:visible', { hasText: 'export' }).waitFor()
+    say(true, 'and Enter opens it')
+    await open('p/studio/%250')
+    await page.getByLabel('Show every screen of this tmux session').click()
+    await page.locator('.mini', { hasText: 'Do you want to proceed?' }).waitFor()
+    say(await page.locator('.mini').count() === 4, 'every screen of the tmux session, live')
+    bad = await fits(page)
+    say(bad === '', `they fit ${bad}`)
+    await page.locator('.minis a', { hasText: 'review' }).click()
+    await page.locator('.term', { hasText: 'status.test.ts' }).waitFor()
+    say(true, 'one of them opens its pane')
+    if (size === 'wide') return
+    const swipe = (from, to) => page.evaluate(([a, b]) => {
+      const el = document.querySelector('.head') // WebKit on a desktop makes no Touch
+      const send = (type, x) => { const t = [{ clientX: x, clientY: 60 }]; el.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches: type === 'touchstart' ? t : [], changedTouches: t })) }
+      send('touchstart', a)
+      send('touchend', b)
+    }, [from, to])
+    await swipe(300, 100)
+    await page.locator('.about b', { hasText: 'npm' }).waitFor()
+    await swipe(100, 300)
+    await page.locator('.about b', { hasText: 'review' }).waitFor()
+    say(true, 'a swipe goes to the next pane and back')
+  }))
+}
 all.push(scenario('connection', 'phone', async ({ page, open, say, hook }) => {
   await open('now')
   await page.route('**/api/events', (r) => r.abort())

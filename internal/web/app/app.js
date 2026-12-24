@@ -1,7 +1,8 @@
 // The page: its connection to the server, and which part is shown.
 import { swap } from './ui.js'
 import { hosts, model } from './model.js'
-import { machines, now, side, tabs } from './lists.js'
+import { machines, now, projects, side, tabs } from './lists.js'
+import { openOverview } from './overview.js'
 import { openPane } from './pane.js'
 import { sweepTails } from './screen.js'
 
@@ -9,22 +10,24 @@ const $ = (id) => document.getElementById(id)
 
 function route() {
   const [page, host, id] = location.hash.slice(1).split('/').map(decodeURIComponent)
-  if ((page === 'p' || page === 's') && host && id) return { page, host, id }
-  return { page: page === 'machines' ? page : 'now' }
+  if (['p', 's', 'o'].includes(page) && host && id) return { page, host, id }
+  return { page: LISTS[page] ? page : 'now' }
 }
 
-const LISTS = { now, machines }
+const LISTS = { now, projects, machines }
 let open, openAt // the pane or session that is shown
 
 function draw() {
   if (!model.state) return
-  const r = route()
+  const r = route(), list = Boolean(LISTS[r.page])
+  if (list) model.list = r.page
+  document.body.classList.toggle('inside', !list)
   swap($('side'), side(r))
   swap($('tabs'), tabs(r))
   const at = LISTS[r.page] ? '' : location.hash
   if (at !== openAt && !(at && open?.take(r))) {
     open?.close()
-    open = at ? openPane(r) : undefined
+    open = at ? (r.page === 'o' ? openOverview : openPane)(r) : undefined
     if (open) $('main').replaceChildren(...open.el)
   }
   openAt = at
@@ -32,6 +35,22 @@ function draw() {
   else swap($('main'), LISTS[r.page]())
   sweepTails()
 }
+
+// ---- find ----
+
+const find = $('find').firstElementChild
+find.addEventListener('input', () => {
+  model.find = find.value.trim()
+  if (LISTS[route().page]) draw()
+  else location.hash = model.list
+})
+find.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('main').querySelector('a[data-k]')?.click()
+  if (e.key === 'Escape') { find.value = model.find = ''; find.blur(); draw() }
+})
+addEventListener('keydown', (e) => {
+  if (e.key === '/' && !e.target.closest('input') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); find.focus() }
+})
 
 addEventListener('hashchange', () => { const was = open; draw(); if (!open || open !== was) scrollTo(0, 0) })
 setInterval(draw, 30000) // the ages

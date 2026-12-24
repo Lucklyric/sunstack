@@ -5,7 +5,18 @@ const HIDDEN = '_sunstack_hidden:'
 export const model = {
   state: null,
   trees: new Map(), // host -> { panes, error }
+  list: 'now', // the list that was open last: the way back from a window
+  find: '', // what the user looks for in the lists
 }
+
+// found says whether every word the user typed is in one of the texts.
+export function found(...texts) {
+  const all = texts.flat().filter(Boolean).join(' ').toLowerCase()
+  return model.find.toLowerCase().split(/\s+/).every((word) => all.includes(word))
+}
+
+export const sessionFound = (s) => found(s.name, s.title, s.folder, s.team, s.host.name, toolName(s.tool))
+export const windowFound = (w) => found(w.name, w.tmux, w.host.name, w.panes.map((p) => [p.name, p.program, p.session?.title]))
 
 export const hosts = () => model.state?.hosts ?? []
 export const hostOf = (name) => hosts().find((x) => x.name === name)
@@ -82,4 +93,25 @@ function nowIn(w) {
   if (n('idle')) return ['idle', n('idle') > 1 ? `${n('idle')} idle` : 'Idle']
   if (n('unknown')) return ['unknown', 'State not known']
   return ['shell', w.panes.length > 1 ? `${w.panes.length} panes, no agent` : w.panes[0].program ?? 'No agent']
+}
+
+// projects groups the sessions of all hosts by their folder. The same
+// project can be below another home on each host, so the last two parts of
+// the folder name it.
+const URGENT = ['pending', 'active', 'idle', 'unknown']
+export function projects() {
+  const out = new Map()
+  const at = (folder) => {
+    const parts = (folder ?? '').split('/').filter(Boolean)
+    const key = parts.slice(-2).join('/')
+    if (!out.has(key)) out.set(key, { key, name: parts.at(-1) ?? 'No folder', sessions: [], panes: [] })
+    return out.get(key)
+  }
+  for (const s of sessions()) at(s.folder).sessions.push(s)
+  for (const host of hosts()) for (const w of windows(host)) for (const p of w.panes) if (!p.session && p.folder) at(p.folder).panes.push({ ...p, window: w })
+  const rank = (x) => Math.min(9, ...x.sessions.filter((s) => s.host.state === 'live').map((s) => URGENT.indexOf(s.state)))
+  const last = (x) => x.sessions.map((s) => s.last_active ?? '').sort().at(-1) ?? ''
+  const list = [...out.values()].filter((x) => x.sessions.length)
+  for (const x of list) x.sessions.sort((a, b) => URGENT.indexOf(a.state) - URGENT.indexOf(b.state) || (b.last_active ?? '').localeCompare(a.last_active ?? ''))
+  return list.sort((a, b) => rank(a) - rank(b) || last(b).localeCompare(last(a)))
 }
