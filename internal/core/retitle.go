@@ -27,7 +27,7 @@ func OwnPane(sid, pane, socket, title string) (*HostSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	if pane == "" || d.Pane != pane || d.Reach != "now" || d.live == nil || !sameSocket(d.live.socket, socket) {
+	if pane == "" || d.Pane != pane || !d.inPane() || d.live == nil || !sameSocket(d.live.socket, socket) {
 		return nil, fail(ExitFail, "pane_not_proven", "no tmux pane is proven to be this session's")
 	}
 	return d.live, nil

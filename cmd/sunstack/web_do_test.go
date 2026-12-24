@@ -114,7 +114,7 @@ func TestWebDo(t *testing.T) {
 	n := len(launches(t, far.tm.env))
 	ok("laptop", core.PaneRequest{Op: "start", Tool: "claude", Dir: filepath.Dir(laptop.home)})
 	soon(t, "one started", func() bool { return len(launches(t, far.tm.env)) == n+1 })
-	no("laptop", core.PaneRequest{Op: "start", Tool: "agy", Dir: laptop.home}, "not_supported")
+	no("laptop", core.PaneRequest{Op: "start", Tool: "demo", Dir: laptop.home}, "usage")
 	no("laptop", core.PaneRequest{Op: "start", Tool: "claude", Dir: "kite"}, "usage")
 	for _, h := range []*orgHost{hub, laptop} {
 		log := readText(t, h.file("log/ops.jsonl"))
@@ -136,4 +136,49 @@ func TestWebDo(t *testing.T) {
 	if code, _, _ := post(context.Background(), address, "/api/do", map[string]any{"host": "hub-host", "op": "split"}, func(h http.Header) { h.Del("Origin") }); code != 403 {
 		t.Errorf("not from the app: %d", code)
 	}
+}
+
+// agy in the app: its question is answered with a tap, and it is written to,
+// stopped, ended, resumed and started, as the others are.
+func TestWebAgy(t *testing.T) {
+	t.Parallel()
+	a := startAsking(t, "agy", "agy-command-60x40@1", "agy-choice-140x45@5")
+	hub, _, _ := newOrgEnv(t, a.env)
+	hub.serve(t)
+	address, _ := hub.webOn(t)
+	a.begin(t)
+	send := func(path string, body map[string]any) (int, string, string) {
+		body["host"] = "hub-host"
+		return post(context.Background(), address, path, body, nil)
+	}
+	do := func(body map[string]any) {
+		t.Helper()
+		if code, reason, message := send("/api/do", body); code != 200 {
+			t.Fatalf("%v: %s %s", body["op"], reason, message)
+		}
+	}
+
+	one := question(t, address, "hub-host")
+	if one.Kind != "command" || !strings.HasSuffix(one.About, "/kite && mkdir demo-out") || len(one.Choices) != 4 {
+		t.Fatalf("the question: %+v", one)
+	}
+	if code, reason, message := send("/api/answer", map[string]any{"pane": a.pane, "session": a.sid, "question": one.ID, "kind": "no", "choice": 4}); code != 200 {
+		t.Fatalf("no: %s %s", reason, message)
+	}
+	two := question(t, address, "hub-host", one.ID)
+	if code, reason, message := send("/api/answer", map[string]any{"pane": a.pane, "session": a.sid, "question": two.ID, "kind": "pick", "choice": 2}); code != 200 {
+		t.Fatalf("USD: %s %s", reason, message)
+	}
+	if got := a.answers(t); !slices.Equal(got, []string{"answer:4", "answer:2"}) && !slices.Equal(got, []string{"4", "2"}) {
+		t.Errorf("answered: %v", got)
+	}
+
+	p := openPage(t, address)
+	p.until(t, "it is idle", func(s web.State) bool { return sessionIn(s, "hub-host", a.sid).State == "idle" })
+	do(map[string]any{"op": "prompt", "target": a.pane, "session": a.sid, "text": "slow sorting"})
+	soon(t, "the prompt", func() bool { return slices.Contains(submitted(t, a.tm.env), "slow sorting") })
+	do(map[string]any{"op": "stop", "target": a.pane, "session": a.sid})
+	do(map[string]any{"op": "end", "session": a.sid})
+	do(map[string]any{"op": "resume", "session": a.sid})
+	do(map[string]any{"op": "start", "tool": "agy", "dir": hub.home})
 }

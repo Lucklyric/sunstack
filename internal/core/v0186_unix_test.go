@@ -38,7 +38,7 @@ SCREEN
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if _, ok := parseMenu(paneScreen("sock", "%0"), trustScreens[0]); !ok {
+	if _, ok := parseMenu(paneScreen("sock", "%0"), codexHookReview); !ok {
 		t.Fatal("the stand-in does not draw the known screen")
 	}
 	// Shorten the wait only for the key press: under a loaded full suite the
@@ -47,7 +47,7 @@ SCREEN
 	cmdWait = 200 * time.Millisecond
 	t.Cleanup(func() { cmdWait = old })
 	start := time.Now()
-	if selectAnswer("sock", "%0", trustScreens[0]) {
+	if selectAnswer("sock", "%0", codexHookReview) {
 		t.Error("answered through a tmux that never took the key")
 	}
 	if d := time.Since(start); d > 5*time.Second {

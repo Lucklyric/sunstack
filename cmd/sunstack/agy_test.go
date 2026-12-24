@@ -6,16 +6,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
-// agy's sessions are read and nothing else: its records with their folder,
-// title, prompts, replies, tokens and subagents, and a window with the
-// conversation it shows and what it does. What cannot be told is unknown, and
-// every action says that it is not supported.
-func TestAgyIsReadOnly(t *testing.T) {
+// agy's sessions are read: its records with their folder, title, prompts,
+// replies, tokens and subagents, and a window with the conversation it shows
+// and what it does. What cannot be told is unknown.
+func TestAgySessions(t *testing.T) {
 	t.Parallel()
 	const sid = "00000000-0000-4000-8000-0000000000b1"
 	env := append(isolatedEnv(t), "SUNSTACK_AGY_SCAN=on")
@@ -68,10 +69,7 @@ func TestAgyIsReadOnly(t *testing.T) {
 		t.Errorf("with no agy window: %+v", got)
 	}
 	r := sh(t, dir, s.env, "session", sid)
-	requireContains(t, r.out, "demo-pro-2", "not_supported", "limit", "a shared agy server", `kite "two"`, "/work/billing", "subagent")
-	if strings.Contains(r.out, "reopen") {
-		t.Errorf("a resume is offered: %s", r.out)
-	}
+	requireContains(t, r.out, "demo-pro-2", "sunstack reopen "+sid, "not_supported", "limit", "a shared agy server", `kite "two"`, "/work/billing", "subagent")
 	r = sh(t, dir, s.env, "session", sid, "--chat")
 	requireContains(t, r.out, "count the orders", "There are 12 orders.")
 	if strings.Contains(r.out, "ADDITIONAL_METADATA") || strings.Contains(r.out, "a note of agy itself") {
@@ -104,15 +102,96 @@ func TestAgyIsReadOnly(t *testing.T) {
 		eventually(t, "the state "+step[1]+" of "+step[0], func() bool { got := sessions(); return got.State == step[1] })
 	}
 
-	for _, args := range [][]string{
-		{"drive", pane, "count the orders"}, {"drive", pane, "--cancel"}, {"send", pane, "hello"}, {"wait", pane},
-		{"send", sid, "hello"}, {"send", sid, "hello", "--resume"}, {"reopen", sid}, {"spawn", "--free", "--tool", "agy", "--dir", dir},
-	} {
+	// It gets no message, and works as no agent.
+	for _, args := range [][]string{{"send", pane, "hello"}, {"send", sid, "hello"}, {"spawn", "--free", "--tool", "agy", "--read-only", "--dir", dir}} {
 		if r := sh(t, dir, s.env, args...); r.code == 0 || !strings.Contains(r.stderr, "not_supported") {
 			t.Errorf("%v: exit %d %s%s", args, r.code, r.out, r.stderr)
 		}
 	}
-	if b, err := os.ReadFile(filepath.Join(envValue(env, "SUNSTACK_TEST_EVENTS"), "agy-typed")); err == nil {
+	// Nothing is typed behind the list of commands, or at a question.
+	for _, screen := range []string{"commands", "command"} {
+		show(screen)
+		time.Sleep(300 * time.Millisecond)
+		if r := sh(t, dir, s.env, "drive", pane, "count the orders"); r.code == 0 {
+			t.Errorf("a prompt at %s: %s%s", screen, r.out, r.stderr)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(envValue(env, "SUNSTACK_TEST_EVENTS"), "agy-typed")); err == nil && len(b) > 0 {
 		t.Errorf("typed into agy: %q", b)
 	}
+}
+
+// A session of agy is started with a title, driven, stopped, renamed, closed
+// and resumed, as the others are.
+func TestAgyIsDriven(t *testing.T) {
+	t.Parallel()
+	env := append(isolatedEnv(t), "SUNSTACK_AGY_SCAN=on", "SUNSTACK_TEST_AGY=plays")
+	dir := t.TempDir()
+	s := privateTmux(t, dir, env)
+	started := func(pane string) string {
+		t.Helper()
+		tty := strings.TrimPrefix(s.show(t, pane, "#{pane_tty}"), "/dev/")
+		args, ps := "", os.Getenv("SUNSTACK_TEST_REAL_PS")
+		eventually(t, "agy in "+pane, func() bool {
+			for _, l := range launches(t, s.env) {
+				if out, _ := exec.Command(ps, "-o", "tty=", "-p", fmt.Sprint(l.PID)).Output(); strings.TrimSpace(string(out)) == tty {
+					args = strings.Join(l.Args, " ")
+					return true
+				}
+			}
+			return false
+		})
+		return args
+	}
+	r := sh(t, dir, s.env, "spawn", "--free", "--tool", "agy", "--name", "kite", "--title", "kite work", "--model", "demo-flash", "--effort", "high", "--full-auto", "--dir", dir)
+	expect(t, r, 0, "start")
+	pane := field(paneRe, r.out)
+	if got := started(pane); got != "--mode accept-edits --model demo-flash --effort high" {
+		t.Errorf("started with %s", got)
+	}
+	r = sh(t, dir, s.env, "drive", "kite", "count the orders")
+	expect(t, r, 0, "drive")
+	requireContains(t, r.out, "reply: count the orders")
+	if strings.Contains(r.out, "let me look") {
+		t.Errorf("more than the answer: %s", r.out)
+	}
+	// A long prompt goes in as a file.
+	r = sh(t, dir, s.env, "drive", "kite", "first line\nsecond line")
+	expect(t, r, 0, "drive with a file")
+	requireContains(t, r.out, "reply: first line", "second line")
+
+	expect(t, sh(t, dir, s.env, "drive", "kite", "slow work", "--no-wait"), 0, "a long turn")
+	r = sh(t, dir, s.env, "drive", "kite", "one more")
+	expect(t, r, 4, "a prompt in a turn")
+	requireContains(t, r.stderr, "busy")
+	r = sh(t, dir, s.env, "drive", "kite", "--cancel")
+	expect(t, r, 0, "stop")
+	requireContains(t, r.out+r.stderr, "stopped the turn")
+
+	var got struct {
+		Sessions []struct{ ID, State, Name, Pane string }
+	}
+	must(t, json.Unmarshal([]byte(sh(t, dir, s.env, "sessions", "--tool", "agy", "--json", "--detail").out), &got))
+	if len(got.Sessions) != 1 || got.Sessions[0].State != "idle" {
+		t.Fatalf("the session: %+v", got)
+	}
+	sid := got.Sessions[0].ID
+	title := filepath.Join(envValue(env, "HOME"), ".gemini", "antigravity-cli", "annotations", sid+".pbtxt")
+	requireContains(t, readText(t, title), "kite work")
+	if got.Sessions[0].Pane != pane {
+		t.Errorf("in pane %s, want %s", got.Sessions[0].Pane, pane)
+	}
+	expect(t, sh(t, dir, s.env, "drive", "kite", "/rename billing work", "--command"), 0, "rename")
+	requireContains(t, readText(t, title), "billing work")
+
+	expect(t, sh(t, dir, s.env, "kill", "kite", "--yes"), 0, "close")
+	r = sh(t, dir, s.env, "reopen", sid)
+	expect(t, r, 0, "resume")
+	pane = field(paneRe, r.out)
+	if got := started(pane); got != "--conversation "+sid {
+		t.Errorf("resumed with %s", got)
+	}
+	r = sh(t, dir, s.env, "drive", pane, "and again")
+	expect(t, r, 0, "drive the resumed session")
+	requireContains(t, r.out, "reply: and again")
 }

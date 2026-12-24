@@ -87,6 +87,14 @@ func agyArea(tail []string) []string {
 	return tail
 }
 
+// agyStopped: right above the box, agy says that the last turn was stopped.
+// Its record does not.
+func agyStopped(screen string) bool {
+	tail := screenTail(screen, 40)
+	start, _, ok := agyRows(tail)
+	return ok && start > 1 && strings.HasPrefix(strings.TrimSpace(tail[start-2]), "⎿  Interrupted · ")
+}
+
 // agyScreenState is what the screen says of the session: waiting, busy, idle,
 // or unknown for a screen that is none of the known ones. A stopped turn
 // leaves nothing in the record, so only the screen tells.

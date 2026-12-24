@@ -578,9 +578,9 @@ record transcript.jsonl of agy
   turn 3 assistant "Working on it."
   4 turns 93f629973dec371ef969aac39ee3568fbe124e3fb1c9f726e87e463c4f39f070, id 00000000-0000-4000-8000-0000000000b1, model demo-pro-2, title "" false
   activity "" "and the totals of every shop [cut in agy's record]" "Working on it."
-  last turn, expecting "": started false ended false matched false how "" guessed false reply "" error <nil>
-  last turn, expecting "and the totals?": started false ended false matched false how "" guessed false reply "" error <nil>
-  last turn, expecting "": started false ended false matched false how "" guessed false reply "" error <nil>
+  last turn, expecting "": started true ended false matched true how "" guessed false reply "Working on it." error <nil>
+  last turn, expecting "and the totals?": started true ended false matched false how "" guessed false reply "Working on it." error <nil>
+  last turn, expecting "": started true ended false matched true how "" guessed false reply "Working on it." error <nil>
   usage: id 00000000-0000-4000-8000-0000000000b1 folder "" launcher  name "" partial true, 5 points 6d0aafc7c210f2ea6273dfc403ceb857303f51fe399fb90a60102234029fb94b
 commands for "claude"
   effort "" true:| --model 'demo-1'
@@ -615,21 +615,21 @@ commands for "codex"
   driven "count the orders" <nil>, "Read the file FILE.md and follow the instructions in it." <nil>
   launcher named so: usage: codex is the plain CLI and cannot be redefined; define another name and make it this host's default (sunstack launch default codex <name>); of that tool: <nil>
 commands for "agy"
-  effort "" true:|
-  effort "low" true:|
-  effort "max" true:|
-  effort "ultra" false:|
-  effort "Odd" false:|
+  effort "" true:| --model 'demo-1'
+  effort "low" true: --effort low| --model 'demo-1' --effort low
+  effort "max" true: --effort max| --model 'demo-1' --effort max
+  effort "ultra" false: --effort ultra| --model 'demo-1' --effort ultra
+  effort "Odd" false: --effort Odd| --model 'demo-1' --effort Odd
   access "":
   access "read-only":
-  access "full-auto":
+  access "full-auto": --mode accept-edits
   access "other":
   launcher env 'B=it'\''s' CODEX_HOME=/home/demo/two /home/demo/bin/kite run '--x y'
-  nudge "", resume "", label "Antigravity CLI"
+  nudge "", resume "agy --conversation s1", label "Antigravity CLI"
   question map[]
-  check nudge false, named after "", pane false
-  driven "count the orders" <nil>, "" not_supported: agy (Antigravity CLI) is not supported yet: Sunstack only reads its sessions
-  launcher named so: <nil>; of that tool: not_supported: agy (Antigravity CLI) is not supported yet: Sunstack only reads its sessions
+  check nudge false, named after "agy", pane false
+  driven "count the orders" <nil>, "Read the file FILE.md and follow the instructions in it." <nil>
+  launcher named so: usage: agy is the plain CLI and cannot be redefined; define another name and make it this host's default (sunstack launch default agy <name>); of that tool: <nil>
 commands for ""
   effort "" true:|
   effort "low" true:|
@@ -644,8 +644,8 @@ commands for ""
   nudge "", resume "", label "the CLI \"\""
   question map[]
   check nudge false, named after "", pane false
-  driven "count the orders" <nil>, "" usage: a session's CLI must be claude or codex
-  launcher named so: usage: launcher name "": lowercase letters, digits and -, at most 32 characters; of that tool: usage: a launcher's tool must be claude or codex
+  driven "count the orders" <nil>, "" usage: a session's CLI must be claude, codex or agy
+  launcher named so: usage: launcher name "": lowercase letters, digits and -, at most 32 characters; of that tool: usage: a launcher's tool must be claude, codex or agy
 {"name":"claude","label":"Claude Code","supported":true,"can":["start","read_only","resume","question","chat","title","usage","type","sessions","background"]}
 {"name":"codex","label":"Codex","supported":true,"can":["start","read_only","resume","question","chat","title","usage","type","sessions"]}
-{"name":"agy","label":"Antigravity CLI","supported":false,"can":["chat","title","usage","type","sessions"],"limits":["a turn is told from the screen of its tmux pane, so outside tmux its state is unknown","a window on a shared agy server does not tell its conversation, and while one runs the state of every agy record is unknown"]}
+{"name":"agy","label":"Antigravity CLI","supported":true,"can":["start","resume","chat","title","usage","type","sessions"],"limits":["it gets no Sunstack messages and works as no agent yet: use drive","it cannot be started read-only: its plan mode can be left","a turn is told from the screen of its tmux pane, so outside tmux its state is unknown","a window on a shared agy server does not tell its conversation, and while one runs the state of every agy record is unknown"]}

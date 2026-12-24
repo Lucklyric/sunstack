@@ -293,7 +293,7 @@ for (const size of ['phone', 'wide']) {
     const tools = await page.locator('#sheet .item').allInnerTexts()
     await page.locator('#sheet').getByRole('button', { name: 'Claude Code' }).click()
     await page.locator('h1:visible', { hasText: 'docs' }).waitFor()
-    say(tools.length === 2 && sent.at(-1).op === 'start' && sent.at(-1).dir === '/work/docs', 'a session starts in a known folder, with a CLI that can be started')
+    say(tools.map((t) => t.trim()).sort().join() === 'Antigravity CLI,Claude Code,Codex' && sent.at(-1).op === 'start' && sent.at(-1).dir === '/work/docs', 'a session starts in a known folder, with a CLI that can be started')
   }))
 }
 for (const size of ['phone', 'wide']) {

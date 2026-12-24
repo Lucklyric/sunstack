@@ -92,15 +92,19 @@ func codexPick(prompt string) (question, answer string, ok bool) {
 // waits for Codex to finish starting, and gives up quietly: the title is a
 // convenience, and sunstack next says when one is missing.
 func renameCodex(socket, pane, title string) {
-	for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
+	renameStarted(socket, pane, "codex", title, 10*time.Second)
+}
+
+func renameStarted(socket, pane, tool, title string, wait time.Duration) {
+	for end := time.Now().Add(wait); time.Now().Before(end); time.Sleep(300 * time.Millisecond) {
 		screen := paneScreen(socket, pane)
-		if CLIReady("codex", screen) {
+		if CLIReady(tool, screen) {
 			// typeInto types only into an empty box and presses Enter only
 			// on exactly this line.
-			typeInto(socket, pane, "codex", "/rename "+title)
+			typeInto(socket, pane, tool, "/rename "+title)
 			return
 		}
-		if !ReadyForInput("codex", screen) && (hasDialog(screen) || hasMenu(screen)) {
+		if !ReadyForInput(tool, screen) && (hasDialog(screen) || hasMenu(screen)) {
 			return // a screen for the user
 		}
 	}

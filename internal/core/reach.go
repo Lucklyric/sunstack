@@ -15,6 +15,8 @@ func (s *Session) setReach() {
 	switch {
 	case cliOf(s.Tool).readOnly:
 		set("none", "not_supported", "Sunstack only reads sessions of %s so far: use it in its own terminal", toolName(s.Tool))
+	case checkMessages(s.Tool) != nil && (l == nil || l.Pane == ""):
+		set("none", "not_supported", "%s shows no Sunstack messages yet: hand it a prompt with sunstack drive", toolName(s.Tool))
 	case s.Archived:
 		set("none", "archived", "an archived Codex thread is not resumed by Sunstack: unarchive it in Codex first")
 	case s.State == "not_running" && s.path == "":
@@ -31,6 +33,8 @@ func (s *Session) setReach() {
 		set("next_prompt", "two_panes", "it runs in more than one pane: close all but one")
 	case l.Pane != "" && l.PaneProof == "stated":
 		set("next_prompt", "pane_not_proven", "its pane is stated, not verified: a prompt sent with sunstack drive %s proves it", l.Pane)
+	case l.Pane != "" && checkMessages(s.Tool) != nil:
+		set("none", "no_messages", "%s shows no Sunstack messages yet: hand it a prompt with sunstack drive %s", toolName(s.Tool), l.Pane)
 	case l.Pane != "":
 		s.Reach, s.ReachReason, s.ReachFix = "now", "", ""
 	case l.Reach == "background":
@@ -43,6 +47,9 @@ func (s *Session) setReach() {
 		set("next_prompt", "no_pane", "it runs outside tmux: exit it there (/exit), then sunstack reopen %s moves it into a pane", s.ID)
 	}
 }
+
+// inPane: the session is proven to run in the pane named, alone.
+func (s *Session) inPane() bool { return s.Reach == "now" || s.ReachReason == "no_messages" }
 
 // FillReach sets reach on this host's rows.
 func FillReach(rows []*Session) {

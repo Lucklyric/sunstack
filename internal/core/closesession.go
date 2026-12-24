@@ -51,7 +51,7 @@ func CloseSession(sid string) (*CloseResult, error) {
 		return nil, fail(ExitFail, "agent_session", "session %s works as %s on %s: an agent session ends with a shutdown message, which does not cross hosts. On %s: sunstack dismiss %s", sid, d.Agent, host, host, orElse(d.Label, d.Agent))
 	case d.Pane == "":
 		return nil, fail(ExitFail, "no_pane", "session %s is in no tmux pane sunstack knows on %s; nothing closed. Close it there", sid, host)
-	case d.Reach != "now" || socket == "":
+	case !d.inPane() || socket == "":
 		return nil, fail(ExitFail, orElse(d.ReachReason, "no_pane"), "pane %s is not proven to be session %s alone; nothing closed. %s", d.Pane, sid, d.ReachFix)
 	case selfPane() == d.Pane:
 		return nil, fail(ExitUsage, "self", "session %s runs the command that closes it; nothing closed", sid)

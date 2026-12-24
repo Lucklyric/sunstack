@@ -195,6 +195,8 @@ read-only Claude co-worker reads files and cannot run `git` or tests; use Codex 
 `--full-auto` passes `-s workspace-write -c sandbox_workspace_write.network_access=true`,
 requesting workspace writes and network access. Both inherit the approval policy.
 Support for each effort level depends on the model. Agent sessions inherit the user's permissions.
+A free session can also be `--tool agy` (Antigravity CLI): it takes `--full-auto` and refuses `--read-only`. It works as no
+agent yet and shows no Sunstack messages, so hand it work with the drive skill.
 
 It follows the same placement and reporting rules as an agent session, working in the team root, in `--dir` (relative to the team root),
 or in the folder of the session named by `--beside`. `--beside` takes only that session's folder; `--near <session>` puts the pane next to it. Started from a tmux server other than the

@@ -571,7 +571,7 @@ func (f *tmuxFollower) refresh(now, since time.Time) *liveLook {
 				s.Name = p.label
 			}
 		}
-		if cliOf(s.Tool).readOnly {
+		if !takesMessages(s.Tool) {
 			s.Reach = "none"
 		}
 		if p != nil {

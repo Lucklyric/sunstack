@@ -6,7 +6,8 @@ import (
 	"regexp"
 )
 
-// The module of Antigravity's CLI. Sunstack only reads its sessions so far.
+// The module of Antigravity's CLI. Sunstack's hooks and skills are not in it
+// yet, so it gets no messages and works as no agent.
 
 func newAgy() *cliModule {
 	return &cliModule{
@@ -15,14 +16,27 @@ func newAgy() *cliModule {
 		program:     "agy",
 		sessionVars: []string{"ANTIGRAVITY_CONVERSATION_ID"},
 		markVars:    []string{"ANTIGRAVITY_AGENT"},
-		readOnly:    true,
+		minimum:     "1.6.3",
 		limits: []string{
+			"it gets no Sunstack messages and works as no agent yet: use drive",
+			"it cannot be started read-only: its plan mode can be left",
 			"a turn is told from the screen of its tmux pane, so outside tmux its state is unknown",
 			"a window on a shared agy server does not tell its conversation, and while one runs the state of every agy record is unknown",
 		},
 		sessionUntold: true,
 
+		access:      agyAccess,
+		modelFlags:  agyModelFlags,
+		nameStarted: renameAgy,
+		resumeWord:  "--conversation",
+		promptWord:  "--prompt-interactive",
+		readFile:    agyReadFile,
+
 		record:     agyRecordPath,
+		origin:     agyOrigin,
+		turnLine:   agyTurnLine,
+		recordOf:   agyRecordOf,
+		stopped:    agyStopped,
 		recordID:   agyRecordID,
 		turns:      agyTurns,
 		activity:   agyActivity,

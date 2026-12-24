@@ -116,6 +116,9 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	if !noteOK(o.Note) || strings.HasPrefix(o.Note, "-") {
 		return nil, fail(ExitUsage, "usage", "keep single quotes, line breaks and other control characters out of the note, and do not start it with -")
 	}
+	if o.Access != "" && accessFlags(o.Tool, o.Access) == "" {
+		return nil, fail(ExitUsage, "not_supported", "%s cannot be started %s: it has no mode for it that holds", toolName(o.Tool), o.Access)
+	}
 	place := o.Place
 	named := strings.HasPrefix(place, "session:") && !o.Remote
 	switch {
@@ -290,7 +293,7 @@ func SpawnFree(o FreeOptions) (*FreeResult, error) {
 	tm("select-pane", "-t", h.pane, "-T", title)
 	cmd := launch.Launcher.Prefix() + titleFlag(o.Tool, title) + accessFlags(o.Tool, o.Access) + modelFlags(o.Tool, modelArg, o.Effort)
 	if o.Note != "" {
-		cmd += " '" + o.Note + "'"
+		cmd += firstPrompt(o.Tool, o.Note)
 	}
 	if err = sendKeys(h.socket, h.pane, "-l", cmd); err == nil {
 		err = sendKeys(h.socket, h.pane, "Enter")
@@ -463,6 +466,15 @@ var effortWordRe = regexp.MustCompile(`^[a-z]{2,12}$`)
 // accessFlags are the CLI options for what a free session may do without
 // asking (§47): read-only, full-auto, or empty for the user's settings.
 func accessFlags(tool, access string) string { return cliOf(tool).access[access] }
+
+// firstPrompt is a prompt after the options. Single quotes: the shell must
+// not expand $sunstack in it.
+func firstPrompt(tool, text string) string {
+	if w := cliOf(tool).promptWord; w != "" {
+		return " " + w + " '" + text + "'"
+	}
+	return " '" + text + "'"
+}
 
 // modelFlags are the CLI options for a session's model and reasoning effort.
 func modelFlags(tool, model, effort string) string {

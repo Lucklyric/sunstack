@@ -53,16 +53,16 @@ func FindSession(ref, callerSocket string) (*HostSession, error) {
 	dup := DuplicateSessions(all)
 	for _, s := range all {
 		if ref != "" && s.SessionID == ref {
-			if cliOf(s.Tool).readOnly {
-				return nil, CheckCLI(s.Tool, "")
+			if err := checkMessages(s.Tool); err != nil {
+				return nil, err
 			}
 			s.Dup = dup[ref]
 			return s, nil
 		}
 		if strings.HasPrefix(ref, "%") && s.Pane == ref {
 			if pid, ok := serverPID(s.socket); ok && pid == caller {
-				if cliOf(s.Tool).readOnly {
-					return nil, CheckCLI(s.Tool, "")
+				if err := checkMessages(s.Tool); err != nil {
+					return nil, err
 				}
 				s.Dup = dup[s.SessionID] // by pane too: the other process shares it
 				return s, nil
@@ -73,6 +73,9 @@ func FindSession(ref, callerSocket string) (*HostSession, error) {
 		// A CLI that has had no prompt yet has no session ID, so no inbox.
 		for _, tool := range CLINames() {
 			if runs, known := paneTool(callerSocket, ref, tool); known && runs {
+				if err := checkMessages(tool); err != nil {
+					return nil, err
+				}
 				return nil, fail(ExitFail, "no_session_yet", "the %s session in pane %s has had no prompt yet, so it has no inbox; give it its first prompt with sunstack drive %s \"...\", then send", toolName(tool), ref, ref)
 			}
 		}
@@ -80,7 +83,7 @@ func FindSession(ref, callerSocket string) (*HostSession, error) {
 	if err := readOnlySession(ref); err != nil {
 		return nil, err
 	}
-	return nil, fail(ExitFail, "not_found", "no running Claude Code or Codex session %s on this host (sunstack org --by host lists them)", ref)
+	return nil, fail(ExitFail, "not_found", "no running session %s on this host (sunstack org --by host lists them)", ref)
 }
 
 // FreePane finds the one pane on this host's default tmux server, or the
@@ -234,7 +237,7 @@ func SendToSession(s *HostSession, o SendOptions) (*SendResult, error) {
 // same rules as an agent nudge: only into an idle input box.
 func nudgeSession(s *HostSession, m *Message) (string, string) {
 	wait := "; the message waits and shows at that session's next prompt"
-	if s.Pane == "" || !CLISupported(s.Tool) {
+	if s.Pane == "" || !takesMessages(s.Tool) {
 		return "", "not nudged (the session is not in a tmux pane)" + wait
 	}
 	locks := filepath.Join(Home(), "locks")

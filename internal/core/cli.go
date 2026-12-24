@@ -52,7 +52,8 @@ type cliModule struct {
 	nameStarted func(socket, pane, title string)     // titles it once it has started, for one that cannot at its start
 	envWords    func(env map[string]string) []string // options that carry a launcher's variables to the commands it runs
 	resumeWord  string                               // between the program and the session's ID
-	skillMark   string                               // before a skill's name in a prompt
+	promptWord  string                               // before a first prompt, for one that takes it with an option
+	skillMark   string                               // before a skill's name in a prompt; none: it gets no messages and no agent
 	readFile    func(path string) string             // the prompt that has it read a file and follow it
 	commandRan  func(socket, pane, word string)      // after a slash command of its own ran
 
@@ -68,6 +69,7 @@ type cliModule struct {
 	turnLine       func(t *transcript, e *turnRecord, held bool)                // what a record says of the last turn
 	turnState      func(path string) (state, id string)                         // the last turn, when only its record tells: idle, busy or unknown
 	reported       func(pid int) *HostSession                                   // what the CLI itself says of its process
+	stopped        func(screen string) bool                                     // the screen says that the last turn was stopped, for one whose record does not
 	recordOf       func(socket, pane string, pid int, started time.Time) string // the file of a running process
 	recordByPrompt func(socket, pane string, tr *transcript) *transcript        // or found by the prompt just typed
 	usage          *cliUsage                                                    // its tokens
@@ -162,7 +164,7 @@ func init() {
 	cliModules = []*cliModule{claudeCLI, codexCLI, agyCLI}
 	codexHookReview.reply = answerHookReview
 	codexCLI.trust = []trustScreen{codexHookReview}
-	for _, name := range append(cliInFront(), agyCLI.name) {
+	for _, name := range cliInFront() {
 		trustScreens = append(trustScreens, cliNamed(name).trust...)
 	}
 }
@@ -207,8 +209,38 @@ func CLINames() (names []string) {
 // CLISupported reports whether Sunstack can work with that CLI.
 func CLISupported(tool string) bool { return slices.Contains(CLINames(), tool) }
 
+// MessageCLIs are the CLIs that show a waiting message and can work as an
+// agent: Sunstack's hooks and skills are in them.
+func MessageCLIs() (names []string) {
+	for _, name := range CLINames() {
+		if cliOf(name).skillMark != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+func takesMessages(tool string) bool { return slices.Contains(MessageCLIs(), tool) }
+
+// checkMessages refuses a CLI that gets no messages, nil for any other.
+func checkMessages(tool string) error {
+	if c := cliNamed(tool); c != nil && !takesMessages(tool) {
+		return fail(ExitUsage, "not_supported", "%s (%s) shows no Sunstack messages and works as no agent yet: hand it a prompt with sunstack drive", c.name, c.label)
+	}
+	return nil
+}
+
 // DefaultCLI starts when nothing says which one.
 func DefaultCLI() string { return cliModules[0].name }
+
+// cliLabels is the list as the user reads it.
+func cliLabels() string {
+	var n []string
+	for _, name := range CLINames() {
+		n = append(n, cliOf(name).label)
+	}
+	return choice(n)
+}
 
 // CLIChoice is the list for a message: "claude or codex".
 func CLIChoice() string { return choice(CLINames()) }

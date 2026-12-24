@@ -100,15 +100,20 @@ func (p *Project) Spawn(o SpawnOptions) (*SpawnResult, error) {
 		// The agent's own tool (§17.5), then the caller's CLI.
 		agentTool, _ := frontmatterValue(p.RolePath(id), "tool")
 		switch {
-		case CLISupported(agentTool):
+		case takesMessages(agentTool):
 			o.Tool = agentTool
+		case CLISupported(agentTool):
+			return nil, checkMessages(agentTool)
 		case agentTool != "":
 			return nil, CheckCLI(agentTool, fmt.Sprintf("%s/%s says tool: %s; it must be", id, filepath.Base(p.RolePath(id)), agentTool))
-		case CLISupported(o.DefaultTool):
+		case takesMessages(o.DefaultTool):
 			o.Tool = o.DefaultTool
 		default:
 			o.Tool = DefaultCLI()
 		}
+	}
+	if err := checkMessages(o.Tool); err != nil {
+		return nil, err
 	}
 	place := o.Place
 	named := strings.HasPrefix(place, "session:") && !o.Window

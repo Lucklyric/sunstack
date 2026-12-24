@@ -88,7 +88,7 @@ func (res *PaneResult) drive(r PaneRequest) error {
 		if path := paneTranscript(socket, r.Target, tool); path != "" {
 			proven = transcriptID(tool, path) == r.Session
 		} else if d, err := SessionRead(r.Session, false, true); err == nil { // no record before the first prompt
-			proven = d.Pane == r.Target && d.Reach == "now" && d.Tool == tool
+			proven = d.Pane == r.Target && d.inPane() && d.Tool == tool
 		}
 		if !proven {
 			return fail(ExitFail, "not_proven", "it cannot be proven that pane %s runs that session: write there", r.Target)

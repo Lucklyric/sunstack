@@ -134,6 +134,10 @@ func main() {
 		}
 		return
 	case "ps":
+		if os.Getenv("SUNSTACK_TEST_AGY") == "plays" && len(args) == 2 && args[0] == "-axo" && args[1] == "pid=,tty=,lstart=,comm=" {
+			agyListed()
+			return
+		}
 		if rows := fixtureText("SUNSTACK_TEST_CODEX_WINDOWS"); rows != "" && len(args) == 2 && args[0] == "-axo" && args[1] == "pid=,tty=,lstart=,comm=" {
 			fmt.Print(rows)
 			return
@@ -227,6 +231,16 @@ func main() {
 		}
 		os.Exit(1)
 	case "lsof":
+		if len(args) == 3 && args[0] == "-p" {
+			// The agy stand-in holds the lock of its conversation.
+			if b, err := os.ReadFile(filepath.Join(os.Getenv("SUNSTACK_TEST_EVENTS"), "held-"+args[1])); err == nil {
+				var at struct{ Cwd string }
+				l, _ := os.ReadFile(filepath.Join(os.Getenv("SUNSTACK_TEST_EVENTS"), "launch-"+args[1]+".json"))
+				json.Unmarshal(l, &at)
+				fmt.Printf("fcwd\nn%s\nf3\nn%s\n", at.Cwd, b)
+				return
+			}
+		}
 		if rows := fixtureText("SUNSTACK_TEST_CODEX_WINDOWS"); rows != "" && len(args) == 3 && args[0] == "-p" {
 			// A stand-in's own folder, when it has written it down.
 			var at struct{ Cwd string }
@@ -258,6 +272,14 @@ func main() {
 	case "agy":
 		// A screen of it as captured, whatever the file named holds now, or its
 		// trust check as version 1.6.3 draws it. What is typed is kept.
+		if len(args) == 1 && args[0] == "--version" {
+			fmt.Println("9.9.9")
+			return
+		}
+		if os.Getenv("SUNSTACK_TEST_AGY") == "plays" {
+			agyInteractive(args)
+			return
+		}
 		if os.Getenv("SUNSTACK_TEST_AGY_SCREEN") != "" {
 			go func() {
 				for last := ""; ; time.Sleep(50 * time.Millisecond) {
@@ -349,7 +371,7 @@ type shownAsk struct {
 	answer chan int
 }
 
-var askRow = regexp.MustCompile(`^( *)(?:[❯›] ?)? *([1-9])\. `)
+var askRow = regexp.MustCompile(`^( *)(?:[❯›>] ?)? *([1-9])\. `)
 
 func readAsk(tool string, n int) (a *shownAsk, record map[string]any) {
 	base := filepath.Join(os.Getenv("SUNSTACK_TEST_EVENTS"), fmt.Sprintf("ask-%s-%d", tool, n))
@@ -357,7 +379,7 @@ func readAsk(tool string, n int) (a *shownAsk, record map[string]any) {
 	if err != nil {
 		return nil, nil
 	}
-	a = &shownAsk{lines: strings.Split(strings.TrimRight(string(b), "\n"), "\n"), mark: map[string]string{"claude": "❯", "codex": "›"}[tool], answer: make(chan int, 1)}
+	a = &shownAsk{lines: strings.Split(strings.TrimRight(string(b), "\n"), "\n"), mark: map[string]string{"claude": "❯", "codex": "›", "agy": ">"}[tool], answer: make(chan int, 1)}
 	for i, l := range a.lines {
 		if m := askRow.FindStringSubmatch(l); m != nil && m[2] == strconv.Itoa(len(a.rows)+1) {
 			a.rows = append(a.rows, i)

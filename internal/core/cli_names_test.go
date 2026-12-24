@@ -69,9 +69,14 @@ func TestOnlyModulesNameACLI(t *testing.T) {
 	}
 }
 
-// A scan of agy that failed keeps no session of another CLI from being
-// started or claimed: Sunstack only reads agy's.
+// A failed scan of a CLI that Sunstack only reads keeps no session of another
+// one from being started or claimed.
 func TestReadOnlyCLIBlocksNothing(t *testing.T) {
+	if ambiguousOnly([]string{agyCLI.label + notListed + ": no ps"}, nil) {
+		t.Error("a failed scan of agy was overlooked")
+	}
+	agyCLI.readOnly = true
+	defer func() { agyCLI.readOnly = false }()
 	failed := agyCLI.label + notListed + ": no ps"
 	if !ambiguousOnly([]string{failed}, nil) {
 		t.Error("a failed scan of agy blocks the others")

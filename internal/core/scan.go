@@ -213,7 +213,7 @@ func scanSessionsOf(in *scanInput, tools []string) ([]*HostSession, []string, []
 			}
 		}
 		switch {
-		case cliOf(s.Tool).readOnly:
+		case !takesMessages(s.Tool):
 			s.Reach = "none"
 		case s.Kind == "background":
 			s.Reach = "background"

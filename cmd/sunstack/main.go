@@ -430,11 +430,11 @@ Org (every team and Claude Code or Codex session on this host):
                                                   env and options), its defaults, and which one a session started here
                                                   would use and why; names this project uses that this host lacks
                                                   versions of plain CLIs and launchers, when safe to probe
-  sunstack launch set NAME --tool claude|codex [--cmd "WORDS"] [--args "WORDS"] [--env "K=V ..."] [--model M | --models "M1,M2"]
+  sunstack launch set NAME --tool claude|codex|agy [--cmd "WORDS"] [--args "WORDS"] [--env "K=V ..."] [--model M | --models "M1,M2"]
                                                   define a launcher on this host (words split on spaces; quote one with spaces); never put secrets in it;
                                                   --model: the model its own command already runs (sessions get no --model);
                                                   --models: the models it runs when given --model; neither: any model
-  sunstack launch unset NAME | default claude|codex NAME | use NAME --project
+  sunstack launch unset NAME | default claude|codex|agy NAME | use NAME --project
                                                   remove one; make one this host's default (claude/codex: the plain CLI);
                                                   name one in this project's sunstack.json (an agent: launcher: in role.md)
   sunstack grant <session id> --task "<label>" --to <target>[,<target>] --kinds send,drive,resume,layout,run [--for 8h]
@@ -564,7 +564,7 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack prompts sweep                          answer Codex's hook review in every tmux pane that shows it now, whoever
                                                   started the session (only with --codex-hooks on; else it lists the panes);
                                                   the hub connector does this every few seconds
-  sunstack spawn --free [--json] [--tool claude|codex] [--name LABEL] [--title T] [--note "..."] [--dir DIR | --beside SESSION] [--place P | --near SESSION] [--over-cap]
+  sunstack spawn --free [--json] [--tool claude|codex|agy] [--name LABEL] [--title T] [--note "..."] [--dir DIR | --beside SESSION] [--place P | --near SESSION] [--over-cap]
         [--read-only | --full-auto] [--model M] [--effort low|medium|high|xhigh|max|ultra] [--launcher NAME]
                                                   start a plain session that holds no agent, placed as spawn is, working in the team
                                                   root, in DIR, or in the folder of another session; sunstack kill LABEL closes it.
@@ -575,6 +575,10 @@ Org (every team and Claude Code or Codex session on this host):
                                                   no edit, no write, no shell and no MCP server, so it cannot run commands.
                                                   --full-auto passes -s workspace-write -c sandbox_workspace_write.network_access=true
                                                   to Codex, or acceptEdits to Claude Code. Codex inherits the approval policy.
+                                                  agy (Antigravity CLI) takes --full-auto (it accepts edits) and refuses
+                                                  --read-only (not_supported): its plan mode can be left. It is started,
+                                                  driven, stopped, closed and resumed as the others are, but shows no Sunstack
+                                                  messages and works as no agent yet: send and spawn <id> refuse it.
                                                   --model selects the model. Support for --effort depends on the model.
                                                   The pane title is <project>/<label> or --title. Codex /rename is best effort.
   sunstack doing <id> "<line>" --token T [--root DIR]  one line on what this session is doing now ("" clears)
@@ -3252,17 +3256,17 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return health(a.flags["root"], stdout)
 
 	case "install", "update", "uninstall":
-		a, err := parse(rest, "", strings.Join(core.CLINames(), " ")+" yes skip-binary")
+		a, err := parse(rest, "", strings.Join(core.MessageCLIs(), " ")+" yes skip-binary")
 		if err != nil {
 			return err
 		}
 		// The CLIs asked for, else the ones on PATH.
-		clis := slices.DeleteFunc(core.CLINames(), func(name string) bool { return !a.has(name) })
+		clis := slices.DeleteFunc(core.MessageCLIs(), func(name string) bool { return !a.has(name) })
 		if len(clis) == 0 {
 			clis = setup.OnPath()
 		}
 		if len(clis) == 0 {
-			return &core.Error{Code: core.ExitFail, Reason: "no_cli", Msg: "neither " + strings.Join(core.CLINames(), " nor ") + " found on PATH"}
+			return &core.Error{Code: core.ExitFail, Reason: "no_cli", Msg: "neither " + strings.Join(core.MessageCLIs(), " nor ") + " found on PATH"}
 		}
 		return lifecycle(cmd, clis, a.has("yes"), a.has("skip-binary"), rest, stdin, stdout)
 	}
@@ -4650,7 +4654,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "--") {
 		sub, rest = rest[0], rest[1:]
 	}
-	usage := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch [list] | set NAME --tool claude|codex [--cmd \"WORDS\"] [--args \"WORDS\"] [--env \"K=V ...\"] [--model M | --models \"M1,M2\"] (quote a word with spaces) | unset NAME | default claude|codex NAME | use NAME --project"}
+	usage := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch [list] | set NAME --tool claude|codex|agy [--cmd \"WORDS\"] [--args \"WORDS\"] [--env \"K=V ...\"] [--model M | --models \"M1,M2\"] (quote a word with spaces) | unset NAME | default claude|codex NAME | use NAME --project"}
 	c, err := core.LoadLaunch()
 	if err != nil {
 		return err

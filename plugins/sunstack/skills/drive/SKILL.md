@@ -44,6 +44,7 @@ Choose the co-worker's sandbox. Codex inherits the approval policy in both modes
 - `--read-only` passes `-s read-only` to Codex without enabling network access. Use it for a review, an analysis or a second opinion. Claude Code gets only the tools that read: it cannot write or run any command, so pick Codex when the review needs `git` or tests.
 - `--full-auto` passes `-s workspace-write -c sandbox_workspace_write.network_access=true` to Codex, requesting workspace writes and network access. Claude Code accepts edits. Use it only when the user asked the co-worker to change files.
 - Neither: the user's own CLI settings. Use this when unsure.
+- `--tool agy` (Antigravity CLI), when the user names it: `--full-auto` accepts edits, and `--read-only` is refused, because no mode of it holds. It is driven, waited for and stopped as the others are. It gets no Sunstack messages yet, so use drive, never send. A long prompt goes in as a file, and agy may ask the user before it reads one outside its folder.
 
 Which model, and how hard it thinks:
 

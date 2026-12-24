@@ -39,6 +39,9 @@ func startAsking(t *testing.T, tool string, shots ...string) *askingCLI {
 	if len(shots) == 0 { // one that is only talked to
 		env = append(env, "SUNSTACK_TEST_DRIVE=1", "SUNSTACK_TEST_TURN_MS=1500")
 	}
+	if tool == "agy" {
+		env = append(env, "SUNSTACK_TEST_AGY=plays", "SUNSTACK_AGY_SCAN=on")
+	}
 	events := envValue(env, "SUNSTACK_TEST_EVENTS")
 	data := filepath.Join("..", "..", "internal", "core", "testdata", "asks")
 	calls := strings.Split(readText(t, filepath.Join(data, tool+".jsonl")), "\n")

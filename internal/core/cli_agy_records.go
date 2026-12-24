@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // How agy's sessions are read: the processes with a terminal, and the
@@ -184,6 +185,45 @@ func agyFolders() map[string]string {
 		}
 	}
 	return folders
+}
+
+// agyOrigin is the folder a conversation ran in.
+func agyOrigin(sid, _ string) (cwd string, ok bool) {
+	if agyRecordPath(sid) == "" {
+		return "", false
+	}
+	return agyFolders()[sid], true
+}
+
+func agyRecordOf(_, _ string, pid int, _ time.Time) string {
+	files, _, _ := openFiles(pid)
+	return agyRecordPath(agyShown(files))
+}
+
+// agyTurnLine reads a prompt and the answers to it. No line says that a turn
+// is over: settle asks the screen.
+func agyTurnLine(t *transcript, e *turnRecord, held bool) {
+	l := agyLine{Type: e.Type, Source: e.Source}
+	_ = json.Unmarshal(e.Content, &l.Content)
+	switch {
+	case l.Type == agyPrompt && l.Source == "USER_EXPLICIT":
+		if held {
+			t.end("done") // a new prompt: the turn before it is over
+			return
+		}
+		t.begin()
+		t.prompt(l.text())
+	case l.Type == agyReply && !(held && t.ended):
+		if !t.started || t.ended {
+			t.begin()
+		}
+		// The answer is the last message, not what was said before a tool.
+		t.reply = nil
+		t.say(l.text())
+		t.answered = len(e.Calls) == 0 && t.reply != nil
+	case l.Source != "SYSTEM" || l.Type == "SYSTEM_MESSAGE":
+		t.answered = false // a result, or a message that goes on with the turn
+	}
 }
 
 // agyTitle: a small file of its own, title:"..." with Go's kind of quotes.

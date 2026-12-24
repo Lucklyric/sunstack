@@ -182,6 +182,7 @@ func onlyBlank(lines []string) bool {
 type turn struct {
 	started, ended bool
 	matched        bool   // the turn holds the prompt this drive sent
+	answered       bool   // its last record is an answer that calls no tool: with an idle screen it is over
 	turnID, msgID  string // Codex's turn, Claude's last assistant message
 	how            string // done or interrupted, once ended
 	reply          []string
@@ -255,6 +256,11 @@ type turnRecord struct {
 	Sidechain bool   `json:"isSidechain"`
 	Meta      bool   `json:"isMeta"`
 	Compact   bool   `json:"isCompactSummary"`
+	// agy: its time is in whole seconds.
+	Source    string          `json:"source"`
+	CreatedAt string          `json:"created_at"`
+	Content   json.RawMessage `json:"content"`
+	Calls     json.RawMessage `json:"tool_calls"`
 	Message   struct {
 		ID      string          `json:"id"`
 		Role    string          `json:"role"`
@@ -280,6 +286,11 @@ func (t *transcript) record(line []byte) {
 		return
 	}
 	at, terr := time.Parse(time.RFC3339Nano, e.Timestamp)
+	if terr != nil && e.CreatedAt != "" {
+		if at, terr = time.Parse(time.RFC3339Nano, e.CreatedAt); terr == nil {
+			at = at.Add(time.Second - 1) // it can be from the end of that second
+		}
+	}
 	if terr == nil && at.After(t.last) {
 		t.last = at
 	}
@@ -291,7 +302,7 @@ func (t *transcript) record(line []byte) {
 }
 
 func (t *transcript) begin() {
-	t.started, t.ended, t.matched, t.how, t.reply, t.turnID, t.msgID = true, false, t.expect == "", "", nil, "", ""
+	t.started, t.ended, t.matched, t.how, t.reply, t.turnID, t.msgID, t.answered = true, false, t.expect == "", "", nil, "", "", false
 }
 
 func (t *transcript) prompt(s string) {
@@ -319,17 +330,32 @@ func (t *transcript) say(s string) {
 // report decides, when it gives one: busy. The turn then ends as any
 // other does (a turn_duration record, an interrupt, or settle).
 func (t *transcript) adopt(socket, pane string) {
-	report := cliOf(t.tool).reported
-	if report == nil || t.started && !t.ended {
+	if t.started && !t.ended {
 		return
 	}
-	pid, _, ok := paneToolProc(socket, pane, t.tool)
-	if !ok {
-		return
-	}
-	if s := report(pid); s != nil && s.Status == "busy" {
+	if saysOf(socket, pane, t.tool) == "busy" {
 		t.started, t.ended, t.matched, t.how = true, false, t.expect == "", ""
 	}
+}
+
+// saysOf is the state of a pane's session as its CLI tells it itself, or as
+// its screen does for one that only draws it. Empty when neither does.
+func saysOf(socket, pane, tool string) string {
+	c := cliOf(tool)
+	if c.reported == nil && c.screenState == nil {
+		return ""
+	}
+	pid, _, ok := paneToolProc(socket, pane, tool)
+	switch {
+	case !ok:
+	case c.reported == nil:
+		return c.screenState(paneScreen(socket, pane))
+	default:
+		if s := c.reported(pid); s != nil {
+			return s.Status
+		}
+	}
+	return ""
 }
 
 // commandTurn says whether a slash command just entered started a turn: it
@@ -356,20 +382,19 @@ func commandTurn(socket, pane, tool string) bool {
 // report decides, when it gives one: idle, with the transcript still for a
 // moment.
 func (t *transcript) settle(socket, pane string) {
-	report := cliOf(t.tool).reported
-	if report == nil || !t.started || t.ended || time.Since(t.last) < driveSettle {
+	c := cliOf(t.tool)
+	if c.reported == nil && c.screenState == nil || !t.started || t.ended || !t.answered && time.Since(t.last) < driveSettle {
 		return
 	}
 	// Idle alone is not enough: at an approval prompt the turn is not over.
-	if screen := paneScreen(socket, pane); !ReadyForInput(t.tool, screen) || hasMenu(screen) {
+	screen := paneScreen(socket, pane)
+	if !ReadyForInput(t.tool, screen) || hasMenu(screen) {
 		return
 	}
-	pid, _, ok := paneToolProc(socket, pane, t.tool)
-	if !ok {
-		return
-	}
-	if s := report(pid); s != nil && s.Status == "idle" {
-		t.ended, t.how = true, "done"
+	if saysOf(socket, pane, t.tool) == "idle" {
+		if t.ended, t.how = true, "done"; c.stopped != nil && c.stopped(screen) {
+			t.how = "interrupted"
+		}
 	}
 }
 
@@ -458,7 +483,7 @@ func driveTarget(p *Project, o DriveOptions) (pane, socket, tool string, err err
 	if err := readOnlyPane(socket, pane); err != nil {
 		return "", "", "", err
 	}
-	return "", "", "", fail(ExitFail, "no_cli", "pane %s runs neither Claude Code nor Codex in the foreground", pane)
+	return "", "", "", fail(ExitFail, "no_cli", "pane %s runs none of %s in the foreground", pane, cliLabels())
 }
 
 // Drive runs one sunstack drive. p is the team the caller is in, if any.
@@ -647,7 +672,7 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 func checkNudge(line string) bool {
 	for _, tool := range CLINames() {
 		for _, typ := range MessageTypes {
-			if line == NudgePrompt(tool, &Message{Type: typ}) {
+			if n := NudgePrompt(tool, &Message{Type: typ}); n != "" && line == n {
 				return true
 			}
 		}
@@ -1007,6 +1032,11 @@ func follow(tr *transcript, socket, pane string, timeout time.Duration) error {
 		if time.Now().After(deadline) {
 			return fail(ExitWait, "timeout", "the turn in pane %s has not ended after %s", pane, timeout.Round(time.Second))
 		}
+		if tr.answered {
+			if tr.settle(socket, pane); tr.ended {
+				return nil
+			}
+		}
 		if time.Since(looked) < 3*time.Second {
 			continue
 		}
@@ -1065,7 +1095,7 @@ var (
 func PromptNudge(prompt string) string {
 	prompt = strings.TrimSpace(prompt)
 	lower := strings.ToLower(prompt)
-	if slices.ContainsFunc(CLINames(), func(name string) bool { return strings.HasPrefix(lower, cliOf(name).skillMark+"sunstack:") }) {
+	if slices.ContainsFunc(MessageCLIs(), func(name string) bool { return strings.HasPrefix(lower, cliOf(name).skillMark+"sunstack:") }) {
 		return ""
 	}
 	if nudgeAsk.MatchString(prompt) {
