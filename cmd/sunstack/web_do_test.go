@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -105,6 +106,16 @@ func TestWebDo(t *testing.T) {
 	if strings.Contains(far.tm.tmux(t, "list-panes", "-a", "-F", "#{pane_id}"), far.pane) {
 		t.Error("the session's pane is still there")
 	}
+	claudeList(t, far.env) // a stand-in that ends does not leave the list itself
+	ok("laptop", core.PaneRequest{Op: "resume", Session: far.sid})
+	soon(t, "it is resumed", func() bool {
+		return slices.ContainsFunc(launches(t, far.tm.env), func(l launchEvent) bool { return slices.Contains(l.Args, far.sid) })
+	})
+	n := len(launches(t, far.tm.env))
+	ok("laptop", core.PaneRequest{Op: "start", Tool: "claude", Dir: filepath.Dir(laptop.home)})
+	soon(t, "one started", func() bool { return len(launches(t, far.tm.env)) == n+1 })
+	no("laptop", core.PaneRequest{Op: "start", Tool: "agy", Dir: laptop.home}, "not_supported")
+	no("laptop", core.PaneRequest{Op: "start", Tool: "claude", Dir: "kite"}, "usage")
 	for _, h := range []*orgHost{hub, laptop} {
 		log := readText(t, h.file("log/ops.jsonl"))
 		requireContains(t, log, `"op":"prompt"`, `"op":"close"`, `"op":"end"`, `"by":"web:ana@example.com"`)
