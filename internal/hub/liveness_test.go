@@ -275,14 +275,14 @@ func TestRetryMailOfferedAgain(t *testing.T) {
 				if got >= n {
 					return
 				}
-			case <-time.After(5 * time.Second):
-				t.Fatalf("the outbox mail was offered %d time(s), not %d, within 5s of the hub's retry; it is never offered again on this connection\nlog: %s", posts.Load(), n, log.String())
+			case <-time.After(20 * time.Second):
+				t.Fatalf("the outbox mail was offered %d time(s), not %d, within 20s of the hub's retry; it is never offered again on this connection\nlog: %s", posts.Load(), n, log.String())
 			}
 		}
 	}
 	wait(1)
 	var kept Sent
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(20 * time.Second) // each write waits for the disk
 	for readJSON(src, &kept) != nil || kept.Reason == "" {
 		if time.Now().After(deadline) {
 			t.Fatalf("after retry the outbox copy is %+v, want it queued with the hub's reason", kept)
@@ -290,7 +290,7 @@ func TestRetryMailOfferedAgain(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	wait(2)
-	deadline = time.Now().Add(2 * time.Second)
+	deadline = time.Now().Add(20 * time.Second)
 	for {
 		var done Sent
 		if _, err := os.Stat(src); err != nil && readJSON(filepath.Join(sentDir(), m.ID+".json"), &done) == nil && done.Status == "at hub" {

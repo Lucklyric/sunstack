@@ -57,7 +57,7 @@ func lockDir(dir, id string) (func(), error) {
 		return nil, err
 	}
 	defer os.RemoveAll(mine) // gone when it became the lock
-	again := false
+	again, freed := false, 0
 	var waited []byte // the owner when the wait began
 	for i := 0; ; i++ {
 		got, err := takeLock(mine, dir)
@@ -87,6 +87,11 @@ func lockDir(dir, id string) (func(), error) {
 				again, i = true, -1
 				continue
 			}
+			if len(owner) == 0 && freed < freeTries {
+				freed++
+				i-- // it was let go since the last try, so that was not the last
+				continue
+			}
 			if len(owner) == 0 {
 				owner = []byte("unknown")
 			}
@@ -95,6 +100,10 @@ func lockDir(dir, id string) (func(), error) {
 		time.Sleep(lockWait)
 	}
 }
+
+// freeTries is how often a lock that was let go right after a try is tried
+// again, beyond the wait: others can be faster each time.
+const freeTries = 50
 
 // ownStart is when this process started, for its locks.
 var ownStart = sync.OnceValue(func() string { return ProcStart(os.Getpid()) })
@@ -206,8 +215,14 @@ func LockDirOnce(dir string) (func(), error) {
 	}
 	defer os.RemoveAll(mine)
 	got, err := takeLock(mine, dir)
+	var owner []byte
+	for freed := 0; err == nil && !got; freed++ {
+		if owner, _ = os.ReadFile(filepath.Join(dir, "owner")); len(owner) > 0 || freed == freeTries {
+			break
+		}
+		got, err = takeLock(mine, dir) // it was let go since the last try
+	}
 	if err == nil && !got {
-		owner, _ := os.ReadFile(filepath.Join(dir, "owner"))
 		if !ownerDead(owner) {
 			return nil, fail(ExitClaim, "busy", "%s is held (%s)", filepath.Base(dir), trimNL(owner))
 		}

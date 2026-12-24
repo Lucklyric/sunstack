@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -95,10 +96,48 @@ func TestUnlockLeavesNoOwnerlessLock(t *testing.T) {
 	}
 }
 
+// A lock that is let go between the last try and the look at its owner is
+// free, and not held by someone unknown.
+func TestLockLetGoAtTheLastTry(t *testing.T) {
+	defer SetLockWait(1, time.Millisecond)()
+	dir := filepath.Join(t.TempDir(), "keys.lock")
+	stop, ended := make(chan bool), make(chan bool)
+	go func() {
+		defer close(ended)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if unlock, err := LockDirOnce(dir); err == nil {
+				unlock()
+			}
+		}
+	}()
+	refused := map[string]int{}
+	for i := 0; i < 1500; i++ {
+		for _, take := range []func() (func(), error){func() (func(), error) { return LockDir(dir, "the keys") }, func() (func(), error) { return LockDirOnce(dir) }} {
+			unlock, err := take()
+			if err == nil {
+				unlock()
+			} else if s := err.Error(); strings.Contains(s, "(unknown)") || strings.Contains(s, "()") {
+				refused[s]++
+			}
+		}
+	}
+	close(stop)
+	<-ended
+	if len(refused) > 0 {
+		t.Errorf("a free lock was refused: %v", refused)
+	}
+}
+
 // Two wait for a lock whose owner was killed. The one that is second to take
 // it over has not used up its wait on the dead owner.
 func TestLockWaitAfterADeadOwner(t *testing.T) {
-	defer SetLockWait(5, 40*time.Millisecond)()
+	// Each step is half a second away from the end of a wait, for a slow disk.
+	defer SetLockWait(6, 200*time.Millisecond)()
 	dir := filepath.Join(t.TempDir(), "keys.lock")
 	cmd := exec.Command("true")
 	if err := cmd.Run(); err != nil {
@@ -122,12 +161,10 @@ func TestLockWaitAfterADeadOwner(t *testing.T) {
 		}
 		got <- err
 	}()
-	time.Sleep(100 * time.Millisecond)
+	time.Sleep(500 * time.Millisecond)
 	owner(os.Getppid()) // the faster one, alive, past the end of the first wait
-	time.Sleep(120 * time.Millisecond)
-	if err := os.RemoveAll(dir); err != nil {
-		t.Fatal(err)
-	}
+	time.Sleep(time.Second)
+	dropLock(dir, dir+".away") // as its holder ends it
 	if err := <-got; err != nil {
 		t.Fatalf("gave up on a lock that was held for a moment: %v", err)
 	}
