@@ -64,8 +64,13 @@ pane.
 
 ## The live dashboard
 
-Tell the user to run `sunstack` (or `sunstack tui`) in a terminal, or
-press prefix F in tmux for it in a popup (`sunstack tmux install` binds it). It shows every
+Tell the user to press prefix F in tmux (`sunstack tmux install` binds it) for a popup with
+what waits for them on every host: the longest wait first, with its question, then the working
+and the idle sessions, in the order of the web app. Enter goes to the session's pane, `.` or a
+right click opens its actions, `/` finds, `n` goes to the next one that waits, Tab opens the
+whole dashboard and backspace goes back. Questions are answered in the pane or the web app.
+
+The whole dashboard is also `sunstack` (or `sunstack tui`) in a terminal. It shows every
 session on this host and the hosts of its org in one tree by host, folder and role, with
 "Active" on top for what needs the user. Select a session for its live pane (enter types into
 it), its conversation, board and tasks; double click goes to its pane, and its actions menu

@@ -35,6 +35,7 @@ import {
   widthOf,
   wrap,
 } from "tui"
+import { askKey, cut, INK, type Kept, keyOf as rowKey, lay, type Question, RAISE, REST, type Row, settle, SOFT, WAIT } from "./activity.ts"
 
 // Only the fields the screen reads. A field that is missing in some sessions is optional:
 // the native build checks parsed JSON against these types and throws on a mismatch.
@@ -508,6 +509,40 @@ const popup = process.argv.includes("--popup")
 let prefixKeys: string[] = popup ? ["b"] : []
 let prefixArmed = false
 const typeahead = createTypeahead()
+// Activity, the popup's first page: the file with its rows, which sunstack names. Without it, and
+// after Tab, the page is the whole dashboard.
+const rowsPath = arg("--rows")
+let showing = rowsPath ? "activity" : "all"
+/** The connector writes the rows at least every 10 seconds. An older file is not what is now. */
+const ROWS_HOLD = 30_000
+const ASK_EVERY = 5000
+/** The order changes only when no key was pressed for this long. */
+const CALM = 2000
+let rows: Row[] = []
+let kept: Kept | null = null
+let rowsAt = 0
+let rowsRead = false
+let rowsBusy = false
+let rowsAsked = 0
+let rowsWhy = ""
+let rowOn = ""
+let rowIndexOn = 0
+let rowsTop = 0
+/** The screen line the selected row was drawn on, to keep it there when rows come and go. */
+let rowLine = -1
+let rowEnd = 0
+let rowMoved = false
+let rowsRect: Rect = { x: 0, y: 0, columns: 0, rows: 0 }
+let rowLines: string[] = []
+let rowFind = ""
+let rowTyping = false
+let keyAt = 0
+let drawnAt = 0
+let waitsFor = ""
+const asked = new Map<string, Question>()
+const askErrors = new Map<string, string>()
+const asking = new Set<string>()
+let askedLast = 0
 const none: Rect = { x: 0, y: 0, columns: 0, rows: 0 }
 
 // The data: this host, the other hosts by ID, and the names the org gives them.
@@ -860,7 +895,7 @@ function flashing(value: string) {
 function syncMotion() {
   let wanted = false
   if (motion && running) {
-    wanted = active.length > 0 || Date.now() - needUpAt < NEED_PULSE + 100
+    wanted = (showing === "all" && active.length > 0) || Date.now() - needUpAt < NEED_PULSE + 100
     for (const at of flashAt.values()) {
       wanted = wanted || Date.now() - at < FLASH
     }
@@ -2276,6 +2311,13 @@ function load() {
   current?.redraw()
 }
 
+/** The timer's load: Activity has its rows from elsewhere. */
+function reload() {
+  if (showing === "all") {
+    load()
+  }
+}
+
 /** The file the connector writes when it hears of a change, and the time of the one last read. */
 const nowPath = join(stateDir, "cache", "now.json")
 let nowAt = 0
@@ -2482,32 +2524,483 @@ function opensThere(node: Node | undefined) {
  */
 function go(node: Node) {
   const pane = node.session?.pane ?? ""
-  if (!node.host.local && !pane) {
-    say(`${node.label} is on ${node.host.name} and has no tmux pane there: there is nothing to open`)
-  } else if (!node.host.local && process.env.TMUX) {
-    const there = `${node.host.name}:${node.session?.session_id || pane}`
-    execFile("sunstack", ["attach", there], (error, _stdout, stderr) => {
+  const none = node.host.local ? noPaneWhy(node, "there is no pane to go to") : `${node.label} is on ${node.host.name} and has no tmux pane there: there is nothing to open`
+  goPane(node.label, node.host.local ? "" : node.host.name, node.session?.session_id ?? "", pane, none)
+}
+
+/** Goes to a pane of this host, or with `host` of that one. `none` is why there is none. */
+function goPane(label: string, host: string, session: string, pane: string, none: string) {
+  if (!pane) {
+    say(none)
+  } else if (!process.env.TMUX) {
+    say("not inside tmux: nothing to switch")
+  } else if (host) {
+    execFile("sunstack", ["attach", `${host}:${session || pane}`], (error, _stdout, stderr) => {
       if (!error && popup) {
         quit()
         return
       }
-      say(error ? firstLine(stderr) || firstLine(error.message) : `opened ${node.label} on ${node.host.name} in a new window`)
+      say(error ? firstLine(stderr) || firstLine(error.message) : `opened ${label} on ${host} in a new window`)
       current?.redraw()
     })
-  } else if (!pane) {
-    say(noPaneWhy(node, "there is no pane to go to"))
-  } else if (!process.env.TMUX) {
-    say("not inside tmux: nothing to switch")
   } else {
     execFile("tmux", ["switch-client", "-t", pane], (error, _stdout, stderr) => {
       if (!error && popup) {
         quit()
         return
       }
-      say(error ? `tmux: ${firstLine(stderr) || firstLine(error.message)}` : `went to ${node.label}`)
+      say(error ? `tmux: ${firstLine(stderr) || firstLine(error.message)}` : `went to ${label}`)
       current?.redraw()
     })
   }
+}
+
+/** Reads the rows the connector keeps. False when there are none that are of now. */
+function readRows() {
+  let at = 0
+  try {
+    at = statSync(rowsPath).mtimeMs
+    if (at !== rowsAt) {
+      const next = JSON.parse(readFileSync(rowsPath, "utf8")) as Kept
+      if (!Array.isArray(next.rows) || !Array.isArray(next.away)) {
+        return false
+      }
+      rowsAt = at
+      if (Date.now() - Date.parse(next.at) < ROWS_HOLD) {
+        takeRows(next)
+      }
+    }
+  } catch {
+    return false // none, or not whole: the next look has it
+  }
+  return kept !== null && kept.connector && Date.now() - Date.parse(kept.at) < ROWS_HOLD
+}
+
+/** With no connector: a look of sunstack's own, which takes seconds. */
+function lookRows() {
+  if (rowsBusy) {
+    return
+  }
+  rowsBusy = true
+  rowsAsked = Date.now()
+  execFile("sunstack", ["tmux", "activity"], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+    rowsBusy = false
+    rowsWhy = error ? `sunstack: ${firstLine(stderr) || firstLine(error.message)}` : ""
+    if (!error) {
+      try {
+        takeRows(JSON.parse(stdout) as Kept)
+      } catch {
+        rowsWhy = "sunstack tmux activity gave no rows"
+      }
+    }
+    current?.redraw()
+  })
+}
+
+function takeRows(next: Kept) {
+  kept = next
+  rowsRead = true
+  placeRows()
+  readAsks(false)
+  current?.redraw()
+}
+
+/** Puts the rows on the page, unless the user is moving through it right now. */
+function placeRows() {
+  if (!kept || (rows.length > 0 && Date.now() - keyAt < CALM)) {
+    return
+  }
+  rows = settle(rows, kept.rows)
+}
+
+/** The questions are read from the screens now, and kept nowhere. Each host answers for itself. */
+function readAsks(again: boolean) {
+  const waits = (kept?.rows ?? []).filter((row) => row.state === "pending")
+  const names = waits.map((row) => rowKey(row)).sort().join("\n")
+  if (!again && names === waitsFor) {
+    return
+  }
+  waitsFor = names
+  askedLast = Date.now()
+  for (const host of new Set(waits.map((row) => row.host))) {
+    if (asking.has(host)) {
+      continue
+    }
+    asking.add(host)
+    execFile("sunstack", ["tmux", "activity", "--asks", host], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+      asking.delete(host)
+      let list: Question[] = []
+      let why = error ? firstLine(stderr) || firstLine(error.message) : ""
+      if (!error) {
+        try {
+          list = JSON.parse(stdout) as Question[]
+        } catch {
+          why = "the answer was not whole"
+        }
+      }
+      askErrors.set(host, why.replace(/^sunstack: (error: )?/, ""))
+      for (const key of [...asked.keys()]) {
+        if (key.startsWith(`${host} `)) {
+          asked.delete(key)
+        }
+      }
+      for (const one of list) {
+        asked.set(askKey(host, one.session ?? "", one.pane ?? ""), one)
+      }
+      current?.redraw()
+    })
+  }
+}
+
+/** Every tick of the page: the connector's news, the questions again, and the ages. */
+function tickRows() {
+  const now = Date.now()
+  if (!readRows() && now - rowsAsked >= order.settings.refresh * 1000) {
+    lookRows()
+    current?.redraw()
+  }
+  if (rows.length === 0 || (keyAt > 0 && now - keyAt >= CALM)) {
+    keyAt = 0
+    placeRows()
+    current?.redraw()
+  }
+  if (now - askedLast >= ASK_EVERY) {
+    readAsks(true)
+  }
+  if (now - drawnAt >= 20_000) {
+    current?.redraw()
+  }
+}
+
+/** Whether the user hid this row in the dashboard. One that waits or works is shown all the same. */
+function rowHidden(row: Row) {
+  if (order.settings.showHidden || row.state === "pending" || row.state === "active" || !row.session) {
+    return false
+  }
+  const entry = order.hidden.find((one) => one.id === row.session)
+  return !!entry && !((Date.parse(row.last_active ?? "") || 0) > (Date.parse(entry.active) || 0))
+}
+
+/** The rows on the page: those not hidden, and with words to find those that have all of them. */
+function pageRows() {
+  const words = rowFind.toLowerCase().split(/\s+/)
+  return rows.filter((row) => {
+    const told = `${row.name} ${row.title ?? ""} ${row.sub}`.toLowerCase()
+    return !rowHidden(row) && words.every((word) => told.includes(word))
+  })
+}
+
+/** The selected row. When its session is gone, the one that is in its place now. */
+function rowNow() {
+  const list = pageRows()
+  let index = list.findIndex((row) => rowKey(row) === rowOn)
+  if (index < 0) {
+    index = Math.max(0, Math.min(rowIndexOn, list.length - 1))
+  }
+  rowIndexOn = index
+  rowOn = list[index] ? rowKey(list[index]) : ""
+  return list[index]
+}
+
+function pickRow(key: string) {
+  rowOn = key
+  rowMoved = true
+  rowIndexOn = Math.max(0, pageRows().findIndex((row) => rowKey(row) === key))
+}
+
+function stepRow(step: number) {
+  const list = pageRows()
+  rowNow()
+  const next = list[Math.max(0, Math.min(list.length - 1, rowIndexOn + step))]
+  if (next) {
+    pickRow(rowKey(next))
+  }
+}
+
+function goRow(row: Row | undefined) {
+  if (row) {
+    const none = row.place === "no tmux pane" ? `${row.name} runs in no tmux pane: there is nothing to go to` : `The tmux pane of ${row.name} is not known: there is nothing to go to`
+    goPane(row.name, row.you ? "" : row.host, row.session ?? "", row.pane ?? "", none)
+  }
+}
+
+/** Calls `then` with a row as the dashboard knows it, once its data is read. */
+function withNode(row: Row | undefined, then: (node: Node) => void) {
+  if (!row) {
+    return
+  }
+  const find = () => {
+    for (const node of nodes.values()) {
+      const session = node.session
+      if (session && node.host.name === row.host && (row.session ? session.session_id === row.session : session.pane === row.pane)) {
+        return node
+      }
+    }
+    return undefined
+  }
+  const node = find()
+  if (node) {
+    then(node)
+    return
+  }
+  say(`Reading more about ${row.name}`)
+  afterLoad.push((read) => {
+    const later = showing === "activity" ? find() : undefined
+    if (later) {
+      say("")
+      then(later)
+    } else if (showing === "activity") {
+      say(read ? `The dashboard does not list ${row.name}` : failure)
+    }
+  })
+  load()
+}
+
+/** Tab: the whole dashboard, with the same session selected. */
+function openAll() {
+  const row = rowNow()
+  showing = "all"
+  rowTyping = false
+  say("backspace goes back to Activity")
+  const select = () => {
+    for (const node of nodes.values()) {
+      if (row && node.session && node.host.name === row.host && row.session && node.session.session_id === row.session) {
+        locate(node)
+        return
+      }
+    }
+  }
+  select()
+  // Activity does not read the dashboard's data again and again.
+  afterLoad.push(select)
+  load()
+}
+
+function rowMenu(row: Row | undefined, x: number, y: number) {
+  withNode(row, (node) => openMenu(node, x, y))
+}
+
+function actRow(action: string) {
+  const row = rowNow()
+  if (action === "go") {
+    goRow(row)
+  } else if (action === "all") {
+    openAll()
+  } else if (action === "menu") {
+    rowMenu(row, rowsRect.x + 6, rowsRect.y + rowEnd + 1) // under its question
+  } else if (action === "find") {
+    rowTyping = true
+  } else if (action === "next") {
+    const waits = pageRows().filter((one) => one.state === "pending")
+    const next = waits[(waits.findIndex((one) => rowKey(one) === rowOn) + 1) % Math.max(1, waits.length)]
+    if (next) {
+      pickRow(rowKey(next))
+    } else {
+      say("Nothing waits for you")
+    }
+  }
+}
+
+/** The keys of Activity. It takes them all but those that work everywhere. */
+function rowKeys(key: Key) {
+  keyAt = Date.now()
+  const plainChar = key.name === "char" && !key.ctrl && !key.alt
+  if (rowTyping && (key.name === "paste" || plainChar)) {
+    rowFind += firstLine(printable(key.text))
+    rowOn = ""
+    rowIndexOn = 0
+    rowMoved = true
+  } else if (rowTyping && key.name === "backspace") {
+    rowFind = rowFind.slice(0, -1)
+  } else if (rowTyping && key.name === "enter") {
+    rowTyping = false
+  } else if (key.name === "escape") {
+    if (rowTyping || rowFind) {
+      rowTyping = false
+      rowFind = ""
+    } else if (popup) {
+      quit()
+    }
+    say("")
+  } else if (key.name === "up" || key.name === "down") {
+    stepRow(key.name === "up" ? -1 : 1)
+  } else if (key.name === "home" || key.name === "end") {
+    stepRow(key.name === "home" ? -100_000 : 100_000)
+  } else if (key.name === "pageup" || key.name === "pagedown") {
+    stepRow(Math.max(1, Math.floor(rowsRect.rows / 3)) * (key.name === "pageup" ? -1 : 1))
+  } else if (key.name === "enter" && key.alone) {
+    actRow("go")
+  } else if (key.name === "tab") {
+    openAll()
+  } else if (matchesShortcut(key, "ctrl+r")) {
+    rows = []
+    lookAgain()
+    load()
+  } else if (!plainChar) {
+    return false
+  } else if (key.text === "." || key.text === "n" || key.text === "/") {
+    actRow(key.text === "." ? "menu" : key.text === "n" ? "next" : "find")
+  } else if (key.text === "p") {
+    withNode(rowNow(), togglePin)
+  } else if (key.text === "-") {
+    withNode(rowNow(), toggleHidden)
+  } else if (key.text === "N") {
+    withNode(rowNow(), (node) => {
+      let at: Node | undefined = node
+      while (at && !canSpawn(at)) {
+        at = nodes.get(at.parent)
+      }
+      startHere(at)
+    })
+  } else if (key.text === "?" || key.text === ",") {
+    return false
+  } else {
+    // A letter goes to the next row that starts with it.
+    const list = pageRows()
+    const found = typeahead.find(list.map((row) => rowKey(row)), (value) => list.find((row) => rowKey(row) === value)?.name ?? "", rowOn, key)
+    if (found !== null) {
+      pickRow(found)
+    }
+  }
+  return true
+}
+
+/** ctrl+r: the rows, in the order they have now, and the questions. */
+function lookAgain() {
+  keyAt = 0
+  rowsAt = 0
+  if (!readRows()) {
+    lookRows()
+  }
+  readAsks(true)
+}
+
+/** The mouse on Activity: the wheel scrolls, a click selects, a second one goes there, the right button opens the menu. */
+function rowMouse(key: Key, frame: Frame) {
+  const at = key.mouse
+  if (!at) {
+    return false
+  }
+  if (at.action === "move") {
+    const zone = zoneAt(at.x, at.y)
+    const same = zone === hover
+    hover = zone
+    return !same
+  }
+  if (at.action === "scroll-up" || at.action === "scroll-down") {
+    rowsTop = Math.max(0, rowsTop + (at.action === "scroll-up" ? -3 : 3))
+    rowLine = -1
+    return true
+  }
+  const zone = zoneAt(at.x, at.y)
+  if (at.action === "release") {
+    if (pressedOn && zone === pressedOn) {
+      clicked(zone, frame)
+    }
+    pressedOn = ""
+    return true
+  }
+  if (at.action !== "press") {
+    return false
+  }
+  keyAt = Date.now()
+  if (zone.startsWith("hint:")) {
+    pressedOn = zone
+  } else if (zone.startsWith("act:")) {
+    const value = zone.slice(4)
+    rowOn = value
+    const row = rowNow()
+    if (at.button === "right") {
+      rowMenu(row, at.x, at.y + 1)
+    } else if (at.button === "left") {
+      const twice = lastClick.value === value && Date.now() - lastClick.time < DOUBLE
+      lastClick = { value: twice ? "" : value, time: Date.now() }
+      if (twice) {
+        goRow(row)
+      }
+    }
+  }
+  return true
+}
+
+function drawActivity(frame: Frame, wide: { x: number; y: number; columns: number; rows: number }) {
+  drawnAt = Date.now()
+  footerAt = wide.rows - 1
+  const row = rowNow()
+  const list = pageRows()
+  const waits = rows.filter((one) => one.state === "pending").length
+  const line = { x: wide.x, y: 0, columns: wide.columns, rows: 1 }
+  const head = !rowsRead ? "Reading the sessions" : waits > 0 ? `${waits} waiting for you` : "Nothing waits for you"
+  const after = text(frame, line.x + 1, 0, head, { fg: waits > 0 ? WAIT : INK, bold: true }, line)
+  const hosts = cut([...new Set(rows.map((one) => one.host))].sort().join(", "), wide.columns - (after - line.x) - 4)
+  text(frame, line.x + line.columns - widthOf(hosts) - 1, 0, hosts, { fg: REST }, line)
+  if (rowTyping || rowFind) {
+    text(frame, wide.x + 1, 1, cut(`/ ${rowFind}`, wide.columns - 3) + (rowTyping ? "▏" : ""), { fg: INK }, { ...line, y: 1 })
+  }
+  const rect = { x: wide.x, y: 2, columns: wide.columns, rows: Math.max(1, wide.rows - 4) }
+  rowsRect = rect
+  const lines = rowsRead
+    ? lay({ rows: list, away: rowFind ? [] : (kept?.away ?? []), asked, errors: askErrors, hidden: rowFind ? 0 : rows.filter(rowHidden).length, find: rowFind, icons, now: Date.now() }, rect.columns, rect.rows)
+    : []
+  // The selected row stays on its line of the screen when others come and go over it. At the top
+  // the page stays at the top, so that a new question is seen.
+  const from = lines.findIndex((one) => one.key !== "" && one.key === rowOn)
+  let to = from
+  while (to >= 0 && lines[to + 1]?.key === rowOn) {
+    to++
+  }
+  if (from >= 0) {
+    if (rowMoved) {
+      const first = lines[from - 1]?.key === "" && (lines[from - 1]?.parts.length ?? 0) > 0 ? from - 1 : from
+      rowsTop = Math.min(from <= 1 ? 0 : first, Math.max(rowsTop, to - rect.rows + 1))
+    } else if (rowLine >= 0 && rowsTop > 0) {
+      rowsTop = from - rowLine
+    } else if (rowLine >= 0 && from >= rect.rows) {
+      rowsTop = to - rect.rows + 1
+    }
+  }
+  rowMoved = false
+  rowsTop = Math.max(0, Math.min(rowsTop, lines.length - rect.rows))
+  rowLine = from >= rowsTop && from < rowsTop + rect.rows ? from - rowsTop : -1
+  rowEnd = Math.max(0, to - rowsTop)
+  rowLines = lines.map((one) => one.key)
+  for (let at = 0; at < rect.rows; at++) {
+    const one = lines[rowsTop + at]
+    if (!one) {
+      break
+    }
+    const y = rect.y + at
+    const on = one.key !== "" && one.key === rowOn
+    if (on) {
+      paint(frame, { x: rect.x, y, columns: rect.columns, rows: 1 }, { bg: RAISE })
+      text(frame, rect.x, y, "▌", { fg: WAIT, bg: RAISE }, rect)
+    }
+    for (const part of one.parts) {
+      const x = part.x < 0 ? rect.x + rect.columns - widthOf(part.text) - 1 : rect.x + part.x
+      text(frame, x, y, part.text, on ? { fg: part.fg, bold: part.bold, bg: RAISE } : { fg: part.fg, bold: part.bold }, rect)
+    }
+  }
+  const starts = rowLines.map((key, at) => (key !== "" && key !== rowLines[at - 1] ? at : -1)).filter((at) => at >= 0)
+  const over = starts.filter((at) => at < rowsTop).length
+  const under = starts.filter((at) => at >= rowsTop + rect.rows).length
+  const more = [over > 0 ? `${over} more ↑` : "", under > 0 ? `${under} more ↓` : ""].filter((one) => one !== "").join("  ")
+  const low = { x: wide.x, y: footerAt - 1, columns: wide.columns, rows: 1 }
+  text(frame, low.x + low.columns - widthOf(more) - 1, low.y, more, { fg: SOFT }, low)
+  const alone = !(kept?.connector && Date.now() - Date.parse(kept.at) < ROWS_HOLD)
+  const note = notice || rowsWhy || (alone ? "The connector does not run here: this takes seconds, and other hosts are as last heard from" : "")
+  text(frame, low.x + 1, low.y, cut(note, low.columns - widthOf(more) - 4), { fg: notice ? WAIT : rowsWhy ? blocked : REST }, low)
+  Area.Root(
+    frame,
+    { id: "tree", label: "Activity", takesTab: true, onKey: (key) => handle("tree", key, frame), onMouse: (key) => mouse(key, frame) },
+    (root) => {
+      Area.Body(root, wide, () => {})
+    },
+  )
+  drawFooter(frame, { x: wide.x, y: footerAt, columns: wide.columns, rows: 1 })
+  if (menu && row) {
+    drawMenu(frame)
+  }
+  drawAsk(frame)
 }
 
 /** Text with its escape sequences and control characters taken out. */
@@ -3034,6 +3527,10 @@ function readTiles() {
 
 /** The timer's turn: reads the shown pane when its last read is old enough, and the tiles that are due. */
 function tick() {
+  if (showing === "activity") {
+    tickRows()
+    return
+  }
   followNow()
   readTiles()
   readChats()
@@ -3368,6 +3865,18 @@ const HELP_KEYS: [string, string][] = [
   ["ctrl+q", "Quit. So does ctrl+c."],
   ["?", "This help."],
 ]
+const HELP_ACTIVITY: [string, string][] = [
+  ["↑ ↓", "Move through the sessions. The list keeps its order while you do."],
+  ["enter", "Go to the session's pane, and close the popup. One of another host opens in a new window. So does a double click."],
+  [".", "Its actions: go to pane, copy tmux target, pin, hide, kill. So does a right click."],
+  ["n", "The next session that waits for you."],
+  ["/", "Find sessions by name, title, folder, tool or host. Enter keeps what is found, Esc shows all again."],
+  ["tab", "The whole dashboard, with the same session. Backspace there goes back."],
+  ["N p -", "Start a session in the same place, pin this one, hide it."],
+  ["a letter", "The next session that starts with it (n, N and p are taken)."],
+  ["ctrl+r", "Read all again, and put the rows in order: a session keeps its place while the popup is open."],
+  ["esc", "Close the popup. So does the tmux prefix, then F."],
+]
 const HELP_LIVE: [string, string][] = [
   ["any key", "Goes to the session: ctrl+c, ctrl+q and ? too."],
   ["ctrl+]", "Leaves live mode. So does a click outside the pane."],
@@ -3384,7 +3893,8 @@ const HELP_MOUSE: [string, string][] = [
 function openHelp() {
   const lines: Line[] = []
   const parts: [string, [string, string][]][] = [
-    ["Keys", HELP_KEYS],
+    ...(rowsPath ? ([["On Activity", HELP_ACTIVITY]] as [string, [string, string][]][]) : []),
+    [rowsPath ? "In the whole dashboard" : "Keys", HELP_KEYS],
     ["In live mode", HELP_LIVE],
     ["Mouse", HELP_MOUSE],
   ]
@@ -3579,7 +4089,7 @@ function settingsApply() {
   saveOrder()
   if (running && timer !== null) {
     clearInterval(timer)
-    timer = setInterval(load, order.settings.refresh * 1000)
+    timer = setInterval(reload, order.settings.refresh * 1000)
   }
   rebuild()
   // The closed list's limits are the CLI's: the data is read again with them.
@@ -4546,6 +5056,10 @@ function rowIndex(value: string) {
 
 /** What a key does, by name: the footer's hints run the same actions when clicked. */
 function act(action: string) {
+  if (action.startsWith("act-")) {
+    actRow(action.slice(4))
+    return
+  }
   const at = Math.max(0, rowIndex(highlighted))
   const row = shown[at]
   if (action === "refresh") {
@@ -4899,6 +5413,13 @@ function zoneAt(x: number, y: number) {
     }
     return ""
   }
+  if (showing === "activity") {
+    const key = inside(rowsRect, x, y) ? (rowLines[rowsTop + y - rowsRect.y] ?? "") : ""
+    if (key) {
+      return `act:${key}`
+    }
+    return y === footerAt ? hintAt(x) : ""
+  }
   // The header's "need you" button, and its settings button.
   if (y === 0 && x >= needSpot.from && x < needSpot.to) {
     return "need"
@@ -4982,13 +5503,16 @@ function zoneAt(x: number, y: number) {
       }
     }
   }
-  if (y === footerAt) {
-    for (let index = 0; index < hints.length; index++) {
-      const one = hints[index]
-      if (one && one.action && x >= one.from && x < one.to) {
-        // By its place and by what it does: the footer changes with the focus.
-        return `hint:${index}:${one.action}`
-      }
+  return y === footerAt ? hintAt(x) : ""
+}
+
+/** The hint of the footer at a column that does something. */
+function hintAt(x: number) {
+  for (let index = 0; index < hints.length; index++) {
+    const one = hints[index]
+    if (one && one.action && x >= one.from && x < one.to) {
+      // By its place and by what it does: the footer changes with the focus.
+      return `hint:${index}:${one.action}`
     }
   }
   return ""
@@ -5081,6 +5605,9 @@ function mouse(key: Key, frame: Frame) {
   const at = key.mouse
   if (!at) {
     return false
+  }
+  if (showing === "activity" && !ask && !menu) {
+    return rowMouse(key, frame)
   }
   if (at.action === "move") {
     // The pointer moved with no button held: only what is under it changes, never the selection.
@@ -5558,6 +6085,14 @@ function handle(where: string, key: Key, frame: Frame) {
   }
   if (menu) {
     return menuKeys(key, frame)
+  }
+  if (showing === "activity") {
+    return rowKeys(key) || ((key.text === "?" || key.text === "," || key.ctrl) && globalKeys(key, frame))
+  }
+  if (rowsPath && key.name === "backspace" && !filtering) {
+    showing = "activity"
+    say("")
+    return true
   }
   if ((where === "tree" && treeKeys(key)) || (where === "view" && viewKeys(key, frame))) {
     return true
@@ -7741,6 +8276,10 @@ function drawFooter(frame: Frame, rect: Rect) {
   } else if (menu) {
     list = [hint("", "↑↓", "choose"), hint("", "enter", "run"), hint("", "esc", "close the menu")]
     help = null
+  } else if (showing === "activity" && rowTyping) {
+    list = [hint("", "type", "to find"), hint("", "↑↓", "move"), hint("", "enter", "keep"), hint("", "esc", "clear")]
+  } else if (showing === "activity") {
+    list = [hint("act-go", "enter", rect.columns < 80 ? "go to pane" : "go to its pane"), hint("act-find", "/", "find"), hint("act-all", "tab", "all"), hint("act-menu", ".", "actions"), hint("act-next", "n", "next that waits")]
   } else if (focused.startsWith("view/") || focused.startsWith("tabs/")) {
     // Enter for live mode is said in the pane's title.
     list = peeking() ? [hint("live", "enter", "type"), hint("", "↑↓", "history"), hint("", "←→", "sideways")] : [hint("", "↑↓", "scroll")]
@@ -7827,6 +8366,12 @@ function view(frame: Frame) {
   if (live && frame.focused !== "view/body") {
     // Live mode holds only while the peek has the focus.
     leaveLive("")
+  }
+  if (showing === "activity") {
+    watchPane(false)
+    chatsShown = []
+    drawActivity(frame, { x: 0, y: 0, columns: frame.rect.columns, rows: frame.rect.rows })
+    return
   }
   watchPane(wide)
   // A menu or a drag is over the components: they take no clicks until it is gone.
@@ -8025,6 +8570,9 @@ function main() {
     console.error("sunstack dashboard: it needs a terminal for its input and its output")
     process.exit(1)
   }
+  if (showing === "activity" && !readRows()) {
+    lookRows()
+  }
   const app = runApp({ view, keys, theme, mouse: true, onSignal: stopWork })
   // `exit` puts the terminal back and ends the process, whatever is still running.
   stop = () => app.exit(0)
@@ -8034,8 +8582,11 @@ function main() {
   process.stdin.on("end", quit)
   // The current folder first: it decides which rows start open.
   findCurrent(() => {
-    load()
-    timer = setInterval(load, order.settings.refresh * 1000)
+    // For the menu of a row and for Tab. With no connector the rows have the scan first.
+    if (showing === "all" || (kept !== null && kept.connector)) {
+      load()
+    }
+    timer = setInterval(reload, order.settings.refresh * 1000)
     poller = setInterval(tick, LIVE_POLL)
   })
 }

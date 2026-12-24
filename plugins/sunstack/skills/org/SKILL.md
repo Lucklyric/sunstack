@@ -253,7 +253,8 @@ first, hand over to the next skill.
   - `sunstack inbox <id>`: messages waiting for an agent (read only)
   - `sunstack log [--id <id>]`: the event log
   - `sunstack pillar <id>` or `sunstack pillar --team`: the pillars in effect, with their source
-- **A live dashboard**: the user runs `sunstack` in a terminal, or presses prefix F in tmux.
+- **A live dashboard**: the user runs `sunstack` in a terminal, or presses prefix F in tmux
+  for what waits for them (Tab there opens the dashboard).
   Its keys are in `references/workspace.md`.
 
 ## 4. Work on another host

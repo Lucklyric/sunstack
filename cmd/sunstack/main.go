@@ -46,7 +46,7 @@ Ask in plain words with /sunstack:ask <need> in Claude Code or $sunstack:ask <ne
   sunstack clean [--yes --plan <code>]  close idle, released and exited sessions, stale claims (lists first)
   sunstack attach <session>             go to a session's tmux pane
   sunstack sessions | tmux tree         every Claude Code and Codex session by folder | every tmux pane by window
-  sunstack tmux popup|install           the dashboard in a tmux popup (prefix F)
+  sunstack tmux popup|install           what waits for you, in a tmux popup (prefix F)
   sunstack tmux save|restore <file>     resume sessions with tmux-resurrect
   sunstack peek <session> [--lines N]   the end of a session's pane, read only
   sunstack drive <session> "<prompt>"    give a session with no agent a prompt, wait, print its reply
@@ -720,8 +720,12 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack tmux restore-session <session>         resume a lost claim in its remembered window
                                                   All seven actions accept --json, --plan ID and --yes. Preview first.
                                                   The first four also take --grant, and <host>: for another host
-  sunstack tmux popup                             the dashboard in a floating window; going to a pane closes it
-  sunstack tmux install [--recover] [--yes]       bind prefix F to the popup, optionally recover claimed sessions on first attach. Writes
+  sunstack tmux popup [--icons]                   Activity in a floating window, as in the web app: the sessions that wait for you
+                                                  with their questions, then working, then idle, on every host
+                                                  enter goes to the pane and closes it, . opens the actions, tab the whole
+                                                  dashboard, esc closes. --icons: Nerd Font signs
+  sunstack tmux install [--recover] [--icons] [--yes]
+                                                  bind prefix F to the popup, optionally recover claimed sessions on first attach. Writes
                                                   ~/.config/sunstack/sunstack.tmux and sources it from your tmux config
   sunstack tmux save <file>                       redact claim tokens and save session IDs beside a tmux-resurrect layout, without
                                                   the closed and hidden panes

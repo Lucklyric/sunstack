@@ -68,3 +68,4 @@ jobs:
           command -v tmux >/dev/null || { echo "no tmux on this runner"; exit 1; }
           command -v python3 >/dev/null || { echo "no python3 on this runner"; exit 1; }
           node live-check.ts
+          node popup-check.ts

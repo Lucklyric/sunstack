@@ -4,3 +4,4 @@ sunstack-dashboard
 *.ll
 .check/
 .check-live/
+.check-popup/
