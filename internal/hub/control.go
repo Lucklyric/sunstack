@@ -336,9 +336,9 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 	if jb.kind == panesKind {
 		a := paneAsk(jb.args)
 		switch {
-		case a.Do != nil && a.Read == "":
+		case a.Do != nil && a.Read == "" && core.SessionOps[a.Do.Op] == "":
 			queue = layouts
-		case a.Wait > 0:
+		case a.Wait > 0 || a.Do != nil && a.Read == "": // one of a session takes seconds
 			select {
 			case waits <- struct{}{}:
 				go func() {

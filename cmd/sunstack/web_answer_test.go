@@ -36,6 +36,9 @@ func startAsking(t *testing.T, tool string, shots ...string) *askingCLI {
 	work := filepath.Join(t.TempDir(), "kite")
 	must(t, os.MkdirAll(work, 0o755))
 	env := append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE=asks", "SUNSTACK_TEST_TURN_MS=300")
+	if len(shots) == 0 { // one that is only talked to
+		env = append(env, "SUNSTACK_TEST_DRIVE=1", "SUNSTACK_TEST_TURN_MS=1500")
+	}
 	events := envValue(env, "SUNSTACK_TEST_EVENTS")
 	data := filepath.Join("..", "..", "internal", "core", "testdata", "asks")
 	calls := strings.Split(readText(t, filepath.Join(data, tool+".jsonl")), "\n")

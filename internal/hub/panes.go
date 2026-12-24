@@ -77,10 +77,7 @@ func logged(kind string, args json.RawMessage) (op, target string, ok bool) {
 		return op, target, true
 	case panesKind:
 		if a := paneAsk(args); a.Do != nil && a.Read == "" {
-			if a.Do.Op == "answer" {
-				return a.Do.Op, a.Do.Session, true
-			}
-			return a.Do.Op, a.Do.Target, true
+			return a.Do.Op, a.Do.LogTarget(), true
 		}
 	}
 	return "", "", false
@@ -100,6 +97,9 @@ func panesHandler(from, _ string, raw json.RawMessage) (res any, err error) {
 	}
 	c := core.PaneCaller{Session: a.By, From: from}
 	if a.Do != nil && a.Read == "" {
+		if core.SessionOps[a.Do.Op] != "" {
+			return core.SessionAct(*a.Do, c)
+		}
 		return core.PaneAct(*a.Do, c)
 	}
 	defer func() {
@@ -193,7 +193,7 @@ func askPanes(hostName string, a PaneAsk, op *core.OpInfo, wait time.Duration, o
 	if err != nil {
 		var e *core.Error
 		if errors.As(err, &e) && e.Reason == "refused" {
-			if strings.Contains(e.Msg, "before v0.10") || strings.Contains(e.Msg, "message type") || strings.Contains(e.Msg, "unknown panes request") || strings.Contains(e.Msg, `unknown operation "answer"`) {
+			if strings.Contains(e.Msg, "before v0.10") || strings.Contains(e.Msg, "message type") || strings.Contains(e.Msg, "unknown panes request") || strings.Contains(e.Msg, `unknown operation "`) {
 				return id, old
 			}
 			// The other host's own refusal, with its reason code again.
@@ -253,20 +253,26 @@ func PaneDo(hostName string, r core.PaneRequest, by, basis string) (*core.PaneRe
 	return &res, nil
 }
 
-// Answer gives the user's answer to the question of a session, here or on
-// another host. login is who tapped it in the web app. No command does this:
-// an agent has its own CLI's words for a question, and the user its pane.
-func Answer(hostName, login string, r core.PaneRequest) (*core.PaneResult, error) {
-	r.Op = "answer"
+// UserDo is one operation of the user in the web app, here or on another
+// host: on a pane, on a session, or the answer to a question. login is who
+// did it.
+func UserDo(hostName, login string, r core.PaneRequest) (*core.PaneResult, error) {
+	by := "web:" + login
 	if hostName == core.LocalHostName() {
-		return core.PaneAct(r, core.PaneCaller{By: "web:" + login})
+		if core.SessionOps[r.Op] != "" {
+			return core.SessionAct(r, core.PaneCaller{By: by})
+		}
+		return core.PaneAct(r, core.PaneCaller{By: by})
 	}
 	op := core.NewOpInfo("user")
-	op.By = "web:" + login
+	op.By = by
 	var res core.PaneResult
-	id, err := askPanes(hostName, PaneAsk{Do: &r}, op, 45*time.Second, &res)
+	id, err := askPanes(hostName, PaneAsk{Do: &r}, op, 75*time.Second, &res)
+	if err != nil {
+		return nil, err
+	}
 	res.OpID, res.Host = id, hostName
-	return &res, err
+	return &res, nil
 }
 
 // PaneLook asks another host what an operation would do.

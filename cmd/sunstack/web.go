@@ -16,7 +16,7 @@ import (
 // webCommand is sunstack web: whether the connector serves the web app, and
 // to whom. The Tailscale command is printed, never run.
 func webCommand(rest []string, out io.Writer) error {
-	a, err := parse(rest, "login also port", "json")
+	a, err := parse(rest, "login also port", "read-only json")
 	if err == nil {
 		err = a.atMost(1, "web")
 	}
@@ -30,8 +30,8 @@ func webCommand(rest []string, out io.Writer) error {
 	if len(a.pos) == 1 {
 		sub = a.pos[0]
 	}
-	if sub != "on" && (a.has("login") || a.has("also") || a.has("port")) || sub != "" && sub != "on" && sub != "off" {
-		return usage("sunstack web [on --login LOGIN[,LOGIN] [--port N] | on --also LOGIN | off] [--json]")
+	if sub != "on" && (a.has("login") || a.has("also") || a.has("port") || a.has("read-only")) || sub != "" && sub != "on" && sub != "off" {
+		return usage("sunstack web [on --login LOGIN[,LOGIN] [--port N] [--read-only] | on --also LOGIN | off] [--json]")
 	}
 	if sub != "" {
 		if err := core.UserOnly("sunstack web " + sub); err != nil {
@@ -51,7 +51,7 @@ func webCommand(rest []string, out io.Writer) error {
 			}
 		}
 		if len(logins) == 0 {
-			return usage("say who may open it: sunstack web on --login ana@example.com (your Tailscale login; everyone on the list can read every session's conversation)")
+			return usage("say who may open it: sunstack web on --login ana@example.com (your Tailscale login; everyone on the list can read everything and do what you can)")
 		}
 		port := 0
 		if v := a.flags["port"]; v != "" {
@@ -59,7 +59,7 @@ func webCommand(rest []string, out io.Writer) error {
 				return usage("--port is 1024 to 65535")
 			}
 		}
-		if _, err := web.TurnOn(logins, port); err != nil {
+		if _, err := web.TurnOn(logins, port, a.has("read-only") || a.has("also") && was.ReadOnly); err != nil {
 			return err
 		}
 	case "off":
@@ -71,7 +71,7 @@ func webCommand(rest []string, out io.Writer) error {
 	if a.has("json") {
 		v := map[string]any{"schema": 1, "on": c.On}
 		if c.On {
-			v["port"], v["logins"], v["target"], v["connector"], v["error"], v["asked"] = c.Port, c.Logins, c.Target(), hub.ConnectorRunning(), st.Error, st.Asked
+			v["port"], v["logins"], v["target"], v["connector"], v["error"], v["asked"], v["read_only"] = c.Port, c.Logins, c.Target(), hub.ConnectorRunning(), st.Error, st.Asked, c.ReadOnly
 		}
 		return json.NewEncoder(out).Encode(v)
 	}
@@ -82,7 +82,7 @@ func webCommand(rest []string, out io.Writer) error {
 		}
 		return nil
 	}
-	fmt.Fprintf(out, "sunstack: the web app is on, on port %d of this machine, for %s\n", c.Port, strings.Join(c.Logins, ", "))
+	fmt.Fprintf(out, "sunstack: the web app is on, on port %d of this machine, for %s%s\n", c.Port, strings.Join(c.Logins, ", "), map[bool]string{true: ", to read only"}[c.ReadOnly])
 	if sub == "on" && (was.Port != c.Port || was.Secret != c.Secret) || st.Asked == "" {
 		fmt.Fprintf(out, "To open it from your other devices, run this once, yourself:\n  tailscale serve --bg %s\nIt prints the address. The end of the line is a secret of this machine: do not share it.\n", c.Target())
 	}

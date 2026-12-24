@@ -28,6 +28,8 @@ type Config struct {
 	Port   int      `json:"port,omitempty"`
 	Logins []string `json:"logins,omitempty"`
 	Secret string   `json:"secret,omitempty"`
+	// ReadOnly: nothing can be changed from the app.
+	ReadOnly bool `json:"read_only,omitempty"`
 }
 
 func configPath() string { return filepath.Join(core.Home(), "web.json") }
@@ -46,7 +48,7 @@ var loginRe = regexp.MustCompile(`^[^\s,;<>"'\\]{1,254}$`)
 
 // TurnOn records who may open the app and on which port. The secret stays
 // while the app is on, so the user's Serve entry stays good.
-func TurnOn(logins []string, port int) (Config, error) {
+func TurnOn(logins []string, port int, readOnly bool) (Config, error) {
 	for _, l := range logins {
 		if !loginRe.MatchString(l) {
 			return Config{}, &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: fmt.Sprintf("%q is no login: give it as Tailscale shows it, such as ana@example.com", l)}
@@ -56,7 +58,7 @@ func TurnOn(logins []string, port int) (Config, error) {
 	if c.Secret == "" {
 		c.Secret = core.NewToken() + core.NewToken()
 	}
-	c.On, c.Logins = true, logins
+	c.On, c.Logins, c.ReadOnly = true, logins, readOnly
 	if port != 0 || c.Port == 0 {
 		c.Port = port
 	}
@@ -162,7 +164,7 @@ func start(c Config, logw io.Writer) (stop func(), err error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	srv := &http.Server{
-		Handler:           &access{secret: c.Secret, logins: c.Logins, seen: seen, next: Handler(Here{})},
+		Handler:           &access{secret: c.Secret, logins: c.Logins, readOnly: c.ReadOnly, seen: seen, next: Handler(Here{})},
 		ReadHeaderTimeout: 10 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 		BaseContext:       func(net.Listener) context.Context { return ctx },

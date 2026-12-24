@@ -188,18 +188,19 @@ func (d *sample) Asks(host string) ([]core.PaneAsked, error) {
 		Choices: []core.AskChoice{{Text: "Yes", Kind: "yes"}, {Text: "Yes, and always allow access to /work/invoices from this project", Kind: "keeps"}, {Text: "No", Kind: "no"}}}}}, nil
 }
 
-func (d *sample) Answer(host, login string, r core.PaneRequest) error {
+func (d *sample) Do(host, login string, r core.PaneRequest) (*core.PaneResult, error) {
+	res := &core.PaneResult{Schema: 1, Op: r.Op, Host: host, Result: "done"}
 	switch {
 	case host == "kite":
-		return &core.Error{Reason: "no_control", Msg: "kite does not let studio control: on kite, in a terminal: sunstack org trust studio --control"}
-	case r.Ask != "q1" || d.replied:
-		return &core.Error{Reason: "already_answered", Msg: "it was already answered"}
+		return nil, &core.Error{Reason: "no_control", Msg: "kite does not let studio control: on kite, in a terminal: sunstack org trust studio --control"}
+	case r.Op == "answer" && (r.Ask != "q1" || d.replied):
+		return nil, &core.Error{Reason: "already_answered", Msg: "it was already answered"}
 	}
 	d.mu.Lock()
 	d.given = append(d.given, r.Choice)
 	d.mu.Unlock()
 	time.AfterFunc(700*time.Millisecond, func() { d.change("answered") })
-	return nil
+	return res, nil
 }
 
 func (d *sample) News(before int64) []web.News {

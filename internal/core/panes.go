@@ -132,6 +132,9 @@ type PaneRequest struct {
 	Ask     string `json:"ask,omitempty"`
 	Choice  int    `json:"choice,omitempty"`
 	Kind    string `json:"kind,omitempty"`
+	// Prompt: what is typed, in no log. Start: the CLI.
+	Text string `json:"text,omitempty"`
+	Tool string `json:"tool,omitempty"`
 }
 
 // PaneOps are the operations and what each does, for the log.

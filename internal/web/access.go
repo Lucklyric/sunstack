@@ -23,6 +23,8 @@ import (
 const (
 	loginHeader  = "Tailscale-User-Login"
 	funnelHeader = "Tailscale-Funnel-Request"
+	// From here to the handler: the app is on for reading only.
+	readOnlyHeader = "Sunstack-Read-Only"
 )
 
 // access lets a request through to next, or answers it.
@@ -37,8 +39,10 @@ const (
 type access struct {
 	secret string
 	logins []string
-	seen   func() // a request came through Serve
-	next   http.Handler
+	// readOnly refuses whatever changes something.
+	readOnly bool
+	seen     func() // a request came through Serve
+	next     http.Handler
 
 	mu      sync.Mutex
 	refused map[string]time.Time
@@ -77,6 +81,14 @@ func (a *access) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		q := r.Clone(r.Context())
 		q.URL.Path, q.URL.RawPath = "/"+rest, ""
 		q.Header.Set(loginHeader, login)
+		q.Header.Del(readOnlyHeader)
+		if a.readOnly {
+			q.Header.Set(readOnlyHeader, "yes")
+			if r.Method == http.MethodPost && rest != "api/news/seen" {
+				failed(w, &core.Error{Reason: "read_only", Msg: "the app is on for reading only: sunstack web on, in a terminal on that machine, allows more"})
+				return
+			}
+		}
 		a.next.ServeHTTP(w, q)
 	}
 }

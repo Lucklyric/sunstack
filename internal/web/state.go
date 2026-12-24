@@ -74,10 +74,11 @@ type Source interface {
 	// View calls show with a pane's screen, text and colors only, now and
 	// each time it changed, until stop or until it cannot be followed.
 	View(stop <-chan struct{}, host, pane string, show func(screen string) error) error
-	// Asks are the questions of a host's waiting sessions, and Answer gives
-	// the user's answer to one.
+	// Asks are the questions of a host's waiting sessions.
 	Asks(host string) ([]core.PaneAsked, error)
-	Answer(host, login string, r core.PaneRequest) error
+	// Do is one thing that the user does: an answer, or an operation on a
+	// pane or a session. The host that has it checks it itself.
+	Do(host, login string, r core.PaneRequest) (*core.PaneResult, error)
 	// News is what happened, the newest first, before one when it is not 0.
 	// Seen is the last that a login has looked at; upTo sets it.
 	News(before int64) []News
@@ -126,10 +127,8 @@ func (Here) Asks(host string) ([]core.PaneAsked, error) {
 	return as, hub.PaneRead(host, hub.PaneAsk{Read: "asks"}, &as)
 }
 
-// Answer is done by the host that has the pane, which looks again itself.
-func (Here) Answer(host, login string, r core.PaneRequest) error {
-	_, err := hub.Answer(host, login, r)
-	return err
+func (Here) Do(host, login string, r core.PaneRequest) (*core.PaneResult, error) {
+	return hub.UserDo(host, login, r)
 }
 
 func (Here) News(before int64) []News { return feed.page(before) }

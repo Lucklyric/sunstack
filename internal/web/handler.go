@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -122,11 +123,29 @@ func Handler(from Source) http.Handler {
 			failed(w, &core.Error{Reason: "usage", Msg: "name the question and the choice"})
 			return
 		}
-		if err := from.Answer(q.Host, r.Header.Get(loginHeader), core.PaneRequest{Target: q.Pane, Session: q.Session, Ask: q.Question, Choice: q.Choice, Kind: q.Kind}); err != nil {
+		if _, err := from.Do(q.Host, r.Header.Get(loginHeader), core.PaneRequest{Op: "answer", Target: q.Pane, Session: q.Session, Ask: q.Question, Choice: q.Choice, Kind: q.Kind}); err != nil {
 			failed(w, err)
 			return
 		}
 		answer(w, map[string]any{"schema": 1, "result": "done"})
+	})
+	mux.HandleFunc("POST /api/do", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Host string `json:"host"`
+			core.PaneRequest
+		}
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 512<<10))
+		d.DisallowUnknownFields()
+		if d.Decode(&q) != nil || !hostRe.MatchString(q.Host) || !slices.Contains(doable, q.Op) {
+			failed(w, &core.Error{Reason: "usage", Msg: "name the host and the operation"})
+			return
+		}
+		res, err := from.Do(q.Host, r.Header.Get(loginHeader), q.PaneRequest)
+		if err != nil {
+			failed(w, err)
+			return
+		}
+		answer(w, res)
 	})
 	mux.HandleFunc("GET /api/news", func(w http.ResponseWriter, r *http.Request) {
 		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
@@ -151,11 +170,15 @@ func Handler(from Source) http.Handler {
 		answer(w, map[string]any{"schema": 1, "seen": seen})
 	})
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
-		answer(w, map[string]any{"schema": 1, "login": r.Header.Get(loginHeader), "host": core.LocalHostName()})
+		answer(w, map[string]any{"schema": 1, "login": r.Header.Get(loginHeader), "host": core.LocalHostName(), "read_only": r.Header.Get(readOnlyHeader) != ""})
 	})
 	mux.HandleFunc("GET /", asset)
 	return mux
 }
+
+// doable are the operations of the page. An answer has a request of its own.
+var doable = []string{"new-session", "new-window", "split", "run", "resize", "zoom", "swap", "move", "rename-window", "rename-session", "layout", "close", "hide", "undo",
+	"prompt", "stop", "start", "resume", "end"}
 
 // quiet is how long nothing is sent before a sign of life. A page that gets
 // none for longer says that the connection is lost.
