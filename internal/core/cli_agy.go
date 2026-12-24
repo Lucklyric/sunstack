@@ -40,6 +40,7 @@ func newAgy() *cliModule {
 		screenState:   agyScreenState,
 		screen:        agyScreen,
 		trust:         []trustScreen{agyFolderTrust},
+		asks:          agyAsks,
 	}
 }
 

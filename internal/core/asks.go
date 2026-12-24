@@ -49,6 +49,7 @@ type AskChoice struct {
 // is about it.
 type askCall struct {
 	id, kind, about, file string
+	fileCut               bool   // the screen shows only the start of the file's path
 	folder                string // a command's own, when it names one
 	added, removed        string
 	context               bool // added and removed can start and end within a line, with lines of the file between
@@ -131,7 +132,11 @@ func sameCall(shown, w askCall) bool {
 	case "choice":
 		return squeeze(shown.question) == squeeze(w.question) && slices.EqualFunc(shown.labels, w.labels, func(a, b string) bool { return squeeze(a) == squeeze(b) })
 	}
-	if w.file == "" || filepath.Base(squeeze(shown.file)) != filepath.Base(squeeze(w.file)) {
+	same := filepath.Base(squeeze(shown.file)) == filepath.Base(squeeze(w.file))
+	if shown.fileCut {
+		same = strings.HasPrefix(squeeze(w.file), squeeze(shown.file))
+	}
+	if w.file == "" || !same {
 		return false
 	}
 	add, del := squeeze(shown.added), squeeze(shown.removed)

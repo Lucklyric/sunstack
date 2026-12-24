@@ -1,0 +1,45 @@
+     ▀▀▀▀▀▀       demo@example.com
+    ▀▀▀▀▀▀▀▀      Gemini Neon (High)
+   ▄▀▀    ▀▀▄     /work/billing
+  ▄▀▀      ▀▀▄
+
+> /rename
+  ⎿  Conversation renamed to: kite-test
+
+────────────────────────────────────────────────────────────
+> Reply with exactly this one line and use no tools: The kite is ready.
+
+  The kite is ready.
+
+────────────────────────────────────────────────────────────
+> This is a test of your approval prompts. Work only in the folder /backups/old/client-026/a/demofolder12/components/web/kite and nowhere
+  else. Do these steps one at a time, each with exactly one tool call and without comments, and go on also when I decline one. 1) run this
+  command with /backups/old/client-026/a/demofolder12/components/web/kite as its folder: mkdir demo-out 2) create the file
+  /backups/old/client-026/a/demofolder12/components/web/kite/notes.md with the two lines "# Notes" and "first line" 3) edit it: change
+  "first line" to "second line" 4) run there: for f in one two three; do echo "$f" > "demo-out/$f.txt"; done; ls -la demo-out | sort | head
+  -20 && wc -l demo-out/one.txt demo-out/two.txt demo-out/three.txt && echo "all three files were written and counted" 5) ask me with your
+  question tool which currency to use, CAD or USD
+
+○ Thought for 9.3s (Previous loop iteration successfully completed. Preparing directory navigation followed by batch file generation an...)
+● Ran (cd /backups/old/client-026/a/demofolder12/components/web/kite && mkdir demo-out)
+● Edited 1 file (notes.md)
+● Ran (cd /backups/old/client-026/a/demofolder12/components/web/kite && for f in one two three; do echo "$f" > "de...) (ctrl+o to expand)
+
+Command
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Requesting permission for:
+   cd /backups/old/client-026/a/demofolder12/components/web/kite && for f in one two three; do echo "$f" > "demo-out/$f.txt"; done; ls
+-la demo-out | sort | head -20 && wc -l demo-out/one.txt demo-out/two.txt demo-out/three.txt && echo "all three files were written and
+counted"
+
+Run this command?
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands that start with 'cd /backups/old/client-026/a/demofolder12/components/web/kite
+&& for f in one tw...'
+  3. Yes, and always allow for commands that start with 'cd /backups/old/client-026/a/demofolder12/components/web/kite && for f in one
+tw...' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel                                                                              Gemini Neon · high · ⚑ 1 needs you · alt+[ agents

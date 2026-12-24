@@ -1,0 +1,12 @@
+> 1. Yes, run command
+  2. Yes, and always allow in this conversation for commands
+that start with 'cd /backups/old/client-
+026/a/demofolder12/components/web/kite && for f in one
+tw...'
+  3. Yes, and always allow for commands that start with 'cd
+/backups/old/client-026/a/demofolder12/components/web/kite
+&& for f in one tw...' (Persist to settings.json)
+  4. No, cancel
+
+  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command
+esc to cancel			⚑ 1 needs you · alt+[ agents

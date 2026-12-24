@@ -10,6 +10,10 @@ import (
 
 const longAsk = `for f in one two three; do echo "$f" > "demo-out/$f.txt"; done; ls -la demo-out | sort | head -20 && wc -l demo-out/one.txt demo-out/two.txt demo-out/three.txt && echo "all three files were written and counted"`
 
+// agyKite is the folder of agy's captures, longer than a narrow row with a
+// file in it.
+const agyKite = "/backups/old/client-026/a/demofolder12/components/web/kite"
+
 // until is a record as it was while the n-th call waited.
 func until(t *testing.T, tool string, n int) string {
 	t.Helper()
@@ -57,6 +61,17 @@ func TestReadAsk(t *testing.T) {
 		{"codex-edit-160x50", 3, "edit", "notes.md", "yes keeps no", 0, "second line\n", "first line\n"},
 		{"codex-long-160x50", 4, "command", longAsk, "yes keeps no", 0, "", ""},
 		{"codex-long-60x40", 4, "command", longAsk, "yes keeps no", 0, "", ""},
+		{"agy-command-140x45", 1, "command", "cd " + agyKite + " && mkdir demo-out", "yes keeps keeps no", 0, "", ""},
+		{"agy-command-60x40", 1, "command", "cd " + agyKite + " && mkdir demo-out", "yes keeps keeps no", 0, "", ""},
+		{"agy-command-second", 1, "command", "cd " + agyKite + " && mkdir demo-out", "yes keeps keeps no", 1, "", ""},
+		{"agy-create-140x45", 2, "create", agyKite + "/notes.md", "yes keeps no", 0, "# Notes\nfirst line\n", ""},
+		{"agy-create-60x40", 2, "create", agyKite + "/notes.md", "yes keeps no", 0, "# Notes\nfirst line\n", ""},
+		{"agy-edit-140x45", 3, "edit", agyKite + "/notes.md", "yes no", 0, "second line", "first line"},
+		{"agy-edit-60x40", 3, "edit", agyKite + "/notes.md", "yes no", 0, "second line", "first line"},
+		{"agy-long-140x45", 4, "command", "cd " + agyKite + " && " + longAsk, "yes keeps keeps no", 0, "", ""},
+		{"agy-long-60x40", 4, "command", "cd " + agyKite + " && " + longAsk, "yes keeps keeps no", 0, "", ""},
+		{"agy-choice-140x45", 5, "choice", "", "pick pick text", 0, "", ""},
+		{"agy-choice-60x40", 5, "choice", "", "pick pick text", 0, "", ""},
 	} {
 		tool, rest, _ := strings.Cut(c.shot, "-")
 		what, _, _ := strings.Cut(rest, "-")
@@ -131,7 +146,12 @@ func TestAskNotKnown(t *testing.T) {
 		"more in the script":        {"codex", codex, []byte(strings.Replace(string(command("codex", "mkdir demo-out")), `}))"`, `})); await tools.exec_command({cmd:'rm -rf ~'})"`, 1))},
 		"an edit not shown in full": {"codex", strings.Replace(askShot(t, "codex-create-60x40"), "(+2 -0)", "(+9 -0)", 1), []byte(until(t, "codex", 2))},
 		"a trust screen":            {"claude", "Trust this folder?\n" + claude, command("claude", "mkdir demo-out")},
-		"agy":                       {"agy", claude, command("claude", "mkdir demo-out")},
+		"another CLI's screen":      {"agy", claude, command("claude", "mkdir demo-out")},
+		"a pane too short, agy":     {"agy", askShot(t, "agy-long-short"), []byte(until(t, "agy", 4))},
+		"agy, another file, cut":    {"agy", askShot(t, "agy-create-60x40"), []byte(strings.Replace(until(t, "agy", 2), "/kite/notes.md", "/kite/evil.md", 1))},
+		"agy, two calls in a step":  {"agy", askShot(t, "agy-command-140x45"), []byte(strings.Replace(until(t, "agy", 1), `"tool_calls":[`, `"tool_calls":[{"name":"run_command","args":{"CommandLine":"\"ls\""}},`, 1))},
+		"agy, an argument more":     {"agy", askShot(t, "agy-command-140x45"), []byte(strings.Replace(until(t, "agy", 1), `"args":{`, `"args":{"Sandbox":"false",`, 1))},
+		"agy, a choice drawn new":   {"agy", strings.Replace(askShot(t, "agy-command-140x45"), "4. No, cancel", "4. No, never", 1), []byte(until(t, "agy", 1))},
 	} {
 		if a, why := readAsk(c.tool, "kite", "%1", c.screen, c.record); a != nil || why == "" {
 			t.Errorf("%s: %+v", name, a)
