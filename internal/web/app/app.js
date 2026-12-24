@@ -3,6 +3,7 @@ import { swap } from './ui.js'
 import { hosts, model } from './model.js'
 import { machines, now, side, tabs } from './lists.js'
 import { openPane } from './pane.js'
+import { sweepTails } from './screen.js'
 
 const $ = (id) => document.getElementById(id)
 
@@ -21,17 +22,18 @@ function draw() {
   swap($('side'), side(r))
   swap($('tabs'), tabs(r))
   const at = LISTS[r.page] ? '' : location.hash
-  if (at !== openAt) {
+  if (at !== openAt && !(at && open?.take(r))) {
     open?.close()
     open = at ? openPane(r) : undefined
-    openAt = at
     if (open) $('main').replaceChildren(...open.el)
   }
+  openAt = at
   if (open) open.update()
   else swap($('main'), LISTS[r.page]())
+  sweepTails()
 }
 
-addEventListener('hashchange', () => { draw(); scrollTo(0, 0); $('main').querySelector('h1')?.focus?.() })
+addEventListener('hashchange', () => { const was = open; draw(); if (!open || open !== was) scrollTo(0, 0) })
 setInterval(draw, 30000) // the ages
 
 // ---- the hosts' windows ----

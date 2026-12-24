@@ -23,8 +23,11 @@ export const STATES = {
   unknown: { word: 'State not known', sign: '?' },
 }
 
-export function stateTag(state) {
+// stateTag shows a state. One that a host had when it was last heard from is
+// said as such, and has no color.
+export function stateTag(state, then) {
   const s = STATES[state] ?? STATES.unknown
+  if (then) return h('span.state', {}, h('span.sign', { 'aria-hidden': 'true' }, s.sign), ` ${s.word} at ${clock(then)}`)
   return h(`span.state.${state}`, {}, h('span.sign', { 'aria-hidden': 'true' }, s.sign), ` ${s.word}`)
 }
 

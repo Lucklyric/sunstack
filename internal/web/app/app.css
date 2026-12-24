@@ -23,6 +23,7 @@ h3{font-size:1rem;font-weight:600}
 
 /* frame */
 #app{display:grid;min-height:100dvh}
+#app>div{min-width:0}
 #side{display:none}
 #main{padding:calc(18px + env(safe-area-inset-top)) 16px calc(var(--bar) + 28px + env(safe-area-inset-bottom));min-width:0}
 #lost{position:sticky;top:0;z-index:4;padding:10px 16px;background:var(--ink);color:var(--surface);font-weight:600}
@@ -76,10 +77,22 @@ h3{font-size:1rem;font-weight:600}
 .win .map i{font-size:.875rem}
 .win b{font-weight:600;display:block;line-height:1.25}
 
-/* one pane */
+/* one window, one session */
 .head{margin-bottom:8px}
 .gone{margin:8px 0 16px}
-.about{margin-bottom:12px}
+.about{margin-bottom:4px}
+.picker{position:relative;margin:10px 0 12px}
+.picker a{position:absolute;display:flex;align-items:center;padding:4px 8px;font-size:.8125rem;font-weight:600;line-height:1.2;overflow:hidden;background:var(--surface);border:1px solid var(--bg);box-shadow:inset 0 0 0 1px var(--line);border-radius:7px}
+.picker span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.picker .pending{background:var(--sun);color:var(--sun-ink)}.picker .active{background:var(--work-bg)}
+.picker [aria-current]{box-shadow:inset 0 0 0 3px var(--ink)}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--press);border-radius:10px;padding:3px;margin:10px 0}
+.seg button{min-height:44px;text-align:center;font-weight:600;color:var(--soft);border-radius:8px}
+.seg [aria-selected=true]{background:var(--surface);color:var(--ink)}
+.term{background:var(--term);color:var(--term-ink);font:13px/1.45 var(--mono);padding:12px;border-radius:10px;white-space:pre;overflow:auto;height:58dvh;max-width:100%;tab-size:8}
+.term p{font:1rem/1.45 var(--sans);white-space:normal;color:var(--term-ink)}
+.tail{font:12.5px/1.45 var(--mono);white-space:pre-wrap;background:var(--term);color:var(--term-ink);padding:10px 12px;border-radius:8px;margin-bottom:12px;width:100%}
+.desk{display:none}
 .quiet{min-height:44px;padding:0 12px;color:var(--soft);font-weight:600;border-radius:8px}
 .quiet:hover{background:var(--press)}
 .chat{max-width:74ch}
@@ -107,7 +120,19 @@ h3{font-size:1rem;font-weight:600}
   .asks{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px}
   .ask{margin:0;display:flex;flex-direction:column;align-items:start}.ask .title{flex:1}
   .wins{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
-  .view{display:flex;flex-direction:column;height:calc(100dvh - 58px)}
-  .talk{flex:1;display:flex;flex-direction:column;min-height:0}
+  .phone{display:none!important}
+  .view{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:auto minmax(0,1fr);gap:12px 20px;height:calc(100dvh - 58px)}
+  .head{grid-column:1/-1;margin:0}
+  .tiles{position:relative;min-height:0;margin:-3px}
+  .tile{position:absolute;padding:3px;display:flex;flex-direction:column;min-width:0;min-height:0}
+  .tile header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 10px;min-height:44px;background:var(--press);font-size:.875rem;font-weight:600;white-space:nowrap;border-radius:8px 8px 0 0}
+  .tile header a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:44px}
+  .tile.pending header{background:var(--sun);color:var(--sun-ink)}
+  .tile.sel header{box-shadow:inset 0 3px 0 var(--ink)}
+  .tile.sel .term{box-shadow:inset 0 0 0 2px var(--work)}
+  .tile .term{flex:1;height:auto;min-height:0;border-radius:0 0 8px 8px;font-size:12.5px}
+  .talk{display:flex;flex-direction:column;min-height:0}
+  .tiles[hidden]+.quiet+.talk{grid-column:1/-1}
+  .talk .who .title{display:block}
   .chat{flex:1;overflow-y:auto}
 }

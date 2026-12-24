@@ -91,6 +91,7 @@ for (const size of ['phone', 'wide']) {
   all.push(scenario('conversation', size, async ({ page, open, say, hook }) => {
     await open('now')
     await page.locator('a', { hasText: 'Open' }).nth(1).click()
+    if (size === 'phone') await page.locator('[data-tab=chat]').click()
     await page.locator('.turn').nth(3).waitFor()
     say((await text(page)).includes('<script>alert(1)</script>') && await page.locator('.turn script').count() === 0, 'a prompt with HTML in it is text')
     const bad = await fits(page)
@@ -102,6 +103,49 @@ for (const size of ['phone', 'wide']) {
     await open('p/kite/%252')
     await page.locator('.chat', { hasText: 'sunstack org allow studio peek' }).waitFor()
     say(true, 'a host that does not allow it says how to')
+  }))
+}
+for (const size of ['phone', 'wide']) {
+  all.push(scenario('window', size, async ({ page, open, say, hook }) => {
+    let streams = 0
+    page.on('request', (r) => { if (r.url().includes('/api/view')) streams++ })
+    await open('now')
+    await page.locator('.tail', { hasText: 'Do you want to proceed?' }).waitFor()
+    say(true, 'a waiting card has the end of its screen')
+    await page.locator('a', { hasText: 'Open' }).nth(1).click()
+    const screen = page.locator('.term', { hasText: '1. Yes' })
+    await screen.waitFor()
+    say(await page.locator('.term').count() === (size === 'phone' ? 1 : 3), size === 'phone' ? 'one screen, the chosen one' : 'every pane of the window is live')
+    await page.waitForFunction(() => [...document.querySelectorAll('.term span')].some((el) => el.textContent === 'Do you want to proceed?' && getComputedStyle(el).fontWeight === '700')) // drawn again at each change
+    say(true, 'colors and weight are kept')
+    if (size === 'wide') say(await page.locator('.term span', { hasText: 'BLUE' }).evaluate((el) => { const c = getComputedStyle(el); return c.color !== getComputedStyle(el.closest('.term')).color && c.backgroundColor !== 'rgba(0, 0, 0, 0)' }), 'plain text on a color can be read')
+    let bad = await fits(page)
+    say(bad === '', `it fits ${bad}`)
+    if (size === 'wide') await page.locator('.term', { hasText: 'Watching for changes' }).waitFor()
+    const before = streams
+    if (size === 'phone') await page.locator('.picker a', { hasText: 'npm' }).click()
+    else await page.locator('.tile', { hasText: 'Watching for changes' }).locator('.term').click()
+    await page.locator('.term', { hasText: 'Watching for changes <i>everywhere</i>' }).waitFor()
+    await page.locator(size === 'phone' ? '.about b' : '.talk .who b', { hasText: 'npm' }).waitFor()
+    say(await page.locator('.term i').count() === 0, 'another pane of the window, with HTML in it as text')
+    if (size === 'wide') say(streams === before, 'choosing a pane opens nothing again')
+    await hook('answered')
+    await page.locator('.term', { hasText: 'change 1' }).first().waitFor()
+    say(true, 'a change on the screen comes by itself')
+    await open('p/studio/%254')
+    const wide = page.locator('.term', { hasText: '180 cells wide' }).first()
+    await wide.waitFor()
+    say(await wide.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 40), 'a screen starts at its end')
+    if (size === 'phone') {
+      await page.locator('button', { hasText: 'Fit its whole width' }).click()
+      say(await wide.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'a wide screen can be shown whole')
+    }
+    bad = await fits(page)
+    say(bad === '', `the wide one fits ${bad}`)
+    await open('p/studio/%253')
+    await hook('closed')
+    await page.locator('h1:visible', { hasText: 'It is no longer there' }).waitFor()
+    say(true, 'a pane that closes is said to be gone')
   }))
 }
 all.push(scenario('connection', 'phone', async ({ page, open, say, hook }) => {

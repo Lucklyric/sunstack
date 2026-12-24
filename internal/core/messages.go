@@ -763,6 +763,9 @@ var paneTokenRe = regexp.MustCompile(`(--token[ =])[0-9A-Za-z]+`)
 // maskTokens hides claim tokens in pane text before peek shows it.
 func maskTokens(s string) string { return paneTokenRe.ReplaceAllString(s, "${1}****") }
 
+// HideTokens is maskTokens for a screen that another package shows.
+func HideTokens(s string) string { return maskTokens(s) }
+
 func paneScreen(socket, pane string) string {
 	cmd, done := quick("tmux", TmuxArgs(socket, "capture-pane", "-p", "-J", "-t", pane)...)
 	defer done()

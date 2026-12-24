@@ -1,5 +1,6 @@
 // Now and Machines: what there is, on every host.
 import { h, STATES, ago, clock, link, plural, sessionLink, stateTag } from './ui.js'
+import { tail } from './screen.js'
 import { hosts, model, sessions, summary, toolName, waiting, windowOf, windows } from './model.js'
 
 // map draws a window as its real split layout. It is a picture: the words
@@ -42,7 +43,7 @@ export function now() {
     wait.length > 0 && h('div.asks', {}, wait.map((s) => h('article.ask', {},
       h('p.where', {}, h('span.sign', { 'aria-hidden': 'true' }, STATES.pending.sign), ' ', h('b', {}, s.name), `, ${on(s)}`, s.since && `, ${ago(s.since) === 'now' ? 'since just now' : `for ${ago(s.since)}`}`),
       h('p.title', {}, s.title || s.folder?.split('/').pop()),
-      h('div.last', { 'data-host': s.host.name, 'data-pane': s.pane ?? '' }),
+      s.pane && tail(s.host.name, s.pane),
       h('a.btn', { href: goTo(s), 'data-k': `ask ${s.host.name} ${s.id}` }, 'Open')))),
     group('active'), group('idle'), group('unknown'),
     live.length === 0 && h('p.soft', {}, 'No agent session runs on a connected host.'),

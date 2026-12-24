@@ -70,6 +70,9 @@ type Source interface {
 	Panes(host string) ([]*core.TmuxPane, error)
 	// Chat is the last prompts and replies of a session.
 	Chat(host, session string, turns int) (*core.SessionTurns, error)
+	// View calls show with a pane's screen, text and colors only, now and
+	// each time it changed, until stop or until it cannot be followed.
+	View(stop <-chan struct{}, host, pane string, show func(screen string) error) error
 }
 
 // Here is this host's connector and what it knows of the org.

@@ -349,3 +349,81 @@ func TestWebChat(t *testing.T) {
 		t.Error("a log has what was said")
 	}
 }
+
+type webScreen struct{ Host, Pane, Text, Reason, Message string }
+
+// screens opens the live view of panes and returns the next screen that fits.
+func openScreens(t *testing.T, address string, at ...string) func(what string, fits func(webScreen) bool) webScreen {
+	t.Helper()
+	res, err := http.Get(address + "/api/view?at=" + strings.Join(at, "&at="))
+	must(t, err)
+	t.Cleanup(func() { res.Body.Close() })
+	news := make(chan webScreen, 1000)
+	go func() {
+		s := bufio.NewScanner(res.Body)
+		s.Buffer(nil, 4<<20)
+		for s.Scan() {
+			var x webScreen
+			if b, ok := strings.CutPrefix(s.Text(), "data: {"); ok && json.Unmarshal([]byte("{"+b), &x) == nil {
+				news <- x
+			}
+		}
+	}()
+	return func(what string, fits func(webScreen) bool) webScreen {
+		t.Helper()
+		var last webScreen
+		for {
+			select {
+			case last = <-news:
+				if fits(last) {
+					return last
+				}
+			case <-time.After(20 * time.Second):
+				t.Fatalf("no screen with %s; the last: %+v", what, last)
+			}
+		}
+	}
+}
+
+// A page shows panes of both hosts live, with their colors and without claim
+// tokens. It attaches nothing to tmux. When the other host's user takes the
+// permission back, its pane ends with the reason, and the other goes on.
+func TestWebView(t *testing.T) {
+	t.Parallel()
+	l := newWebLab(t)
+	openPage(t, l.address).until(t, "the laptop", func(s web.State) bool {
+		return hostIn(s, "laptop").State == "live" && len(hostIn(s, "laptop").Panes) > 0
+	})
+	next := openScreens(t, l.address, "hub-host:%250", "laptop:%250")
+	for _, c := range []struct {
+		host string
+		tm   *tmuxFixture
+	}{{"hub-host", l.here}, {"laptop", l.far}} {
+		began := time.Now()
+		c.tm.tmux(t, "send-keys", "-t", c.tm.pane, `printf '\033[31mred\033[0m run --token abcdef0123456789\n'`, "Enter")
+		s := next("the output on "+c.host, func(s webScreen) bool { return s.Host == c.host && strings.Contains(s.Text, "\x1b[31mred") })
+		t.Logf("on %s after %v", c.host, time.Since(began).Round(time.Millisecond))
+		if strings.Contains(s.Text, "abcdef0123456789") || !strings.Contains(s.Text, "--token ****") {
+			t.Errorf("a token shows: %q", s.Text)
+		}
+		if c := c.tm.tmux(t, "list-clients"); c != "" {
+			t.Errorf("something is attached: %s", c)
+		}
+	}
+	expect(t, l.laptop.run(t, "org", "deny", "hub-host", "peek"), 0, "deny")
+	if s := next("the end on the laptop", func(s webScreen) bool { return s.Reason != "" }); s.Host != "laptop" || s.Reason != "revoked" {
+		t.Errorf("the permission taken back: %+v", s)
+	}
+	l.here.tmux(t, "send-keys", "-t", l.here.pane, "echo still-here", "Enter")
+	next("the other goes on", func(s webScreen) bool { return s.Host == "hub-host" && strings.Contains(s.Text, "still-here") })
+	if s := openScreens(t, l.address, "laptop:%250")("a refusal", func(s webScreen) bool { return s.Reason != "" }); s.Reason != "restricted" || !strings.Contains(s.Message, "sunstack org allow hub-host peek") {
+		t.Errorf("with no permission: %+v", s)
+	}
+	if s := openScreens(t, l.address, "hub-host:%2599")("no pane", func(s webScreen) bool { return s.Reason != "" }); s.Reason != "no_pane" {
+		t.Errorf("no such pane: %+v", s)
+	}
+	log := readText(t, l.hub.file("log/reads.jsonl"))
+	if n := strings.Count(log, `"by":"web:ana@example.com","kind":"follow","session":"hub-host:%0","result":"ok"`); n != 1 || strings.Contains(log, "still-here") {
+		t.Errorf("the read log: %s", log)
+	}
+}

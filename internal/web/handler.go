@@ -75,6 +75,8 @@ func Handler(from Source) http.Handler {
 		}
 		answer(w, map[string]any{"schema": 1, "host": host, "panes": ps})
 	})
+	screens := &views{from: from, open: map[string]*view{}}
+	mux.HandleFunc("GET /api/view", func(w http.ResponseWriter, r *http.Request) { screens.serve(w, r, log) })
 	chats := &recent[*core.SessionTurns]{}
 	mux.HandleFunc("GET /api/chat", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
