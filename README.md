@@ -199,7 +199,7 @@ Hosts of one org connect through one always-on host, the hub, over Tailscale. Th
 
 ### Open it on your phone
 
-`sunstack web` serves a small web app from the connector that already runs. It shows what waits for you on every host, each host's tmux windows, any pane live, and the conversation of any session. This version only reads: it takes no keys and changes nothing.
+`sunstack web` serves a small web app from the connector that already runs. Activity shows what waits for you on every host, Projects the sessions of each folder, and Machines each host's tmux windows. From there you open any pane live, every screen of a tmux session at once, or the conversation of a session. Find looks through all of it. This version only reads: it takes no keys and changes nothing.
 
 1. On the host that is always on, usually the hub, run `sunstack web on --login <your Tailscale login>`. A single machine needs an org of its own first: `sunstack hub init <name>`, then `sunstack hub connect --install`.
 2. It prints one `tailscale serve` command. Run it yourself, once. Sunstack never changes your Tailscale settings.

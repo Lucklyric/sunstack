@@ -31,7 +31,7 @@ export function openOverview(route) {
       h('div', {}, h('h1', {}, here ? here.tmux : 'It is no longer there'), h('p.sub', {}, `tmux session on ${route.host}`)))
     swap(body, wins.map((w) => h('section.group', {}, h('h2', {}, w.name), h('div.minis', {}, w.panes.map((p) =>
       h('a', { href: link(host.name, p.id), 'data-k': p.id, 'aria-current': p.id === route.id && 'true' },
-        live.includes(p.id) ? screen(host.name, p.id) : h('pre.mini'),
+        live.includes(p.id) ? screen(host.name, p.id) : h('pre.mini', {}, 'Open it to see its screen.'),
         h('b', {}, p.name), h(`span.state.${p.state}`, {}, STATES[p.state] ? `${STATES[p.state].sign} ${STATES[p.state].word}` : p.program !== p.name && p.program)))))))
   }
 

@@ -45,7 +45,7 @@ find.addEventListener('input', () => {
   else location.hash = model.list
 })
 find.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') $('main').querySelector('a[data-k]')?.click()
+  if (e.key === 'Enter') $('main').querySelector('.ask .btn, .row')?.click()
   if (e.key === 'Escape') { find.value = model.find = ''; find.blur(); draw() }
 })
 addEventListener('keydown', (e) => {
