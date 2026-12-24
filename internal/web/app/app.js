@@ -1,5 +1,6 @@
 // The page: its connection to the server, and which part is shown.
 import { swap } from './ui.js'
+import { logo } from './icons.js'
 import { hosts, model } from './model.js'
 import { machines, now, projects, side, tabs } from './lists.js'
 import { openOverview } from './overview.js'
@@ -38,7 +39,8 @@ function draw() {
 
 // ---- find ----
 
-const find = $('find').firstElementChild
+$('logo').append(logo())
+const find = $('find').querySelector('input')
 find.addEventListener('input', () => {
   model.find = find.value.trim()
   if (LISTS[route().page]) draw()

@@ -2,13 +2,14 @@
 // Projects, how the work in a folder stands on every host; Machines, what is
 // open in tmux, by host, tmux session and window.
 import { h, STATES, ago, clock, link, overviewLink, plural, sessionLink, stateTag } from './ui.js'
+import { icon, logo, sign, tool } from './icons.js'
 import { tail } from './screen.js'
 import { found, hosts, model, projects as byProject, sessionFound, sessions, summary, toolName, waiting, windowFound, windowOf, windows } from './model.js'
 
 // map draws a window as its real split layout. It is a picture: the words
 // beside it say the same.
 export function map(w, chosen) {
-  return h('span.map', { 'aria-hidden': 'true' }, w.panes.map((p) => h(`i.${p.state}${p.id === chosen ? '.on' : ''}`, { style: place(p, w) }, STATES[p.state]?.sign ?? '')))
+  return h('span.map', { 'aria-hidden': 'true' }, w.panes.map((p) => h(`i.${p.state}${p.id === chosen ? '.on' : ''}`, { style: place(p, w) }, STATES[p.state] && sign(p.state))))
 }
 
 export function place(p, w) {
@@ -18,7 +19,7 @@ export function place(p, w) {
 
 // mark stands for an agent session, as the map does for a window: its CLI,
 // and its state in the corner. The words beside it say the same.
-export const mark = (s) => h(`span.mark.${s.host?.state === 'live' ? s.state : 'then'}`, { 'aria-hidden': 'true' }, toolName(s.tool).slice(0, 2), h('i', {}, (STATES[s.state] ?? STATES.unknown).sign))
+export const mark = (s) => h(`span.mark.${s.tool}.${s.host?.state === 'live' ? s.state : 'then'}`, { 'aria-hidden': 'true' }, tool(s.tool, toolName(s.tool)), h('i', {}, sign(s.state)))
 
 export const goTo = (s) => (s.pane ? link(s.host.name, s.pane) : sessionLink(s.host.name, s.id))
 
@@ -114,7 +115,7 @@ function win(x, w) {
   const [state, words] = summary(w)
   return h('a.row.win', { href: link(x.name, first(w)), 'data-k': w.id }, map(w),
     h('span', {}, h('b', {}, w.name), h('span.sub', {}, w.panes.map((p) => p.name).join(', '), until(w))),
-    h('span.end', {}, STATES[state] && h(`span.state.${x.state === 'live' ? state : 'then'}`, {}, h('span.sign', { 'aria-hidden': 'true' }, STATES[state].sign), ` ${words}`)))
+    h('span.end', {}, STATES[state] && h(`span.state.${x.state === 'live' ? state : 'then'}`, {}, sign(state), ` ${words}`)))
 }
 
 export function machines() {
@@ -126,7 +127,7 @@ export function machines() {
       h('header', {}, h('h2', {}, x.name), h('span.sub', {}, hostLine(x))),
       error && x.state === 'live' && h('p.note', {}, `The names and sizes of its windows are missing: ${error}`),
       h('div.groups', {}, tmux.map((t) => h('div.group', {},
-        h('h3', {}, t.title, !t.wins[0].hidden && x.state === 'live' && h('a.quiet', { href: overviewLink(x.name, first(t.wins[0])), 'data-k': `all ${x.name} ${t.title}`, 'aria-label': `Show the screens of ${t.title}` }, 'Screens')),
+        h('h3', {}, t.title, !t.wins[0].hidden && x.state === 'live' && h('a.quiet', { href: overviewLink(x.name, first(t.wins[0])), 'data-k': `all ${x.name} ${t.title}`, 'aria-label': `Show the screens of ${t.title}` }, icon('screens'), 'Screens')),
         h('div.card', {}, t.wins.map((w) => win(x, w))))),
       outside.length > 0 && h('div.group', {}, h('h3', {}, 'Outside tmux'), h('div.card', {}, outside.map((s) => row(s, true))))),
       x.panes.length + x.sessions.length === 0 && h('p.soft', {}, 'No tmux pane and no session.'))
@@ -141,15 +142,15 @@ const PAGES = [['now', 'Activity'], ['projects', 'Projects'], ['machines', 'Mach
 export function side(route) {
   const n = waiting().length
   return [
-    h('div.brand', {}, 'Sunstack'),
-    PAGES.map(([page, text]) => h('a.nav', { href: `#${page}`, 'data-k': page, 'aria-current': route.page === page && 'page' }, text, page === 'now' && n > 0 && h('span.count', {}, `${n} waiting`))),
+    h('div.brand', {}, logo(), 'Sunstack'),
+    PAGES.map(([page, text]) => h('a.nav', { href: `#${page}`, 'data-k': page, 'aria-current': route.page === page && 'page' }, icon(page), h('span', {}, text), page === 'now' && n > 0 && h('span.count', {}, `${n} waiting`))),
     hosts().map((x) => [
       h('h2', {}, x.name, x.state !== 'live' && h('span.sub', {}, 'not connected')),
       windows(x).map((w) => {
         const [state, words] = summary(w)
         const here = (route.page === 'p' || route.page === 'o') && route.host === x.name && w.panes.some((p) => p.id === route.id)
         return h(`a.row${x.state === 'live' ? '' : '.old'}`, { href: link(x.name, first(w)), 'data-k': w.id, 'aria-current': here && 'page' }, map(w),
-          h('span', {}, h('b', {}, w.name), h('span.sub', {}, STATES[state] && `${STATES[state].sign} `, words, w.hidden && ', hidden')))
+          h('span', {}, h('b', {}, w.name), h('span.sub', {}, STATES[state] && [sign(state), ' '], words, w.hidden && ', hidden')))
       }),
       x.sessions.filter((s) => !s.pane).map((s) => h('a.row', { href: sessionLink(x.name, s.id), 'data-k': s.id, 'aria-current': route.page === 's' && route.id === s.id && 'page' }, mark({ ...s, host: x }),
         h('span', {}, h('b', {}, s.name), h('span.sub', {}, `${(STATES[s.state] ?? STATES.unknown).word}, no pane`)))),
@@ -159,5 +160,5 @@ export function side(route) {
 
 export function tabs(route) {
   const n = waiting().length
-  return PAGES.map(([page, text]) => h('a', { href: `#${page}`, 'data-k': page, 'aria-current': (route.page === page) && 'page' }, text, page === 'now' && n > 0 && h('span.count', { 'aria-label': `${n} waiting` }, n)))
+  return PAGES.map(([page, text]) => h('a', { href: `#${page}`, 'data-k': page, 'aria-current': (route.page === page) && 'page' }, icon(page), text, page === 'now' && n > 0 && h('span.count', { 'aria-label': `${n} waiting` }, n)))
 }

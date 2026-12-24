@@ -1,4 +1,5 @@
 // Building blocks of the pages.
+import { sign } from './icons.js'
 
 // h makes an element. Text goes in as text, never as HTML.
 export function h(tag, props = {}, ...children) {
@@ -15,20 +16,21 @@ export function h(tag, props = {}, ...children) {
   return el
 }
 
-// Each state has a word and a sign, so that no color stands alone.
+// Each state has a word, and a sign in icons.js, so that no color stands
+// alone.
 export const STATES = {
-  pending: { word: 'Needs you', sign: '■' },
-  active: { word: 'Working', sign: '▶' },
-  idle: { word: 'Idle', sign: '○' },
-  unknown: { word: 'State not known', sign: '?' },
+  pending: { word: 'Needs you' },
+  active: { word: 'Working' },
+  idle: { word: 'Idle' },
+  unknown: { word: 'State not known' },
 }
 
 // stateTag shows a state. One that a host had when it was last heard from is
 // said as such, and has no color.
 export function stateTag(state, then) {
   const s = STATES[state] ?? STATES.unknown
-  if (then) return h('span.state', {}, h('span.sign', { 'aria-hidden': 'true' }, s.sign), ` ${s.word} at ${clock(then)}`)
-  return h(`span.state.${state}`, {}, h('span.sign', { 'aria-hidden': 'true' }, s.sign), ` ${s.word}`)
+  if (then) return h('span.state', {}, sign(state), ` ${s.word} at ${clock(then)}`)
+  return h(`span.state.${state}`, {}, sign(state), ` ${s.word}`)
 }
 
 export function ago(iso) {

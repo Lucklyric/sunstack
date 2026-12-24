@@ -1,7 +1,8 @@
 // Every screen of a tmux session at once, small and live, to go from one
 // pane to another by what is on it.
 import { h, link, STATES, swap } from './ui.js'
-import { hostOf, windowOf, windows } from './model.js'
+import { icon, sign, tool } from './icons.js'
+import { hostOf, toolName, windowOf, windows } from './model.js'
 import { plain } from './ansi.js'
 import { follow } from './views.js'
 
@@ -27,12 +28,12 @@ export function openOverview(route) {
     const wins = here ? windows(host).filter((w) => w.tmux === here.tmux) : []
     const live = wins.flatMap((w) => w.panes).slice(0, LIVE).map((p) => p.id)
     for (const id of [...shown.keys()]) if (!live.includes(id)) drop(id)
-    swap(head, h('a.round', { href: here ? link(route.host, route.id) : '#machines', 'aria-label': 'Back', 'data-k': 'back' }, '‹'),
+    swap(head, h('a.round', { href: here ? link(route.host, route.id) : '#machines', 'aria-label': 'Back', 'data-k': 'back' }, icon('back')),
       h('div', {}, h('h1', {}, here ? here.tmux : 'It is no longer there'), h('p.sub', {}, `tmux session on ${route.host}`)))
     swap(body, wins.map((w) => h('section.group', {}, h('h2', {}, w.name), h('div.minis', {}, w.panes.map((p) =>
       h('a', { href: link(host.name, p.id), 'data-k': p.id, 'aria-current': p.id === route.id && 'true' },
         live.includes(p.id) ? screen(host.name, p.id) : h('pre.mini', {}, 'Open it to see its screen.'),
-        h('b', {}, p.name), h(`span.state.${p.state}`, {}, STATES[p.state] ? `${STATES[p.state].sign} ${STATES[p.state].word}` : p.program !== p.name && p.program)))))))
+        h('b', {}, p.session && h(`span.cli.${p.session.tool}`, { 'aria-hidden': 'true' }, tool(p.session.tool, toolName(p.session.tool))), p.name), h(`span.state.${p.state}`, {}, STATES[p.state] ? [sign(p.state), ` ${STATES[p.state].word}`] : p.program !== p.name && p.program)))))))
   }
 
   return { el: [head, body], update, take: () => false, close() { [...shown.keys()].forEach(drop) } }

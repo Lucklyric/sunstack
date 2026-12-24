@@ -2,11 +2,13 @@
 // state changes around it: what is read or marked in it is not drawn again.
 import { clock, h, link, overviewLink, STATES, stateTag, swap } from './ui.js'
 import { hostOf, model, sessionAt, toolName, windowOf } from './model.js'
+import { icon, sign, tool } from './icons.js'
 import { conversation } from './chat.js'
 import { place } from './lists.js'
 import { liveScreen } from './screen.js'
 
 const desk = matchMedia('(min-width: 900px)')
+const cli = (s) => h(`span.cli.${s.tool}`, { 'aria-hidden': 'true' }, tool(s.tool, toolName(s.tool)))
 const LIVE = 6 // panes of a wide window that are live at once
 let tab = 'screen' // the part that a phone shows
 
@@ -49,12 +51,12 @@ export function openPane(route) {
     const until = p?.hidden && (p.hidden.until ? `closed, ends at ${clock(p.hidden.until)}` : 'hidden')
     const at = w ? `${w.hidden ? `${until},` : w.tmux} on ${host.name}` : `No tmux pane, on ${host.name}`
     const old = host.state !== 'live' && h('p.note', {}, `${host.name} is not connected. ${host.seen_at ? `The state is from ${clock(host.seen_at)}.` : ''}`)
-    swap(head, h('a.round.phone', { href: `#${model.list}`, 'aria-label': 'Back', 'data-k': 'back' }, '‹'),
+    swap(head, h('a.round.phone', { href: `#${model.list}`, 'aria-label': 'Back', 'data-k': 'back' }, icon('back')),
       h('div', {}, h('h1', {}, w ? w.name : s.name), h('p.sub', {}, at)),
-      w && !w.hidden && host.state === 'live' && h('a.round', { href: overviewLink(host.name, p.id), 'aria-label': 'Show every screen of this tmux session', 'data-k': 'all' }, h('span.grid', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'), h('i'))),
+      w && !w.hidden && host.state === 'live' && h('a.round', { href: overviewLink(host.name, p.id), 'aria-label': 'Show every screen of this tmux session', 'data-k': 'all' }, icon('screens')),
       old)
     const state = () => (s ? [stateTag(s.state, host.state !== 'live' && host.seen_at), h('span.soft', {}, ` ${toolName(s.tool)}`)] : h('span.soft', {}, p.ended ? `Ended${p.exit === undefined ? '' : ` with exit code ${p.exit}`}` : p.program !== p.name && p.program))
-    const name = () => w && [h('b', {}, p.name), ' ']
+    const name = () => [s && cli(s), w && [h('b', {}, p.name), ' ']]
     swap(about, name(), state())
     who.hidden = Boolean(w) && !desk.matches // the head says it on a phone
     swap(who, name(), state(), s?.title && h('span.title', {}, s.title))
@@ -63,7 +65,7 @@ export function openPane(route) {
     picker.hidden = !w || w.panes.length < 2
     if (!picker.hidden) {
       swap(picker, w.panes.map((x) => h(`a.${x.state}`, { href: link(host.name, x.id), 'data-k': x.id, 'aria-current': x.id === p.id && 'true' },
-        STATES[x.state] && h('i', { 'aria-hidden': 'true' }, STATES[x.state].sign), h('span', {}, x.name))))
+        STATES[x.state] && h('i', {}, sign(x.state)), h('span', {}, x.name))))
       picker.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
 
@@ -82,7 +84,7 @@ export function openPane(route) {
       const t = tile(host, x, live.has(x.id) || wanted.has(x.id))
       Object.assign(t.el.style, wide ? place(x, w) : { left: '', top: '', width: '', height: '' })
       t.el.className = `tile ${x.state}${wide && x.id === p.id ? ' sel' : ''}`
-      swap(t.bar, h('a', { href: link(host.name, x.id), 'data-k': `t${x.id}`, 'aria-current': x.id === p.id && 'true' }, x.name), h('span', {}, x.session ? `${STATES[x.state].sign} ${STATES[x.state].word}` : x.ended ? 'Ended' : x.program !== x.name ? x.program ?? '' : ''))
+      swap(t.bar, h('a', { href: link(host.name, x.id), 'data-k': `t${x.id}`, 'aria-current': x.id === p.id && 'true' }, x.session && cli(x.session), x.name), h('span', {}, x.session ? [sign(x.state), ` ${STATES[x.state].word}`] : x.ended ? 'Ended' : x.program !== x.name ? x.program ?? '' : ''))
       if (t.screen && !wide && t.screen.el.classList.contains('fit') !== small) t.screen.fit(small)
       if (t.screen && wide && t.screen.el.classList.contains('fit')) t.screen.fit(false)
     }
