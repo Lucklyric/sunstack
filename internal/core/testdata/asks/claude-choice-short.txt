@@ -1,0 +1,5 @@
+  Which currency should I use: CAD or USD?
+  ❯ 1. USD
+       US dollars
+ ↑ 3 more lines · +2 more options
+  ↑/↓ to navigate · enter to select · esc to cancel

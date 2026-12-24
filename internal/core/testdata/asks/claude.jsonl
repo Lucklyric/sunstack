@@ -1,0 +1,10 @@
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_0001", "name": "Bash", "input": {"command": "mkdir demo-out", "description": "Create demo-out directory"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_0001", "content": "done"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_0002", "name": "Write", "input": {"file_path": "/work/kite/notes.md", "content": "# Notes\nfirst line\n"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_0002", "content": "done"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_0003", "name": "Edit", "input": {"replace_all": false, "file_path": "/work/kite/notes.md", "old_string": "first line", "new_string": "second line"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_0003", "content": "done"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_0004", "name": "Bash", "input": {"command": "for f in one two three; do echo \"$f\" > \"demo-out/$f.txt\"; done; ls -la demo-out | sort | head -20 && wc -l demo-out/one.txt demo-out/two.txt demo-out/three.txt && echo \"all three files were written and counted\"", "description": "Write three files into demo-out, list and count them"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_0004", "content": "done"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_0005", "name": "AskUserQuestion", "input": {"questions": [{"question": "Which currency should I use: CAD or USD?", "header": "Currency", "multiSelect": false, "options": [{"label": "USD", "description": "US dollars"}, {"label": "CAD", "description": "Canadian dollars"}]}]}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_0005", "content": "done"}]}}

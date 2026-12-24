@@ -276,7 +276,9 @@ func takeRequest(m *Mail, pin *Pin, l *Letter) (string, string, bool) {
 		// and no worker slot.
 		need := permission(m.FromHost, l.Type, c.Args)
 		if op, target, ok := logged(l.Type, c.Args); ok {
-			core.EndOp(l.Op.Begin("ran", m.ID, pin.Name, core.LocalHostName(), op, target), failErr(permit(m.FromHost, need), "refused"))
+			line := l.Op.Begin("ran", m.ID, pin.Name, core.LocalHostName(), op, target)
+			aboutPane(&line, l.Type, c.Args)
+			core.EndOp(line, failErr(permit(m.FromHost, need), "refused"))
 		}
 		reply(m, pin, l.Type, nil, notAllowed(m.FromHost, pin.Name, need))
 		return "delivered", "", true
@@ -409,6 +411,7 @@ func runJob(jb job) (any, error) {
 		return h(jb.from.Name, jb.mail.ID, jb.args)
 	}
 	line := jb.op.Begin("ran", jb.mail.ID, jb.from.Name, core.LocalHostName(), op, target)
+	aboutPane(&line, jb.kind, jb.args)
 	if err := core.RecordOp(line); err != nil {
 		return nil, err
 	}

@@ -322,6 +322,52 @@ type driver struct {
 	turns    int
 	starting bool   // Codex: the hook review is still to come
 	title    string // set by /rename
+	ask      *shownAsk
+}
+
+// shownAsk is a question on the screen, as a real CLI drew it: the twist
+// asks shows ask-<tool>-<n>.txt of the events folder for each n from 1, with
+// its line of the record in ask-<tool>-<n>.jsonl, until there is none.
+type shownAsk struct {
+	lines  []string
+	rows   []int // of the choices
+	sel    int
+	mark   string
+	answer chan int
+}
+
+var askRow = regexp.MustCompile(`^( *)(?:[❯›] ?)? *([1-9])\. `)
+
+func readAsk(tool string, n int) (a *shownAsk, record map[string]any) {
+	base := filepath.Join(os.Getenv("SUNSTACK_TEST_EVENTS"), fmt.Sprintf("ask-%s-%d", tool, n))
+	b, err := os.ReadFile(base + ".txt")
+	if err != nil {
+		return nil, nil
+	}
+	a = &shownAsk{lines: strings.Split(strings.TrimRight(string(b), "\n"), "\n"), mark: map[string]string{"claude": "❯", "codex": "›"}[tool], answer: make(chan int, 1)}
+	for i, l := range a.lines {
+		if m := askRow.FindStringSubmatch(l); m != nil && m[2] == strconv.Itoa(len(a.rows)+1) {
+			a.rows = append(a.rows, i)
+		}
+	}
+	b, _ = os.ReadFile(base + ".jsonl")
+	json.Unmarshal(b, &record)
+	return a, record
+}
+
+func (a *shownAsk) draw() {
+	at := strings.Index(a.lines[a.rows[0]], a.mark)
+	for i, l := range a.lines {
+		for k, row := range a.rows {
+			if i == row {
+				l = strings.Replace(l, a.mark, " ", 1)
+				if k == a.sel {
+					l = l[:at] + a.mark + l[at+1:]
+				}
+			}
+		}
+		fmt.Print(l + "\r\n")
+	}
 }
 
 var driveFile = regexp.MustCompile(`(?:@|file )(/\S+\.md)`)
@@ -355,7 +401,7 @@ func newDriver(tool, dir string) *driver {
 			os.WriteFile(agents, b, 0o600)
 		}
 	}
-	if tw == "shared" && tool == "codex" {
+	if (tw == "shared" || tw == "asks") && tool == "codex" {
 		record := func(id string) string {
 			return filepath.Join(dir, "sessions", "2026", "12", "07", "rollout-2026-12-07T11-02-00-"+id+".jsonl")
 		}
@@ -532,6 +578,34 @@ func (d *driver) submit(prompt string, redraw func()) {
 			}
 		case <-d.over(d.turns, abort):
 			d.mu.Lock()
+			for n := 1; d.twist == "asks"; n++ {
+				a, record := readAsk(d.tool, n)
+				if a == nil {
+					break
+				}
+				d.emit(record)
+				d.ask = a
+				d.status("waiting")
+				redraw()
+				d.mu.Unlock()
+				<-a.answer
+				d.mu.Lock()
+				d.ask = nil
+				d.status("busy")
+				if d.tool == "codex" {
+					id := record["payload"].(map[string]any)["call_id"]
+					d.emit(map[string]any{"type": "response_item", "payload": map[string]any{"type": "custom_tool_call_output", "call_id": id}})
+				} else {
+					id := record["message"].(map[string]any)["content"].([]any)[0].(map[string]any)["id"]
+					d.emit(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []map[string]any{{"type": "tool_result", "tool_use_id": id, "content": "ok"}}}})
+				}
+				redraw()
+				if n == 1 { // the next one does not come at once
+					d.mu.Unlock()
+					time.Sleep(d.turn)
+					d.mu.Lock()
+				}
+			}
 			if d.twist == "approval" {
 				d.approval, d.answer = true, make(chan struct{})
 				answer := d.answer
@@ -1025,6 +1099,10 @@ func interactive(tool string, args []string) {
 			fmt.Print("Starting, loading plugins ...\r\n")
 			return
 		}
+		if drv.ask != nil {
+			drv.ask.draw()
+			return
+		}
 		if drv.approval {
 			fmt.Print("Run the command?\r\nDo you want to proceed?\r\n› 1. Yes\r\n  2. No\r\n")
 			return
@@ -1123,6 +1201,27 @@ func interactive(tool string, args []string) {
 		drv.mu.Lock()
 		if drv.twist == "obscured" && ch == '\x0c' {
 			drv.twist = "rules"
+			draw()
+			drv.mu.Unlock()
+			continue
+		}
+		if a := drv.ask; a != nil {
+			switch ch {
+			case '\x1b':
+				if b, _, _ := rd.ReadRune(); b == '[' || b == 'O' {
+					if k, _, _ := rd.ReadRune(); k == 'B' {
+						a.sel = (a.sel + 1) % len(a.rows)
+					} else if k == 'A' {
+						a.sel = (a.sel + len(a.rows) - 1) % len(a.rows)
+					}
+				}
+			case '\r', '\n':
+				json.NewEncoder(log).Encode(struct{ Line string }{fmt.Sprintf("answer:%d", a.sel+1)})
+				if _, err := os.Stat(filepath.Join(os.Getenv("SUNSTACK_TEST_EVENTS"), "ask-stuck")); err != nil {
+					a.answer <- a.sel + 1
+					drv.ask = nil
+				}
+			}
 			draw()
 			drv.mu.Unlock()
 			continue

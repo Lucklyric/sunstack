@@ -104,6 +104,7 @@ type cliModule struct {
 	trust      []trustScreen                    // its trust screens (prompts.go)
 	lateScreen func(socket, pane string) string // what to say of one that may still come
 
+	asks     *cliAsks     // its approval prompts and questions (asks.go)
 	question *cliQuestion // its question tool, whose pick may give a grant
 }
 

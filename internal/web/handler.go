@@ -97,6 +97,37 @@ func Handler(from Source) http.Handler {
 		}
 		answer(w, c)
 	})
+	asks := &recent[[]core.PaneAsked]{}
+	mux.HandleFunc("GET /api/asks", func(w http.ResponseWriter, r *http.Request) {
+		host := r.URL.Query().Get("host")
+		if !known(w, host) {
+			return
+		}
+		as, err := asks.get(host, func() ([]core.PaneAsked, error) { return from.Asks(host) })
+		log.read(r, "asks", host, err)
+		if err != nil {
+			failed(w, err)
+			return
+		}
+		answer(w, map[string]any{"schema": 1, "host": host, "asks": as})
+	})
+	mux.HandleFunc("POST /api/answer", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Host, Pane, Session, Question, Kind string
+			Choice                              int
+		}
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		d.DisallowUnknownFields()
+		if d.Decode(&q) != nil || !hostRe.MatchString(q.Host) || !paneRe.MatchString(q.Pane) || !core.IsSessionID(q.Session) || q.Question == "" || q.Choice < 1 {
+			failed(w, &core.Error{Reason: "usage", Msg: "name the question and the choice"})
+			return
+		}
+		if err := from.Answer(q.Host, r.Header.Get(loginHeader), core.PaneRequest{Target: q.Pane, Session: q.Session, Ask: q.Question, Choice: q.Choice, Kind: q.Kind}); err != nil {
+			failed(w, err)
+			return
+		}
+		answer(w, map[string]any{"schema": 1, "result": "done"})
+	})
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, map[string]any{"schema": 1, "login": r.Header.Get(loginHeader), "host": core.LocalHostName()})
 	})

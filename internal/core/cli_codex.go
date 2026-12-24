@@ -51,6 +51,7 @@ func newCodex() *cliModule {
 		coworker: "Codex",
 
 		screen:     codexScreen,
+		asks:       codexAsks,
 		lateScreen: codexLateScreen,
 
 		record:         codexRecord,

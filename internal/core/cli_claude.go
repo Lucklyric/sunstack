@@ -48,6 +48,7 @@ func newClaude() *cliModule {
 		coworker: "a Claude Code co-worker",
 
 		screen: claudeScreen,
+		asks:   claudeAsks,
 		trust:  []trustScreen{claudeFolderTrust, claudeFolderTrustNow, claudeRepositoryTrust},
 
 		record:     claudeRecord,

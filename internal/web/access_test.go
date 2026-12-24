@@ -92,7 +92,7 @@ func TestAccess(t *testing.T) {
 		{"another site, an older browser", ana.URL + me, "GET", []string{"Origin", "https://shop.example"}, 403, "Another website"},
 		{"another site's frame", ana.URL + "/", "GET", []string{"Sec-Fetch-Site", "cross-site", "Sec-Fetch-Mode", "navigate", "Sec-Fetch-Dest", "iframe"}, 403, "Another website"},
 		{"a machine of the same tailnet", ana.URL + me, "GET", []string{"Sec-Fetch-Site", "same-site", "Sec-Fetch-Mode", "cors"}, 403, "Another website"},
-		{"a write", ana.URL + me, "POST", nil, 405, ""},
+		{"a write", ana.URL + me, "POST", nil, 403, ""},
 		{"a file outside the app", ana.URL + "/..%2f..%2fweb.go", "GET", nil, 404, ""},
 	} {
 		code, body, h := ask(t, c.url, c.method, c.headers...)

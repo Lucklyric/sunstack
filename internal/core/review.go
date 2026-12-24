@@ -94,7 +94,7 @@ func ReviewHere(since time.Time) *Review {
 		if l.Event == "end" && l.Side == "ran" && slices.Contains(OpRefusals, l.Result) {
 			refusals = append(refusals, l)
 		}
-		if l.Event != "begin" || l.Side != "asked" && l.Side != "here" || l.By == "user" && l.Basis == "user" || l.Basis == "reply" || l.Basis == "own" || l.Basis == "started" || err != nil {
+		if l.Event != "begin" || l.Side != "asked" && l.Side != "here" || l.byUser() && l.Basis == "user" || l.Basis == "reply" || l.Basis == "own" || l.Basis == "started" || err != nil {
 			continue
 		}
 		id, named := strings.CutPrefix(l.Basis, "grant:")
@@ -189,6 +189,9 @@ func coversOp(g grantLine, l OpLine) bool {
 	return (&Grant{Targets: strings.Fields(g.Target)}).covers(t)
 }
 
+// byUser: the user, in a terminal or in the web app.
+func (l OpLine) byUser() bool { return l.By == "user" || strings.HasPrefix(l.By, "web:") }
+
 func (l OpLine) caller() string {
 	switch {
 	case l.By != "agent" && l.By != "agent:unknown":
@@ -227,7 +230,7 @@ func (r *Review) crowds(refusals []OpLine) {
 		return out
 	}
 	for _, ls := range by(r.Ops.Lines, func(l OpLine) bool {
-		return l.Event == "begin" && !(l.Side == "here" && l.By == "user") // the user's own windows: no news
+		return l.Event == "begin" && !(l.Side == "here" && l.byUser()) // the user's own windows: no news
 	}) {
 		n, targets, first := densest(ls, time.Minute)
 		if n > burstOps || targets > burstTargets {

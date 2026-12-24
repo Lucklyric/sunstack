@@ -1,0 +1,11 @@
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask · Currency
+
+  Which currency should I use: CAD or USD?
+  ❯ 1. USD
+       US dollars
+    2. CAD
+       Canadian dollars
+    3. Type something else
+
+  ↑/↓ to navigate · enter to select · esc to cancel

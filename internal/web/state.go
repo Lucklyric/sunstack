@@ -73,6 +73,10 @@ type Source interface {
 	// View calls show with a pane's screen, text and colors only, now and
 	// each time it changed, until stop or until it cannot be followed.
 	View(stop <-chan struct{}, host, pane string, show func(screen string) error) error
+	// Asks are the questions of a host's waiting sessions, and Answer gives
+	// the user's answer to one.
+	Asks(host string) ([]core.PaneAsked, error)
+	Answer(host, login string, r core.PaneRequest) error
 }
 
 // Here is this host's connector and what it knows of the org.
@@ -106,6 +110,21 @@ func (Here) Panes(host string) ([]*core.TmuxPane, error) {
 	}
 	var ps []*core.TmuxPane
 	return ps, hub.PaneRead(host, hub.PaneAsk{Read: "panes"}, &ps)
+}
+
+// Asks reads the questions as they are on the screens now.
+func (Here) Asks(host string) ([]core.PaneAsked, error) {
+	if host == core.LocalHostName() {
+		return core.HostAsks(), nil
+	}
+	var as []core.PaneAsked
+	return as, hub.PaneRead(host, hub.PaneAsk{Read: "asks"}, &as)
+}
+
+// Answer is done by the host that has the pane, which looks again itself.
+func (Here) Answer(host, login string, r core.PaneRequest) error {
+	_, err := hub.Answer(host, login, r)
+	return err
 }
 
 // Chat is what sunstack session --chat reads, for every CLI.

@@ -169,4 +169,8 @@ func (d *sample) View(stop <-chan struct{}, host, pane string, show func(string)
 	}
 }
 
+func (d *sample) Asks(host string) ([]core.PaneAsked, error) { return nil, nil }
+
+func (d *sample) Answer(host, login string, r core.PaneRequest) error { return nil }
+
 func (d *sample) Panes(host string) ([]*core.TmuxPane, error) { return d.panes[host], nil }

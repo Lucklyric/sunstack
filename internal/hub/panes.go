@@ -28,7 +28,7 @@ var reasonRe = regexp.MustCompile(`^[a-z][a-z_]{1,30}$`)
 // PaneAsk is the request: one operation (do) or one read.
 type PaneAsk struct {
 	Do   *core.PaneRequest `json:"do,omitempty"`
-	Read string            `json:"read,omitempty"` // tree, panes, peek, hidden, result, or preview (of do)
+	Read string            `json:"read,omitempty"` // tree, panes, asks, peek, hidden, result, or preview (of do)
 	By   string            `json:"by,omitempty"`   // the asking agent's session; empty for the user
 
 	Target   string `json:"target,omitempty"` // peek, result
@@ -77,10 +77,20 @@ func logged(kind string, args json.RawMessage) (op, target string, ok bool) {
 		return op, target, true
 	case panesKind:
 		if a := paneAsk(args); a.Do != nil && a.Read == "" {
+			if a.Do.Op == "answer" {
+				return a.Do.Op, a.Do.Session, true
+			}
 			return a.Do.Op, a.Do.Target, true
 		}
 	}
 	return "", "", false
+}
+
+// aboutPane adds what the line of an answer has more.
+func aboutPane(l *core.OpLine, kind string, args json.RawMessage) {
+	if a := paneAsk(args); kind == panesKind && a.Do != nil {
+		l.About(*a.Do)
+	}
 }
 
 func panesHandler(from, _ string, raw json.RawMessage) (res any, err error) {
@@ -123,6 +133,8 @@ func panesHandler(from, _ string, raw json.RawMessage) (res any, err error) {
 		return t, nil
 	case "panes":
 		return core.HostPanes()
+	case "asks":
+		return core.HostAsks(), nil
 	case "hidden":
 		ps, err := core.HiddenPanes("")
 		return ps, err
@@ -163,6 +175,9 @@ func askPanes(hostName string, a PaneAsk, op *core.OpInfo, wait time.Duration, o
 		raw, _ := json.Marshal(a)
 		name, target, _ := logged(panesKind, raw)
 		l := op.Begin("asked", "", "", hostName, name, target)
+		if a.Do != nil {
+			l.About(*a.Do)
+		}
 		line = &l
 		defer func() {
 			if id != "" {
@@ -178,7 +193,7 @@ func askPanes(hostName string, a PaneAsk, op *core.OpInfo, wait time.Duration, o
 	if err != nil {
 		var e *core.Error
 		if errors.As(err, &e) && e.Reason == "refused" {
-			if strings.Contains(e.Msg, "before v0.10") || strings.Contains(e.Msg, "message type") || strings.Contains(e.Msg, "unknown panes request") {
+			if strings.Contains(e.Msg, "before v0.10") || strings.Contains(e.Msg, "message type") || strings.Contains(e.Msg, "unknown panes request") || strings.Contains(e.Msg, `unknown operation "answer"`) {
 				return id, old
 			}
 			// The other host's own refusal, with its reason code again.
@@ -236,6 +251,22 @@ func PaneDo(hostName string, r core.PaneRequest, by, basis string) (*core.PaneRe
 		res.Undo = fmt.Sprintf("sunstack tmux undo %s:%s", hostName, res.Pane)
 	}
 	return &res, nil
+}
+
+// Answer gives the user's answer to the question of a session, here or on
+// another host. login is who tapped it in the web app. No command does this:
+// an agent has its own CLI's words for a question, and the user its pane.
+func Answer(hostName, login string, r core.PaneRequest) (*core.PaneResult, error) {
+	r.Op = "answer"
+	if hostName == core.LocalHostName() {
+		return core.PaneAct(r, core.PaneCaller{By: "web:" + login})
+	}
+	op := core.NewOpInfo("user")
+	op.By = "web:" + login
+	var res core.PaneResult
+	id, err := askPanes(hostName, PaneAsk{Do: &r}, op, 45*time.Second, &res)
+	res.OpID, res.Host = id, hostName
+	return &res, err
 }
 
 // PaneLook asks another host what an operation would do.

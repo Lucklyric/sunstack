@@ -67,8 +67,11 @@ func (a *access) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		a.refuse(w, login, "not_allowed", http.StatusForbidden, refusal{Title: login + " is not allowed here", Text: "The owner of this machine can allow it there, in a terminal:", Command: "sunstack web on --also " + login})
 	case otherSite(r):
 		a.refuse(w, login, "other_site", http.StatusForbidden, refusal{Title: "Another website asked for this", Text: "Open the address yourself."})
-	case r.Method != http.MethodGet && r.Method != http.MethodHead:
-		h.Set("Allow", "GET, HEAD")
+	case r.Method == http.MethodPost && (r.Header.Get("Origin") == "" || r.Header.Get("Content-Type") != "application/json"):
+		// Only the app itself changes something. No form of a website sends JSON.
+		a.refuse(w, login, "not_the_app", http.StatusForbidden, refusal{Title: "Only the app itself can do this", Text: "Open the address in a browser."})
+	case r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost:
+		h.Set("Allow", "GET, HEAD, POST")
 		w.WriteHeader(http.StatusMethodNotAllowed)
 	default:
 		q := r.Clone(r.Context())

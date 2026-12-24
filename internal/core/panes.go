@@ -126,12 +126,18 @@ type PaneRequest struct {
 	Command string `json:"command,omitempty"`
 	Lines   int    `json:"lines,omitempty"` // result: how many of its last lines
 	Keep    string `json:"keep,omitempty"`  // run: failed closes the pane when it exits with 0
+	// Answer: the session, the ID of its question as it was read, which
+	// choice, counted from 1, and the kind it was shown with.
+	Session string `json:"session,omitempty"`
+	Ask     string `json:"ask,omitempty"`
+	Choice  int    `json:"choice,omitempty"`
+	Kind    string `json:"kind,omitempty"`
 }
 
 // PaneOps are the operations and what each does, for the log.
 var PaneOps = map[string]string{
 	"new-session": "layout", "new-window": "layout", "split": "layout", "resize": "layout", "zoom": "layout", "swap": "layout", "move": "layout",
-	"rename-window": "layout", "rename-session": "layout", "layout": "layout", "goto": "layout", "hide": "layout", "undo": "layout", "close": "closes", "run": "starts",
+	"rename-window": "layout", "rename-session": "layout", "layout": "layout", "goto": "layout", "hide": "layout", "undo": "layout", "close": "closes", "run": "starts", "answer": "types",
 }
 
 func init() {
@@ -175,6 +181,7 @@ type PaneResult struct {
 // PaneCaller is who asks for an operation.
 type PaneCaller struct {
 	Session string // an agent's session; empty for the user
+	By      string // the user in a browser: web:<login>
 	Dir     string
 	Team    *Project
 	Grant   string
@@ -258,6 +265,10 @@ func PaneAct(r PaneRequest, c PaneCaller) (*PaneResult, error) {
 		here := localHostName()
 		o.res.OpID = NewMessageID("user")
 		line = NewOpInfo(basis).Begin("here", o.res.OpID, here, here, r.Op, o.target)
+		line.About(r)
+		if c.By != "" {
+			line.By = c.By
+		}
 		if err := RecordOp(line); err != nil {
 			return nil, err
 		}
@@ -546,6 +557,8 @@ func (o *paneOp) plan() error {
 		}
 	}
 	switch r.Op {
+	case "answer":
+		return o.planAnswer()
 	case "new-session":
 		if !tmuxNameRe.MatchString(r.Target) || r.Target == HiddenSession {
 			return fail(ExitUsage, "invalid_name", "a tmux session's name has letters, digits, - and _, at most 40, and starts with a letter or digit")

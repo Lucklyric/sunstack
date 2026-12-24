@@ -118,7 +118,7 @@ func RecordOp(l OpLine) error {
 	for _, f := range []struct {
 		s *string
 		n int
-	}{{&l.FromHost, 64}, {&l.By, 20}, {&l.Tool, 20}, {&l.Session, 80}, {&l.Host, 64}, {&l.Target, 160}, {&l.Basis, 80}, {&l.Result, issueCodeMax}, {&l.Reason, 80}} {
+	}{{&l.FromHost, 64}, {&l.By, 80}, {&l.Tool, 20}, {&l.Session, 80}, {&l.Host, 64}, {&l.Target, 160}, {&l.Basis, 80}, {&l.Result, issueCodeMax}, {&l.Reason, 80}} {
 		*f.s = cut(*f.s, f.n)
 	}
 	path := OpLogPath()
