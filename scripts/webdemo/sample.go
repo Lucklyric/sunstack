@@ -108,6 +108,10 @@ func (d *sample) change(name string) {
 	case "unknown", "refused": // kite's snapshot has no panes, and it may not give them either
 		kite := *s.Hosts[1]
 		kite.Panes, s.Hosts[1], d.refused = nil, &kite, name == "refused"
+	case "finished": // the turn of research ends
+		kite := *s.Hosts[1]
+		kite.Sessions = append([]web.Session{}, kite.Sessions...)
+		kite.Sessions[2].State, kite.Sessions[2].Active, s.Hosts[1] = "idle", ago(0), &kite
 	case "unread":
 		d.unread = true
 	case "closed": // the pane of docs is gone

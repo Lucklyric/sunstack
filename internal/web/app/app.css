@@ -307,6 +307,7 @@ div.row.event:hover{background:none}
   .tile.pending header>span{color:var(--wait);font-weight:600}.tile.active header>span{color:var(--work)}
   .tile .term{flex:1;height:auto;min-height:0;border-radius:0 0 16px 16px;font-size:12.5px}
   .tile.sel::after{content:"";position:absolute;inset:3px;border:2px solid var(--ink);border-radius:18px;pointer-events:none}
+  .one .tile.sel::after{content:none} /* there is no other to tell it from */
   .talk{display:flex;flex-direction:column;min-height:0}
   .chat{flex:1;overflow-y:auto;padding-right:6px}
   .minis{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}.mini{font-size:8px;height:220px}

@@ -142,6 +142,9 @@ for (const size of ['phone', 'wide']) {
     say(md.nested === 1 && md.numbered === 1 && md.rows === 3 && md.breaks === 2, `lists, a table and line breaks are shown as such ${JSON.stringify({ ...md, text: '' })}`)
     say(md.made === 0 && md.links.length === 2 && md.links.every((l) => l === 'https: noopener noreferrer') && md.text.includes('<img src=x onerror=alert(1)>') && md.text.includes('[a trap](javascript:alert(1))'), 'HTML and a link that is none stay text')
     say(await page.locator('.turn.you').count() === 2 && await page.locator('.turn.way').count() === 6 && await page.locator('.turn.it').count() === 1, 'prompts, notes on the way and the answer are told apart')
+    await hook('finished')
+    await page.locator('.turn.it', { hasText: 'both tests pass' }).waitFor()
+    say(await page.locator('.turn.way').count() === 5 && await page.locator('.turn.it').count() === 2 && await page.locator('.turn').last().evaluate((el) => el.matches('.it')), 'the last text of a turn is its answer once the turn ends')
     let bad = await fits(page)
     say(bad === '', `it fits ${bad}`)
     if (size === 'wide') {
@@ -157,6 +160,15 @@ for (const size of ['phone', 'wide']) {
       await page.setViewportSize(SIZES.wide.viewport)
       const cut = await page.evaluate(() => { const side = document.querySelector('#side'); return side.scrollWidth > side.clientWidth || [...side.querySelectorAll('.mark, .map')].some((el) => el.getBoundingClientRect().left < 10) })
       say(!cut, 'no picture in the side bar is cut')
+    }
+    if (size === 'wide') {
+      const frame = () => page.locator('.tile.sel').evaluate((el) => getComputedStyle(el, '::after').content)
+      await open('p/studio/%253')
+      await page.locator('.tile.sel').waitFor()
+      const alone = await frame()
+      await open('p/studio/%250')
+      await page.locator('.tile').nth(2).waitFor()
+      say(alone === 'none' && await frame() !== 'none', 'the chosen pane has a frame only among others')
     }
     await hook('unread')
     await open('p/studio/%250')
