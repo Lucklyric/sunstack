@@ -4657,7 +4657,7 @@ func launchCommand(rest []string, stdout io.Writer) error {
 	if len(rest) > 0 && !strings.HasPrefix(rest[0], "--") {
 		sub, rest = rest[0], rest[1:]
 	}
-	usage := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch [list] | set NAME --tool claude|codex|agy [--cmd \"WORDS\"] [--args \"WORDS\"] [--env \"K=V ...\"] [--model M | --models \"M1,M2\"] (quote a word with spaces) | unset NAME | default claude|codex NAME | use NAME --project"}
+	usage := &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "usage: sunstack launch [list] | set NAME --tool claude|codex|agy [--cmd \"WORDS\"] [--args \"WORDS\"] [--env \"K=V ...\"] [--model M | --models \"M1,M2\"] (quote a word with spaces) | unset NAME | default claude|codex|agy NAME | use NAME --project"}
 	c, err := core.LoadLaunch()
 	if err != nil {
 		return err
