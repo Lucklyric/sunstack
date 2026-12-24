@@ -271,15 +271,22 @@ func leave(wait time.Duration) error {
 			_ = Uninstall(io.Discard) // the service manager would restart it
 		}
 	}
-	for deadline := time.Now().Add(wait); ConnectorRunning() && time.Now().Before(deadline); {
-		time.Sleep(100 * time.Millisecond)
+	// A connector that was just starting takes its lock only after the first
+	// look. It finds the membership gone and ends too, so wait for it as well.
+	for deadline := time.Now().Add(wait); ; time.Sleep(100 * time.Millisecond) {
+		late := time.Now().After(deadline)
+		if ConnectorRunning() && !late {
+			continue
+		}
+		os.RemoveAll(remoteDir())
+		os.RemoveAll(outboxDir())
+		if !ConnectorRunning() {
+			return nil
+		}
+		if late {
+			return failErr("connector", "left the org, but the connector is still running; stop it (sunstack hub connect --uninstall, or kill it)")
+		}
 	}
-	os.RemoveAll(remoteDir())
-	os.RemoveAll(outboxDir())
-	if ConnectorRunning() {
-		return failErr("connector", "left the org, but the connector is still running; stop it (sunstack hub connect --uninstall, or kill it)")
-	}
-	return nil
 }
 
 func readError(resp *http.Response) string {
