@@ -55,5 +55,6 @@ export function swap(el, ...children) {
 }
 
 export const link = (host, pane) => `#p/${encodeURIComponent(host)}/${encodeURIComponent(pane)}`
+export const typeLink = (host, pane) => `#t/${encodeURIComponent(host)}/${encodeURIComponent(pane)}`
 export const sessionLink = (host, id) => `#s/${encodeURIComponent(host)}/${encodeURIComponent(id)}`
 export const overviewLink = (host, pane) => `#o/${encodeURIComponent(host)}/${encodeURIComponent(pane)}`

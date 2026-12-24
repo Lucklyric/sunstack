@@ -156,6 +156,17 @@ svg{display:block;flex:none}
 .small-round{background:none;color:var(--soft)}
 .row.event{width:100%;text-align:left}
 
+/* the terminal: all of the page, above the keyboard of a phone */
+.typing{position:fixed;left:0;right:0;top:0;height:100dvh;z-index:7;display:flex;flex-direction:column;padding:8px 8px calc(6px + env(safe-area-inset-bottom));background:var(--term)}
+.typing .head{flex:none;padding:0 4px;margin-bottom:4px;padding-top:env(safe-area-inset-top)}
+.typing [aria-pressed=true]{background:var(--ink);color:#000}
+.goes{flex:none;display:flex;align-items:center;justify-content:center;gap:4px;min-height:28px;font-size:.8125rem;font-weight:600;color:var(--soft)}
+.goes.on{color:var(--work)}
+.xt{flex:1;min-height:0;overflow:hidden;padding:4px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line)}
+.goes.on+.xt{box-shadow:inset 0 0 0 1.5px var(--work)}
+.keys{flex:none;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 2px 2px}
+.keys button{flex:none;min-width:48px;min-height:44px;padding:0 12px;border-radius:12px;background:var(--raise);font-size:.9375rem;font-weight:500}
+
 /* notifications */
 #bell{position:relative;flex:none;color:var(--ink)}
 #bell .count{position:absolute;top:-4px;right:-6px}
@@ -200,7 +211,8 @@ div.row.event:hover{background:none}
 .wide{display:block;width:100%;max-width:420px;margin:0 auto;min-height:48px;border-radius:24px;background:var(--raise);font-size:.9375rem;font-weight:500}
 .wide:hover{background:var(--press)}
 .quiet:hover{color:var(--ink)}
-.view>.quiet{display:block;margin:2px auto}
+.under{display:flex;justify-content:center;gap:6px;margin:2px 0}
+.under a{display:flex;align-items:center;gap:7px;color:var(--ink)}
 .chat{max-width:74ch}
 .turns{display:grid;gap:20px;padding:6px 0}
 .turn{min-width:0}
@@ -241,6 +253,8 @@ div.row.event:hover{background:none}
   .phone{display:none!important}
   #sheet{width:420px;max-height:80dvh;margin:auto;padding-bottom:20px;border-radius:24px}
   #notice{bottom:24px}
+  .desk{display:flex}
+  .typing{left:288px;padding:14px 20px 16px}
   .tile header .round{width:44px;height:44px;margin-right:-10px;background:none}
   .view{display:grid;grid-template-columns:minmax(0,1fr) 360px;grid-template-rows:auto minmax(0,1fr);gap:12px 24px;height:calc(100dvh - 50px)}
   .head{display:flex;gap:14px;text-align:left;margin:0 0 4px}
@@ -254,7 +268,7 @@ div.row.event:hover{background:none}
   .tile .term{flex:1;height:auto;min-height:0;border-radius:0 0 16px 16px;font-size:12.5px}
   .tile.sel::after{content:"";position:absolute;inset:3px;border:2px solid var(--ink);border-radius:18px;pointer-events:none}
   .talk{display:flex;flex-direction:column;min-height:0}
-  .tiles[hidden]+.quiet+.talk{grid-column:1/-1}
+  .tiles[hidden]+.under+.talk{grid-column:1/-1}
   .talk .who{padding-bottom:10px}.talk .who .title{display:block;color:var(--soft)}
   .chat{flex:1;overflow-y:auto}
   .minis{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}.mini{font-size:8px;height:220px}

@@ -20,6 +20,7 @@ type sample struct {
 	bell    chan struct{} // closed at each change
 	replied bool
 	given   []int // the answers
+	terms   []*echo
 	said    []core.ChatTurn
 	seen    int64
 }
@@ -95,6 +96,10 @@ func (d *sample) change(name string) {
 	studio.Sessions = append([]web.Session{}, studio.Sessions...)
 	s.Hosts[0] = &studio
 	switch name {
+	case "drop": // the terminals lose their connection
+		for _, e := range d.terms {
+			e.End(nil)
+		}
 	case "answered": // billing goes on
 		studio.Sessions[0].State, studio.Sessions[0].Active, s.Waiting = "active", ago(0), s.Waiting[:1]
 		d.replied, s.News = true, 8
@@ -222,8 +227,54 @@ func (d *sample) Do(host, login string, r core.PaneRequest) (*core.PaneResult, e
 	return res, nil
 }
 
+// echo is a terminal that says what is typed, until its connection is lost.
+type echo struct {
+	out  chan string
+	lost chan struct{}
+	once sync.Once
+}
+
+func (e *echo) say(s string) {
+	select {
+	case e.out <- s:
+	case <-e.lost:
+	}
+}
+
+func (e *echo) Type(p []byte) error {
+	e.say(strings.NewReplacer("\r", "\r\n$ ", "\x03", "^C\r\n$ ", "\x1b[A", "<up>").Replace(string(p)))
+	return nil
+}
+
+func (e *echo) Resize(cols, rows int) error {
+	e.say(fmt.Sprintf("\r\n[%d wide]\r\n$ ", cols))
+	return nil
+}
+
+func (e *echo) Copy(show func([]byte, bool)) error {
+	for {
+		select {
+		case s := <-e.out:
+			show([]byte(s), true)
+		case <-e.lost:
+			return hub.ErrLost
+		}
+	}
+}
+
+func (e *echo) Leave()    {}
+func (e *echo) End(error) { e.once.Do(func() { close(e.lost) }) }
+
 func (d *sample) Terminal(host, login string, a hub.StreamAsk) (hub.Terminal, *core.ViewPane, error) {
-	return nil, nil, &core.Error{Reason: "no_pane", Msg: "not in the sample yet"}
+	if host == "kite" {
+		return nil, nil, &core.Error{Reason: "no_control", Msg: "kite does not let studio open a terminal there: on kite, in a terminal: sunstack org trust studio --control"}
+	}
+	e := &echo{out: make(chan string, 100), lost: make(chan struct{})}
+	d.mu.Lock()
+	d.terms = append(d.terms, e)
+	d.mu.Unlock()
+	e.say("Terminal of " + a.Target + map[bool]string{true: ", fitted"}[a.Fit] + "\r\n" + esc + "38;2;120;200;160mtrue color" + esc + "0m \ue0a0 main <b>text</b>\r\n$ ")
+	return e, &core.ViewPane{Pane: a.Target, Server: "a"}, nil
 }
 
 func (d *sample) News(before int64) []web.News {

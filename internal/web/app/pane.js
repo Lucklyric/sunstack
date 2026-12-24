@@ -1,6 +1,6 @@
 // One window with its panes, or one session. It stays as it is while the
 // state changes around it: what is read or marked in it is not drawn again.
-import { clock, h, link, overviewLink, STATES, stateTag, swap } from './ui.js'
+import { clock, h, link, overviewLink, STATES, stateTag, swap, typeLink } from './ui.js'
 import { hostOf, labels, model, sessionAt, toolName, windowOf, windows } from './model.js'
 import { icon, sign, tool } from './icons.js'
 import { conversation } from './chat.js'
@@ -18,11 +18,12 @@ export function openPane(route) {
   const head = h('div.head'), about = h('p.about.phone'), picker = h('div.picker.phone')
   const parts = h('div.seg.phone', { role: 'tablist' }, ['screen', 'chat'].map((x) => h('button', { role: 'tab', onclick: () => { tab = x; update(); if (x === 'chat') chat?.toEnd() }, 'data-tab': x }, x === 'screen' ? 'Screen' : 'Conversation')))
   const fit = h('button.quiet.phone', { onclick: () => { small = !small; update() } })
+  const type = h('a.quiet.phone', {}, icon('keys'), 'Type here')
   const tiles = h('div.tiles'), talk = h('section.talk', { 'aria-label': 'Conversation' }), who = h('p.who')
   const quick = h('div.quick')
   const gone = h('div', { hidden: true }, h('h1', {}, 'It is no longer there'), h('p.gone', {}, 'The pane or session was closed.'), h('a.btn', { href: '#machines' }, 'Show machines'))
   const away = h('p.soft', {}, 'Its screen can be shown when the machine is connected.')
-  const view = h('div.view', {}, head, about, quick, parts, tiles, fit, talk, picker)
+  const view = h('div.view', {}, head, about, quick, parts, tiles, h('div.under.phone', {}, type, fit), talk, picker)
   const shown = new Map() // pane -> its tile
   let chat, chatOf = null, small = false, wanted = new Set()
 
@@ -59,6 +60,7 @@ export function openPane(route) {
     swap(head, h('a.round.phone', { href: `#${model.list}`, 'aria-label': 'Back', 'data-k': 'back' }, icon('back')),
       h('div', {}, h('h1', {}, w ? w.name : labels(s).name), h('p.sub', {}, at)),
       w && !w.hidden && host.state === 'live' && h('a.round', { href: overviewLink(host.name, p.id), 'aria-label': 'Show every screen of this tmux session', 'data-k': 'all' }, icon('screens')),
+      w && !w.hidden && can() && host.state === 'live' && h('a.round.desk', { href: typeLink(host.name, p.id), 'aria-label': 'Type in this pane', 'data-k': 'type' }, icon('keys')),
       w && more(host, w, p),
       old)
     const state = () => (s ? [stateTag(s.state, host.state !== 'live' && host.seen_at), h('span.soft', {}, ` ${toolName(s.tool)}`)] : h('span.soft', {}, p.ended ? `Ended${p.exit === undefined ? '' : ` with exit code ${p.exit}`}` : p.program !== p.name && p.program))
@@ -86,6 +88,8 @@ export function openPane(route) {
     parts.querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === (chatShown ? 'chat' : 'screen')))
     tiles.hidden = !w || (!wide && Boolean(chatShown))
     fit.hidden = tiles.hidden || wide || !screens.length
+    type.hidden = fit.hidden || !can() || Boolean(w?.hidden)
+    if (p) type.href = typeLink(host.name, p.id)
     fit.textContent = small ? 'Show it at reading size' : 'Fit its whole width'
     talk.hidden = !chatShown
 
