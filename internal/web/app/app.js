@@ -56,6 +56,7 @@ addEventListener('keydown', (e) => {
 
 addEventListener('hashchange', () => { const was = open; draw(); if (!open || open !== was) scrollTo(0, 0) })
 setInterval(draw, 30000) // the ages
+addEventListener('redraw', draw)
 
 // ---- the hosts' windows ----
 

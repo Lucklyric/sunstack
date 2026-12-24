@@ -1,7 +1,7 @@
 // One window with its panes, or one session. It stays as it is while the
 // state changes around it: what is read or marked in it is not drawn again.
 import { clock, h, link, overviewLink, STATES, stateTag, swap } from './ui.js'
-import { hostOf, model, sessionAt, toolName, windowOf } from './model.js'
+import { hostOf, labels, model, sessionAt, toolName, windowOf } from './model.js'
 import { icon, sign, tool } from './icons.js'
 import { conversation } from './chat.js'
 import { place } from './lists.js'
@@ -52,14 +52,14 @@ export function openPane(route) {
     const at = w ? `${w.hidden ? `${until},` : w.tmux} on ${host.name}` : `No tmux pane, on ${host.name}`
     const old = host.state !== 'live' && h('p.note', {}, `${host.name} is not connected. ${host.seen_at ? `The state is from ${clock(host.seen_at)}.` : ''}`)
     swap(head, h('a.round.phone', { href: `#${model.list}`, 'aria-label': 'Back', 'data-k': 'back' }, icon('back')),
-      h('div', {}, h('h1', {}, w ? w.name : s.name), h('p.sub', {}, at)),
+      h('div', {}, h('h1', {}, w ? w.name : labels(s).name), h('p.sub', {}, at)),
       w && !w.hidden && host.state === 'live' && h('a.round', { href: overviewLink(host.name, p.id), 'aria-label': 'Show every screen of this tmux session', 'data-k': 'all' }, icon('screens')),
       old)
     const state = () => (s ? [stateTag(s.state, host.state !== 'live' && host.seen_at), h('span.soft', {}, ` ${toolName(s.tool)}`)] : h('span.soft', {}, p.ended ? `Ended${p.exit === undefined ? '' : ` with exit code ${p.exit}`}` : p.program !== p.name && p.program))
     const name = () => [s && cli(s), w && [h('b', {}, p.name), ' ']]
     swap(about, name(), state())
     who.hidden = Boolean(w) && !desk.matches // the head says it on a phone
-    swap(who, name(), state(), s?.title && h('span.title', {}, s.title))
+    swap(who, name(), state(), s && labels(s).title && h('span.title', {}, labels(s).title))
 
     // The panes of the window, to go from one to the next. A swipe does too.
     picker.hidden = !w || w.panes.length < 2

@@ -6,6 +6,7 @@ export const model = {
   state: null,
   trees: new Map(), // host -> { panes, error }
   list: 'now', // the list that was open last: the way back from a window
+  shells: false, // whether Machines shows the windows with no agent
   find: '', // what the user looks for in the lists
 }
 
@@ -13,6 +14,15 @@ export const model = {
 export function found(...texts) {
   const all = texts.flat().filter(Boolean).join(' ').toLowerCase()
   return model.find.toLowerCase().split(/\s+/).every((word) => all.includes(word))
+}
+
+// labels are the words for a session. One that has no name of its own is
+// called after its folder: then its title says more.
+export const folderName = (s) => s.folder?.split('/').filter(Boolean).pop() ?? ''
+export function labels(s) {
+  const folder = folderName(s)
+  const title = s.title?.startsWith(`${folder}/`) ? s.title.slice(folder.length + 1) : s.title
+  return title && s.name === folder ? { name: title, folder } : { name: s.name, title: title === s.name ? '' : title }
 }
 
 export const sessionFound = (s) => found(s.name, s.title, s.folder, s.team, s.host.name, toolName(s.tool))
@@ -57,7 +67,7 @@ export function windows(host) {
     w.panes.push({
       id: p.pane, host, session, hidden: session?.hidden ?? more?.hidden, state: session?.state ?? 'shell',
       number: Number(p.where.slice(p.where.lastIndexOf('.') + 1)),
-      name: session?.name ?? more?.name ?? more?.program ?? p.command ?? 'shell',
+      name: (session && labels(session).name) ?? more?.name ?? more?.program ?? p.command ?? 'shell',
       program: more?.program ?? p.command, folder: p.folder, ended: more?.ended, exit: more?.exit_code, active: more?.active,
       box: more && more.width ? [more.left, more.top, more.width, more.height] : undefined,
     })
@@ -114,4 +124,13 @@ export function projects() {
   const list = [...out.values()].filter((x) => x.sessions.length)
   for (const x of list) x.sessions.sort((a, b) => URGENT.indexOf(a.state) - URGENT.indexOf(b.state) || (b.last_active ?? '').localeCompare(a.last_active ?? ''))
   return list.sort((a, b) => rank(a) - rank(b) || last(b).localeCompare(last(a)))
+}
+
+export const hasAgent = (w) => w.panes.some((p) => p.session)
+
+// inside names the panes of a window. Those with the same name are counted.
+export function inside(w) {
+  const n = new Map()
+  for (const p of w.panes) n.set(p.name, (n.get(p.name) ?? 0) + 1)
+  return [...n].map(([name, k]) => (k > 1 ? `${k} ${name}` : name)).join(', ')
 }
