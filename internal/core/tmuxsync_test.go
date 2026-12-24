@@ -8,6 +8,24 @@ import (
 	"time"
 )
 
+// A pane that is in the same place as before has not moved, also when that
+// is another window: closed, brought back and closed again within a look.
+func TestPaneNotMoved(t *testing.T) {
+	var tr Tracker
+	at := time.Now()
+	see := func(window, where string) []PaneChange {
+		at = at.Add(time.Second)
+		return tr.SeePanes(Look{Host: "kite", At: at, Panes: []SeenPane{{Pane: "%1", Window: window, Where: where}}})
+	}
+	see("@1", HiddenSession+":1.0")
+	if got := see("@2", HiddenSession+":1.0"); len(got) != 0 {
+		t.Errorf("it is where it was: %+v", got)
+	}
+	if got := see("@2", "billing:1.0"); len(got) != 1 || got[0].Event != "pane_moved" || got[0].From != HiddenSession+":1.0" {
+		t.Errorf("brought back: %+v", got)
+	}
+}
+
 // What the follower makes of tmux's word, with no tmux: an input into a
 // shell is no session's, also when a session starts there a moment later;
 // a look at all processes that began before a session started does not end

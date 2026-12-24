@@ -207,6 +207,7 @@ func (t *Tracker) SeePanes(l Look) []PaneChange {
 		case h.panes == nil:
 		case !known:
 			add("pane_opened", p, "")
+		case was.Where == p.Where: // also in another window, when that took the same place
 		case was.Window != p.Window || window(was.Where) != window(p.Where) || was.Where != p.Where && windows[w] == windowsBefore[w]:
 			add("pane_moved", p, was.Where)
 		}
