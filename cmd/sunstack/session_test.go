@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -121,6 +122,7 @@ func privateTmux(t *testing.T, cwd string, env []string) *tmuxFixture {
 	// Prevent user shell startup files from influencing spawned panes.
 	s.tmux(t, "set-option", "-g", "default-shell", "/bin/sh")
 	s.tmux(t, "set-option", "-g", "default-command", "/bin/sh")
+	s.inFolder(t, s.pane, cwd)
 	return s
 }
 
@@ -194,7 +196,22 @@ func (s *tmuxFixture) tmux(t *testing.T, args ...string) string {
 	if err != nil {
 		t.Fatalf("private tmux %v: %v: %s", args, err, out)
 	}
-	return strings.TrimSpace(string(out))
+	made := strings.TrimSpace(string(out))
+	if i := slices.Index(args, "-c"); i > 0 && slices.Contains([]string{"new-window", "new-session", "split-window"}, args[0]) && filepath.IsAbs(args[i+1]) && strings.ContainsAny(made, "%@") {
+		s.inFolder(t, made, args[i+1])
+	}
+	return made
+}
+
+// inFolder waits until tmux tells the folder of a new pane: for some
+// milliseconds it tells its server's.
+func (s *tmuxFixture) inFolder(t *testing.T, pane, dir string) {
+	t.Helper()
+	dir = realDir(t, dir)
+	eventually(t, "the folder of "+pane, func() bool {
+		// tmux 3.4 writes a $ in it as \$.
+		return strings.ReplaceAll(s.tmux(t, "display-message", "-p", "-t", pane, "#{pane_current_path}"), "\\$", "$") == dir
+	})
 }
 
 // atShell says whether the CLI in pane has exited: its shell is in front

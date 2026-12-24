@@ -45,9 +45,10 @@ func TestPaneLayout(t *testing.T) {
 	if right.Pane == "" || right.OpID == "" || right.Where != "tests:0.1" || right.WindowID == "" || right.Session != "tests" || right.Server == "" {
 		t.Fatalf("split: %+v", right)
 	}
-	if w := s.show(t, right.Pane, "#{pane_width} #{pane_active} #{pane_current_path}"); w != "64 0 "+realDir(t, dir) {
+	if w := s.show(t, right.Pane, "#{pane_width} #{pane_active}"); w != "64 0" {
 		t.Errorf("the new pane: %s", w)
 	}
+	s.inFolder(t, right.Pane, dir)
 	above := paneCall(t, s, dir, 0, "tmux", "split", right.Pane, "--above").Pane
 	if s.show(t, above, "#{pane_at_top}#{pane_at_right}") != "11" {
 		t.Error("above is not above")
