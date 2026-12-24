@@ -223,6 +223,7 @@ func waitForCommand(a *args, stdout io.Writer) (err error) {
 		}
 		t.SeenSession, t.At = s, began.UTC().Format("2006-01-02T15:04:05Z")
 	}
+	core.TraceWait()
 	for {
 		if ans.judge(w); ans.Result == "" && time.Since(began) >= limit {
 			ans.Result = "timeout"

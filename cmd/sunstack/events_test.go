@@ -84,10 +84,13 @@ func TestEventsAndWaitFor(t *testing.T) {
 			t.Fatalf("want %s of %s on %s (%s to %s), got %v", event, id, host, from, state, e)
 		}
 	}
-	// The wait runs while the states change.
+	// The wait runs while the states change: it has had its first look.
 	waiting := func(args ...string) func() (result, map[string]any) {
-		done := make(chan result, 1)
-		go func() { done <- sh(t, hub.home, hub.env, append([]string{"wait", "--json"}, args...)...) }()
+		t.Helper()
+		done, trace := make(chan result, 1), filepath.Join(t.TempDir(), "trace")
+		env := append(append([]string{}, hub.env...), "SUNSTACK_DRIVE_TRACE="+trace)
+		go func() { done <- sh(t, hub.home, env, append([]string{"wait", "--json"}, args...)...) }()
+		soon(t, "the first look of a wait", func() bool { _, err := os.Stat(trace); return err == nil })
 		return func() (result, map[string]any) {
 			t.Helper()
 			r := <-done
@@ -116,7 +119,6 @@ func TestEventsAndWaitFor(t *testing.T) {
 	expectEvent("turn_started", "hub-host", a, "idle", "active")
 	both := waiting(a, b, "--for", "idle")
 	either := waiting(a, "laptop:"+far, "--any", "--for", "pending")
-	time.Sleep(700 * time.Millisecond)
 	put(hub, a, "idle", b, "idle", c, "idle")
 	expectEvent("turn_ended", "hub-host", a, "active", "idle")
 	r, v := both()
@@ -132,7 +134,6 @@ func TestEventsAndWaitFor(t *testing.T) {
 	}
 	// A session that stops is a result of its own.
 	stops := waiting(b, "--for", "pending")
-	time.Sleep(700 * time.Millisecond)
 	put(hub, a, "idle", c, "idle")
 	expectEvent("gone", "hub-host", b, "idle", "not_running")
 	r, v = stops()
@@ -159,7 +160,6 @@ func TestEventsAndWaitFor(t *testing.T) {
 
 	// The laptop goes away: its last contact was long ago.
 	gone := waiting("laptop:"+far, "--for", "idle")
-	time.Sleep(700 * time.Millisecond)
 	stopLaptop()
 	seen, _ := filepath.Glob(filepath.Join(hub.home, ".sunstack", "hub", "*", "seen", "*"))
 	for _, f := range seen {

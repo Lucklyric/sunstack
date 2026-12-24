@@ -6,6 +6,9 @@ import (
 	"time"
 )
 
+// TraceWait notes that a wait for session states has had its first look.
+func TraceWait() { driveTrace("wait: first look done") }
+
 // driveTrace appends one timed line to the file SUNSTACK_DRIVE_TRACE names.
 // Unset, as it is by default, it does nothing. It explains a confirmation
 // that failed: what drive saw after Enter, pass by pass. It never holds the
