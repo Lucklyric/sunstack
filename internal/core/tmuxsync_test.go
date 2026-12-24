@@ -2,7 +2,9 @@ package core
 
 import (
 	"fmt"
+	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -75,5 +77,34 @@ func TestFollower(t *testing.T) {
 	}
 	if f.whole(time.Now(), nil, nil, nil); has() {
 		t.Error("a look that began after it and has no such session did not end it")
+	}
+}
+
+// A busy tmux server can refuse a connection. It is not gone, and neither
+// are its panes, while it takes the next one.
+func TestRefusedOnceIsNotGone(t *testing.T) {
+	dir, err := os.MkdirTemp("/tmp", "s") // a socket's path is short
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	listen := func(path string) *net.UnixListener {
+		l, err := net.ListenUnix("unix", &net.UnixAddr{Name: path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		l.SetUnlinkOnClose(false)
+		return l
+	}
+	socket := filepath.Join(dir, "tmux")
+	listen(socket).Close() // from now on it refuses
+	if tmuxRuns(socket) || tmuxRuns(filepath.Join(dir, "none")) {
+		t.Error("a server that is gone runs")
+	}
+	busy := listen(socket + "2")
+	defer busy.Close()
+	time.AfterFunc(50*time.Millisecond, func() { _ = os.Rename(socket+"2", socket) })
+	if !tmuxRuns(socket) {
+		t.Error("a server that refused once is gone")
 	}
 }

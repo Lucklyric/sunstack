@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -275,12 +277,20 @@ func (f *tmuxFollower) follow(socket string) {
 }
 
 // tmuxRuns asks the socket, not tmux: no process while there is no server.
+// A server that is very busy can refuse a connection, as a socket that a
+// dead server left does: so a refusal counts only when it stays.
 func tmuxRuns(socket string) bool {
-	c, err := net.DialTimeout("unix", socket, time.Second)
-	if err == nil {
-		c.Close()
+	for try := 1; ; try++ {
+		c, err := net.DialTimeout("unix", socket, time.Second)
+		if err == nil {
+			c.Close()
+			return true
+		}
+		if try == 3 || !errors.Is(err, syscall.ECONNREFUSED) {
+			return false
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
-	return err == nil
 }
 
 func (f *tmuxFollower) read(socket string) {
