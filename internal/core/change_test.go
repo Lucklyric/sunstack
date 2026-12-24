@@ -43,3 +43,33 @@ func TestSnapshotLooks(t *testing.T) {
 		}
 	}
 }
+
+// The connector writes its look again with panes it read a while ago. Such
+// a look does not undo what a newer read of tmux has shown.
+func TestOlderPanes(t *testing.T) {
+	var tr Tracker
+	began := time.Now()
+	at := func(n int) time.Time { return began.Add(time.Duration(n) * time.Second) }
+	see := func(written, read int, where, window string) string {
+		l := Look{Host: "demo", At: at(written), PanesAt: at(read), Panes: []SeenPane{{Pane: "%1", Server: "s", Where: where, Window: window}}}
+		out := ""
+		for _, c := range tr.SeePanes(l) {
+			out += c.Event + " " + c.From + " " + c.Where
+		}
+		tr.See(l)
+		return out
+	}
+	see(1, 1, "kite:0.1", "@0")
+	if got := see(4, 4, "kite:1.0", "@2"); got != "pane_moved kite:0.1 kite:1.0" {
+		t.Errorf("the move: %q", got)
+	}
+	if got := see(5, 2, "kite:0.1", "@0"); got != "" {
+		t.Errorf("written later, read before the move: %q", got)
+	}
+	if got := see(6, 6, "kite:1.0", "@2"); got != "" {
+		t.Errorf("the same place again: %q", got)
+	}
+	if got := see(7, 7, "kite:0.1", "@0"); got != "pane_moved kite:1.0 kite:0.1" {
+		t.Errorf("the move back: %q", got)
+	}
+}

@@ -197,6 +197,7 @@ type followedServer struct {
 	order  []string
 	gone   []*followedPane
 	ended  string
+	at     time.Time // when tmux gave the panes
 }
 
 type tmuxFollower struct {
@@ -295,6 +296,7 @@ func (f *tmuxFollower) read(socket string) {
 func (f *tmuxFollower) take(socket, out string) bool {
 	head, list, _ := strings.Cut(out, "\n")
 	path, ended, ok := strings.Cut(head, "\t")
+	at := time.Now() // before the wait for the lock
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	now := time.Now()
@@ -317,7 +319,7 @@ func (f *tmuxFollower) take(socket, out string) bool {
 		}
 		f.servers[socket] = sv
 	}
-	sv.ended, sv.order = ended, nil
+	sv.ended, sv.order, sv.at = ended, nil, at
 	here := map[string]bool{}
 	for _, r := range rows {
 		sv.server, here[r.id], sv.order = r.server, true, append(sv.order, r.id)
@@ -523,8 +525,12 @@ func (f *tmuxFollower) refresh(now, since time.Time) *liveLook {
 	byTTY := map[string]*followedPane{}
 	var rows []paneInfo
 	gone := map[string]bool{} // panes that are no more, by terminal
+	l.PanesAt = now.UTC()
 	for _, sock := range slices.Sorted(maps.Keys(f.servers)) {
 		sv := f.servers[sock]
+		if len(sv.panes) > 0 && sv.at.Before(l.PanesAt) {
+			l.PanesAt = sv.at.UTC()
+		}
 		for _, id := range sv.order {
 			if p := sv.panes[id]; p != nil {
 				byTTY[p.tty] = p
@@ -640,6 +646,7 @@ func (f *tmuxFollower) publish(l *liveLook) {
 // meanwhile is newer, and counts.
 func (f *tmuxFollower) whole(began time.Time, sessions []*HostSession, notes []string, issues []ScanIssue) []*HostSession {
 	l := newLiveLook(began, sessions, notes, issues)
+	l.PanesAt = time.Now().UTC()
 	l.Panes = seenPanes(slices.Collect(maps.Values(tmuxPanes())), sessions)
 	f.mu.Lock()
 	defer f.mu.Unlock()

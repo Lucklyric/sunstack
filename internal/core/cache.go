@@ -79,7 +79,8 @@ type liveLook struct {
 	// and Followed that it is at every change there.
 	Seen       time.Time     `json:"seen"`
 	Followed   bool          `json:"followed,omitempty"`
-	Panes      []SeenPane    `json:"panes"` // nil: not known
+	Panes      []SeenPane    `json:"panes"`             // nil: not known
+	PanesAt    time.Time     `json:"panes_at,omitzero"` // when tmux was asked for them: At and Seen can be later
 	PID        int           `json:"pid"`
 	Started    string        `json:"started"`
 	Sessions   []liveSession `json:"sessions"`

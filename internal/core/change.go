@@ -38,6 +38,7 @@ type Look struct {
 	At       time.Time // when it was complete
 	Sessions []SeenSession
 	Panes    []SeenPane // nil: not known
+	PanesAt  time.Time  // when tmux was asked for them; zero when that is not known
 }
 
 // Change is one line of sunstack events.
@@ -118,6 +119,7 @@ type trackedHost struct {
 	at, began time.Time
 	sessions  map[string]SeenSession
 	panes     map[string]SeenPane // nil: not known yet
+	panesAt   time.Time
 	lost      string
 }
 
@@ -179,9 +181,12 @@ func (t *Tracker) See(l Look) []Change {
 // comes before See, which takes the look's time.
 func (t *Tracker) SeePanes(l Look) []PaneChange {
 	h := t.host(l.Host)
-	if l.Panes == nil || l.At.Before(h.at) {
+	// The connector writes a look again with the panes it has. One that this
+	// process read itself meanwhile is newer.
+	if l.Panes == nil || l.At.Before(h.at) || !l.PanesAt.IsZero() && l.PanesAt.Before(h.panesAt) {
 		return nil
 	}
+	h.panesAt = l.PanesAt
 	next, windows, windowsBefore := map[string]SeenPane{}, map[string]int{}, map[string]int{}
 	key := func(p SeenPane) string { return p.Server + p.Pane }
 	var out []PaneChange
@@ -289,7 +294,7 @@ func LookHere(before []SeenSession, last time.Time, own, history bool) (l Look, 
 	var notes []string
 	if kept != nil && kept.Seen.After(last) {
 		live, notes = kept.hostSessions(), kept.Notes
-		l.Began, l.At, l.Panes = kept.At, kept.Seen, kept.Panes
+		l.Began, l.At, l.Panes, l.PanesAt = kept.At, kept.Seen, kept.Panes, kept.PanesAt
 	} else {
 		if !own {
 			return Look{}, nil, false
@@ -298,6 +303,7 @@ func LookHere(before []SeenSession, last time.Time, own, history bool) (l Look, 
 		scanMu.Lock()
 		l.Began = time.Now()
 		live, notes, _ = scanWithIssues(foundDirs(), nil)
+		l.PanesAt = time.Now()
 		l.Panes = seenPanes(slices.Collect(maps.Values(tmuxPanes())), live)
 		scanMu.Unlock()
 		lookMu.Lock()
