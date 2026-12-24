@@ -1,5 +1,5 @@
 // Package web is the web app that the connector serves: the user's hosts,
-// tmux windows and agent sessions in a browser. This version only reads.
+// tmux windows and agent sessions in a browser.
 //
 // It listens on this machine's own address. Tailscale Serve, which the user
 // sets up, publishes it in the tailnet and says who asks.
