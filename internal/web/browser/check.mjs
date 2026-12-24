@@ -141,6 +141,15 @@ for (const size of ['phone', 'wide']) {
     })
     say(md.nested === 1 && md.numbered === 1 && md.rows === 3 && md.breaks === 2, `lists, a table and line breaks are shown as such ${JSON.stringify({ ...md, text: '' })}`)
     say(md.made === 0 && md.links.length === 2 && md.links.every((l) => l === 'https: noopener noreferrer') && md.text.includes('<img src=x onerror=alert(1)>') && md.text.includes('[a trap](javascript:alert(1))'), 'HTML and a link that is none stay text')
+    const deep = await page.evaluate(async () => {
+      const { markdown } = await import(new URL('md.js', document.baseURI))
+      return ['> ', '>', '- ', '1. ', '> - '].map((mark) => {
+        const el = document.createElement('div')
+        try { el.append(...markdown(`${mark.repeat(20000)}the end`)) } catch (e) { return String(e) }
+        return el.textContent.endsWith('the end') && el.querySelectorAll('blockquote, li').length <= 21
+      })
+    })
+    say(deep.every((x) => x === true), `a line of thousands of marks is shown, as text from some depth on ${deep}`)
     say(await page.locator('.turn.you').count() === 2 && await page.locator('.turn.way').count() === 6 && await page.locator('.turn.it').count() === 1, 'prompts, notes on the way and the answer are told apart')
     await hook('finished')
     await page.locator('.turn.it', { hasText: 'both tests pass' }).waitFor()

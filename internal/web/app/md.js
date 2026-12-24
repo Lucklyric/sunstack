@@ -43,7 +43,12 @@ export function markdown(text) {
   return blocks(text.replace(/\r\n?/g, '\n').split('\n'))
 }
 
-function blocks(ls) {
+// DEEP is how far quotes and lists go into each other. What is deeper is shown
+// as the text it is: a line can have thousands of marks.
+const DEEP = 20
+
+function blocks(ls, depth = 0) {
+  if (depth > DEEP) return [h('p', {}, ls.join('\n'))]
   const out = []
   for (let i = 0; i < ls.length;) {
     const l = ls[i]
@@ -62,7 +67,7 @@ function blocks(ls) {
     } else if (/^\s{0,3}>/.test(l)) {
       const from = i
       while (i < ls.length && /^\s{0,3}>/.test(ls[i])) i++
-      out.push(h('blockquote', {}, blocks(ls.slice(from, i).map((x) => x.replace(/^\s*> ?/, '')))))
+      out.push(h('blockquote', {}, blocks(ls.slice(from, i).map((x) => x.replace(/^\s*> ?/, '')), depth + 1)))
     } else if (table(l, ls[i + 1])) {
       const sides = cells(ls[i + 1]).map((c) => (/^:-+:$/.test(c) ? 'mid' : /-:$/.test(c) ? 'right' : ''))
       const row = (tag, r) => { // one with more cells than the head keeps them
@@ -73,7 +78,7 @@ function blocks(ls) {
       for (i = from; i < ls.length && ls[i].trim() && ls[i].includes('|');) i++
       out.push(h('div.table', { tabindex: 0 }, h('table', {}, h('thead', {}, row('th', l)), h('tbody', {}, ls.slice(from, i).map((r) => row('td', r))))))
     } else if (ITEM.test(l)) {
-      const [list, next] = items(ls, i)
+      const [list, next] = items(ls, i, depth)
       out.push(list)
       i = next
     } else {
@@ -87,7 +92,7 @@ function blocks(ls) {
 
 // items makes a list of the items at one depth. What stands deeper below an
 // item belongs to it, also after an empty line.
-function items(ls, i) {
+function items(ls, i, depth) {
   const at = indent(ls[i]), numbered = /^\s*\d/.test(ls[i]), list = []
   const first = numbered ? parseInt(ls[i], 10) : 1
   while (i < ls.length) {
@@ -104,7 +109,7 @@ function items(ls, i) {
       own.push(ls[j])
     }
     const deep = Math.min(...own.slice(1).filter((x) => x.trim()).map(indent), 99)
-    list.push(h('li', {}, blocks([own[0], ...own.slice(1).map((x) => less(x, deep))])))
+    list.push(h('li', {}, blocks([own[0], ...own.slice(1).map((x) => less(x, deep))], depth + 1)))
     i = j
     while (i < ls.length && !ls[i].trim()) i++
   }
