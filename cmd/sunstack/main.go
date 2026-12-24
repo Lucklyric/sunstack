@@ -3216,6 +3216,8 @@ func dispatch(cmd string, rest []string, stdin io.Reader, stdout, stderr io.Writ
 		return usageCommand(rest, stdout)
 	case "alerts":
 		return alertsCommand(rest, stdout)
+	case "web":
+		return webCommand(rest, stdout)
 	case "review":
 		return reviewCommand(rest, stdout)
 	case "events":

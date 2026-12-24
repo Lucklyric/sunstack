@@ -16,6 +16,7 @@ import (
 	"github.com/Lucklyric/sunstack/internal/core"
 	"github.com/Lucklyric/sunstack/internal/hub"
 	"github.com/Lucklyric/sunstack/internal/setup"
+	"github.com/Lucklyric/sunstack/internal/web"
 )
 
 const hubUsage = `sunstack hub init <org name>                    make this host the hub of a new org (user only)
@@ -223,6 +224,7 @@ func hubCommand(rest []string, stdin io.Reader, stdout, stderr io.Writer) error 
 		go sweepHookReviews(stderr)
 		go hub.WatchAlerts(stderr)
 		go hub.FollowTmux()
+		go web.Run(stderr)
 		core.StartOpLog()
 		core.ReleaseAllSizes() // before a viewer can come back
 		err = hub.Connect(stderr)

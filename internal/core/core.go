@@ -238,6 +238,11 @@ func replaceAtomic(path string, data []byte, mode os.FileMode) error {
 	return publishFile(path, data, mode, false)
 }
 
+// WriteFile writes a file of another package the same way.
+func WriteFile(path string, data []byte, mode os.FileMode) error {
+	return replaceAtomic(path, data, mode)
+}
+
 func publishFile(path string, data []byte, mode os.FileMode, durable bool) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
