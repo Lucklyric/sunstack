@@ -4,6 +4,7 @@ const HIDDEN = '_sunstack_hidden:'
 
 export const model = {
   state: null,
+  me: null, // the login, and whether the app is for reading only
   trees: new Map(), // host -> { panes, error }
   list: 'now', // the list that was open last: the way back from a window
   shells: false, // whether Machines shows the windows with no agent
@@ -68,7 +69,7 @@ export function windows(host) {
       id: p.pane, host, session, hidden: session?.hidden ?? more?.hidden, state: session?.state ?? 'shell',
       number: Number(p.where.slice(p.where.lastIndexOf('.') + 1)),
       name: (session && labels(session).name) ?? more?.name ?? more?.program ?? p.command ?? 'shell',
-      program: more?.program ?? p.command, folder: p.folder, ended: more?.ended, exit: more?.exit_code, active: more?.active,
+      program: more?.program ?? p.command, folder: p.folder, ended: more?.ended, exit: more?.exit_code, active: more?.active, zoomed: more?.zoomed,
       box: more && more.width ? [more.left, more.top, more.width, more.height] : undefined,
     })
   }

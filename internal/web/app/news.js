@@ -5,6 +5,7 @@ import { found, hostOf, hosts, labels, sessionFound, sessions, toolName, waiting
 import { event } from './icons.js'
 import { askCard, goTo } from './lists.js'
 import { news, olderNews } from './asks.js'
+import { can, endedMenu } from './do.js'
 
 const WORDS = {
   needs_user: 'began to wait for you', answered: 'was answered', at_prompt: 'is back at its prompt', turn_ended: 'finished its turn',
@@ -28,7 +29,8 @@ function row(n, all) {
   if (n.event === 'not_watched') return h('div.row.event', {}, event(n.event), h('span', {}, h('b', {}, 'Nothing was followed'), h('span.sub', {}, `Sunstack did not run here from ${clock(n.since)}${day(n.since) === day(n.at) ? '' : `, ${day(n.since)}`}`)), h('span.end', {}, clock(n.at)))
   const name = n.session ? (s ? labels(s).name : n.name) : n.event.startsWith('host') ? n.host : `Pane ${n.name}`
   const sub = n.event.startsWith('host') ? 'Machine' : [n.tool && toolName(n.tool), hosts().length > 1 && `on ${n.host}`].filter(Boolean).join(' ')
-  return h(to ? 'a.row.event' : 'div.row.event', { href: to, 'data-k': `news ${n.n}` }, event(n.event),
+  const back = !s && n.event === 'gone' && can() && hostOf(n.host)?.state === 'live' // it can be resumed
+  return h(to ? 'a.row.event' : back ? 'button.row.event' : 'div.row.event', { href: to, 'data-k': `news ${n.n}`, onclick: back && (() => endedMenu(n)) }, event(n.event),
     h('span', {}, h('b', {}, `${name} ${WORDS[n.event] ?? n.event}`), h('span.sub', {}, sub)),
     h('span.end', {}, clock(n.at), isNew && h('span.new', {}, 'New')))
 }

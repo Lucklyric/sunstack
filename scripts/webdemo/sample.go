@@ -19,6 +19,7 @@ type sample struct {
 	bell    chan struct{} // closed at each change
 	replied bool
 	given   []int // the answers
+	said    []core.ChatTurn
 	seen    int64
 }
 
@@ -28,7 +29,9 @@ func newSample() *sample {
 	d := &sample{panes: map[string][]*core.TmuxPane{}, bell: make(chan struct{}), seen: 4}
 	d.state = &web.State{Schema: 1, Host: "studio", News: 7, Tools: map[string]string{}}
 	for _, c := range core.ListCLIs() {
-		d.state.Tools[c.Name] = c.Label
+		if d.state.Tools[c.Name] = c.Label; c.Supported {
+			d.state.Starts = append(d.state.Starts, c.Name)
+		}
 	}
 	clis := core.ListCLIs()
 	tool := func(i int) string { return clis[i%len(clis)].Name }
@@ -132,6 +135,7 @@ func (d *sample) Chat(host, session string, turns int) (*core.SessionTurns, erro
 	if d.replied {
 		c.Turns = append(c.Turns[:len(talk):len(talk)], core.ChatTurn{Role: "assistant", Text: "Done: 1,204 rows, 963 paid."})
 	}
+	c.Turns = append(c.Turns[:len(c.Turns):len(c.Turns)], d.said...)
 	if host == "kite" && session != d.state.Hosts[1].Sessions[0].ID {
 		return nil, &core.Error{Reason: "restricted", Msg: "kite does not let studio peek: on kite, in a terminal: sunstack org allow studio peek"}
 	}
@@ -189,7 +193,7 @@ func (d *sample) Asks(host string) ([]core.PaneAsked, error) {
 }
 
 func (d *sample) Do(host, login string, r core.PaneRequest) (*core.PaneResult, error) {
-	res := &core.PaneResult{Schema: 1, Op: r.Op, Host: host, Result: "done"}
+	res := &core.PaneResult{Schema: 1, Op: r.Op, Host: host, Result: "done", Pane: r.Target}
 	switch {
 	case host == "kite":
 		return nil, &core.Error{Reason: "no_control", Msg: "kite does not let studio control: on kite, in a terminal: sunstack org trust studio --control"}
@@ -197,8 +201,22 @@ func (d *sample) Do(host, login string, r core.PaneRequest) (*core.PaneResult, e
 		return nil, &core.Error{Reason: "already_answered", Msg: "it was already answered"}
 	}
 	d.mu.Lock()
-	d.given = append(d.given, r.Choice)
-	d.mu.Unlock()
+	defer d.mu.Unlock()
+	switch r.Op {
+	case "answer":
+		d.given = append(d.given, r.Choice)
+	case "prompt":
+		if strings.Contains(r.Text, "draft") {
+			return nil, &core.Error{Reason: "draft", Msg: "the input box of pane " + r.Target + " holds a draft"}
+		}
+		d.said = append(d.said, core.ChatTurn{Role: "user", Text: r.Text})
+		return res, nil
+	case "start":
+		res.Pane = "%3"
+		return res, nil
+	default:
+		return res, nil
+	}
 	time.AfterFunc(700*time.Millisecond, func() { d.change("answered") })
 	return res, nil
 }

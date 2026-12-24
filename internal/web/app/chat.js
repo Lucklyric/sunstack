@@ -1,5 +1,6 @@
 // The conversation of a session: the prompts and replies of its record.
 import { h } from './ui.js'
+import { composer } from './composer.js'
 
 const FEW = 20
 
@@ -22,6 +23,7 @@ export function conversation(host, id) {
   const list = h('div.turns')
   const more = h('button.quiet', { hidden: true, onclick: () => { turns = 200; load() } }, 'Show earlier')
   const note = h('p.soft', {}, 'Reading')
+  const write = composer(host, id, () => load())
   const el = h('div.chat', { tabindex: 0, role: 'log', 'aria-label': 'Conversation' }, more, note, list)
 
   // The part that scrolls is the page on a phone, and this element when wide.
@@ -70,8 +72,10 @@ export function conversation(host, id) {
   load()
   return {
     el,
-    toEnd,
-    update(s) {
+    write: write.el,
+    toEnd() { toEnd(); write.grow() },
+    update(s, at) {
+      write.update(s && { ...s, host: at })
       const changed = s?.state !== session?.state || s?.last_active !== session?.last_active
       const first = !session
       session = s

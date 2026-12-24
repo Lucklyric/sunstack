@@ -1,12 +1,13 @@
 // One window with its panes, or one session. It stays as it is while the
 // state changes around it: what is read or marked in it is not drawn again.
 import { clock, h, link, overviewLink, STATES, stateTag, swap } from './ui.js'
-import { hostOf, labels, model, sessionAt, toolName, windowOf } from './model.js'
+import { hostOf, labels, model, sessionAt, toolName, windowOf, windows } from './model.js'
 import { icon, sign, tool } from './icons.js'
 import { conversation } from './chat.js'
 import { place } from './lists.js'
 import { liveScreen } from './screen.js'
 import { question } from './asks.js'
+import { can, paneMenu } from './do.js'
 
 const desk = matchMedia('(min-width: 900px)')
 const cli = (s) => h(`span.cli.${s.tool}`, { 'aria-hidden': 'true' }, tool(s.tool, toolName(s.tool)))
@@ -41,6 +42,8 @@ export function openPane(route) {
     return t
   }
 
+  const more = (host, w, p) => can() && host.state === 'live' && h('button.round', { 'aria-label': `More for ${p.name}`, 'data-k': `more ${p.id}`, onclick: () => paneMenu(host, w, p, windows(host).filter((o) => o.id !== w.id && !o.hidden)) }, icon('more'))
+
   function update() {
     const host = hostOf(route.host)
     const w = route.page === 'p' ? windowOf(host, route.id) : undefined
@@ -56,6 +59,7 @@ export function openPane(route) {
     swap(head, h('a.round.phone', { href: `#${model.list}`, 'aria-label': 'Back', 'data-k': 'back' }, icon('back')),
       h('div', {}, h('h1', {}, w ? w.name : labels(s).name), h('p.sub', {}, at)),
       w && !w.hidden && host.state === 'live' && h('a.round', { href: overviewLink(host.name, p.id), 'aria-label': 'Show every screen of this tmux session', 'data-k': 'all' }, icon('screens')),
+      w && more(host, w, p),
       old)
     const state = () => (s ? [stateTag(s.state, host.state !== 'live' && host.seen_at), h('span.soft', {}, ` ${toolName(s.tool)}`)] : h('span.soft', {}, p.ended ? `Ended${p.exit === undefined ? '' : ` with exit code ${p.exit}`}` : p.program !== p.name && p.program))
     const name = () => [s && cli(s), w && [h('b', {}, p.name), ' ']]
@@ -91,7 +95,7 @@ export function openPane(route) {
       const t = tile(host, x, live.has(x.id) || wanted.has(x.id))
       Object.assign(t.el.style, wide ? place(x, w) : { left: '', top: '', width: '', height: '' })
       t.el.className = `tile ${x.state}${wide && x.id === p.id ? ' sel' : ''}`
-      swap(t.bar, h('a', { href: link(host.name, x.id), 'data-k': `t${x.id}`, 'aria-current': x.id === p.id && 'true' }, x.session && cli(x.session), x.name), h('span', {}, x.session ? [sign(x.state), ` ${STATES[x.state].word}`] : x.ended ? 'Ended' : x.program !== x.name ? x.program ?? '' : ''))
+      swap(t.bar, h('a', { href: link(host.name, x.id), 'data-k': `t${x.id}`, 'aria-current': x.id === p.id && 'true' }, x.session && cli(x.session), x.name), h('span', {}, x.session ? [sign(x.state), ` ${STATES[x.state].word}`] : x.ended ? 'Ended' : x.program !== x.name ? x.program ?? '' : ''), w.panes.length > 1 && more(host, w, x))
       if (t.screen && !wide && t.screen.el.classList.contains('fit') !== small) t.screen.fit(small)
       if (t.screen && wide && t.screen.el.classList.contains('fit')) t.screen.fit(false)
     }
@@ -102,11 +106,12 @@ export function openPane(route) {
       chat?.close()
       chatOf = s?.id ?? ''
       chat = s?.id ? conversation(host.name, s.id) : undefined
-      talk.replaceChildren(who, chat ? chat.el : h('p.soft', {}, s ? 'This session has no record yet.' : 'No agent runs in this pane, so there is no conversation.'))
+      talk.replaceChildren(who, ...(chat ? [chat.el, chat.write] : [ h('p.soft', {}, s ? 'This session has no record yet.' : 'No agent runs in this pane, so there is no conversation.')]))
     }
     const above = desk.matches || !w ? who : about
     if (quick.previousSibling !== above) above.after(quick)
-    chat?.update(s)
+    chat?.update(s, host)
+    view.classList.toggle('talking', !wide && Boolean(chatShown) && Boolean(chat))
   }
 
   // A swipe to the side goes to the next pane, and before the first one back

@@ -5,6 +5,7 @@ import { h, STATES, ago, clock, link, overviewLink, plural, sessionLink, stateTa
 import { icon, logo, sign, tool } from './icons.js'
 import { tail } from './screen.js'
 import { bell, question } from './asks.js'
+import { can, newTmux, startMenu, tmuxMenu } from './do.js'
 import { folderName, found, hasAgent, hosts, inside, labels, model, projects as byProject, sessionFound, sessions, summary, toolName, waiting, windowFound, windowOf, windows } from './model.js'
 
 // map draws a window as its real split layout. It is a picture: the words
@@ -83,6 +84,13 @@ export function now() {
 
 const SHELLS = ['zsh', 'bash', 'fish', 'sh']
 
+// places are where the project is, on the hosts that are connected.
+function places(x) {
+  const out = new Map()
+  for (const p of [...x.sessions, ...x.panes]) if (p.folder && p.host.state === 'live') out.set(`${p.host.name} ${p.folder}`, { host: p.host.name, folder: p.folder })
+  return [...out.values()]
+}
+
 export function projects() {
   const list = byProject().map((x) => ({ ...x, sessions: found(x.key) ? x.sessions : x.sessions.filter(sessionFound) })).filter((x) => x.sessions.length)
   return h('div', {}, h('div.top', {}, h('h1', {}, 'Projects')),
@@ -90,7 +98,7 @@ export function projects() {
       const other = x.panes.filter((p) => !SHELLS.includes(p.name)), shells = x.panes.length - other.length
       const on = [...new Set(x.sessions.map((s) => s.host.name))]
       return h('section.group', {},
-        h('h2', {}, x.name, hosts().length > 1 && h('span.sub', {}, on.join(', '))),
+        h('div.line', {}, h('h2', {}, x.name, hosts().length > 1 && h('span.sub', {}, on.join(', '))), can() && places(x).length > 0 && h('button.round.small-round', { 'aria-label': `Start a session in ${x.name}`, 'data-k': `start ${x.key}`, onclick: () => startMenu(x.name, places(x)) }, icon('plus'))),
         h('div.card', {}, x.sessions.map((s) => row(s, true)),
           x.panes.length > 0 && h('p.more', {}, 'Also open here: ', other.map((p, i) => [i > 0 && ', ', h('a', { href: link(p.host.name, p.id), 'data-k': `also ${p.host.name} ${p.id}` }, p.name)]), shells > 0 && `${other.length ? ' and ' : ''}${plural(shells, 'plain shell', 'plain shells')}`)))
     })),
@@ -138,10 +146,10 @@ export function machines() {
   return h('div', {}, h('div.top', {}, h('h1', {}, 'Machines')), shown.map(({ x, tmux, outside }) => {
     const error = model.trees.get(x.name)?.error
     return h(`section.machine${x.state === 'live' ? '' : '.old'}`, {},
-      h('header', {}, h('h2', {}, x.name), h('span.sub', {}, hostLine(x))),
+      h('header.line', {}, h('div', {}, h('h2', {}, x.name), h('span.sub', {}, hostLine(x))), can() && x.state === 'live' && h('button.round.small-round', { 'aria-label': `New tmux session on ${x.name}`, 'data-k': `new ${x.name}`, onclick: () => newTmux(x) }, icon('plus'))),
       error && x.state === 'live' && h('p.note', {}, `The names and sizes of its windows are missing: ${error}`),
       h('div.groups', {}, tmux.map((t) => h('div.group', {},
-        h('h3', {}, t.title, !t.wins[0].hidden && x.state === 'live' && h('a.quiet', { href: overviewLink(x.name, first(t.wins[0])), 'data-k': `all ${x.name} ${t.title}`, 'aria-label': `Show the screens of ${t.title}` }, icon('screens'), 'Screens')),
+        h('h3', {}, t.title, !t.wins[0].hidden && x.state === 'live' && h('a.quiet', { href: overviewLink(x.name, first(t.wins[0])), 'data-k': `all ${x.name} ${t.title}`, 'aria-label': `Show the screens of ${t.title}` }, icon('screens'), 'Screens'), can() && !t.wins[0].hidden && x.state === 'live' && h('button.quiet', { 'aria-label': `More for ${t.title}`, 'data-k': `tmux ${x.name} ${t.title}`, onclick: () => tmuxMenu(x, t.title) }, icon('more'))),
         h('div.card', {}, t.wins.map((w) => win(x, w))))),
       outside.length > 0 && h('div.group', {}, h('h3', {}, 'Outside tmux'), h('div.card', {}, outside.map((s) => row(s, true))))),
       x.panes.length + x.sessions.length === 0 && h('p.soft', {}, 'No tmux pane and no session.'))

@@ -19,8 +19,9 @@ import (
 type State struct {
 	Schema  int               `json:"schema"`
 	At      string            `json:"at"`
-	Host    string            `json:"host"`  // where the app runs
-	Tools   map[string]string `json:"tools"` // each CLI's name as the user reads it
+	Host    string            `json:"host"`   // where the app runs
+	Tools   map[string]string `json:"tools"`  // each CLI's name as the user reads it
+	Starts  []string          `json:"starts"` // the CLIs that can be started and written to
 	Hosts   []*Host           `json:"hosts"`
 	Waiting []Waiting         `json:"waiting"` // the longest wait first
 	News    int64             `json:"news"`    // the number of the newest thing that happened
@@ -147,7 +148,9 @@ func stateNow(w *hub.Watcher, since map[string]string) *State {
 	now := time.Now()
 	s := &State{Schema: 1, At: stamp(now), Host: core.LocalHostName(), Tools: map[string]string{}, Hosts: []*Host{}, Waiting: []Waiting{}, News: feed.last()}
 	for _, c := range core.ListCLIs() {
-		s.Tools[c.Name] = c.Label
+		if s.Tools[c.Name] = c.Label; c.Supported {
+			s.Starts = append(s.Starts, c.Name)
+		}
 	}
 	if v := hub.LoadView(now); v != nil {
 		for _, h := range v.Hosts {

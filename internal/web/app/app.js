@@ -5,6 +5,7 @@ import { hosts, model } from './model.js'
 import { machines, now, projects, side, tabs } from './lists.js'
 import { askAll, bell, lookedAt, readNews } from './asks.js'
 import { notifications } from './news.js'
+import { readMe } from './do.js'
 import { openOverview } from './overview.js'
 import { openPane } from './pane.js'
 import { sweepTails } from './screen.js'
@@ -123,4 +124,7 @@ function connect() {
 setInterval(() => { if (Date.now() - heard > 25000) { lost(true); connect() } }, 5000)
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - heard > 12000) connect() })
 
+readMe()
 connect()
+$('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) $('sheet').close() })
+addEventListener('hashchange', () => $('sheet').close())
