@@ -53,7 +53,13 @@ type result struct {
 // sh runs the binary in dir with extra environment entries.
 func sh(t *testing.T, dir string, env []string, args ...string) result {
 	t.Helper()
+	return shWith(t, dir, env, nil, args...)
+}
+
+func shWith(t *testing.T, dir string, env []string, files []*os.File, args ...string) result {
+	t.Helper()
 	cmd := exec.Command(bin, args...)
+	cmd.ExtraFiles = files
 	cmd.Dir = dir
 	cmd.Env = append(cleanEnv(), env...)
 	var so, se strings.Builder

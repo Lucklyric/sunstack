@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -100,6 +101,29 @@ func TestNameNudge(t *testing.T) {
 	requireContains(t, hook(aenv, team, "suggest a name for this session"), "/rename "+core.FolderSlug(team)+"/reviewer:")
 }
 
+// joined returns sh for a command that leaves a detached step behind. The
+// step still confirms its line after the CLI took it, and writes to HOME
+// then. It inherits the pipe, which ends when the last process holding it
+// does. Call joined before privateTmux: the wait then comes after the server
+// is gone, which ends a step that still waits for its turn.
+func joined(t *testing.T) func(dir string, env []string, args ...string) result {
+	t.Helper()
+	r, w, err := os.Pipe()
+	must(t, err)
+	t.Cleanup(func() {
+		w.Close()
+		must(t, r.SetReadDeadline(time.Now().Add(30*time.Second)))
+		if _, err := r.Read(make([]byte, 1)); err != io.EOF {
+			t.Errorf("the detached step did not end: %v", err)
+		}
+		r.Close()
+	})
+	return func(dir string, env []string, args ...string) result {
+		t.Helper()
+		return shWith(t, dir, env, []*os.File{w}, args...)
+	}
+}
+
 // After the user picked a name, sunstack name --retitle types the /rename
 // line in the session's own pane: once, after its turn, in both CLIs. Never
 // over a draft, and never in a pane that is not proven to be the session's.
@@ -112,6 +136,7 @@ func TestRetitleOwnPane(t *testing.T) {
 				dir, hold := filepath.Join(t.TempDir(), "kite"), t.TempDir()
 				must(t, os.MkdirAll(dir, 0o755))
 				mode := map[string]string{"claude": "1", "codex": "shared"}[tool]
+				retitle := joined(t)
 				s := privateTmux(t, dir, append(isolatedEnv(t), "SUNSTACK_TEST_DRIVE="+mode, "SUNSTACK_TEST_TURN_MS=100", "SUNSTACK_TEST_HOLD="+hold))
 				pane := s.worker(t, tool, "")
 				eventually(t, "the input box", func() bool {
@@ -133,7 +158,7 @@ func TestRetitleOwnPane(t *testing.T) {
 				time.Sleep(200 * time.Millisecond)
 				s.tmux(t, "send-keys", "-t", pane, "Enter")
 				eventually(t, "the turn", func() bool { return len(submitted(t, s.env)) == 1 })
-				r := sh(t, dir, env, "name", "login-timeout", "--retitle")
+				r := retitle(dir, env, "name", "login-timeout", "--retitle")
 				expect(t, r, 0, "name --retitle")
 				requireContains(t, r.out, "/rename kite/login-timeout", "once this turn has ended")
 				time.Sleep(1500 * time.Millisecond)
