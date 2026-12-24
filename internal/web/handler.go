@@ -147,6 +147,7 @@ func Handler(from Source) http.Handler {
 		}
 		answer(w, res)
 	})
+	mux.HandleFunc("GET /api/terminal", terminal(from))
 	mux.HandleFunc("GET /api/news", func(w http.ResponseWriter, r *http.Request) {
 		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
 		seen, err := from.Seen(r.Header.Get(loginHeader), 0)
@@ -290,7 +291,7 @@ func answer(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-var types = map[string]string{".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".webmanifest": "application/manifest+json"}
+var types = map[string]string{".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".webmanifest": "application/manifest+json"}
 
 // asset serves one file of the app. A browser asks each time whether it
 // changed, so an update shows at the next visit.

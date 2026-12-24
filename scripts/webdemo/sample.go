@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
+	"github.com/Lucklyric/sunstack/internal/hub"
 	"github.com/Lucklyric/sunstack/internal/web"
 )
 
@@ -219,6 +220,10 @@ func (d *sample) Do(host, login string, r core.PaneRequest) (*core.PaneResult, e
 	}
 	time.AfterFunc(700*time.Millisecond, func() { d.change("answered") })
 	return res, nil
+}
+
+func (d *sample) Terminal(host, login string, a hub.StreamAsk) (hub.Terminal, *core.ViewPane, error) {
+	return nil, nil, &core.Error{Reason: "no_pane", Msg: "not in the sample yet"}
 }
 
 func (d *sample) News(before int64) []web.News {

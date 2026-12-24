@@ -80,6 +80,8 @@ type Source interface {
 	// Do is one thing that the user does: an answer, or an operation on a
 	// pane or a session. The host that has it checks it itself.
 	Do(host, login string, r core.PaneRequest) (*core.PaneResult, error)
+	// Terminal opens a pane's tmux for the user to type in.
+	Terminal(host, login string, a hub.StreamAsk) (hub.Terminal, *core.ViewPane, error)
 	// News is what happened, the newest first, before one when it is not 0.
 	// Seen is the last that a login has looked at; upTo sets it.
 	News(before int64) []News
@@ -126,6 +128,10 @@ func (Here) Asks(host string) ([]core.PaneAsked, error) {
 	}
 	var as []core.PaneAsked
 	return as, hub.PaneRead(host, hub.PaneAsk{Read: "asks"}, &as)
+}
+
+func (Here) Terminal(host, login string, a hub.StreamAsk) (hub.Terminal, *core.ViewPane, error) {
+	return hub.UserTerminal(host, login, a)
 }
 
 func (Here) Do(host, login string, r core.PaneRequest) (*core.PaneResult, error) {
