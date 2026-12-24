@@ -68,6 +68,8 @@ type Source interface {
 	// Panes are a host's tmux panes with the names, sizes and places that a
 	// state does not have: a CLI can write a window's name from what is said.
 	Panes(host string) ([]*core.TmuxPane, error)
+	// Chat is the last prompts and replies of a session.
+	Chat(host, session string, turns int) (*core.SessionTurns, error)
 }
 
 // Here is this host's connector and what it knows of the org.
@@ -101,6 +103,14 @@ func (Here) Panes(host string) ([]*core.TmuxPane, error) {
 	}
 	var ps []*core.TmuxPane
 	return ps, hub.PaneRead(host, hub.PaneAsk{Read: "panes"}, &ps)
+}
+
+// Chat is what sunstack session --chat reads, for every CLI.
+func (Here) Chat(host, session string, turns int) (*core.SessionTurns, error) {
+	if host == core.LocalHostName() {
+		return core.SessionRecent(session, turns)
+	}
+	return hub.SessionTurns(host, "chat", session, turns, 0, 0)
 }
 
 func stateNow(w *hub.Watcher, since map[string]string) *State {

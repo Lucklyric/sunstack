@@ -7,11 +7,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,7 +28,7 @@ var app embed.FS
 // rules.
 func Handler(from Source) http.Handler {
 	mux := http.NewServeMux()
-	live := &states{from: from}
+	live, log := &states{from: from}, &reads{last: map[string]time.Time{}}
 	mux.HandleFunc("GET /api/state", func(w http.ResponseWriter, r *http.Request) {
 		news, leave := live.join()
 		defer leave()
@@ -72,6 +74,26 @@ func Handler(from Source) http.Handler {
 			return
 		}
 		answer(w, map[string]any{"schema": 1, "host": host, "panes": ps})
+	})
+	chats := &recent[*core.SessionTurns]{}
+	mux.HandleFunc("GET /api/chat", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		host, sid := q.Get("host"), q.Get("session")
+		if !known(w, host) {
+			return
+		}
+		turns, err := strconv.Atoi(q.Get("turns"))
+		if !core.IsSessionID(sid) || err != nil || turns < 1 || turns > 200 {
+			failed(w, &core.Error{Reason: "usage", Msg: "name a session and 1 to 200 turns"})
+			return
+		}
+		c, err := chats.get(fmt.Sprint(host, " ", sid, " ", turns), func() (*core.SessionTurns, error) { return from.Chat(host, sid, turns) })
+		log.read(r, "chat", host+":"+sid, err)
+		if err != nil {
+			failed(w, err)
+			return
+		}
+		answer(w, c)
 	})
 	mux.HandleFunc("GET /api/me", func(w http.ResponseWriter, r *http.Request) {
 		answer(w, map[string]any{"schema": 1, "login": r.Header.Get(loginHeader), "host": core.LocalHostName()})
@@ -120,6 +142,35 @@ func failed(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusConflict)
 	_ = json.NewEncoder(w).Encode(map[string]any{"schema": 1, "reason": reason, "message": core.VisibleControls(message)})
+}
+
+// reads writes what a browser opens to the read log. A page reads again
+// while it is open: that is one line, and another after an hour.
+type reads struct {
+	mu   sync.Mutex
+	last map[string]time.Time
+}
+
+func (l *reads) read(r *http.Request, kind, target string, err error) {
+	result := "ok"
+	if err != nil {
+		result = "error"
+		var e *core.Error
+		if errors.As(err, &e) {
+			result = e.Reason
+		}
+	}
+	login := r.Header.Get(loginHeader)
+	k := strings.Join([]string{login, kind, target, result}, " ")
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if len(l.last) > 5000 {
+		clear(l.last)
+	}
+	if time.Since(l.last[k]) > time.Hour {
+		l.last[k] = time.Now()
+		record(login, kind, target, result)
+	}
 }
 
 // recent keeps an answer for a second, so that several pages, or one that

@@ -287,3 +287,65 @@ func TestWebState(t *testing.T) {
 		t.Errorf("no host's name: %d", code)
 	}
 }
+
+// The conversation of a session of every CLI, here and on another host, with
+// no tool call and nothing that the CLI added. Opening one is a line in the
+// read log, without its text.
+func TestWebChat(t *testing.T) {
+	t.Parallel()
+	const claude, codex, agy = "00000000-0000-4000-8000-0000000000c1", "00000000-0000-4000-8000-0000000000c2", "00000000-0000-4000-8000-0000000000b1"
+	none := filepath.Join(t.TempDir(), "windows")
+	must(t, os.WriteFile(none, nil, 0o600))
+	env := []string{"SUNSTACK_AGY_SCAN=on", "SUNSTACK_TEST_CODEX_WINDOWS=@" + none}
+	hub, _, _ := newOrgEnv(t, env)
+	addr := hub.serve(t)
+	laptop := mkOrgHost(t, "laptop")
+	laptop.env = append(laptop.env, env...)
+	agyRecord, err := os.ReadFile("../../internal/core/testdata/records/brain/" + agy + "/.system_generated/logs/transcript.jsonl")
+	must(t, err)
+	for _, h := range []*orgHost{hub, laptop} {
+		for path, text := range map[string]string{
+			".claude/projects/-work-kite/" + claude + ".jsonl": `{"type":"user","cwd":"/work/kite","message":{"content":"count the kites"}}
+{"type":"user","message":{"content":"<system-reminder>added</system-reminder>"}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","name":"added"},{"type":"text","text":"There are 7 kites."}]}}
+`,
+			".codex/sessions/2026/12/01/rollout-x-" + codex + ".jsonl": `{"type":"session_meta","payload":{"id":"` + codex + `","cwd":"/work/billing"}}
+{"type":"event_msg","payload":{"type":"user_message","message":"count the bills"}}
+{"type":"event_msg","payload":{"type":"agent_message","message":"There are 3 bills."}}
+`,
+			".gemini/antigravity-cli/brain/" + agy + "/.system_generated/logs/transcript.jsonl": string(agyRecord),
+		} {
+			path = filepath.Join(h.home, filepath.FromSlash(path))
+			must(t, os.MkdirAll(filepath.Dir(path), 0o755))
+			must(t, os.WriteFile(path, []byte(text), 0o600))
+		}
+	}
+	laptop.join(t, hub, addr)
+	laptop.connector(t)
+	address, _ := hub.webOn(t)
+	soon(t, "the laptop", func() bool { code, _ := webGet(t, address+"/api/tree?host=laptop"); return code == 200 })
+	for _, host := range []string{"hub-host", "laptop"} {
+		for sid, want := range map[string][2]string{claude: {"count the kites", "There are 7 kites."}, codex: {"count the bills", "There are 3 bills."}, agy: {"count the orders", "There are 12 orders."}} {
+			for range 2 {
+				code, body := webGet(t, address+"/api/chat?host="+host+"&session="+sid+"&turns=20")
+				if code != 200 || !strings.Contains(body, `"role":"user","text":"`+want[0]) || !strings.Contains(body, `"role":"assistant","text":"`+want[1]) || strings.Contains(body, "added") {
+					t.Errorf("%s on %s: %d %s", want[0], host, code, body)
+				}
+			}
+		}
+	}
+	for _, q := range []string{"session=" + claude + "&turns=0", "session=x&turns=5", "session=00000000-0000-4000-8000-00000000dead&turns=5"} {
+		if code, body := webGet(t, address+"/api/chat?host=hub-host&"+q); code != 409 || !strings.Contains(body, `"reason"`) {
+			t.Errorf("%s: %d %s", q, code, body)
+		}
+	}
+	log := readText(t, hub.file("log/reads.jsonl"))
+	if n := strings.Count(log, `"by":"web:ana@example.com","kind":"chat","session":"laptop:`+claude+`","result":"ok"`); n != 1 {
+		t.Errorf("%d lines for one conversation opened: %s", n, log)
+	}
+	there := readText(t, laptop.file("log/reads.jsonl"))
+	requireContains(t, there, `"from":"hub-host"`, `"kind":"chat"`, claude)
+	if strings.Contains(log+there, "kites") {
+		t.Error("a log has what was said")
+	}
+}

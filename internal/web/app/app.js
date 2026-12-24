@@ -2,7 +2,7 @@
 import { swap } from './ui.js'
 import { hosts, model } from './model.js'
 import { machines, now, side, tabs } from './lists.js'
-import { detail } from './pane.js'
+import { openPane } from './pane.js'
 
 const $ = (id) => document.getElementById(id)
 
@@ -12,14 +12,23 @@ function route() {
   return { page: page === 'machines' ? page : 'now' }
 }
 
-const PAGES = { now, machines, p: detail, s: detail }
+const LISTS = { now, machines }
+let open, openAt // the pane or session that is shown
 
 function draw() {
   if (!model.state) return
   const r = route()
   swap($('side'), side(r))
   swap($('tabs'), tabs(r))
-  swap($('main'), PAGES[r.page](r))
+  const at = LISTS[r.page] ? '' : location.hash
+  if (at !== openAt) {
+    open?.close()
+    open = at ? openPane(r) : undefined
+    openAt = at
+    if (open) $('main').replaceChildren(...open.el)
+  }
+  if (open) open.update()
+  else swap($('main'), LISTS[r.page]())
 }
 
 addEventListener('hashchange', () => { draw(); scrollTo(0, 0); $('main').querySelector('h1')?.focus?.() })

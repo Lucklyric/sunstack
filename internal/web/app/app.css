@@ -77,8 +77,19 @@ h3{font-size:1rem;font-weight:600}
 .win b{font-weight:600;display:block;line-height:1.25}
 
 /* one pane */
-.head{margin-bottom:12px}
+.head{margin-bottom:8px}
 .gone{margin:8px 0 16px}
+.about{margin-bottom:12px}
+.quiet{min-height:44px;padding:0 12px;color:var(--soft);font-weight:600;border-radius:8px}
+.quiet:hover{background:var(--press)}
+.chat{max-width:74ch}
+.turns{display:grid;gap:16px;padding:6px 0}
+.turn{max-width:94%;min-width:0}
+.turn .who{display:block}
+.turn p{white-space:pre-wrap}
+.turn p+p,.turn p+pre,.turn pre+p{margin-top:.6em}
+.turn.you{justify-self:end;background:var(--work-bg);padding:8px 14px 10px;border-radius:14px 14px 4px 14px}
+.code{font:13px/1.5 var(--mono);background:var(--term);color:var(--term-ink);padding:10px 12px;border-radius:8px;overflow-x:auto}
 
 @media (min-width:900px){
   #app{grid-template-columns:300px minmax(0,1fr)}
@@ -96,4 +107,7 @@ h3{font-size:1rem;font-weight:600}
   .asks{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px}
   .ask{margin:0;display:flex;flex-direction:column;align-items:start}.ask .title{flex:1}
   .wins{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}
+  .view{display:flex;flex-direction:column;height:calc(100dvh - 58px)}
+  .talk{flex:1;display:flex;flex-direction:column;min-height:0}
+  .chat{flex:1;overflow-y:auto}
 }

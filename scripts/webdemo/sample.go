@@ -11,10 +11,11 @@ import (
 
 // sample is a made-up org: two hosts that are connected and one that is not.
 type sample struct {
-	mu    sync.Mutex
-	state *web.State
-	panes map[string][]*core.TmuxPane
-	bell  chan struct{} // closed at each change
+	mu      sync.Mutex
+	state   *web.State
+	panes   map[string][]*core.TmuxPane
+	bell    chan struct{} // closed at each change
+	replied bool
 }
 
 func ago(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
@@ -87,7 +88,8 @@ func (d *sample) change(name string) {
 	s.Hosts[0] = &studio
 	switch name {
 	case "answered": // billing goes on
-		studio.Sessions[0].State, s.Waiting = "active", s.Waiting[:1]
+		studio.Sessions[0].State, studio.Sessions[0].Active, s.Waiting = "active", ago(0), s.Waiting[:1]
+		d.replied = true
 	case "closed": // the pane of docs is gone
 		studio.Sessions = append(studio.Sessions[:2:2], studio.Sessions[3:]...)
 		studio.Panes = append(studio.Panes[:3:3], studio.Panes[4:]...)
@@ -110,6 +112,29 @@ func (d *sample) States(stop <-chan struct{}, show func(*web.State)) {
 		case <-bell:
 		}
 	}
+}
+
+var talk = []core.ChatTurn{
+	{Role: "user", Text: "Add an invoice status column and fill it for old invoices."},
+	{Role: "assistant", Text: "I read the invoice table and its two readers. The column can have three values: `open`, `paid` and `void`.\n\nThis is the migration:\n\n```sql\nALTER TABLE invoices ADD COLUMN status text NOT NULL DEFAULT 'open';\nUPDATE invoices SET status = 'paid' WHERE paid_at IS NOT NULL AND voided_at IS NULL AND amount_due_cents = 0;\n```\n\nIt fills 1,204 old rows."},
+	{Role: "user", Text: "Good. Run it on the staging copy.\n\nThen show me the counts. <script>alert(1)</script>"},
+	{Role: "assistant", Text: "The migration is ready. I am waiting for your yes to run it on the staging copy."},
+}
+
+func (d *sample) Chat(host, session string, turns int) (*core.SessionTurns, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	c := &core.SessionTurns{Schema: 1, SessionID: session, Host: host, Turns: talk}
+	if d.replied {
+		c.Turns = append(c.Turns[:len(talk):len(talk)], core.ChatTurn{Role: "assistant", Text: "Done: 1,204 rows, 963 paid."})
+	}
+	if host == "kite" && session != d.state.Hosts[1].Sessions[0].ID {
+		return nil, &core.Error{Reason: "restricted", Msg: "kite does not let studio peek: on kite, in a terminal: sunstack org allow studio peek"}
+	}
+	for i := 0; turns > 20 && i < 40; i++ { // older ones
+		c.Turns = append([]core.ChatTurn{{Role: "user", Text: fmt.Sprintf("Earlier question %d", 40-i)}, {Role: "assistant", Text: "Earlier answer."}}, c.Turns...)
+	}
+	return c, nil
 }
 
 func (d *sample) Panes(host string) ([]*core.TmuxPane, error) { return d.panes[host], nil }
