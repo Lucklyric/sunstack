@@ -509,8 +509,8 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack web on --login LOGIN[,LOGIN] [--port N] [--read-only] | on --also LOGIN | off | [--json]
                                                   the web app, for a phone or a browser: what waits on the user on every host of
                                                   the org, each host's tmux windows, a pane's live screen and a session's
-                                                  conversation. The user also answers questions, writes to sessions, changes
-                                                  windows, and starts, resumes and ends sessions there, unless it is on with
+                                                  conversation. The user also answers questions, writes to sessions, types into
+                                                  a pane, changes windows, and starts, resumes and ends sessions there, unless on with
                                                   --read-only. This host's connector serves it, on this machine's
                                                   own address (port 7732). on prints the tailscale serve command that opens it to
                                                   your tailnet: you run it, once. Tailscale says who asks, and only the logins

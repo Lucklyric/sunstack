@@ -87,7 +87,8 @@ is over, never that its work is done. When the user wants to be told by the comp
 is `sunstack alerts on`, which only they run. To see all of it on a phone or in a browser, that
 is `sunstack web on --login <their Tailscale login>`, also theirs to run, with the
 `tailscale serve` line it prints. Never run either for them. There they
-read everything, answer approval prompts, write to sessions and change windows. It is for the
+read everything, answer approval prompts, write to sessions, type into panes
+and change windows. It is for the
 user alone: an agent uses the commands, under their grants.
 
 ## Before you act on another host
