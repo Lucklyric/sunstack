@@ -84,7 +84,9 @@ are in `references/sessions.md`.
 prints one line per change until it is stopped. Run both in the background if you can. What
 their answers prove is in `references/sessions.md`: `idle` and `turn_ended` say that a turn
 is over, never that its work is done. When the user wants to be told by the computer itself, that
-is `sunstack alerts on`, which only they run.
+is `sunstack alerts on`, which only they run. To see all of it on a phone or in a browser, that
+is `sunstack web on --login <their Tailscale login>`, also theirs to run, with the
+`tailscale serve` line it prints. Never run either for them. It only reads.
 
 ## Before you act on another host
 
