@@ -41,6 +41,31 @@ func (w *Watcher) Rest(most time.Duration) {
 
 func (w *Watcher) covers(host string) bool { return w.Hosts == nil || slices.Contains(w.Hosts, host) }
 
+// take is a look at this host. reason says why its sessions cannot be seen.
+func (w *Watcher) take(l core.Look, failed []string) (changes []core.Change, panes []core.PaneChange, reason string) {
+	w.last, w.took = l.At, time.Now()
+	panes = w.SeePanes(l)
+	changes = w.See(l)
+	// One incomplete look is a process that ended meanwhile.
+	if w.failed++; len(failed) == 0 {
+		w.failed = 0
+	} else if w.failed >= 3 {
+		reason = "scan_failed_" + strings.Join(failed, "_")
+	}
+	return changes, panes, reason
+}
+
+// Confirm looks at this host's processes itself, now. The connector's look
+// can have a state from before it: tmux does not tell of every turn. ok is
+// false when a CLI's sessions could not be listed.
+func (w *Watcher) Confirm() (changes []core.Change, ok bool) {
+	never := time.Now().Add(time.Hour) // no look that is kept is newer
+	l, failed, _ := core.LookHere(w.Sessions(core.LocalHostName()), never, true, w.History)
+	changes, _, reason := w.take(l, failed)
+	w.Lost(core.LocalHostName(), reason, time.Now())
+	return changes, len(failed) == 0
+}
+
 // Poll takes the looks that are new and returns the changes they show.
 func (w *Watcher) Poll() (changes []core.Change, panes []core.PaneChange, hosts []*core.HostChange) {
 	now := time.Now()
@@ -54,16 +79,8 @@ func (w *Watcher) Poll() (changes []core.Change, panes []core.PaneChange, hosts 
 		// makes one half as often again: a look costs seconds of CPU time.
 		due := now.Sub(w.took) > snapEvery()*3/2
 		if l, failed, ok := core.LookHere(w.Sessions(me), w.last, due, w.History); ok {
-			w.last, w.took = l.At, time.Now()
-			panes = append(panes, w.SeePanes(l)...)
-			changes = append(changes, w.See(l)...)
-			reason := ""
-			// One incomplete look is a process that ended meanwhile.
-			if w.failed++; len(failed) == 0 {
-				w.failed = 0
-			} else if w.failed >= 3 {
-				reason = "scan_failed_" + strings.Join(failed, "_")
-			}
+			c, p, reason := w.take(l, failed)
+			changes, panes = append(changes, c...), append(panes, p...)
 			lost(me, reason)
 		}
 	}

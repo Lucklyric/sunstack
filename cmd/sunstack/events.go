@@ -223,16 +223,7 @@ func waitForCommand(a *args, stdout io.Writer) (err error) {
 		}
 		t.SeenSession, t.At = s, began.UTC().Format("2006-01-02T15:04:05Z")
 	}
-	core.TraceWait()
-	for {
-		if ans.judge(w); ans.Result == "" && time.Since(began) >= limit {
-			ans.Result = "timeout"
-		}
-		if ans.Result != "" {
-			break
-		}
-		w.Rest(min(hub.WatchEvery, limit-time.Since(began)))
-		changes, _, _ := w.Poll()
+	take := func(changes []core.Change) {
 		for _, c := range changes {
 			for _, t := range ans.Sessions {
 				if t.Host == c.Host && t.ID == c.ID {
@@ -241,12 +232,37 @@ func waitForCommand(a *args, stdout io.Writer) (err error) {
 			}
 		}
 	}
+	// settle judges, and ends the wait only on a look of its own: the state
+	// that the connector keeps can be from before the wait.
+	settle := func() {
+		if ans.judge(w); ans.Result == "" || ans.Result == "host_lost" || !slices.Contains(w.Hosts, me) {
+			return
+		}
+		changes, ok := w.Confirm()
+		take(changes)
+		if ans.judge(w); !ok && ans.Result != "host_lost" {
+			ans.Result, ans.Reason = "", ""
+		}
+	}
+	settle()
+	core.TraceWait()
+	for ans.Result == "" {
+		if time.Since(began) >= limit {
+			ans.Result = "timeout"
+			break
+		}
+		w.Rest(min(hub.WatchEvery, limit-time.Since(began)))
+		changes, _, _ := w.Poll()
+		take(changes)
+		settle()
+	}
 	ans.Waited = int(time.Since(began).Seconds())
 	return ans.end(asJSON, stdout)
 }
 
 // judge sets the result once there is one.
 func (ans *waitAnswer) judge(w *hub.Watcher) {
+	ans.Result, ans.Reason = "", ""
 	n := 0
 	why, reason := "", ""
 	for _, t := range ans.Sessions {

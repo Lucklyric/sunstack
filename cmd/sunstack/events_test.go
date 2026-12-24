@@ -173,3 +173,35 @@ func TestEventsAndWaitFor(t *testing.T) {
 		t.Fatalf("a wait on a host out of reach: %s", r.out)
 	}
 }
+
+// The connector's last look can be from before a turn that began without
+// tmux telling of it. A wait does not end on it.
+func TestWaitLooksItself(t *testing.T) {
+	t.Parallel()
+	const a, b = "00000000-0000-4000-8000-0000000000e5", "00000000-0000-4000-8000-0000000000e6"
+	hub := mkOrgHost(t, "hub-host")
+	hub.env = append(hub.env, "SUNSTACK_HUB_SNAP_MS=9000")
+	expect(t, hub.run(t, "hub", "init", "testorg"), 0, "hub init")
+	put := func(states ...string) {
+		var list []map[string]any
+		for i := 0; i < len(states); i += 2 {
+			list = append(list, map[string]any{"pid": os.Getpid(), "sessionId": states[i], "cwd": hub.home, "kind": "interactive", "status": states[i+1]})
+		}
+		claudeList(t, hub.env, list...)
+	}
+	put(a, "idle", b, "busy")
+	hub.serve(t)
+	soon(t, "the connector's look", func() bool { _, err := os.Stat(hub.file("cache/live.json")); return err == nil })
+	put(a, "busy", b, "busy")
+	if out := hub.run(t, "sessions", "--json").out; !strings.Contains(out, `"idle"`) {
+		t.Fatalf("the kept look is not the old one, so this proves nothing: %s", out)
+	}
+	r := hub.run(t, "wait", a, "--for", "idle", "--timeout", "2", "--json")
+	if r.code != 5 || !strings.Contains(r.out, `"result":"timeout"`) || !strings.Contains(r.out, `"state":"active"`) {
+		t.Errorf("a wait for a session at work, that was idle in the kept look: %d %s", r.code, r.out)
+	}
+	r = hub.run(t, "wait", a, "--for", "active", "--json")
+	if expect(t, r, 0, "it is active"); !strings.Contains(r.out, `"result":"reached"`) {
+		t.Errorf("for active: %s", r.out)
+	}
+}
