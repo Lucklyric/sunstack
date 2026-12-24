@@ -3,6 +3,8 @@
 //
 //   node check.mjs            Chromium, as CI runs it
 //   BROWSER=webkit node check.mjs   the engine of an iPhone
+//   SLOW=tree node check.mjs   with each answer of api/tree 1.5 s late, to
+//                              find a check that reads before it is there
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -23,6 +25,15 @@ function must(ok, what) {
 
 const SIZES = { phone: { viewport: { width: 390, height: 844 }, hasTouch: true }, wide: { viewport: { width: 1280, height: 800 } } }
 
+// openPage goes to a part of the app, and ends once that is drawn: the part
+// before has a heading too. Its listener comes after the app's own.
+async function openPage(page, url, hash) {
+  if (page.url().startsWith(url)) {
+    await page.evaluate((to) => location.hash === to || new Promise((done) => { addEventListener('hashchange', done, { once: true }); location.hash = to }), hash)
+  } else await page.goto(url + hash)
+  await page.locator('h1:visible').first().waitFor()
+}
+
 // scenario runs one story in a page of its own, with a server of its own.
 async function scenario(name, size, story) {
   const demo = spawn(demoBin, ['-listen', '127.0.0.1:0'], { stdio: ['ignore', 'pipe', 'inherit'] })
@@ -30,13 +41,14 @@ async function scenario(name, size, story) {
   const url = String(line).trim().split(' ').at(-1)
   const context = await browser.newContext(SIZES[size])
   const page = await context.newPage()
+  if (process.env.SLOW) await page.route(`**/api/${process.env.SLOW}{,?*}`, async (r) => { await new Promise((done) => setTimeout(done, 1500)); await r.continue().catch(() => {}) })
   page.setDefaultTimeout(8000)
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))
   page.on('console', (m) => { if (m.type() === 'error' && /Content Security|Refused/.test(m.text())) errors.push(m.text()) })
   const say = (ok, what) => must(ok, `${name}, ${size}: ${what}`)
   try {
-    await story({ page, url, say, hook: (h) => fetch(`${url}/demo/${h}`, { method: 'POST' }), open: async (hash) => { await page.goto(`${url}/#${hash}`); await page.locator('h1:visible').first().waitFor() } })
+    await story({ page, url, say, hook: (h) => fetch(`${url}/demo/${h}`, { method: 'POST' }), open: (hash) => openPage(page, `${url}/`, `#${hash}`) })
     say(errors.length === 0, `no error in the page ${errors.join(' ')}`)
   } catch (e) {
     say(false, String(e))
@@ -81,6 +93,7 @@ for (const size of ['phone', 'wide']) {
     await page.locator('a[href="#machines"]:visible').first().focus()
     await page.keyboard.press('Enter')
     await page.locator('h1', { hasText: 'Machines' }).waitFor()
+    for (const name of ['invoice work', 'weekly report']) await page.locator('#main .win', { hasText: name }).first().waitFor() // each host gives its own
     const m = await text(page)
     say(['invoice work', 'weekly report', 'Hidden panes', 'Outside tmux', '1 working then'].every((x) => m.includes(x)), 'Machines, opened with the keyboard, has every window')
     bad = await fits(page)
@@ -101,7 +114,7 @@ for (const size of ['phone', 'wide']) {
     await page.waitForTimeout(1100) // an answer holds for a second
     await open('machines')
     await page.reload() // the page asks again by itself, but not at once
-    await kite.locator('h3', { hasText: 'Window not known' }).waitFor()
+    await kite.locator('.note', { hasText: 'kite does not let studio peek' }).waitFor() // not known they are also while it asks
     const t = await kite.innerText()
     say(t.includes('Its windows are not known: kite does not let studio peek') && t.indexOf('Monthly export') < t.indexOf('Outside tmux') && t.indexOf('Monthly export') > 0 && t.indexOf('Payment providers') > t.indexOf('Outside tmux'), 'a host that does not give them: only the session with no pane is outside tmux')
     const bad = await fits(page)
@@ -346,9 +359,11 @@ for (const size of ['phone', 'wide']) {
     await page.locator('.choice.yes').click()
     await page.locator('.event', { hasText: 'billing was answered' }).waitFor()
     say(await page.locator('.ask').count() === 1, 'an answer here clears the question, and is told')
+    const view = page.waitForResponse((r) => r.url().includes('/api/view'))
     await page.locator('a.event', { hasText: 'shop-ui' }).click()
     await page.locator('h1:visible', { hasText: 'shop-ui' }).waitFor()
     say(true, 'an event opens its session')
+    await view // WebKit calls a reload that cuts a connection in its making an error of the page
     await page.reload()
     await open('news')
     await page.locator('.event').first().waitFor()
@@ -395,7 +410,7 @@ for (const size of ['phone', 'wide']) {
     await menu('Rename it')
     await page.keyboard.type('invoices')
     await page.keyboard.press('Enter')
-    await page.waitForTimeout(100)
+    for (let i = 0; i < 50 && sent.length === m; i++) await page.waitForTimeout(50)
     say(sent.length === m + 1 && sent.at(-1).op === 'rename-window' && sent.at(-1).name === 'invoices', 'a window gets a new name')
     await open('projects')
     await page.getByLabel('Start a session in docs').click()
