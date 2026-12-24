@@ -3,11 +3,14 @@ import { h } from './ui.js'
 
 const FEW = 20
 
+// words shows `code` and **strong** words as such, and all else as it is.
+const words = (t) => t.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map((x, n) => (n % 2 ? (x[0] === '`' ? h('code', {}, x.slice(1, -1)) : h('b', {}, x.slice(2, -2))) : x))
+
 // paragraphs shows a text as it is, with its code blocks as such.
 function paragraphs(text) {
   return text.split(/^```.*$/m).map((part, i) => {
     const t = part.replace(/^\n+|\n+$/g, '')
-    return t && (i % 2 ? h('pre.code', { tabindex: 0 }, t) : h('p', {}, t.split(/`([^`\n]+)`/).map((x, n) => (n % 2 ? h('code', {}, x) : x))))
+    return t && (i % 2 ? h('pre.code', { tabindex: 0 }, t) : h('p', {}, words(t)))
   })
 }
 

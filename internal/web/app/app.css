@@ -174,7 +174,7 @@ svg{display:block;flex:none}
   .tile{position:absolute;padding:4px;display:flex;flex-direction:column;min-width:0;min-height:0}
   .tile header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 14px;min-height:44px;background:var(--surface);color:var(--soft);font-size:.875rem;font-weight:500;white-space:nowrap;border-radius:16px 16px 0 0}
   .tile header a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:44px;color:var(--ink)}
-  .tile.pending header span{color:var(--wait);font-weight:600}.tile.active header span{color:var(--work)}
+  .tile.pending header>span{color:var(--wait);font-weight:600}.tile.active header>span{color:var(--work)}
   .tile .term{flex:1;height:auto;min-height:0;border-radius:0 0 16px 16px;font-size:12.5px}
   .tile.sel::after{content:"";position:absolute;inset:3px;border:2px solid var(--ink);border-radius:18px;pointer-events:none}
   .talk{display:flex;flex-direction:column;min-height:0}

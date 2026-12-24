@@ -72,15 +72,18 @@ export function now() {
 
 // ---- Projects ----
 
+const SHELLS = ['zsh', 'bash', 'fish', 'sh']
+
 export function projects() {
   const list = byProject().map((x) => ({ ...x, sessions: found(x.key) ? x.sessions : x.sessions.filter(sessionFound) })).filter((x) => x.sessions.length)
   return h('div', {}, h('div.top', {}, h('h1', {}, 'Projects')),
     h('div.groups', {}, list.map((x) => {
+      const other = x.panes.filter((p) => !SHELLS.includes(p.name)), shells = x.panes.length - other.length
       const on = [...new Set(x.sessions.map((s) => s.host.name))]
       return h('section.group', {},
         h('h2', {}, x.name, hosts().length > 1 && h('span.sub', {}, on.join(', '))),
         h('div.card', {}, x.sessions.map((s) => row(s, true)),
-          x.panes.length > 0 && h('p.more', {}, 'Also open here: ', x.panes.map((p, i) => [i > 0 && ', ', h('a', { href: link(p.host.name, p.id), 'data-k': `also ${p.host.name} ${p.id}` }, p.name)]))))
+          x.panes.length > 0 && h('p.more', {}, 'Also open here: ', other.map((p, i) => [i > 0 && ', ', h('a', { href: link(p.host.name, p.id), 'data-k': `also ${p.host.name} ${p.id}` }, p.name)]), shells > 0 && `${other.length ? ' and ' : ''}${plural(shells, 'plain shell', 'plain shells')}`)))
     })),
     list.length === 0 && (nothing() || h('p.soft', {}, 'No agent session yet.')))
 }
