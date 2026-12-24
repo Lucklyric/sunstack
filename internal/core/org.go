@@ -125,10 +125,13 @@ func BuildOrg() *Org {
 	lookMu.Lock()
 	defer lookMu.Unlock()
 	publishScan()
+	// Before the look is taken over: a snapshot that is a second younger than
+	// its own look would leave the panes out (PatchOrg).
+	at := now()
 	if KeepLiveLook {
 		sessions = follower.whole(began, sessions, notes, issues)
 	}
-	o := &Org{Schema: OrgSchema, Host: ThisHost(), At: now()}
+	o := &Org{Schema: OrgSchema, Host: ThisHost(), At: at}
 	o.Notes, o.Unlisted = notes, issues
 	for _, s := range sessions {
 		if s.Kind == "background" && s.ConfigDir != "" && s.SessionID != "" {
