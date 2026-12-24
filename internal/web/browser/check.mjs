@@ -122,6 +122,7 @@ for (const size of ['phone', 'wide']) {
       const width = (t) => { const s = document.createElement('span'); s.textContent = t; document.querySelector('.term').append(s); const w = s.getBoundingClientRect().width; s.remove(); return w }
       return { loaded: [...document.fonts].some((f) => f.family.includes('Symbols') && f.status === 'loaded'), off: Math.abs(width('\ue0a0'.repeat(20)) / width('M'.repeat(20)) - 1) }
     })
+    // 0.026 is SF Mono, whose cell is wider than that of Menlo and DejaVu Sans Mono.
     say(symbols.loaded && symbols.off < 0.04, `the symbols of Nerd Fonts are there, one cell wide ${JSON.stringify(symbols)}`)
     let bad = await fits(page)
     say(bad === '', `it fits ${bad}`)

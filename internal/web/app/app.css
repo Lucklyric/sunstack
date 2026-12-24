@@ -13,6 +13,8 @@
 }
 *{box-sizing:border-box;margin:0}
 [hidden]{display:none!important}
+/* Chromium on Linux rounds each symbol to whole pixels otherwise, so it is not one cell wide. */
+.tail,.file,.term,.turn code,.code,.mini,.xt{text-rendering:geometricPrecision}
 html{background:var(--bg);color:var(--ink);font:16px/1.4 var(--sans);-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 body{min-height:100dvh;overflow-wrap:anywhere}
 a{color:inherit;text-decoration:none}
