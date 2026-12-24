@@ -54,6 +54,9 @@ func installTestTools(dir string) {
 			os.Unsetenv(key)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(testTools, "tailscale"), []byte(fakeTailscale), 0o755); err != nil {
+		panic(err)
+	}
 	os.Setenv("PATH", testTools+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 

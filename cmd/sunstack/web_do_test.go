@@ -27,7 +27,7 @@ func TestWebDo(t *testing.T) {
 	laptop.env = append(append(laptop.env, far.env...), "SUNSTACK_HOST_NAME=laptop", "SUNSTACK_MACHINE_NAME=laptop")
 	laptop.join(t, hub, addr)
 	laptop.connector(t)
-	address, _ := hub.webOn(t)
+	address := hub.webOn(t)
 	p := openPage(t, address)
 	p.until(t, "both sessions", func(s web.State) bool {
 		return sessionIn(s, "hub-host", here.sid).Pane != "" && sessionIn(s, "laptop", far.sid).Pane != ""
@@ -145,7 +145,7 @@ func TestWebAgy(t *testing.T) {
 	a := startAsking(t, "agy", "agy-command-60x40@1", "agy-choice-140x45@5")
 	hub, _, _ := newOrgEnv(t, a.env)
 	hub.serve(t)
-	address, _ := hub.webOn(t)
+	address := hub.webOn(t)
 	a.begin(t)
 	send := func(path string, body map[string]any) (int, string, string) {
 		body["host"] = "hub-host"

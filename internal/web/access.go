@@ -1,8 +1,9 @@
 // Package web is the web app that the connector serves: the user's hosts,
 // tmux windows and agent sessions in a browser.
 //
-// It listens on this machine's own address. Tailscale Serve, which the user
-// sets up, publishes it in the tailnet and says who asks.
+// It listens on this machine's Tailscale addresses and asks Tailscale who a
+// connection comes from. Or it listens on 127.0.0.1 for Tailscale Serve, which
+// the user sets up and which says who asks. It never does both.
 package web
 
 import (
@@ -29,19 +30,24 @@ const (
 
 // access lets a request through to next, or answers it.
 //
-//   - The path begins with a secret that only the user's Serve entry has. A
-//     program on this machine, or a website that calls this port from a
-//     browser here, does not know it, and could invent every header.
-//   - Serve sets the login, after taking out one that came with the request.
-//     It sends none for a tagged device or from the internet.
-//   - Serve adds the login to every request of the user's browser, also to
-//     one that another website makes. The browser marks those.
+//   - The path begins with a secret that only the user has, or their Serve
+//     entry. A program on this machine, or a website that calls this port
+//     from a browser, does not know it.
+//   - Who asks comes from the connection (byConnection), or on the listener
+//     for Tailscale Serve from the header that Serve sets (byServe). Neither
+//     knows a person for a tagged device or the internet.
+//   - Every request of the user's browser counts as theirs, also one that
+//     another website makes. The browser marks those.
 type access struct {
 	secret string
+	// who names the person who asks, or why it cannot.
+	who    func(*http.Request) (login, refused string)
 	logins []string
+	// tailnet: the browser sees the secret in its address.
+	tailnet bool
 	// readOnly refuses whatever changes something.
 	readOnly bool
-	seen     func() // a request came through Serve
+	seen     func() // a request came with a login
 	next     http.Handler
 
 	mu      sync.Mutex
@@ -60,11 +66,15 @@ func (a *access) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	login := loginOf(r)
+	login, why := a.who(r)
 	if login != "" {
 		a.seen()
 	}
 	switch {
+	case why == "whois_failed":
+		a.refuse(w, "", why, http.StatusForbidden, refusal{Title: "Tailscale did not say who asks", Text: "Try again in a moment. If it stays like this, look whether Tailscale runs on that machine."})
+	case why == "proxy":
+		a.refuse(w, "", why, http.StatusForbidden, refusal{Title: "A proxy passed this request on", Text: "Open the address itself. To use Tailscale Serve, run this on that machine, in a terminal:", Command: "sunstack web on --serve"})
 	case login == "":
 		a.refuse(w, "", "no_login", http.StatusForbidden, refusal{Title: "No Tailscale login came with this request", Text: "Open this address from a device that is signed in to your tailnet as a person. A tagged device and the public internet have no login."})
 	case !slices.ContainsFunc(a.logins, func(l string) bool { return strings.EqualFold(l, login) }):
@@ -77,6 +87,9 @@ func (a *access) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost:
 		h.Set("Allow", "GET, HEAD, POST")
 		w.WriteHeader(http.StatusMethodNotAllowed)
+	case a.tailnet && r.URL.Path == "/"+a.secret:
+		// The app's files are below the secret.
+		http.Redirect(w, r, "/"+a.secret+"/", http.StatusFound)
 	default:
 		q := r.Clone(r.Context())
 		q.URL.Path, q.URL.RawPath = "/"+rest, ""
@@ -93,16 +106,17 @@ func (a *access) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// loginOf is the login that Serve gave, "" when it gave none.
-func loginOf(r *http.Request) string {
+// byServe is the login that Serve gave. Serve takes out one that came with
+// the request.
+func byServe(r *http.Request) (login, refused string) {
 	if len(r.Header.Values(funnelHeader)) > 0 || len(r.Header.Values(loginHeader)) != 1 {
-		return ""
+		return "", "no_login"
 	}
 	v, err := new(mime.WordDecoder).DecodeHeader(r.Header.Get(loginHeader))
-	if err != nil {
-		return ""
+	if v = strings.TrimSpace(core.VisibleControls(v)); err != nil || v == "" {
+		return "", "no_login"
 	}
-	return strings.TrimSpace(core.VisibleControls(v))
+	return v, ""
 }
 
 // otherSite says that a page of another website made the request. A link or

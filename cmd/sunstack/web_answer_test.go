@@ -162,7 +162,7 @@ func TestWebAnswer(t *testing.T) {
 	laptop.env = append(laptop.env, "SUNSTACK_HOST_NAME=laptop", "SUNSTACK_MACHINE_NAME=laptop")
 	laptop.join(t, hub, addr)
 	laptop.connector(t)
-	address, _ := hub.webOn(t)
+	address := hub.webOn(t)
 	ctx := context.Background()
 	here.begin(t)
 	far.begin(t)
@@ -279,7 +279,7 @@ func TestWebAnswerCodex(t *testing.T) {
 	c := startAsking(t, "codex", "codex-create-60x40@2", "codex-long-60x40@4")
 	hub, _, _ := newOrgEnv(t, c.env)
 	hub.serve(t)
-	address, _ := hub.webOn(t)
+	address := hub.webOn(t)
 	c.begin(t)
 	one := question(t, address, "hub-host")
 	if one.Kind != "edit" || one.About != "notes.md" || one.Added != "# Notes\nfirst line\n" {

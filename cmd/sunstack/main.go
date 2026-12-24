@@ -506,21 +506,24 @@ Org (every team and Claude Code or Codex session on this host):
                                                   for none, and "?" when no connector has looked for a minute
   sunstack alerts next [--client NAME]            go to the session on this host that has waited longest; from there, to
                                                   the next one. For a session on another host it says which and where
-  sunstack web on --login LOGIN[,LOGIN] [--port N] [--read-only] | on --also LOGIN | off | [--json]
+  sunstack web on [--login LOGIN[,LOGIN]] [--port N] [--read-only] [--serve] | on --also LOGIN | off | [--json]
                                                   the web app, for a phone or a browser: what waits on the user on every host of
                                                   the org, each host's tmux windows, a pane's live screen and a session's
                                                   conversation. The user also answers questions, writes to sessions, types into
                                                   a pane, changes windows, and starts, resumes and ends sessions there, unless on with
                                                   --read-only. This host's connector serves it, on this machine's
-                                                  own address (port 7732). on prints the tailscale serve command that opens it to
-                                                  your tailnet: you run it, once. Tailscale says who asks, and only the logins
-                                                  given here get in (--also adds one); they can read everything the app shows and
-                                                  do all of this. On another host that needs its control (org trust --control).
+                                                  Tailscale addresses only (port 7732). on prints the address to open, whose end is
+                                                  a secret. Tailscale says who asks, and only the account that this machine is
+                                                  signed in with gets in, or the logins given here (--also adds one); they can
+                                                  read everything the app shows and do all of this. With --serve it listens on
+                                                  127.0.0.1 instead, for HTTPS through Tailscale Serve, and prints the command for
+                                                  that: you run it, once. On another host that needs its control (org trust --control).
                                                   Off by default; only the user turns it on or off, in a terminal. What a
                                                   browser opens is in ~/.sunstack/log/reads.jsonl and what is done there in
                                                   ops.jsonl,
                                                   with the login and no text.
-                                                  With no argument: the setting, and whether a request has come through
+                                                  With no argument: the setting, the address, what keeps it from being served,
+                                                  and when it was last asked
   sunstack review [--days N] [--host NAME|all] [--json]
                                                   what does not fit in this host's grant log and operation log, over the
                                                   last 7 days (or N). It reads only, states facts and blocks nothing; exit 0

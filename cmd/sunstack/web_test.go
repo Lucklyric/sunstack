@@ -59,11 +59,181 @@ func webGet(t *testing.T, address string) (int, string) {
 	return res.StatusCode, string(b)
 }
 
+// fakeTailscale stands in for the tailscale command, so that no test asks the
+// real one: a tailnet whose addresses are this machine's loopback ones, where
+// everything belongs to ana. A test changes an answer with a file in the
+// host's own Sunstack home: status, whois, or either with .fail or .hang.
+const fakeTailscale = `#!/bin/sh
+f="$SUNSTACK_HOME/tailscale/$1"
+if test -f "$f.hang"; then exec sleep 60; fi
+if test -f "$f.fail"; then echo "no such thing" >&2; exit 1; fi
+if test -f "$f"; then exec cat "$f"; fi
+case "$1" in
+status) echo '{"BackendState":"Running","Self":{"DNSName":"localhost.","UserID":7,"TailscaleIPs":["127.0.0.1","::1"]},"User":{"7":{"LoginName":"ana@example.com"}},"CurrentTailnet":{"MagicDNSEnabled":true}}';;
+whois) echo '{"Node":{},"UserProfile":{"LoginName":"ana@example.com"}}';;
+*) exit 2;;
+esac
+`
+
+// tailscale changes what the stand-in says from now on, "" for as before.
+func (h *orgHost) tailscale(t *testing.T, answer, says string) {
+	t.Helper()
+	dir := h.file("tailscale")
+	must(t, os.MkdirAll(dir, 0o755))
+	for _, name := range []string{"status", "whois"} {
+		for _, how := range []string{"", ".fail", ".hang"} {
+			os.Remove(filepath.Join(dir, name+how))
+		}
+	}
+	if answer != "" {
+		must(t, os.WriteFile(filepath.Join(dir, answer), []byte(says), 0o600))
+	}
+}
+
 // webOn turns the app on for a host with a running connector and returns
 // its address as ana sees it.
-func (h *orgHost) webOn(t *testing.T) (address, target string) {
+func (h *orgHost) webOn(t *testing.T) (address string) {
 	t.Helper()
-	r := h.run(t, "web", "on", "--login", "ana@example.com", "--port", freePort(t), "--json")
+	r := h.run(t, "web", "on", "--port", freePort(t), "--json")
+	expect(t, r, 0, "web on")
+	var v struct{ Address string }
+	must(t, json.Unmarshal([]byte(r.out), &v))
+	address = strings.TrimSuffix(v.Address, "/")
+	soon(t, "the app", func() bool { code, _ := webGet(t, address+"/api/me"); return code == 200 })
+	return address
+}
+
+// The app on the tailnet: one command opens it, by the machine's name and by
+// each of its addresses. Who asks is what Tailscale says of the connection,
+// and nothing that the request says.
+func TestWebTailnet(t *testing.T) {
+	t.Parallel()
+	hub, _, _ := newOrg(t, "laptop")
+	address := hub.webOn(t)
+	r := hub.run(t, "web")
+	requireContains(t, r.out, "is on, for ana@example.com\n", "\n  "+address+"/\n", "is a secret", "Last asked: 2")
+	if strings.Contains(r.out, "tailscale") || !strings.HasPrefix(address, "http://localhost:") {
+		t.Errorf("web: %s", r.out)
+	}
+	secret := address[strings.LastIndex(address, "/"):]
+	port := strings.TrimSuffix(strings.TrimPrefix(address, "http://localhost:"), secret)
+	at := []string{"http://localhost:" + port, "http://127.0.0.1:" + port}
+	if l, err := net.Listen("tcp", "[::1]:0"); err == nil { // a container can have none
+		l.Close()
+		at = append(at, "http://[::1]:"+port)
+	}
+	for _, a := range at {
+		if code, body := webGet(t, a+secret); code != 200 || !strings.Contains(body, "<!doctype html>") {
+			t.Errorf("%s without the last slash: %d %s", a, code, body)
+		}
+		if code, body := webGet(t, a+"/api/me"); code != 404 || body != "" {
+			t.Errorf("%s without the secret: %d %s", a, code, body)
+		}
+	}
+	addrs, err := net.InterfaceAddrs()
+	must(t, err)
+	for _, a := range addrs {
+		if ip := a.(*net.IPNet).IP; !ip.IsLoopback() && !ip.IsLinkLocalUnicast() {
+			if c, err := net.DialTimeout("tcp", net.JoinHostPort(ip.String(), port), time.Second); err == nil {
+				c.Close()
+				t.Errorf("it listens on another address of the machine too")
+			}
+		}
+	}
+
+	ask := func(headers ...string) (int, string) {
+		q, err := http.NewRequest("GET", address+"/api/me", nil)
+		must(t, err)
+		for i := 0; i < len(headers); i += 2 {
+			q.Header.Set(headers[i], headers[i+1])
+		}
+		res, err := http.DefaultClient.Do(q)
+		must(t, err)
+		defer res.Body.Close()
+		b, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(b)
+	}
+	forged := []string{"Tailscale-User-Login", "ana@example.com", "Tailscale-User-Name", "Ana"}
+	person := func(login string) string { return `{"Node":{},"UserProfile":{"LoginName":"` + login + `"}}` }
+	// Ana herself is ana, whatever her request says.
+	if code, body := ask("Tailscale-User-Login", "ben@example.com"); code != 200 || !strings.Contains(body, `"login":"ana@example.com"`) {
+		t.Errorf("ana with a made-up header: %d %s", code, body)
+	}
+	if code, body := ask("X-Forwarded-For", "100.64.0.9"); code != 403 || !strings.Contains(body, "A proxy") {
+		t.Errorf("through a proxy: %d %s", code, body)
+	}
+	before := strings.Count(readText(t, hub.file("log/reads.jsonl")), "web:ana@example.com")
+	for _, c := range []struct{ what, answer, says, shows, logged string }{
+		{"another person", "whois", person("ben@example.com"), "sunstack web on --also ben@example.com", `"by":"web:ben@example.com","kind":"web","result":"not_allowed"`},
+		{"a tagged device", "whois", `{"Node":{"Tags":["tag:demo"]},"UserProfile":{"LoginName":"ana@example.com"}}`, "No Tailscale login", `"by":"web:","kind":"web","result":"no_login"`},
+		{"a device that Tailscale does not know", "whois.fail", "", "did not say who asks", `"by":"web:","kind":"web","result":"whois_failed"`},
+		{"an answer with no device", "whois", `{}`, "did not say who asks", ""},
+		{"an answer that is none", "whois", "The app failed to start", "did not say who asks", ""},
+		{"no answer", "whois.hang", "", "did not say who asks", ""},
+	} {
+		hub.tailscale(t, c.answer, c.says)
+		time.Sleep(1100 * time.Millisecond) // an answer holds for a second
+		began := time.Now()
+		if code, body := ask(forged...); code != 403 || !strings.Contains(body, c.shows) || strings.Contains(body, "hub-host") {
+			t.Errorf("%s: %d %s", c.what, code, body)
+		}
+		if took := time.Since(began); took > 8*time.Second {
+			t.Errorf("%s: refused after %v", c.what, took)
+		}
+		requireContains(t, readText(t, hub.file("log/reads.jsonl")), c.logged)
+	}
+	log := readText(t, hub.file("log/reads.jsonl"))
+	if strings.Count(log, "web:ana@example.com") != before || strings.Contains(log, secret[1:]) {
+		t.Errorf("a refused request is logged as ana, or the secret is: %s", log)
+	}
+	hub.tailscale(t, "", "")
+	soon(t, "ana gets in again", func() bool { code, _ := ask(); return code == 200 })
+
+	// A login that is taken off ends the pages it has open.
+	p := openPage(t, address)
+	p.until(t, "a first state", func(web.State) bool { return true })
+	expect(t, hub.run(t, "web", "on", "--login", "ben@example.com"), 0, "ben alone")
+	over := time.After(10 * time.Second)
+	for open := true; open; {
+		select {
+		case _, open = <-p.news:
+		case <-over:
+			t.Fatal("ana's page is still open")
+		}
+	}
+	soon(t, "ana is out", func() bool { code, _ := webGet(t, address+"/api/me"); return code == 403 })
+
+	// Tailscale goes away and comes back: the app says so and follows.
+	expect(t, hub.run(t, "web", "off"), 0, "off")
+	hub.tailscale(t, "status", `{"BackendState":"Stopped","Self":{}}`)
+	r = hub.run(t, "web", "on", "--port", port)
+	if expect(t, r, 2, "no login and no Tailscale"); !strings.Contains(r.stderr, "Tailscale is not connected") || !strings.Contains(r.stderr, "--login") {
+		t.Errorf("web on: %s", r.stderr)
+	}
+	r = hub.run(t, "web", "on", "--port", port, "--login", "ana@example.com")
+	expect(t, r, 0, "with a login")
+	requireContains(t, r.out, "Its address is not known now: Tailscale is not connected")
+	soon(t, "the reason", func() bool {
+		return strings.Contains(hub.run(t, "web").out, "It cannot be served now, and is tried again: Tailscale is not connected")
+	})
+	hub.tailscale(t, "", "")
+	soon(t, "it is served", func() bool {
+		var v struct{ Address string }
+		_ = json.Unmarshal([]byte(hub.run(t, "web", "--json").out), &v)
+		code, _ := webGet(t, v.Address+"api/me")
+		return code == 200
+	})
+	expect(t, hub.run(t, "web", "off"), 0, "off")
+	hub.tailscale(t, "status", `{"BackendState":"Running","Self":{"UserID":7,"TailscaleIPs":["127.0.0.1"],"Tags":["tag:demo"]},"User":{"7":{"LoginName":"tagged-devices"}}}`)
+	if r = hub.run(t, "web", "on"); r.code != 2 || !strings.Contains(r.stderr, "as no person") {
+		t.Errorf("web on, on a tagged machine: %+v", r)
+	}
+}
+
+// webOnServe is webOn behind Tailscale Serve.
+func (h *orgHost) webOnServe(t *testing.T) (address, target string) {
+	t.Helper()
+	r := h.run(t, "web", "on", "--serve", "--login", "ana@example.com", "--port", freePort(t), "--json")
 	expect(t, r, 0, "web on")
 	var v struct{ Target string }
 	must(t, json.Unmarshal([]byte(r.out), &v))
@@ -83,9 +253,8 @@ func TestWebOnOff(t *testing.T) {
 			t.Errorf("an agent ran web %v: %+v", args, r)
 		}
 	}
-	expect(t, hub.run(t, "web", "on"), 2, "no login")
 	expect(t, hub.run(t, "web", "on", "--login", "ana smith"), 2, "no login but a name")
-	address, target := hub.webOn(t)
+	address, target := hub.webOnServe(t)
 	fi, err := os.Stat(hub.file("web.json"))
 	if must(t, err); fi.Mode().Perm() != 0o600 {
 		t.Errorf("web.json is %v", fi.Mode())
@@ -102,11 +271,17 @@ func TestWebOnOff(t *testing.T) {
 	if requireContains(t, r.out, "ana@example.com, ben@example.com"); strings.Contains(r.out, "tailscale serve") {
 		t.Errorf("the Serve entry is good, and it asks for it again: %s", r.out)
 	}
+	// A setting of v0.30.0 names no way in: it stays with Serve.
+	if text := readText(t, hub.file("web.json")); strings.Contains(text, "tailnet") {
+		t.Errorf("a Serve setting that v0.30.0 would not write: %s", text)
+	}
 	soon(t, "ben gets in", func() bool { code, _ := webGet(t, ben+"/api/me"); return code == 200 })
 	requireContains(t, hub.run(t, "web").out, "Last asked through Tailscale Serve: 2")
-	expect(t, hub.run(t, "web", "off"), 0, "off")
+	r = hub.run(t, "web", "off")
+	expect(t, r, 0, "off")
+	requireContains(t, r.out, "Serve entry of before leads nowhere now")
 	soon(t, "it is closed", func() bool { code, _ := webGet(t, address+"/api/me"); return code == 502 })
-	if _, now := hub.webOn(t); now == target {
+	if _, now := hub.webOnServe(t); now == target {
 		t.Error("off and on again kept the secret")
 	}
 	// Someone else has the port: the user is told, and it is tried again.
@@ -226,7 +401,7 @@ func newWebLab(t *testing.T) *webLab {
 	set("busy")
 	l.laptop.join(t, l.hub, addr)
 	l.stopLaptop, _ = l.laptop.connector(t)
-	l.address, _ = l.hub.webOn(t)
+	l.address = l.hub.webOn(t)
 	return l
 }
 
@@ -322,7 +497,7 @@ func TestWebChat(t *testing.T) {
 	}
 	laptop.join(t, hub, addr)
 	laptop.connector(t)
-	address, _ := hub.webOn(t)
+	address := hub.webOn(t)
 	soon(t, "the laptop", func() bool { code, _ := webGet(t, address+"/api/tree?host=laptop"); return code == 200 })
 	for _, host := range []string{"hub-host", "laptop"} {
 		for sid, want := range map[string][2]string{claude: {"count the kites", "There are 7 kites."}, codex: {"count the bills", "There are 3 bills."}, agy: {"count the orders", "There are 12 orders."}} {

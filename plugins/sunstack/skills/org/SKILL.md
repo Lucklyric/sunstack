@@ -85,8 +85,8 @@ prints one line per change until it is stopped. Run both in the background if yo
 their answers prove is in `references/sessions.md`: `idle` and `turn_ended` say that a turn
 is over, never that its work is done. When the user wants to be told by the computer itself, that
 is `sunstack alerts on`, which only they run. To see all of it on a phone or in a browser, that
-is `sunstack web on --login <their Tailscale login>`, also theirs to run, with the
-`tailscale serve` line it prints. Never run either for them. There they
+is `sunstack web on`, also theirs to run: it prints the address to open. Never run it for
+them, and never pass on the address, whose end is a secret. There they
 read everything, answer approval prompts, write to sessions, type into panes
 and change windows. It is for the
 user alone: an agent uses the commands, under their grants.
