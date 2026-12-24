@@ -693,7 +693,8 @@ Org (every team and Claude Code or Codex session on this host):
                                                   a command in a new pane, beside this one or --on. Several words run as typed, one
                                                   quoted word is a line for your shell. The pane stays when it ends. --wait: prints its
                                                   last lines (20, or --lines) and ends with its exit code; still running after --timeout:
-                                                  exit 5. --close closes the pane after exit code 0. The command is in no log
+                                                  exit 5; no exit code to be had: exit 1 exit_unknown. --close closes the pane after
+                                                  exit code 0. The command is in no log
   sunstack run --result <pane> [--lines N] [--json]
                                                   the last lines and the exit code of a command that was started before
 

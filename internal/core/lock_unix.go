@@ -99,3 +99,6 @@ func procGone(pid int, start string) bool {
 	now := ProcStart(pid)
 	return start != "" && now != "" && now != start
 }
+
+// childEnded sends a process the signal that a child of it ended.
+func childEnded(pid int) { _ = syscall.Kill(pid, syscall.SIGCHLD) }

@@ -93,6 +93,13 @@ func PaneOutcome(target string, lines int, c PaneCaller) (*PaneResult, error) {
 	if c.From != "" && c.Session != "" && !c.made(p) {
 		return nil, fail(ExitClaim, "not_yours", "pane %s was not made by this session: another host's panes are read by the user only", p.Pane)
 	}
+	if p.Ended && p.Exit == nil && p.Signal == "" {
+		if _, err := PaneEnds(o.socket, p.Pane, 0); err == nil && o.read() == nil {
+			if again, err := o.pane(p.Pane); err == nil {
+				p = again
+			}
+		}
+	}
 	o.res.Pane = p.Pane
 	o.place(p.Pane)
 	running := !p.Ended
@@ -108,16 +115,29 @@ func PaneOutcome(target string, lines int, c PaneCaller) (*PaneResult, error) {
 }
 
 // PaneEnds waits until the command in a pane has ended, or for a time (0: as
-// long as it takes). ended is false when the time was over first.
+// long as it takes). ended is false when the time was over first. tmux 3.4
+// misses now and then that a program ended: its pane is dead then, but with
+// no exit code until another program of that server ends. The signal it
+// missed, sent again, has it look.
 func PaneEnds(socket, pane string, wait time.Duration) (ended bool, err error) {
+	var dead time.Time
 	for began, step := time.Now(), 50*time.Millisecond; ; time.Sleep(step) {
-		out, err := quickTmux(socket, "display-message", "-p", "-t", pane, "#{pane_id} #{pane_dead}")
-		switch id, dead, _ := strings.Cut(strings.TrimSpace(string(out)), " "); {
+		out, err := quickTmux(socket, "display-message", "-p", "-t", pane, "#{pane_id} #{pane_dead} #{pid} #{pane_dead_status}#{pane_dead_signal}")
+		f := append(strings.Fields(string(out)), "", "", "", "")
+		switch id, how := f[0], f[3]; {
 		case err != nil && tmuxRuns(socket) && paneThere(socket, pane):
 		case err != nil || id != pane:
 			return false, fail(ExitFail, "no_pane", "pane %s was closed before its command ended", pane)
-		case dead == "1":
+		case f[1] == "1" && (how != "" || !dead.IsZero() && time.Since(dead) > 2*time.Second):
 			return true, nil
+		case f[1] == "1":
+			if dead.IsZero() {
+				dead = time.Now()
+			}
+			if server, _ := strconv.Atoi(f[2]); server > 1 {
+				childEnded(server)
+			}
+			continue
 		}
 		if wait > 0 && time.Since(began) > wait {
 			return false, nil

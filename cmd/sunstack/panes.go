@@ -472,6 +472,8 @@ func runEnd(out io.Writer, r *core.PaneResult, asJSON bool) error {
 		return &core.Error{Code: 128, Reason: "exit_code", Msg: "the command was ended by signal " + r.Signal}
 	case r.ExitCode != nil && *r.ExitCode != 0:
 		return &core.Error{Code: *r.ExitCode, Reason: "exit_code", Msg: fmt.Sprintf("the command ended with exit code %d", *r.ExitCode)}
+	case r.ExitCode == nil:
+		return &core.Error{Code: core.ExitFail, Reason: "exit_unknown", Msg: "the command in pane " + r.Pane + " ended, and tmux does not tell its exit code: look at its last lines"}
 	}
 	return nil
 }

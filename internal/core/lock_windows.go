@@ -15,3 +15,5 @@ func procGone(pid int, start string) bool { return false }
 
 // lockFile is the folder lock here: Windows is not supported, only built.
 func lockFile(path string, _ time.Duration) (func(), error) { return LockDir(path, "a file") }
+
+func childEnded(int) {} // there is no tmux
