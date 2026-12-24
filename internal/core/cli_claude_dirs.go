@@ -205,6 +205,9 @@ func PlainEnv() []string { return claudeEnv("") }
 // claudeTranscriptIn finds session sid's transcript: first in config folder
 // dir, then in every known folder.
 func claudeTranscriptIn(dir, sid string) string {
+	if sid == "" || filepath.Base(sid) != sid {
+		return ""
+	}
 	dirs := []string{}
 	if dir != "" {
 		dirs = append(dirs, dir)
@@ -212,8 +215,13 @@ func claudeTranscriptIn(dir, sid string) string {
 	dirs = append(dirs, DefaultClaudeDir())
 	dirs = append(dirs, readClaudeDirs()...)
 	for _, d := range dirs {
-		if m, _ := filepath.Glob(filepath.Join(d, "projects", "*", sid+".jsonl")); len(m) > 0 {
-			return m[0]
+		// Not a Glob: it reads each of the folders, which can be thousands.
+		root := filepath.Join(d, "projects") + string(filepath.Separator)
+		for _, p := range dirNames(root) {
+			path := root + p + string(filepath.Separator) + sid + ".jsonl"
+			if _, err := os.Lstat(path); err == nil {
+				return path
+			}
 		}
 	}
 	return ""

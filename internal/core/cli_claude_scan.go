@@ -232,7 +232,15 @@ func claudeStateNow(s *liveSession, _ *followedPane) {
 func claudeRecords(dirs []string, _ bool) (rows []*Session, archived int) {
 	seen := map[string]bool{}
 	for _, d := range append([]string{DefaultClaudeDir()}, dirs...) {
-		files, _ := filepath.Glob(filepath.Join(d, "projects", "*", "*.jsonl"))
+		var files []string
+		for _, p := range dirNames(filepath.Join(d, "projects")) {
+			p = filepath.Join(d, "projects", p)
+			for _, f := range dirNames(p) {
+				if strings.HasSuffix(f, ".jsonl") {
+					files = append(files, filepath.Join(p, f))
+				}
+			}
+		}
 		for _, f := range files {
 			id := strings.TrimSuffix(filepath.Base(f), ".jsonl")
 			st, err := os.Stat(f)

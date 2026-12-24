@@ -72,10 +72,28 @@ func codexHome() string {
 func codexRecord(sid string) string { return codexRecordIn(codexHome(), sid) }
 
 func codexRecordIn(home, sid string) string {
-	if m, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl")); len(m) > 0 {
+	if m := codexRollouts(filepath.Join(home, "sessions"), "-"+sid+".jsonl"); len(m) > 0 {
 		return m[0]
 	}
 	return ""
+}
+
+// codexRollouts are the rollout files with a suffix under a sessions folder,
+// which has one folder for each year, month and day.
+func codexRollouts(root, suffix string) (files []string) {
+	for _, y := range dirNames(root) {
+		for _, m := range dirNames(filepath.Join(root, y)) {
+			for _, d := range dirNames(filepath.Join(root, y, m)) {
+				day := filepath.Join(root, y, m, d)
+				for _, f := range dirNames(day) {
+					if strings.HasPrefix(f, "rollout-") && strings.HasSuffix(f, suffix) {
+						files = append(files, filepath.Join(day, f))
+					}
+				}
+			}
+		}
+	}
+	return files
 }
 
 // codexTitle: the last thread name in the session index. Codex indexes a
@@ -98,7 +116,7 @@ var codexTitle = &cliTitle{
 func codexSubagents(s *Session, add func(id, path string)) {
 	// A subagent thread is filed by the day it began, in its parent's home.
 	home := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(s.path))))
-	files, _ := filepath.Glob(filepath.Join(home, "*", "*", "*", "rollout-*.jsonl"))
+	files := codexRollouts(home, ".jsonl")
 	for _, f := range files {
 		var m struct {
 			Payload struct {

@@ -423,7 +423,7 @@ func codexRolloutIn(home, sid string, at time.Time) string {
 	}
 	// A resumed thread can be much older than its latest prompt.
 	if IsSessionID(sid) {
-		m, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl"))
+		m := codexRollouts(filepath.Join(home, "sessions"), "-"+sid+".jsonl")
 		if len(m) == 1 {
 			return m[0]
 		}
@@ -509,7 +509,7 @@ func codexRecords(_ []string, withArchived bool) (rows []*Session, archived int)
 	children := map[string]int{}
 	byID := map[string]*Session{}
 	for _, home := range homes {
-		files, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "rollout-*.jsonl"))
+		files := codexRollouts(filepath.Join(home, "sessions"), ".jsonl")
 		for _, f := range files {
 			st, err := os.Stat(f)
 			if err != nil {
