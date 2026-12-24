@@ -131,52 +131,55 @@ func Snapshot() ([]byte, error) {
 	o.SSH = core.SSHPeers()
 	o.Permits = Permits()
 	core.PatchOrg(o) // its panes, and what tmux told of since the look
-	b, err := snapshotOf(o)
-	if err == nil {
-		lastSnapMu.Lock()
-		lastSnap = b
-		lastSnapMu.Unlock()
+	b, err := json.Marshal(o)
+	if err != nil {
+		return nil, err
 	}
-	return b, err
+	lastSnapMu.Lock()
+	lastSnap = b
+	lastSnapMu.Unlock()
+	return snapshotOf(o)
 }
 
-// lastSnap is this process's last snapshot. After a change in tmux only its
-// sessions and panes are brought up to date: the rest takes a second.
+// lastSnap is this process's last snapshot, whole: what does not fit one
+// message to the hub is left out only of that message. After a change in tmux
+// only its sessions and panes are brought up to date: the rest takes a second.
 var (
 	lastSnapMu sync.Mutex
 	lastSnap   []byte
 )
 
-// quickSnapshot is the last snapshot with the sessions and panes of now, or
-// nil when there is none yet.
-func quickSnapshot() []byte {
+// lastOrg is the last snapshot with the sessions and panes of now. It is nil
+// when there is none yet, and fresh is false when nothing newer is known.
+func lastOrg() (o *core.Org, fresh bool) {
 	lastSnapMu.Lock()
-	defer lastSnapMu.Unlock()
-	var o core.Org
-	if lastSnap == nil || json.Unmarshal(lastSnap, &o) != nil || !core.PatchOrg(&o) {
+	b := lastSnap
+	lastSnapMu.Unlock()
+	if b == nil || json.Unmarshal(b, &o) != nil {
+		return nil, false
+	}
+	return o, core.PatchOrg(o)
+}
+
+// quickSnapshot is lastOrg as it crosses hosts, or nil with nothing new.
+func quickSnapshot() []byte {
+	o, fresh := lastOrg()
+	if !fresh {
 		return nil
 	}
-	b, err := encodeSnapshot(&o)
+	b, err := encodeSnapshot(o)
 	if err != nil {
 		return nil
 	}
 	return b
 }
 
-// OrgHere is this host as the others see it, as the connector of this process
-// last had it, with the sessions and panes of now. Nil before its first look.
+// OrgHere is this host as the connector of this process last had it, with
+// the sessions and panes of now, and nothing left out for its size. Nil
+// before its first look.
 func OrgHere() *core.Org {
-	b := quickSnapshot()
-	if b == nil {
-		lastSnapMu.Lock()
-		b = lastSnap
-		lastSnapMu.Unlock()
-	}
-	var o core.Org
-	if b == nil || json.Unmarshal(b, &o) != nil {
-		return nil
-	}
-	return &o
+	o, _ := lastOrg()
+	return o
 }
 
 // lineCut is the longest board line another host gets (§29.2).
@@ -199,9 +202,9 @@ const doneCut = 200
 
 // snapshotOf encodes o. Over MaxFrame it cuts long board lines, shortens
 // the agents' done entries, then drops the oldest of them. Still over, it
-// shortens current work and key results, then drops the key results listed
-// last in each objective. Trimmed says what it dropped; sessions, current
-// work and what waits on the user always stay.
+// shortens current work and key results, then drops the panes, then the key
+// results listed last in each objective. Trimmed says what it dropped;
+// sessions, current work and what waits on the user always stay.
 func snapshotOf(o *core.Org) ([]byte, error) {
 	b, err := encodeSnapshot(o)
 	if err == nil {
@@ -217,7 +220,7 @@ func encodeSnapshot(o *core.Org) ([]byte, error) {
 	}
 	// The counts of sessions that do not run go first: another host then
 	// reads them as unknown, and asks this host for its list.
-	o.SessionCounts, o.SessionCountsHome, o.SessionCountsRest, o.Panes = nil, "", nil, nil
+	o.SessionCounts, o.SessionCountsHome, o.SessionCountsRest = nil, "", nil
 	if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {
 		return b, err
 	}
@@ -309,6 +312,17 @@ func encodeSnapshot(o *core.Org) ([]byte, error) {
 	if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {
 		return b, err
 	}
+	// The panes are not known to the others then: the web app asks this host
+	// for them, and nothing tells of a pane that opens or closes here.
+	left := fmt.Sprintf("%d done entries", done)
+	if o.Panes != nil {
+		o.Panes = nil
+		o.Trimmed = "snapshot cut to fit 256 KB: " + left + " and the tmux panes not shown"
+		left += ", the tmux panes"
+		if b, err = json.Marshal(o); err != nil || len(b) <= MaxFrame {
+			return b, err
+		}
+	}
 	// Every objective keeps its first key results, as many as fit: the ones
 	// listed last on a board go first.
 	var full [][]string
@@ -329,7 +343,7 @@ func encodeSnapshot(o *core.Org) ([]byte, error) {
 				krs += len(all) - len(t.Objectives[i].KRs)
 			}
 		}
-		o.Trimmed = fmt.Sprintf("snapshot cut to fit 256 KB: %d done entries and %d key results not shown", done, krs)
+		o.Trimmed = fmt.Sprintf("snapshot cut to fit 256 KB: %s and %d key results not shown", left, krs)
 		return json.Marshal(o)
 	}
 	lo, hi := 0, longest-1 // the largest k that fits, by halving

@@ -1,7 +1,7 @@
 // Notifications: every question that waits, to answer here, and what
 // happened on all hosts.
 import { clock, h, link } from './ui.js'
-import { found, hostOf, hosts, labels, sessionFound, sessions, toolName, waiting } from './model.js'
+import { found, hostOf, hosts, labels, panesOf, sessionFound, sessions, toolName, waiting } from './model.js'
 import { event } from './icons.js'
 import { askCard, goTo } from './lists.js'
 import { news, olderNews } from './asks.js'
@@ -23,7 +23,8 @@ function day(iso) {
 // is one.
 function row(n, all) {
   const s = n.session && all.find((x) => x.id === n.session && x.host.name === n.host)
-  const pane = !s && n.pane && hostOf(n.host)?.panes.some((p) => p.pane === n.pane) && n.event !== 'pane_closed'
+  const on = hostOf(n.host)
+  const pane = !s && n.pane && on && panesOf(on)?.some((p) => p.pane === n.pane) && n.event !== 'pane_closed'
   const to = s ? goTo(s) : pane ? link(n.host, n.pane) : undefined
   const isNew = n.n > (news.open ?? news.seen)
   if (n.event === 'not_watched') return h('div.row.event', {}, event(n.event), h('span', {}, h('b', {}, 'Nothing was followed'), h('span.sub', {}, `Sunstack did not run here from ${clock(n.since)}${day(n.since) === day(n.at) ? '' : `, ${day(n.since)}`}`)), h('span.end', {}, clock(n.at)))

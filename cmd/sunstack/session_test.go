@@ -139,7 +139,7 @@ func (s *tmuxFixture) stop(t *testing.T, name string) {
 		return c
 	}
 	pids := standInPIDs(envValue(s.env, "SUNSTACK_TEST_EVENTS"), s.pid)
-	panes, err := cmd("list-panes", "-a", "-F", "#{pane_pid}").Output()
+	panes, err := cmd("list-panes", "-a", "-F", "#{?pane_pid,#{pane_pid},}").Output() // an empty pane has none
 	if err != nil {
 		t.Errorf("list private panes before shutdown: %v", err)
 	}

@@ -6,7 +6,7 @@ import { icon, logo, sign, tool } from './icons.js'
 import { tail } from './screen.js'
 import { bell, question } from './asks.js'
 import { can, newTmux, startMenu, tmuxMenu } from './do.js'
-import { folderName, found, hasAgent, hosts, inside, labels, model, projects as byProject, sessionFound, sessions, summary, toolName, waiting, windowFound, windowOf, windows } from './model.js'
+import { folderName, found, hasAgent, hosts, inside, labels, model, panesOf, projects as byProject, sessionFound, sessions, summary, toolName, waiting, windowFound, windowOf, windows } from './model.js'
 
 // map draws a window as its real split layout. It is a picture: the words
 // beside it say the same.
@@ -140,19 +140,23 @@ function win(x, w) {
 }
 
 export function machines() {
-  const list = hosts().map((x) => ({ x, tmux: bySession(x), outside: x.sessions.filter((s) => !s.pane).map((s) => ({ ...s, host: x })).filter(sessionFound) }))
+  const list = hosts().map((x) => {
+    const own = x.sessions.map((s) => ({ ...s, host: x })).filter(sessionFound)
+    return { x, tmux: bySession(x), outside: own.filter((s) => !s.pane), unknown: panesOf(x) ? [] : own.filter((s) => s.pane) }
+  })
   const shells = model.find ? 0 : hosts().filter((x) => x.state === 'live').flatMap(windows).filter((w) => !w.hidden && !hasAgent(w)).length
-  const shown = model.find ? list.filter((m) => m.tmux.length + m.outside.length) : list
-  return h('div', {}, h('div.top', {}, h('h1', {}, 'Machines')), shown.map(({ x, tmux, outside }) => {
+  const shown = model.find ? list.filter((m) => m.tmux.length + m.outside.length + m.unknown.length) : list
+  return h('div', {}, h('div.top', {}, h('h1', {}, 'Machines')), shown.map(({ x, tmux, outside, unknown }) => {
     const error = model.trees.get(x.name)?.error
     return h(`section.machine${x.state === 'live' ? '' : '.old'}`, {},
       h('header.line', {}, h('div', {}, h('h2', {}, x.name), h('span.sub', {}, hostLine(x))), can() && x.state === 'live' && h('button.round.small-round', { 'aria-label': `New tmux session on ${x.name}`, 'data-k': `new ${x.name}`, onclick: () => newTmux(x) }, icon('plus'))),
-      error && x.state === 'live' && h('p.note', {}, `The names and sizes of its windows are missing: ${error}`),
+      error && x.state === 'live' && h('p.note', {}, `${panesOf(x) ? 'The names and sizes of its windows are missing' : 'Its windows are not known'}: ${error}`),
       h('div.groups', {}, tmux.map((t) => h('div.group', {},
         h('h3', {}, t.title, !t.wins[0].hidden && x.state === 'live' && h('a.quiet', { href: overviewLink(x.name, first(t.wins[0])), 'data-k': `all ${x.name} ${t.title}`, 'aria-label': `Show the screens of ${t.title}` }, icon('screens'), 'Screens'), can() && !t.wins[0].hidden && x.state === 'live' && h('button.quiet', { 'aria-label': `More for ${t.title}`, 'data-k': `tmux ${x.name} ${t.title}`, onclick: () => tmuxMenu(x, t.title) }, icon('more'))),
         h('div.card', {}, t.wins.map((w) => win(x, w))))),
+      unknown.length > 0 && h('div.group', {}, h('h3', {}, 'Window not known'), h('div.card', {}, unknown.map((s) => row(s, true)))),
       outside.length > 0 && h('div.group', {}, h('h3', {}, 'Outside tmux'), h('div.card', {}, outside.map((s) => row(s, true))))),
-      x.panes.length + x.sessions.length === 0 && h('p.soft', {}, 'No tmux pane and no session.'))
+      x.sessions.length === 0 && !panesOf(x)?.length && h('p.soft', {}, panesOf(x) ? 'No tmux pane and no session.' : 'No session. Its tmux panes are not known.'))
   }), shown.length === 0 && nothing(),
   shells > 0 && h('button.wide', { 'data-k': 'shells', onclick: () => { model.shells = !model.shells; dispatchEvent(new Event('redraw')) } }, model.shells ? 'Hide the windows with no agent' : `Show ${plural(shells, 'window', 'windows')} with no agent`))
 }
@@ -176,8 +180,8 @@ export function side(route) {
         return h(`a.row${x.state === 'live' ? '' : '.old'}`, { href: link(x.name, first(w)), 'data-k': w.id, 'aria-current': here && 'page' }, map(w),
           h('span', {}, h('b', {}, w.name), h('span.sub', {}, STATES[state] && [sign(state), ' '], words, w.hidden && ', hidden')))
       }),
-      x.sessions.filter((s) => !s.pane).map((s) => h('a.row', { href: sessionLink(x.name, s.id), 'data-k': s.id, 'aria-current': route.page === 's' && route.id === s.id && 'page' }, mark({ ...s, host: x }),
-        h('span', {}, h('b', {}, labels(s).name), h('span.sub', {}, `${(STATES[s.state] ?? STATES.unknown).word}, no pane`)))),
+      x.sessions.filter((s) => !s.pane || !panesOf(x)).map((s) => h('a.row', { href: goTo({ ...s, host: x }), 'data-k': s.id, 'aria-current': route.host === x.name && (route.page === 's' ? route.id === s.id : route.page === 'p' && route.id === s.pane) && 'page' }, mark({ ...s, host: x }),
+        h('span', {}, h('b', {}, labels(s).name), h('span.sub', {}, `${(STATES[s.state] ?? STATES.unknown).word}, ${s.pane ? 'window not known' : 'no pane'}`)))),
     ]),
   ]
 }

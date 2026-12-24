@@ -23,6 +23,7 @@ type sample struct {
 	terms   []*echo
 	said    []core.ChatTurn
 	seen    int64
+	refused bool // kite gives no windows
 }
 
 func ago(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
@@ -103,6 +104,9 @@ func (d *sample) change(name string) {
 	case "answered": // billing goes on
 		studio.Sessions[0].State, studio.Sessions[0].Active, s.Waiting = "active", ago(0), s.Waiting[:1]
 		d.replied, s.News = true, 8
+	case "unknown", "refused": // kite's snapshot has no panes, and it may not give them either
+		kite := *s.Hosts[1]
+		kite.Panes, s.Hosts[1], d.refused = nil, &kite, name == "refused"
 	case "closed": // the pane of docs is gone
 		studio.Sessions = append(studio.Sessions[:2:2], studio.Sessions[3:]...)
 		studio.Panes = append(studio.Panes[:3:3], studio.Panes[4:]...)
@@ -304,4 +308,11 @@ func (d *sample) Seen(login string, upTo int64) (int64, error) {
 	return d.seen, nil
 }
 
-func (d *sample) Panes(host string) ([]*core.TmuxPane, error) { return d.panes[host], nil }
+func (d *sample) Panes(host string) ([]*core.TmuxPane, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if host == "kite" && d.refused {
+		return nil, &core.Error{Reason: "restricted", Msg: "kite does not let studio peek: on kite, in a terminal: sunstack org allow studio peek"}
+	}
+	return d.panes[host], nil
+}

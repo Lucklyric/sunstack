@@ -88,6 +88,32 @@ for (const size of ['phone', 'wide']) {
   }))
 }
 for (const size of ['phone', 'wide']) {
+  all.push(scenario('panes not known', size, async ({ page, open, say, hook }) => {
+    await hook('unknown')
+    await open('machines')
+    const kite = page.locator('section.machine', { hasText: 'Payment providers' })
+    await kite.locator('.win', { hasText: 'weekly report' }).waitFor()
+    say(!(await kite.innerText()).includes('not known'), 'a state with no panes: the host itself gives its windows')
+    await open('p/kite/%252')
+    await page.locator('.term', { hasText: 'Which currency' }).waitFor()
+    say((await page.locator('.head').innerText()).includes('office on kite'), 'and a pane opens with its screen')
+    await hook('refused')
+    await page.waitForTimeout(1100) // an answer holds for a second
+    await open('machines')
+    await page.reload() // the page asks again by itself, but not at once
+    await kite.locator('h3', { hasText: 'Window not known' }).waitFor()
+    const t = await kite.innerText()
+    say(t.includes('Its windows are not known: kite does not let studio peek') && t.indexOf('Monthly export') < t.indexOf('Outside tmux') && t.indexOf('Monthly export') > 0 && t.indexOf('Payment providers') > t.indexOf('Outside tmux'), 'a host that does not give them: only the session with no pane is outside tmux')
+    const bad = await fits(page)
+    say(bad === '', `it fits ${bad}`)
+    await open('p/kite/%252')
+    const head = await page.locator('.head').innerText()
+    say(head.includes('Its window is not known, on kite'), `its session is not said to have no pane ${head}`)
+    await open('p/kite/%251')
+    say((await text(page)).includes('Its window is not known') && !(await text(page)).includes('no longer there'), 'and a pane is not said to be closed')
+  }))
+}
+for (const size of ['phone', 'wide']) {
   all.push(scenario('conversation', size, async ({ page, open, say, hook }) => {
     await open('now')
     await page.locator('a', { hasText: 'Open' }).nth(1).click()

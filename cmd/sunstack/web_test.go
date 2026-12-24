@@ -310,7 +310,7 @@ func openPage(t *testing.T, address string) *page {
 			s.Buffer(nil, 4<<20)
 			for s.Scan() {
 				var x web.State
-				if b, ok := strings.CutPrefix(s.Text(), "data: "); ok && json.Unmarshal([]byte(b), &x) == nil {
+				if b, ok := strings.CutPrefix(s.Text(), "data: "); ok && b != "null" && json.Unmarshal([]byte(b), &x) == nil {
 					p.news <- x
 				}
 			}
@@ -323,7 +323,7 @@ func openPage(t *testing.T, address string) *page {
 // until waits for a state that fits and says how long it took.
 func (p *page) until(t *testing.T, what string, fits func(web.State) bool) (web.State, time.Duration) {
 	t.Helper()
-	began, last := time.Now(), web.State{}
+	began, last, over := time.Now(), web.State{}, time.After(20*time.Second)
 	for {
 		select {
 		case s, ok := <-p.news:
@@ -333,7 +333,7 @@ func (p *page) until(t *testing.T, what string, fits func(web.State) bool) (web.
 			if last = s; fits(s) {
 				return s, time.Since(began)
 			}
-		case <-time.After(20 * time.Second):
+		case <-over:
 			b, _ := json.Marshal(last)
 			t.Fatalf("no state with %s; the last: %s", what, b)
 		}
@@ -371,9 +371,14 @@ type webLab struct {
 
 const billingSID, kiteSID = "00000000-0000-4000-8000-0000000000b1", "00000000-0000-4000-8000-0000000000b2"
 
-func newWebLab(t *testing.T) *webLab {
+// With before, each tmux server is made ready by it first.
+func newWebLab(t *testing.T, before ...func(*tmuxFixture)) *webLab {
 	t.Helper()
 	l := &webLab{here: attachable(t), far: attachable(t), set: map[string]func(string){}, pane: map[string]string{}}
+	for _, f := range before {
+		f(l.here)
+		f(l.far)
+	}
 	// session puts a stand-in process in a new pane of a host.
 	session := func(s *tmuxFixture, home, sid string) (env []string, set func(string), pane string) {
 		pane = s.tmux(t, "split-window", "-d", "-P", "-F", "#{pane_id}", "-t", s.pane, "exec sleep 600")
@@ -460,6 +465,66 @@ func TestWebState(t *testing.T) {
 	}
 	if code, _ := webGet(t, l.address+"/api/tree?host=../x"); code != 409 {
 		t.Errorf("no host's name: %d", code)
+	}
+}
+
+// A busy host's snapshot is larger than one message to the hub. The app shows
+// every pane all the same: of its own host, which needs no message, and of
+// another, which leaves out old board text first. When that is not enough
+// the other host's panes are not known, which is not the same as none, and
+// the host itself still gives them.
+func TestWebPanesOverTheLimit(t *testing.T) {
+	t.Parallel()
+	const windows, inEach = 10, 30
+	l := newWebLab(t, func(tm *tmuxFixture) {
+		for range windows { // panes with no program take no terminal of the machine
+			win := tm.tmux(t, "new-window", "-d", "-t", "tests:", "-P", "-F", "#{window_id}", "exec sleep 600")
+			var args []string
+			for range inEach - 1 {
+				args = append(args, "split-window", "-d", "-t", win, "", ";", "select-layout", "-t", win, "tiled", ";")
+			}
+			tm.tmux(t, args[:len(args)-1]...)
+		}
+	})
+	all := 2 + windows*inEach
+	// board gives a host a team with this much done and open work.
+	board := func(h *orgHost, p string, done, open int) {
+		text := strings.Repeat("the billing export ", 25)
+		var b strings.Builder
+		b.WriteString("## Now\n## Next\n")
+		for i := range open {
+			fmt.Fprintf(&b, "- 2026-12-01 KR%d [O1] %s\n", i+1, text)
+		}
+		b.WriteString("## Done\n")
+		for i := range done {
+			fmt.Fprintf(&b, "- 2026-11-01 KR%d %s (verified: test)\n", open+i+1, text)
+		}
+		must(t, os.WriteFile(filepath.Join(p, "sunstack", "BOARD.md"), []byte("## Objectives\n- 2026-11-01 O1 ship the export\n"), 0o644))
+		must(t, os.WriteFile(filepath.Join(p, "sunstack", "builder.alice", "board.md"), []byte(b.String()), 0o644))
+		expect(t, sh(t, p, h.env, "init"), 0, "init")
+	}
+	billing, kite := fixture(t), fixture(t)
+	board(l.hub, billing, 1500, 5)
+	board(l.laptop, kite, 1500, 5)
+	soon(t, "the laptop's cut snapshot", func() bool {
+		return strings.Contains(l.hub.run(t, "org", "--by", "host").out, "done entries not shown")
+	})
+	p := openPage(t, l.address)
+	p.until(t, "every pane of both hosts", func(s web.State) bool {
+		return len(hostIn(s, "hub-host").Panes) == all && len(hostIn(s, "laptop").Panes) == all
+	})
+
+	// So much open work that even the panes do not fit.
+	board(l.hub, billing, 1500, 1500)
+	board(l.laptop, kite, 1500, 1500)
+	s, _ := p.until(t, "the laptop's panes left out", func(s web.State) bool { return hostIn(s, "laptop").Panes == nil })
+	if x := sessionIn(s, "laptop", kiteSID); x.Pane != l.pane[kiteSID] || len(hostIn(s, "hub-host").Panes) != all {
+		t.Errorf("kite is in pane %q, and the app's own host has %d panes", x.Pane, len(hostIn(s, "hub-host").Panes))
+	}
+	requireContains(t, l.hub.run(t, "org", "--by", "host").out, "the tmux panes")
+	var tree struct{ Panes []core.TmuxPane }
+	if code, body := webGet(t, l.address+"/api/tree?host=laptop"); code != 200 || json.Unmarshal([]byte(body), &tree) != nil || len(tree.Panes) != all {
+		t.Errorf("the laptop itself gives %d panes, its tmux has %d: %d", len(tree.Panes), strings.Count(l.far.tmux(t, "list-panes", "-a"), "\n")+1, code)
 	}
 }
 

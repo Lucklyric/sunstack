@@ -37,7 +37,7 @@ type Host struct {
 	SeenAt   string          `json:"seen_at,omitempty"`
 	Version  string          `json:"version,omitempty"`
 	Sessions []Session       `json:"sessions"`
-	Panes    []core.SeenPane `json:"panes"`
+	Panes    []core.SeenPane `json:"panes"` // null: not known
 	Notes    []string        `json:"notes,omitempty"`
 }
 
@@ -180,14 +180,11 @@ func stateNow(w *hub.Watcher, since map[string]string) *State {
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 func hostOf(h *hub.HostView, o *core.Org) *Host {
-	x := &Host{Name: h.Name, You: h.You, State: h.State, Version: h.Version, Sessions: []Session{}, Panes: []core.SeenPane{}}
+	x := &Host{Name: h.Name, You: h.You, State: h.State, Version: h.Version, Sessions: []Session{}}
 	if o == nil {
 		return x
 	}
-	x.Notes = o.Notes
-	if o.Panes != nil {
-		x.Panes = o.Panes
-	}
+	x.Notes, x.Panes = o.Notes, o.Panes
 	add := func(ss []*core.HostSession, team string) {
 		for _, s := range ss {
 			if s.Headless || s.Status == "not seen" {

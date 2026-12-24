@@ -1,7 +1,7 @@
 // One window with its panes, or one session. It stays as it is while the
 // state changes around it: what is read or marked in it is not drawn again.
 import { clock, h, link, overviewLink, STATES, stateTag, swap, typeLink } from './ui.js'
-import { hostOf, labels, model, sessionAt, toolName, windowOf, windows } from './model.js'
+import { hostOf, labels, missing, model, noWindow, sessionAt, toolName, windowOf, windows } from './model.js'
 import { icon, sign, tool } from './icons.js'
 import { conversation } from './chat.js'
 import { place } from './lists.js'
@@ -21,7 +21,7 @@ export function openPane(route) {
   const type = h('a.quiet.phone', {}, icon('keys'), 'Type here')
   const tiles = h('div.tiles'), talk = h('section.talk', { 'aria-label': 'Conversation' }), who = h('p.who')
   const quick = h('div.quick')
-  const gone = h('div', { hidden: true }, h('h1', {}, 'It is no longer there'), h('p.gone', {}, 'The pane or session was closed.'), h('a.btn', { href: '#machines' }, 'Show machines'))
+  const gone = h('div', { hidden: true })
   const away = h('p.soft', {}, 'Its screen can be shown when the machine is connected.')
   const view = h('div.view', {}, head, about, quick, parts, tiles, h('div.under.phone', {}, type, fit), talk, picker)
   const shown = new Map() // pane -> its tile
@@ -53,9 +53,14 @@ export function openPane(route) {
     const there = Boolean(p || s)
     gone.hidden = there
     view.hidden = !there
-    if (!there) { [...shown.keys()].forEach(drop); return }
+    if (!there) {
+      const [title, why] = missing(host, route)
+      swap(gone, h('h1', {}, title), h('p.gone', {}, why), h('a.btn', { href: '#machines', 'data-k': 'machines' }, 'Show machines'))
+      ;[...shown.keys()].forEach(drop)
+      return
+    }
     const until = p?.hidden && (p.hidden.until ? `closed, ends at ${clock(p.hidden.until)}` : 'hidden')
-    const at = w ? `${w.hidden ? `${until},` : w.tmux} on ${host.name}` : `No tmux pane, on ${host.name}`
+    const at = w ? `${w.hidden ? `${until},` : w.tmux} on ${host.name}` : `${noWindow(host, s)}, on ${host.name}`
     const old = host.state !== 'live' && h('p.note', {}, `${host.name} is not connected. ${host.seen_at ? `The state is from ${clock(host.seen_at)}.` : ''}`)
     swap(head, h('a.round.phone', { href: `#${model.list}`, 'aria-label': 'Back', 'data-k': 'back' }, icon('back')),
       h('div', {}, h('h1', {}, w ? w.name : labels(s).name), h('p.sub', {}, at)),

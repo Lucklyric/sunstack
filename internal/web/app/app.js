@@ -74,7 +74,7 @@ const asked = new Map() // host -> the panes it had when it was asked
 
 async function askWindows() {
   await Promise.all(hosts().map(async (x) => {
-    const key = JSON.stringify(x.panes)
+    const key = JSON.stringify(x.panes ?? x.sessions.map((s) => [s.pane, s.where]))
     if (x.state !== 'live' || asked.get(x.name) === key) return
     asked.set(x.name, key)
     try {
@@ -88,6 +88,14 @@ async function askWindows() {
     draw()
   }))
 }
+// With no panes in the state, only the sessions in it tell of a change. Each
+// question is a line in the other host's read log, so not more often.
+setInterval(() => {
+  const blind = document.hidden ? [] : hosts().filter((x) => !x.panes)
+  if (!blind.length) return
+  blind.forEach((x) => asked.delete(x.name))
+  askWindows()
+}, 10000)
 // A window's new name is no change of its panes.
 setInterval(() => { if (!document.hidden) { asked.clear(); askWindows() } }, 30000)
 

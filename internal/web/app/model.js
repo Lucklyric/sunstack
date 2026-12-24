@@ -47,6 +47,21 @@ export function waiting() {
     .sort((a, b) => (a.since ?? '9').localeCompare(b.since ?? '9'))
 }
 
+// panesOf are a host's panes. A state without them says that they are not
+// known, not that there are none: then the host's own answer has them. It is
+// undefined when neither does.
+export const panesOf = (host) => host.panes ?? model.trees.get(host.name)?.panes?.map((p) => ({ ...p, window: p.window_id, command: p.program }))
+
+// noWindow says why a session has no window to show.
+export const noWindow = (host, s) => (s.pane && !panesOf(host) ? 'Its window is not known' : s.pane ? 'Its window is not listed' : 'No tmux pane')
+
+// missing says why a pane or session is not shown: it is gone, or nothing is
+// known of the host's panes.
+export function missing(host, route) {
+  if (!host || route.page === 's' || panesOf(host)) return ['It is no longer there', 'The pane or session was closed.']
+  return ['Its window is not known', model.trees.get(host.name)?.error ?? (host.state === 'live' ? `Asking ${host.name} for its windows.` : `${host.name} is not connected.`)]
+}
+
 // windows groups a host's panes by tmux session and window. Names, sizes and
 // places come from the host's own answer. Until it is there, or when the
 // host does not give it, the panes of a window stand side by side.
@@ -54,7 +69,7 @@ export function windows(host) {
   const tree = model.trees.get(host.name)?.panes
   const known = new Map((tree ?? []).map((p) => [p.pane, p]))
   const out = new Map()
-  for (const p of host.panes) {
+  for (const p of panesOf(host) ?? []) {
     const more = known.get(p.pane)
     const place = p.where.slice(0, p.where.lastIndexOf('.'))
     const session = sessionAt(host, p.pane)

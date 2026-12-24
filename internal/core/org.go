@@ -54,7 +54,8 @@ type Org struct {
 	Free      []*FreeGroup `json:"free"` // sessions outside any team
 	Attention []string     `json:"attention"`
 	// Panes: every tmux pane, also one with no session. Set for the
-	// snapshot another host gets; nil is not known.
+	// snapshot another host gets; nil is not known. A list with no pane is
+	// left out too, so another host reads it as not known.
 	Panes   []SeenPane     `json:"panes,omitempty"`
 	Notes   []string       `json:"notes,omitempty"`
 	SSH     []SSHPeer      `json:"ssh,omitempty"`     // set only in the snapshot that crosses hosts
