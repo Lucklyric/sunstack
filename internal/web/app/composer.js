@@ -59,11 +59,11 @@ export function composer(host, id, sent) {
   }
 
   function show() {
-    el.hidden = !can() || !session?.pane || session.host?.state !== 'live'
+    el.hidden = !can() || !session?.pane || session.host?.state !== 'live' || session.state === 'pending' // the question is there instead
     text.disabled = sending
     send.disabled = sending || !text.value.trim()
     stop.hidden = session?.state !== 'active'
-    text.placeholder = sending ? 'Sending' : session?.state === 'pending' ? 'It waits for an answer first' : 'Message'
+    text.placeholder = sending ? 'Sending' : 'Message'
   }
   return { el, update(s) { session = s; show() }, grow }
 }

@@ -54,7 +54,7 @@ async function fits(page) {
     if (document.documentElement.scrollWidth > innerWidth) bad.push(`scrolls sideways by ${document.documentElement.scrollWidth - innerWidth}`)
     for (const el of document.querySelectorAll('a, button')) {
       const r = el.getBoundingClientRect()
-      if (r.width && r.height < 43.5) bad.push(`${el.textContent.trim().slice(0, 30)} is ${Math.round(r.height)} px high`)
+      if (r.width && r.height < 43.5 && !el.closest('.text')) bad.push(`${el.textContent.trim().slice(0, 30)} is ${Math.round(r.height)} px high`)
     }
     for (const el of document.querySelectorAll('#app *, #tabs *')) {
       if ([...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && !el.closest('[aria-hidden]') && !el.closest('.fit') && el.getBoundingClientRect().width && parseFloat(getComputedStyle(el).fontSize) < 12) bad.push(`small text: ${el.textContent.slice(0, 30)}`)
@@ -96,7 +96,7 @@ for (const size of ['phone', 'wide']) {
     say(!(await kite.innerText()).includes('not known'), 'a state with no panes: the host itself gives its windows')
     await open('p/kite/%252')
     await page.locator('.term', { hasText: 'Which currency' }).waitFor()
-    say((await page.locator('.head').innerText()).includes('office on kite'), 'and a pane opens with its screen')
+    say((await page.locator('.head').innerText()).includes('Codex on kite'), 'and a pane opens with its screen')
     await hook('refused')
     await page.waitForTimeout(1100) // an answer holds for a second
     await open('machines')
@@ -108,7 +108,7 @@ for (const size of ['phone', 'wide']) {
     say(bad === '', `it fits ${bad}`)
     await open('p/kite/%252')
     const head = await page.locator('.head').innerText()
-    say(head.includes('Its window is not known, on kite'), `its session is not said to have no pane ${head}`)
+    say(head.includes('its window is not known'), `its session is not said to have no pane ${head}`)
     await open('p/kite/%251')
     say((await text(page)).includes('Its window is not known') && !(await text(page)).includes('no longer there'), 'and a pane is not said to be closed')
   }))
@@ -129,6 +129,68 @@ for (const size of ['phone', 'wide']) {
     await open('p/kite/%252')
     await page.locator('.chat', { hasText: 'sunstack org allow studio peek' }).waitFor()
     say(true, 'a host that does not allow it says how to')
+  }))
+}
+for (const size of ['phone', 'wide']) {
+  all.push(scenario('session page', size, async ({ page, open, say, hook }) => {
+    await open('s/kite/00000000-0000-4000-8000-000000000900')
+    await page.locator('.turn table').waitFor()
+    const md = await page.evaluate(() => {
+      const el = document.querySelector('.turn.it .text'), n = (q) => el.querySelectorAll(q).length
+      return { nested: n('ol > li > ul > li > ul > li'), numbered: n('ol > li:nth-child(3)'), rows: n('tbody tr'), breaks: n('td br') + n('blockquote br'), links: [...el.querySelectorAll('a')].map((a) => `${a.protocol} ${a.rel}`), made: n('img, script'), text: el.textContent }
+    })
+    say(md.nested === 1 && md.numbered === 1 && md.rows === 3 && md.breaks === 2, `lists, a table and line breaks are shown as such ${JSON.stringify({ ...md, text: '' })}`)
+    say(md.made === 0 && md.links.length === 2 && md.links.every((l) => l === 'https: noopener noreferrer') && md.text.includes('<img src=x onerror=alert(1)>') && md.text.includes('[a trap](javascript:alert(1))'), 'HTML and a link that is none stay text')
+    say(await page.locator('.turn.you').count() === 2 && await page.locator('.turn.way').count() === 6 && await page.locator('.turn.it').count() === 1, 'prompts, notes on the way and the answer are told apart')
+    let bad = await fits(page)
+    say(bad === '', `it fits ${bad}`)
+    if (size === 'wide') {
+      await page.setViewportSize({ width: 2560, height: 1300 })
+      const x = await page.evaluate(() => { const c = document.querySelector('.chat').getBoundingClientRect(), m = document.querySelector('#main').getBoundingClientRect(), o = document.querySelector('.head').getBoundingClientRect(); return { left: c.left - m.left, right: m.right - c.right, width: c.width, head: o.left - c.left } })
+      say(Math.abs(x.left - x.right) < 2 && x.width > 600 && x.width < 800 && Math.abs(x.head) < 2, `on a very wide window it is one column in the middle ${JSON.stringify(x)}`)
+      await page.locator('.chat').click()
+      say(await page.locator('.chat').evaluate((el) => getComputedStyle(el).outlineStyle) === 'none', 'a click leaves no frame around it')
+      await page.locator('.chat').focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      say(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle) === 'solid', 'Tab shows where the keyboard is')
+      await page.setViewportSize(SIZES.wide.viewport)
+      const cut = await page.evaluate(() => { const side = document.querySelector('#side'); return side.scrollWidth > side.clientWidth || [...side.querySelectorAll('.mark, .map')].some((el) => el.getBoundingClientRect().left < 10) })
+      say(!cut, 'no picture in the side bar is cut')
+    }
+    await hook('unread')
+    await open('p/studio/%250')
+    if (size === 'phone') await page.locator('[data-tab=chat]').click()
+    const quick = page.locator('.quick')
+    await quick.locator('text=Open the terminal').waitFor()
+    if (size === 'phone') await quick.locator('.tail', { hasText: 'Do you want to proceed?' }).waitFor()
+    say(await quick.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && [...el.children].every((c) => c.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom - 8)), 'a question that only its screen can answer: shown whole, with the way to answer')
+    say(!await page.locator('.composer').isVisible(), 'and no message box that would refuse')
+    bad = await fits(page)
+    say(bad === '', `it fits ${bad}`)
+    await quick.locator('text=Open the terminal').click()
+    await page.locator('.xterm-rows').waitFor()
+    say(true, 'which opens the terminal')
+  }))
+}
+for (const size of ['wide']) {
+  all.push(scenario('widths', size, async ({ page, open, say }) => {
+    for (const width of [900, 1440, 2560]) {
+      await page.setViewportSize({ width, height: 900 })
+      const at = []
+      for (const list of ['now', 'projects', 'machines', 'news']) {
+        await open(list)
+        await page.locator('#main .card').first().waitFor()
+        at.push(await page.evaluate(() => { const m = document.querySelector('#main').getBoundingClientRect(), d = document.querySelector('#main > div').getBoundingClientRect(); return [Math.round(d.left - m.left), Math.round(m.right - d.right), Math.round(document.querySelector('#find input').getBoundingClientRect().left - d.left)].join() }))
+        const bad = await fits(page)
+        if (bad) say(false, `${list} fits ${width} ${bad}`)
+      }
+      const [left, right, find] = at[0].split(',').map(Number)
+      say(new Set(at).size === 1 && Math.abs(left - right) < 17 && find === 0, `the lists have one width, in the middle of ${width} ${at.join(' ')}`)
+    }
+    await open('machines')
+    const gap = await page.locator('.machine header').first().evaluate((el) => el.querySelector('button').getBoundingClientRect().left - el.querySelector('div').getBoundingClientRect().right)
+    say(gap < 40, 'the button of a machine is beside its name')
   }))
 }
 for (const size of ['phone', 'wide']) {
@@ -157,7 +219,7 @@ for (const size of ['phone', 'wide']) {
     if (size === 'phone') await page.locator('.picker a', { hasText: 'npm' }).click()
     else await page.locator('.tile', { hasText: 'Watching for changes' }).locator('.term').click()
     await page.locator('.term', { hasText: 'Watching for changes <i>everywhere</i>' }).waitFor()
-    await page.locator(size === 'phone' ? '.about b' : '.talk .who b', { hasText: 'npm' }).waitFor()
+    await page.locator('.head h1', { hasText: 'npm' }).waitFor()
     say(await page.locator('.term i').count() === 0, 'another pane of the window, with HTML in it as text')
     if (size === 'wide') say(streams === before, 'choosing a pane opens nothing again')
     await hook('answered')
@@ -191,14 +253,14 @@ for (const size of ['phone', 'wide']) {
     await page.locator('.row', { hasText: 'Monthly export' }).waitFor()
     say(await page.locator('#main .row').count() === 1, 'find leaves what has every word, on any host')
     await page.keyboard.press('Enter')
-    await page.locator('h1:visible', { hasText: 'export' }).waitFor()
+    await page.locator('h1:visible', { hasText: 'data' }).waitFor()
     say(true, 'and Enter opens it')
     await open('machines')
     await page.keyboard.press('/')
     await page.locator('#find input').fill('docs')
     await page.locator('#main .win').first().waitFor()
     await page.keyboard.press('Enter')
-    await page.locator('h1:visible', { hasText: 'docs' }).waitFor()
+    await page.locator('h1:visible', { hasText: 'Setup page' }).waitFor()
     say(await page.locator('.minis').count() === 0, 'in Machines too: the window, not all screens')
     await open('p/studio/%250')
     await page.getByLabel('Show every screen of this tmux session').click()
@@ -217,9 +279,9 @@ for (const size of ['phone', 'wide']) {
       send('touchend', b)
     }, [from, to])
     await swipe(300, 100)
-    await page.locator('.about b', { hasText: 'npm' }).waitFor()
+    await page.locator('.head h1', { hasText: 'npm' }).waitFor()
     await swipe(100, 300)
-    await page.locator('.about b', { hasText: 'review' }).waitFor()
+    await page.locator('.head h1', { hasText: 'review' }).waitFor()
     say(true, 'a swipe goes to the next pane and back')
   }))
 }
@@ -244,7 +306,7 @@ for (const size of ['phone', 'wide']) {
     say(bad === '', `it fits ${bad}`)
     await quick.locator('.choice', { hasText: 'Go back' }).click()
     await quick.locator('.choice.yes').dblclick()
-    await page.locator('.about, .who').filter({ hasText: 'Working' }).locator('visible=true').first().waitFor()
+    await page.locator('.head .state', { hasText: 'Working' }).waitFor()
     say(sent.length === 2 && sent[1].choice === 1 && sent[1].kind === 'yes' && sent[1].question === 'q1', `a double tap on Yes answers once ${JSON.stringify(sent)}`)
     say(!await quick.isVisible(), 'the question goes when the session goes on')
   }))
@@ -264,7 +326,7 @@ for (const size of ['phone', 'wide']) {
     await page.locator('.event', { hasText: 'billing was answered' }).waitFor()
     say(await page.locator('.ask').count() === 1, 'an answer here clears the question, and is told')
     await page.locator('a.event', { hasText: 'shop-ui' }).click()
-    await page.locator('h1:visible', { hasText: 'cart' }).waitFor()
+    await page.locator('h1:visible', { hasText: 'shop-ui' }).waitFor()
     say(true, 'an event opens its session')
     await page.reload()
     await open('news')
@@ -318,7 +380,7 @@ for (const size of ['phone', 'wide']) {
     await page.getByLabel('Start a session in docs').click()
     const tools = await page.locator('#sheet .item').allInnerTexts()
     await page.locator('#sheet').getByRole('button', { name: 'Claude Code' }).click()
-    await page.locator('h1:visible', { hasText: 'docs' }).waitFor()
+    await page.locator('h1:visible', { hasText: 'Setup page' }).waitFor()
     say(tools.map((t) => t.trim()).sort().join() === 'Antigravity CLI,Claude Code,Codex' && sent.at(-1).op === 'start' && sent.at(-1).dir === '/work/docs', 'a session starts in a known folder, with a CLI that can be started')
   }))
 }
@@ -359,7 +421,7 @@ for (const size of ['phone', 'wide']) {
     await rows.filter({ hasText: '$ here' }).waitFor()
     say(!(await rows.innerText()).includes('gone'), 'it connects again by itself, and does not send what was typed meanwhile')
     await page.getByLabel('Back').click()
-    await page.locator('h1:visible', { hasText: 'invoice work' }).waitFor()
+    await page.locator('.names h1', { hasText: 'billing' }).waitFor()
     say(await page.evaluate(() => !Object.hasOwn(document, 'createElement') && document.adoptedStyleSheets.length === 0), 'and leaves nothing behind')
     await open('t/kite/%252')
     await page.locator('.goes', { hasText: 'sunstack org trust studio --control' }).waitFor()

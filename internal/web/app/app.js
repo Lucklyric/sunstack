@@ -47,6 +47,10 @@ function draw() {
   sweepTails()
 }
 
+// Only Tab goes from one thing to the next: a click shows no frame.
+addEventListener('keydown', (e) => { if (e.key === 'Tab') document.documentElement.classList.add('tabbing') }, true)
+addEventListener('pointerdown', () => document.documentElement.classList.remove('tabbing'), true)
+
 // ---- find ----
 
 $('logo').append(logo())

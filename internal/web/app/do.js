@@ -62,8 +62,9 @@ function open(title, ...content) {
 const item = (text, go, sub) => h('button.item', { onclick: go }, h('span', {}, text), sub && h('span.sub', {}, sub))
 const doing = (text, host, r, sub, done) => item(text, () => { sheet().close(); run(host, r, done) }, sub)
 
-const asking = (text, title, words, yes, host, r) => item(text, () => open(title, h('p', {}, words), h('div.choices', {},
-  h('button.choice.danger', { onclick: () => { sheet().close(); run(host, r) } }, yes), h('button.choice.no', { onclick: () => sheet().close() }, 'Leave it'))))
+const asks = (title, words, yes, go) => open(title, h('p', {}, words), h('div.choices', {},
+  h('button.choice.danger', { onclick: () => { sheet().close(); go() } }, yes), h('button.choice.no', { onclick: () => sheet().close() }, 'Leave it')))
+const asking = (text, title, words, yes, host, r) => item(text, () => asks(title, words, yes, () => run(host, r)))
 
 // entry asks for one line of text.
 function entry(title, label, value, yes, go, hint) {
@@ -78,6 +79,11 @@ const part = (title, ...items) => { const list = items.flat().filter(Boolean); r
 
 const LAYOUTS = [['tiled', 'All the same size'], ['columns', 'Side by side'], ['rows', 'One below the other'], ['main-left', 'A large one on the left'], ['main-top', 'A large one on top']]
 
+// What the head of a pane has in reach, the same as its menu.
+export const stopTurn = (host, p) => asks(`Stop ${p.name}?`, 'The agent stops what it does now. What it has done stays.', 'Stop the turn', () => run(host, { op: 'stop', target: p.id, session: p.session.id }))
+export const renameWindow = (host, w, p) => entry('Rename the window', 'Name', w.name, 'Rename', (name) => run(host, { op: 'rename-window', target: p.id, name }))
+export const closePane = (host, p) => run(host, { op: 'close', target: p.id })
+
 // paneMenu has what can be done with a pane, its session and its window.
 export function paneMenu(host, w, p, others) {
   const x = host.name, s = p.session, many = w.panes.length > 1, at = w.panes.findIndex((y) => y.id === p.id)
@@ -87,7 +93,7 @@ export function paneMenu(host, w, p, others) {
       asking('End it now', `End ${p.name}?`, 'Its program stops. This cannot be undone.', 'End it', x, { op: 'close', target: p.id, now: true })))
   }
   open(p.name,
-    s && part('Session', s.state === 'active' && asking('Stop its turn', `Stop ${p.name}?`, 'The agent stops what it does now. What it has done stays.', 'Stop the turn', x, { op: 'stop', target: p.id, session: s.id }),
+    s && part('Session', s.state === 'active' && item('Stop its turn', () => stopTurn(x, p)),
       s.id && (s.state === 'active' || s.state === 'pending'
         ? asking('End the session', `End ${p.name}?`, 'It is at work. Its pane closes, and what is not saved is lost. The conversation can be resumed.', 'End the session', x, { op: 'end', session: s.id })
         : doing('End the session', x, { op: 'end', session: s.id }, 'The conversation can be resumed', 'The session ended.'))),
@@ -101,7 +107,7 @@ export function paneMenu(host, w, p, others) {
       doing('Hide it', x, { op: 'hide', target: p.id }, 'Its program goes on'),
       doing('Close it', x, { op: 'close', target: p.id }, 'With undo for 10 minutes'),
       asking('Close it now', `Close ${p.name} now?`, 'Its program stops. This cannot be undone.', 'Close it now', x, { op: 'close', target: p.id, now: true })),
-    part('Window', item('Rename it', () => entry('Rename the window', 'Name', w.name, 'Rename', (name) => run(x, { op: 'rename-window', target: p.id, name }))),
+    part('Window', item('Rename it', () => renameWindow(x, w, p)),
       many && item('Arrange its panes', () => open('Arrange its panes', h('div.card', {}, LAYOUTS.map(([layout, text]) => doing(text, x, { op: 'layout', target: p.id, layout }))))),
       many && doing('Close the whole window', x, { op: 'close', target: `${w.tmux}:${w.index}` }, 'With undo for 10 minutes')))
 }

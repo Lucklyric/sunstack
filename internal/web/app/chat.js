@@ -1,5 +1,6 @@
 // The conversation of a session: the prompts and replies of its record.
-import { h } from './ui.js'
+import { h, when } from './ui.js'
+import { markdown } from './md.js'
 import { composer } from './composer.js'
 
 const FEW = 20
@@ -7,11 +8,24 @@ const FEW = 20
 // words shows `code` and **strong** words as such, and all else as it is.
 const words = (t) => t.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map((x, n) => (n % 2 ? (x[0] === '`' ? h('code', {}, x.slice(1, -1)) : h('b', {}, x.slice(2, -2))) : x))
 
-// paragraphs shows a text as it is, with its code blocks as such.
-function paragraphs(text) {
+// typed shows what the user wrote as it is, with its code blocks as such.
+function typed(text) {
   return text.split(/^```.*$/m).map((part, i) => {
     const t = part.replace(/^\n+|\n+$/g, '')
     return t && (i % 2 ? h('pre.code', { tabindex: 0 }, t) : h('p', {}, words(t)))
+  })
+}
+
+// parts gives each text its place: a prompt, a note on the way, or the answer,
+// which is the last text before the next prompt. While a session works there
+// is no answer yet.
+function parts(all, state) {
+  return all.map((t, i) => {
+    const last = i === all.length - 1
+    const kind = t.role === 'user' ? 'you' : last ? (state === 'active' ? 'way' : 'it') : all[i + 1].role === 'user' ? 'it' : 'way'
+    const at = kind !== 'way' && when(t.at)
+    return h(`div.turn.${kind}`, {}, h('span.said', {}, { you: 'You', way: 'Agent, on the way', it: 'Agent' }[kind]),
+      h('div.text', {}, kind === 'you' ? typed(t.text) : markdown(t.text)), at && h('time', { datetime: t.at }, at))
   })
 }
 
@@ -50,7 +64,7 @@ export function conversation(host, id) {
   }
 
   function show(all, asked) {
-    const key = JSON.stringify(all)
+    const key = JSON.stringify([all, session?.state === 'active'])
     if (key === shown) return
     const first = shown === '', end = first || atEnd()
     const b = box(), below = b.scrollHeight - b.scrollTop
@@ -58,7 +72,7 @@ export function conversation(host, id) {
     note.hidden = all.length > 0
     note.textContent = 'Nothing was said yet.'
     more.hidden = asked > FEW || all.filter((t) => t.role === 'user').length < FEW
-    list.replaceChildren(...all.map((t) => h(`div.turn.${t.role === 'user' ? 'you' : 'it'}`, {}, h('span.said', {}, t.role === 'user' ? 'You' : 'Agent'), paragraphs(t.text))))
+    list.replaceChildren(...parts(all, session?.state))
     if (end) toEnd()
     else if (asked > FEW) b.scrollTop = b.scrollHeight - below // what was read stays where it is
   }

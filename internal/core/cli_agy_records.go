@@ -293,9 +293,9 @@ func agyTurns(b []byte) (turns []ChatTurn) {
 		switch {
 		case t == "":
 		case l.Type == agyPrompt && l.Source == "USER_EXPLICIT":
-			turns = append(turns, ChatTurn{Role: "user", Text: t})
+			turns = append(turns, ChatTurn{Role: "user", Text: t, At: l.CreatedAt})
 		case l.Type == agyReply:
-			turns = append(turns, ChatTurn{Role: "assistant", Text: t})
+			turns = append(turns, ChatTurn{Role: "assistant", Text: t, At: l.CreatedAt})
 		}
 	}
 	return turns

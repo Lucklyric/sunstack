@@ -24,6 +24,7 @@ type sample struct {
 	said    []core.ChatTurn
 	seen    int64
 	refused bool // kite gives no windows
+	unread  bool // billing's question can only be answered on its screen
 }
 
 func ago(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
@@ -107,6 +108,8 @@ func (d *sample) change(name string) {
 	case "unknown", "refused": // kite's snapshot has no panes, and it may not give them either
 		kite := *s.Hosts[1]
 		kite.Panes, s.Hosts[1], d.refused = nil, &kite, name == "refused"
+	case "unread":
+		d.unread = true
 	case "closed": // the pane of docs is gone
 		studio.Sessions = append(studio.Sessions[:2:2], studio.Sessions[3:]...)
 		studio.Panes = append(studio.Panes[:3:3], studio.Panes[4:]...)
@@ -138,15 +141,42 @@ var talk = []core.ChatTurn{
 	{Role: "assistant", Text: "The migration is ready. I am waiting for your yes to run it on the staging copy."},
 }
 
+// long is a longer conversation, with progress notes and all of Markdown
+// that an agent writes.
+var long = func() []core.ChatTurn {
+	turns := []core.ChatTurn{
+		{Role: "user", Text: "Compare the three payment providers for the shop.\n\nWhat matters: fees in Canada, refunds and how long the setup takes."},
+		{Role: "assistant", Text: "I start with the current checkout code."},
+		{Role: "assistant", Text: "The checkout has one adapter, `src/pay/adapter.ts`. Next I read the fee pages."},
+		{Role: "assistant", Text: "Two of the three publish their fees. The third gives them on request only."},
+		{Role: "assistant", Text: "## Result\n\n**Kitepay** fits best. The reasons, in order:\n\n1. Its fee is the lowest for Canadian cards.\n2. Refunds are free:\n   - full refunds within 90 days\n   - partial refunds at any time\n     - also for gift cards\n3. The setup takes *one day*.\n\n| Provider | Fee in Canada | Refund | Setup |\n|---|---:|---|---|\n| Kitepay | 2.4 % | free | 1 day |\n| Demopay | 2.9 % | 0.30 $ | 3 days<br>with a call |\n| Orchard Pay | on request | free | not known |\n\nThe adapter needs one more method:\n\n```ts\nexport async function refund(payment: string, cents?: number): Promise<Refund> {\n  return post(`/payments/${payment}/refunds`, cents === undefined ? {} : { amount: cents, currency: 'CAD' })\n}\n```\n\nIts [guide for refunds](https://example.com/kitepay/refunds) has the details, see also https://example.com/kitepay/fees.\n\n> Fees are from the public pages of today.<br>They can change.\n\nWhat this is not: <img src=x onerror=alert(1)> [a trap](javascript:alert(1))"},
+		{Role: "user", Text: "Good. Add the method, with a test."},
+		{Role: "assistant", Text: "I add `refund` to the adapter."},
+		{Role: "assistant", Text: "The first run of the test failed: the amount was sent in dollars. I fix that."},
+		{Role: "assistant", Text: "Done. `refund` is in the adapter, and both tests pass:\n\n- a full refund\n- a refund of 12.50 $"},
+	}
+	for i := range turns {
+		turns[i].At = ago(time.Duration(len(turns)-i) * 7 * time.Minute)
+	}
+	turns[0].At = ago(26 * time.Hour)
+	return turns
+}()
+
 func (d *sample) Chat(host, session string, turns int) (*core.SessionTurns, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	c := &core.SessionTurns{Schema: 1, SessionID: session, Host: host, Turns: talk}
+	if session == d.state.Hosts[1].Sessions[2].ID || strings.HasSuffix(session, "3") { // research and docs
+		c.Turns = long
+		if turns <= 20 {
+			return c, nil
+		}
+	}
 	if d.replied {
 		c.Turns = append(c.Turns[:len(talk):len(talk)], core.ChatTurn{Role: "assistant", Text: "Done: 1,204 rows, 963 paid."})
 	}
 	c.Turns = append(c.Turns[:len(c.Turns):len(c.Turns)], d.said...)
-	if host == "kite" && session != d.state.Hosts[1].Sessions[0].ID {
+	if host == "kite" && session == d.state.Hosts[1].Sessions[1].ID {
 		return nil, &core.Error{Reason: "restricted", Msg: "kite does not let studio peek: on kite, in a terminal: sunstack org allow studio peek"}
 	}
 	for i := 0; turns > 20 && i < 40; i++ { // older ones
@@ -196,6 +226,9 @@ func (d *sample) Asks(host string) ([]core.PaneAsked, error) {
 	}
 	if d.replied || host != "studio" {
 		return nil, nil
+	}
+	if d.unread {
+		return []core.PaneAsked{{Session: d.state.Hosts[0].Sessions[0].ID, Pane: "%0", Why: "it is not a question that can be answered from here"}}, nil
 	}
 	return []core.PaneAsked{{Session: d.state.Hosts[0].Sessions[0].ID, Pane: "%0", Ask: &core.Ask{ID: "q1", Kind: "command", Title: "Do you want to proceed?",
 		About: "npm run migrate -- --env staging && psql staging -c \"SELECT status, count(*) FROM invoices GROUP BY status\"", Notes: []string{"Run the migration on the staging copy <b>now</b>"},

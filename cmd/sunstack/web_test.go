@@ -545,12 +545,12 @@ func TestWebChat(t *testing.T) {
 	must(t, err)
 	for _, h := range []*orgHost{hub, laptop} {
 		for path, text := range map[string]string{
-			".claude/projects/-work-kite/" + claude + ".jsonl": `{"type":"user","cwd":"/work/kite","message":{"content":"count the kites"}}
+			".claude/projects/-work-kite/" + claude + ".jsonl": `{"type":"user","timestamp":"2026-12-01T10:00:00Z","cwd":"/work/kite","message":{"content":"count the kites"}}
 {"type":"user","message":{"content":"<system-reminder>added</system-reminder>"}}
 {"type":"assistant","message":{"content":[{"type":"tool_use","name":"added"},{"type":"text","text":"There are 7 kites."}]}}
 `,
 			".codex/sessions/2026/12/01/rollout-x-" + codex + ".jsonl": `{"type":"session_meta","payload":{"id":"` + codex + `","cwd":"/work/billing"}}
-{"type":"event_msg","payload":{"type":"user_message","message":"count the bills"}}
+{"type":"event_msg","timestamp":"2026-12-01T10:00:00Z","payload":{"type":"user_message","message":"count the bills"}}
 {"type":"event_msg","payload":{"type":"agent_message","message":"There are 3 bills."}}
 `,
 			".gemini/antigravity-cli/brain/" + agy + "/.system_generated/logs/transcript.jsonl": string(agyRecord),
@@ -568,7 +568,7 @@ func TestWebChat(t *testing.T) {
 		for sid, want := range map[string][2]string{claude: {"count the kites", "There are 7 kites."}, codex: {"count the bills", "There are 3 bills."}, agy: {"count the orders", "There are 12 orders."}} {
 			for range 2 {
 				code, body := webGet(t, address+"/api/chat?host="+host+"&session="+sid+"&turns=20")
-				if code != 200 || !strings.Contains(body, `"role":"user","text":"`+want[0]) || !strings.Contains(body, `"role":"assistant","text":"`+want[1]) || strings.Contains(body, "added") {
+				if code != 200 || !strings.Contains(body, `"role":"user","text":"`+want[0]) || !strings.Contains(body, `"role":"assistant","text":"`+want[1]) || !strings.Contains(body, `"at":"2026-`) || strings.Contains(body, "added") {
 					t.Errorf("%s on %s: %d %s", want[0], host, code, body)
 				}
 			}

@@ -19,6 +19,7 @@ func codexTurns(b []byte) []ChatTurn {
 	for _, l := range bytes.Split(b, []byte("\n")) {
 		var e struct {
 			Type    string `json:"type"`
+			At      string `json:"timestamp"`
 			Payload struct {
 				Type    string `json:"type"`
 				Role    string `json:"role"`
@@ -34,7 +35,7 @@ func codexTurns(b []byte) []ChatTurn {
 		}
 		add := func(list *[]ChatTurn, role, text string) {
 			if text = strings.TrimSpace(text); text != "" && !(role == "user" && injected.MatchString(text)) {
-				*list = append(*list, ChatTurn{Role: role, Text: text})
+				*list = append(*list, ChatTurn{Role: role, Text: text, At: e.At})
 			}
 		}
 		switch {

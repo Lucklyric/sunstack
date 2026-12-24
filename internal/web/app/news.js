@@ -46,9 +46,9 @@ export function notifications() {
     days.at(-1).list.push(n)
   }
   return h('div.now', {}, h('div.top', {}, h('h1', {}, 'Notifications')),
-    h('section', {}, h('h2.part', {}, 'Approvals', wait.length > 0 && h('span.num', {}, wait.length)),
+    h('section.half', {}, h('h2.part', {}, 'Approvals', wait.length > 0 && h('span.num', {}, wait.length)),
       wait.length ? h('div.asks', {}, wait.map(askCard)) : h('p.soft', {}, 'Nothing waits for you.')),
-    days.map((x) => h('section.group', {}, h('h2', {}, x.d), h('div.card', {}, x.list.map((n) => row(n, all))))),
-    !list.length && h('p.soft.group', {}, 'Nothing has happened yet since the app is on.'),
-    news.more && h('button.wide.older', { 'data-k': 'older', onclick: olderNews }, 'Show earlier'))
+    h('div.half', {}, days.map((x) => h('section.group', {}, h('h2', {}, x.d), h('div.card', {}, x.list.map((n) => row(n, all))))),
+      !list.length && h('p.soft.group', {}, 'Nothing has happened yet since the app is on.'),
+      news.more && h('button.wide.older', { 'data-k': 'older', onclick: olderNews }, 'Show earlier')))
 }

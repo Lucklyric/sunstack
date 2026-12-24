@@ -17,6 +17,7 @@ func claudeTurns(b []byte) []ChatTurn {
 	for _, l := range bytes.Split(b, []byte("\n")) {
 		var e struct {
 			Type      string `json:"type"`
+			At        string `json:"timestamp"`
 			Meta      bool   `json:"isMeta"`
 			Sidechain bool   `json:"isSidechain"`
 			Compact   bool   `json:"isCompactSummary"`
@@ -46,7 +47,7 @@ func claudeTurns(b []byte) []ChatTurn {
 			if strings.TrimSpace(t) == "" || (e.Type == "user" && injected.MatchString(t)) {
 				continue
 			}
-			turns = append(turns, ChatTurn{Role: e.Type, Text: strings.TrimSpace(t)})
+			turns = append(turns, ChatTurn{Role: e.Type, Text: strings.TrimSpace(t), At: e.At})
 		}
 	}
 	return turns

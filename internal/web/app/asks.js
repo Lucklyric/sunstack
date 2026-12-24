@@ -61,7 +61,7 @@ const change = (text, sign) => text && text.replace(/\n$/, '').split('\n').map((
 // undefined when that is not known (yet), and why it is only for the pane.
 export function question(s) {
   const x = asked(s), ask = x?.ask
-  if (!ask) return { why: x?.why }
+  if (!ask) return { why: x?.why, known: known.has(s.host.name) }
   const t = taps.get(ask.id) ?? {}
   const key = (i) => `${ask.id} ${i}`
   const sure = t.sure !== undefined && ask.choices[t.sure]

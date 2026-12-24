@@ -15,6 +15,7 @@ import (
 type ChatTurn struct {
 	Role string `json:"role"`
 	Text string `json:"text"`
+	At   string `json:"at,omitempty"` // when, as its record has it
 }
 
 // chatTail is how much of a transcript's end is read.

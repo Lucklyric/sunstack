@@ -44,6 +44,13 @@ export function ago(iso) {
 
 export const clock = (iso) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 
+// when says a time quietly: the day too, when it is not today's.
+export function when(iso) {
+  const d = new Date(iso)
+  if (!iso || Number.isNaN(d.getTime())) return ''
+  return d.toDateString() === new Date().toDateString() ? clock(iso) : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${clock(iso)}`
+}
+
 export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
 // swap puts new content into a part of the page and keeps the keyboard's
