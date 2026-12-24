@@ -34,14 +34,7 @@ var ErrRevoked = errors.New("this host is no longer in the org; the connector st
 var errLeft = errors.New("this host left the org")
 
 // ConnectorRunning reports whether a connector holds the lock on this host.
-func ConnectorRunning() bool {
-	unlock, err := core.LockDirOnce(connectLock())
-	if err != nil {
-		return true
-	}
-	unlock()
-	return false
-}
+func ConnectorRunning() bool { return core.LockHeld(connectLock()) }
 
 // Connect keeps one connection to the hub open, reconnecting with backoff,
 // until the hub says this host was revoked (§18.5). On the hub it also runs

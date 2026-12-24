@@ -182,6 +182,17 @@ func trimNL(b []byte) string {
 	return string(b)
 }
 
+// LockHeld reports whether a live process holds the lock at dir. It takes
+// nothing: who takes a lock to find out keeps its real user from it.
+func LockHeld(dir string) bool {
+	owner, err := os.ReadFile(filepath.Join(dir, "owner"))
+	if err == nil && len(bytes.TrimSpace(owner)) > 0 {
+		return !ownerDead(owner)
+	}
+	st, err := os.Stat(dir)
+	return err == nil && time.Since(st.ModTime()) < ownerless
+}
+
 // LockDirOnce takes the mkdir lock at dir without waiting: a lock held by a
 // live process is reported as busy at once, one left by a dead process is
 // taken over. The org connector uses it to run once per host.
