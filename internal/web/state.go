@@ -25,6 +25,7 @@ type State struct {
 	Hosts   []*Host           `json:"hosts"`
 	Waiting []Waiting         `json:"waiting"` // the longest wait first
 	News    int64             `json:"news"`    // the number of the newest thing that happened
+	Rows    []Row             `json:"rows"`    // Activity, in its order
 }
 
 // Host is one host of the org.
@@ -45,9 +46,11 @@ type Host struct {
 type Session struct {
 	ID     string           `json:"id,omitempty"`
 	Tool   string           `json:"tool"`
-	Name   string           `json:"name"`            // the label it has from Sunstack, else its folder's name
-	Title  string           `json:"title,omitempty"` // the CLI's own name for it
-	State  string           `json:"state"`           // pending, active, idle or unknown (core.SessionStates)
+	Name   string           `json:"name"`             // the label it has from Sunstack, else its folder's name
+	Title  string           `json:"title,omitempty"`  // the CLI's own name for it
+	Label  string           `json:"label"`            // what the lists call it, and
+	Detail string           `json:"detail,omitempty"` // what they say beside that: set by arrange
+	State  string           `json:"state"`            // pending, active, idle or unknown (core.SessionStates)
 	Folder string           `json:"folder,omitempty"`
 	Team   string           `json:"team,omitempty"`
 	Pane   string           `json:"pane,omitempty"`
@@ -94,12 +97,7 @@ type Here struct{}
 // States asks no host and scans nothing that the connector does not: it
 // reads what the connector knows, and wakes when that changes.
 func (Here) States(stop <-chan struct{}, show func(*State)) {
-	w, since := &hub.Watcher{}, map[string]string{}
-	if l, recent := hub.Waiting(time.Now()); recent { // the alerts know for longer
-		for _, s := range l.Sessions {
-			since[s.Host+" "+s.Session] = s.Since
-		}
-	}
+	w, since := &hub.Watcher{}, waitedSince()
 	for {
 		w.Poll()
 		show(stateNow(w, since))
@@ -151,6 +149,12 @@ func (Here) Chat(host, session string, turns int) (*core.SessionTurns, error) {
 }
 
 func stateNow(w *hub.Watcher, since map[string]string) *State {
+	return stateOf(w, since, hub.OrgHere())
+}
+
+// stateOf is the state with here as what this host knows of itself. With no
+// watcher it does not say what waits.
+func stateOf(w *hub.Watcher, since map[string]string, here *core.Org) *State {
 	now := time.Now()
 	s := &State{Schema: 1, At: stamp(now), Host: core.LocalHostName(), Tools: map[string]string{}, Hosts: []*Host{}, Waiting: []Waiting{}, News: feed.last()}
 	for _, c := range core.ListCLIs() {
@@ -158,18 +162,23 @@ func stateNow(w *hub.Watcher, since map[string]string) *State {
 			s.Starts = append(s.Starts, c.Name)
 		}
 	}
-	if v := hub.LoadView(now); v != nil {
-		for _, h := range v.Hosts {
-			o := h.Org
-			if h.You {
-				o = hub.OrgHere()
-			}
-			x := hostOf(h, o)
-			if !h.You && o != nil {
-				x.SeenAt = stamp(now.Add(-max(h.ContactAge, 0)))
-			}
-			s.Hosts = append(s.Hosts, x)
+	v := hub.LoadView(now)
+	if v == nil { // in no org
+		v = &hub.OrgView{Hosts: []*hub.HostView{{Name: s.Host, You: true, State: "live"}}}
+	}
+	for _, h := range v.Hosts {
+		o := h.Org
+		if h.You {
+			o = here
 		}
+		x := hostOf(h, o)
+		if !h.You && o != nil {
+			x.SeenAt = stamp(now.Add(-max(h.ContactAge, 0)))
+		}
+		s.Hosts = append(s.Hosts, x)
+	}
+	if w == nil {
+		return s
 	}
 	for _, x := range hub.WaitingNow(w, since).Sessions {
 		s.Waiting = append(s.Waiting, Waiting{x.Host, x.Session, x.Since})
@@ -268,6 +277,7 @@ func (st *states) join() (news chan *State, leave func()) {
 }
 
 func (st *states) show(stop chan struct{}, s *State) {
+	s = arrange(s)
 	sum := s.news()
 	st.mu.Lock()
 	defer st.mu.Unlock()

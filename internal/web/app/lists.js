@@ -6,7 +6,7 @@ import { icon, logo, sign, tool } from './icons.js'
 import { tail } from './screen.js'
 import { bell, question } from './asks.js'
 import { can, newTmux, startMenu, tmuxMenu } from './do.js'
-import { folderName, found, hasAgent, hosts, inside, labels, model, panesOf, projects as byProject, sessionFound, sessions, summary, toolName, waiting, windowFound, windowOf, windows } from './model.js'
+import { folderName, found, hasAgent, hosts, inside, model, panesOf, projects as byProject, rows, sessionFound, summary, toolName, waiting, windowFound, windowOf, windows } from './model.js'
 
 // map draws a window as its real split layout. It is a picture: the words
 // beside it say the same.
@@ -30,7 +30,7 @@ const age = (iso) => iso && h('span.age', {}, ago(iso))
 
 // where says in which window a session is.
 function where(s) {
-  if (!s.pane) return ', no tmux pane'
+  if (!s.pane) return panesOf(s.host) && s.state !== 'unknown' ? ', no tmux pane' : ', tmux pane not known'
   if (s.hidden) return ', hidden'
   const w = windowOf(s.host, s.pane)
   return w && `, ${w.name}`
@@ -38,9 +38,8 @@ function where(s) {
 
 // row is one agent session.
 function row(s, withState) {
-  const { name, title, folder } = labels(s)
   return h('a.row', { href: goTo(s), 'data-k': `${s.host.name} ${s.id} ${s.pane}` }, mark(s),
-    h('span', {}, h('b', {}, name), title && h('span.title', {}, title), h('span.sub', {}, folder && !withState && `${folder}, `, on(s), where(s))),
+    h('span', {}, h('b', {}, s.label), s.detail && h('span.title', {}, s.detail), h('span.sub', {}, s.sub ?? on(s), where(s))),
     h('span.end', {}, withState && stateTag(s.state, s.host.state !== 'live' && s.host.seen_at), age(s.last_active)))
 }
 
@@ -51,8 +50,8 @@ const nothing = () => model.find && h('p.soft', {}, `Nothing here has “${model
 export function askCard(s) {
   const q = question(s)
   return h('article.ask', {},
-    h('div.who', {}, mark(s), h('span', {}, h('b', {}, labels(s).name), h('span.sub', {}, on(s))), s.since && h('span.chip', {}, ago(s.since) === 'now' ? 'just now' : ago(s.since))),
-    h('p.title', {}, labels(s).title || folderName(s)),
+    h('div.who', {}, mark(s), h('span', {}, h('b', {}, s.label), h('span.sub', {}, on(s))), s.since && h('span.chip', {}, ago(s.since) === 'now' ? 'just now' : ago(s.since))),
+    h('p.title', {}, s.detail || folderName(s)),
     q.el ?? (s.pane && tail(s.host.name, s.pane)),
     q.why && h('p.sub.only', {}, `Answer it in its window: ${q.why}.`), q.left && h('p.sub.only', {}, q.left),
     h(q.el ? 'a.btn.second' : 'a.btn', { href: goTo(s), 'data-k': `ask ${s.host.name} ${s.id}` }, 'Open'))
@@ -62,11 +61,10 @@ export function askCard(s) {
 
 export function now() {
   const every = waiting(), wait = every.filter(sessionFound)
-  const live = sessions().filter((s) => s.host.state === 'live')
+  const live = rows()
   const shown = live.filter(sessionFound)
-  const newest = (a, b) => (b.last_active ?? '').localeCompare(a.last_active ?? '')
   const group = (state) => {
-    const list = shown.filter((s) => s.state === state).sort(newest)
+    const list = shown.filter((s) => s.state === state)
     return list.length > 0 && h('section.group', {}, h('h2', {}, STATES[state].word, h('span.num', {}, list.length)), h('div.card', {}, list.map((s) => row(s))))
   }
   const away = hosts().filter((x) => x.state !== 'live' && found(x.name))
@@ -181,7 +179,7 @@ export function side(route) {
           h('span', {}, h('b', {}, w.name), h('span.sub', {}, STATES[state] && [sign(state), ' '], words, w.hidden && ', hidden')))
       }),
       x.sessions.filter((s) => !s.pane || !panesOf(x)).map((s) => h('a.row', { href: goTo({ ...s, host: x }), 'data-k': s.id, 'aria-current': route.host === x.name && (route.page === 's' ? route.id === s.id : route.page === 'p' && route.id === s.pane) && 'page' }, mark({ ...s, host: x }),
-        h('span', {}, h('b', {}, labels(s).name), h('span.sub', {}, `${(STATES[s.state] ?? STATES.unknown).word}, ${s.pane ? 'window not known' : 'no pane'}`)))),
+        h('span', {}, h('b', {}, s.label), h('span.sub', {}, `${(STATES[s.state] ?? STATES.unknown).word}, ${s.pane ? 'window not known' : panesOf(x) ? 'no pane' : 'pane not known'}`)))),
     ]),
   ]
 }

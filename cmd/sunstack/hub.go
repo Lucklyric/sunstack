@@ -225,6 +225,7 @@ func hubCommand(rest []string, stdin io.Reader, stdout, stderr io.Writer) error 
 		go hub.WatchAlerts(stderr)
 		go hub.FollowTmux()
 		go web.Run(stderr)
+		go web.KeepRows(stderr)
 		core.StartOpLog()
 		core.ReleaseAllSizes() // before a viewer can come back
 		err = hub.Connect(stderr)

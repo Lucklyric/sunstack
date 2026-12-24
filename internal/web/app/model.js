@@ -17,14 +17,9 @@ export function found(...texts) {
   return model.find.toLowerCase().split(/\s+/).every((word) => all.includes(word))
 }
 
-// labels are the words for a session. One that has no name of its own is
-// called after its folder: then its title says more.
 export const folderName = (s) => s.folder?.split('/').filter(Boolean).pop() ?? ''
-export function labels(s) {
-  const folder = folderName(s)
-  const title = s.title?.startsWith(`${folder}/`) ? s.title.slice(folder.length + 1) : s.title
-  return title && s.name === folder ? { name: title, folder } : { name: s.name, title: title === s.name ? '' : title }
-}
+// labels are the words for a session, as the host that serves the page gives them.
+export const labels = (s) => ({ name: s.label, title: s.detail })
 
 export const sessionFound = (s) => found(s.name, s.title, s.folder, s.team, s.host.name, toolName(s.tool))
 export const windowFound = (w) => found(w.name, w.tmux, w.host.name, w.panes.map((p) => [p.name, p.program, p.session?.title]))
@@ -41,11 +36,14 @@ export function sessions() {
   return hosts().flatMap((host) => host.sessions.map((s) => ({ ...s, host, since: since.get(`${host.name} ${s.id}`) })))
 }
 
-export function waiting() {
-  return sessions()
-    .filter((s) => s.state === 'pending' && s.host.state === 'live')
-    .sort((a, b) => (a.since ?? '9').localeCompare(b.since ?? '9'))
+// rows are the sessions of the connected hosts in the order of Activity, which
+// is the host's: the tmux popup has the same.
+export function rows() {
+  const at = new Map(sessions().map((s) => [`${s.host.name} ${s.id} ${s.pane}`, s]))
+  return (model.state?.rows ?? []).map((r) => ({ ...at.get(`${r.host} ${r.session} ${r.pane}`), sub: r.sub }))
 }
+
+export const waiting = () => rows().filter((s) => s.state === 'pending')
 
 // panesOf are a host's panes. A state without them says that they are not
 // known, not that there are none: then the host's own answer has them. It is
@@ -83,7 +81,7 @@ export function windows(host) {
     w.panes.push({
       id: p.pane, host, session, hidden: session?.hidden ?? more?.hidden, state: session?.state ?? 'shell',
       number: Number(p.where.slice(p.where.lastIndexOf('.') + 1)),
-      name: (session && labels(session).name) ?? more?.name ?? more?.program ?? p.command ?? 'shell',
+      name: session?.label ?? more?.name ?? more?.program ?? p.command ?? 'shell',
       program: more?.program ?? p.command, folder: p.folder, ended: more?.ended, exit: more?.exit_code, active: more?.active, zoomed: more?.zoomed,
       box: more && more.width ? [more.left, more.top, more.width, more.height] : undefined,
     })

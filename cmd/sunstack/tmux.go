@@ -1,9 +1,10 @@
 package main
 
-// sunstack tmux (§40): the dashboard in a floating tmux popup, and the key
+// sunstack tmux (§40): Activity in a floating tmux popup, and the key
 // binding that opens it.
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Lucklyric/sunstack/internal/core"
+	"github.com/Lucklyric/sunstack/internal/web"
 )
 
 // tmuxOut runs tmux and returns its output without the final newline.
@@ -37,7 +39,10 @@ func runTmux(rest []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if sub == "tree" {
 		return tmuxTree(rest, stdout)
 	}
-	a, err := parse(rest, "pane client window", "yes if-attached recover")
+	if sub == "activity" {
+		return activity(rest, stdout)
+	}
+	a, err := parse(rest, "pane client window", "yes if-attached recover icons")
 	if err != nil {
 		return err
 	}
@@ -50,6 +55,9 @@ func runTmux(rest []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	if a.has("recover") && sub != "install" {
 		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--recover needs tmux install"}
+	}
+	if a.has("icons") && sub != "install" && sub != "popup" {
+		return &core.Error{Code: core.ExitUsage, Reason: "usage", Msg: "--icons needs tmux popup or tmux install"}
 	}
 	switch sub {
 	case "recover", "remember":
@@ -64,12 +72,12 @@ func runTmux(rest []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 		return core.RecoverLost(tmuxSocket(), true, true, stdout)
 	case "popup":
-		return popup(a.flags["pane"], a.flags["client"])
+		return popup(a.flags["pane"], a.flags["client"], a.has("icons"))
 	case "install":
 		if err := core.RequireTmux(sub); err != nil {
 			return err
 		}
-		return tmuxInstall(a.has("yes"), a.has("recover"), stdout)
+		return tmuxInstall(a.has("yes"), a.has("recover"), a.has("icons"), stdout)
 	case "save", "restore":
 		if len(a.pos) == 0 {
 			if sub == "restore" {
@@ -124,9 +132,28 @@ func tmuxDQ(v string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, `$`, `\$`).Replace(v) + `"`
 }
 
-// popup opens the dashboard in a floating window over the client, from
-// pane (default: this pane); going to a pane closes it.
-func popup(pane, client string) error {
+// activity gives the popup what its connector does not: the rows, when none
+// keeps them, and the questions of a host's waiting sessions.
+func activity(rest []string, stdout io.Writer) error {
+	a, err := parse(rest, "asks", "")
+	if err == nil {
+		err = a.atMost(0, "tmux activity")
+	}
+	if err != nil {
+		return err
+	}
+	var v any
+	if host := a.flags["asks"]; host == "" {
+		v = web.RowsNow()
+	} else if v, err = web.Questions(host); err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(v)
+}
+
+// popup opens Activity in a floating window over the client, from pane
+// (default: this pane); going to a pane closes it.
+func popup(pane, client string, icons bool) error {
 	if err := needTmux(); err != nil {
 		return err
 	}
@@ -150,6 +177,10 @@ func popup(pane, client string) error {
 		if dir, _ := tmuxOut("display-message", "-p", "-t", pane, "#{pane_current_path}"); dir != "" {
 			args = append(args, "-d", dir)
 		}
+	}
+	run = append(run, "--rows", web.RowsPath())
+	if icons {
+		run = append(run, "--icons")
 	}
 	if _, err := tmuxOut(append(args, shellJoin(run))...); err != nil {
 		return &core.Error{Code: core.ExitFail, Reason: "tmux", Msg: "tmux could not open the popup (tmux 3.2 or newer has popups)"}
@@ -175,14 +206,18 @@ func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 func tmuxFile(home string) string { return filepath.Join(home, ".config", "sunstack", "sunstack.tmux") }
 
 // tmuxBody is what sunstack tmux install writes: the prefix F binding.
-func tmuxBody() string {
+func tmuxBody(icons bool) string {
+	more := ""
+	if icons {
+		more = " --icons"
+	}
 	return "# Sunstack popup, written by sunstack tmux install (§40).\n" +
-		"bind-key F run-shell -b " + tmuxDQ(selfCmd("tmux", "popup")+" --pane '#{pane_id}' --client '#{client_name}'") + "\n"
+		"bind-key F run-shell -b " + tmuxDQ(selfCmd("tmux", "popup")+" --pane '#{pane_id}' --client '#{client_name}'"+more) + "\n"
 }
 
 // tmuxInstall writes the key binding file and sources it from the user's
 // tmux config, after --yes.
-func tmuxInstall(yes, recoverAgents bool, stdout io.Writer) error {
+func tmuxInstall(yes, recoverAgents, icons bool, stdout io.Writer) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return &core.Error{Code: core.ExitFail, Reason: "fs", Msg: err.Error()}
@@ -220,18 +255,21 @@ func tmuxInstall(yes, recoverAgents bool, stdout io.Writer) error {
 		if l, err := os.Readlink(conf); err == nil {
 			fmt.Fprintf(stdout, "  (%s links to %s)\n", conf, l)
 		}
+		more := ""
 		if recoverAgents {
 			fmt.Fprintln(stdout, "  remember session locations and resume lost agents on first attach after a restart")
-			fmt.Fprintln(stdout, "Run sunstack tmux install --recover --yes to do it.")
-		} else {
-			fmt.Fprintln(stdout, "Run sunstack tmux install --yes to do it.")
+			more = "--recover "
 		}
+		if icons {
+			more += "--icons "
+		}
+		fmt.Fprintf(stdout, "Run sunstack tmux install %s--yes to do it.\n", more)
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return &core.Error{Code: core.ExitFail, Reason: "fs", Msg: err.Error()}
 	}
-	body := tmuxBody()
+	body := tmuxBody(icons)
 	if recoverAgents {
 		remember := tmuxDQ("run-shell -b " + core.ShellQuote(selfCmd("tmux", "remember")))
 		body += "set-hook -g client-attached[1042] " + tmuxDQ("run-shell -b "+core.ShellQuote(selfCmd("tmux", "recover"))) + "\n"
@@ -294,7 +332,7 @@ func tmuxMigrate(out io.Writer) {
 	if home, err := os.UserHomeDir(); err == nil {
 		file := tmuxFile(home)
 		if old, err := os.ReadFile(file); err == nil && strings.HasPrefix(string(old), oldTmuxMark) {
-			if err := os.WriteFile(file, []byte(tmuxBody()), 0o644); err != nil {
+			if err := os.WriteFile(file, []byte(tmuxBody(false)), 0o644); err != nil {
 				fmt.Fprintf(out, "! could not rewrite %s: %v\n", file, err)
 			} else {
 				fmt.Fprintf(out, "rewrote %s: prefix F opens the popup (the side panel was removed)\n", file)
