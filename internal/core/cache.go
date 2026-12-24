@@ -216,6 +216,7 @@ type recordHead struct {
 	Folder string `json:"folder,omitempty"`
 	Name   string `json:"name,omitempty"`
 	Origin string `json:"origin,omitempty"`
+	Parent string `json:"parent,omitempty"` // of a subagent
 }
 
 var records struct {

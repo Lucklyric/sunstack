@@ -53,6 +53,9 @@ func FindSession(ref, callerSocket string) (*HostSession, error) {
 	dup := DuplicateSessions(all)
 	for _, s := range all {
 		if ref != "" && s.SessionID == ref {
+			if cliOf(s.Tool).readOnly {
+				return nil, CheckCLI(s.Tool, "")
+			}
 			s.Dup = dup[ref]
 			return s, nil
 		}

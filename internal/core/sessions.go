@@ -522,7 +522,7 @@ func joinRecords(rows []*Session, live []*HostSession, notes []string, scanned m
 		}
 	}
 	for _, l := range live {
-		if a := absent[l.Tool]; cliOf(l.Tool).sessionUntold && a[0] == "not_running" {
+		if a := absent[l.Tool]; cliOf(l.Tool).sessionUntold && l.SessionID == "" && a[0] == "not_running" {
 			absent[l.Tool] = [2]string{"unknown", "session_not_told"}
 		}
 	}

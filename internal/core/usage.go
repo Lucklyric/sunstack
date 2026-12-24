@@ -426,9 +426,6 @@ func Usage(since, until time.Time) (*UsageReport, error) {
 			for _, p := range u.places(cfg) {
 				r.readHome(p[0], p[1], tool, seen)
 			}
-			if c := cliOf(tool); c.readOnly && r.Tools[tool] != nil {
-				r.Notes = append(r.Notes, c.label+" input is not counted: whether it includes cached tokens is not known. Its output and cache reads are.")
-			}
 		}
 	}
 	sort.Slice(r.Sessions, func(i, j int) bool {

@@ -6,25 +6,19 @@ import (
 	"regexp"
 )
 
-// The module of Antigravity's CLI. Sunstack only reads its sessions so far:
-// no live turn has been seen, so what needs one is off, and limits says so.
+// The module of Antigravity's CLI. Sunstack only reads its sessions so far.
 
 func newAgy() *cliModule {
 	return &cliModule{
-		name:    "agy",
-		label:   "Antigravity CLI",
-		program: "agy",
-		// The names are in its binary. That it sets them for the commands it
-		// runs is not proven.
+		name:        "agy",
+		label:       "Antigravity CLI",
+		program:     "agy",
 		sessionVars: []string{"ANTIGRAVITY_CONVERSATION_ID"},
 		markVars:    []string{"ANTIGRAVITY_AGENT"},
 		readOnly:    true,
 		limits: []string{
-			"which conversation a running agy has is not told, so its row has no ID, and while one runs the state of every agy record is unknown",
-			"of a running agy only the wait at its folder trust check is told, not a turn or an approval",
-			"a folder is known only while it runs, and a title is not read",
-			"a reply is shown when the record has its text; that every reply is there is not proven",
-			"a subagent's conversation is listed as a session of its own",
+			"a turn is told from the screen of its tmux pane, so outside tmux its state is unknown",
+			"a window on a shared agy server does not tell its conversation, and while one runs the state of every agy record is unknown",
 		},
 		sessionUntold: true,
 
@@ -33,6 +27,8 @@ func newAgy() *cliModule {
 		turns:      agyTurns,
 		activity:   agyActivity,
 		modelNamed: agyModelNamed,
+		subagents:  agySubagents,
+		title:      agyTitle,
 		usage:      agyUsage,
 
 		scanned:       agyScanned,
@@ -41,6 +37,8 @@ func newAgy() *cliModule {
 		home:          agyHome,
 		stateNow:      agyStateNow,
 		waitsOnScreen: true,
+		screenState:   agyScreenState,
+		screen:        agyScreen,
 		trust:         []trustScreen{agyFolderTrust},
 	}
 }

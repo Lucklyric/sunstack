@@ -1,3 +1,214 @@
+screen agy-busy-draft.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-busy-draft.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-busy-draft.txt as agy
+  input line "typed while busy" true, text "typedwhilebusy" true, rows 42-43 true, area 3 of 15
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact true
+  box with the cursor at [2 42]: start 42, empty false, 025be6d7e9b18fdc78f22c44f9e42d3876fa7e847079233736ecbca703d04bf7
+  box with the cursor at [9 42]: start 42, empty false, 025be6d7e9b18fdc78f22c44f9e42d3876fa7e847079233736ecbca703d04bf7
+  box with the cursor at [0 0]: start 42, empty false, 025be6d7e9b18fdc78f22c44f9e42d3876fa7e847079233736ecbca703d04bf7
+screen agy-busy.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-busy.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-busy.txt as agy
+  input line "" true, text "" true, rows 42-43 true, area 3 of 15
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  box with the cursor at [2 42]: start 42, empty true, 62b67e1f685b7fef51102005dddd27774be3fee38c42965c53aab035d0b6b221
+  box with the cursor at [9 42]: start 42, empty false, 62b67e1f685b7fef51102005dddd27774be3fee38c42965c53aab035d0b6b221
+  box with the cursor at [0 0]: start 42, empty true, 62b67e1f685b7fef51102005dddd27774be3fee38c42965c53aab035d0b6b221
+screen agy-command-narrow.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-command-narrow.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-command-narrow.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-command.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-command.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-command.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-commands.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 14 of 14
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-commands.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 14 of 14
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-commands.txt as agy
+  input line "/ren" true, text "/ren" true, rows 8-9 true, area 8 of 14
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact true
+  box with the cursor at [2 8]: start 8, empty false, 1d91d7f5ada0622065407c9d8ccf05ae83305b56ecb9e4c250405835cf289809
+  box with the cursor at [9 8]: start 8, empty false, 1d91d7f5ada0622065407c9d8ccf05ae83305b56ecb9e4c250405835cf289809
+  box with the cursor at [0 0]: start 8, empty false, 1d91d7f5ada0622065407c9d8ccf05ae83305b56ecb9e4c250405835cf289809
+screen agy-draft-narrow.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-draft-narrow.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-draft-narrow.txt as agy
+  input line "a short draft that goes on and on until it is longer" true, text "ashortdraftthatgoesonandonuntilitislongerthanonerowofthiswindowsothattheboxhastowrapitsomewhere,andthenalittlemoretobesureofit" true, rows 18-21 true, area 5 of 15
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  box with the cursor at [2 18]: start 18, empty false, 8bd489621f690cf9cfcede9e30458ddb74bc9fb1ccefc0d87d0e938f95e7575f
+  box with the cursor at [9 18]: start 18, empty false, 8bd489621f690cf9cfcede9e30458ddb74bc9fb1ccefc0d87d0e938f95e7575f
+  box with the cursor at [0 0]: start 18, empty false, 8bd489621f690cf9cfcede9e30458ddb74bc9fb1ccefc0d87d0e938f95e7575f
+screen agy-draft-wrapped.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 13 of 13
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-draft-wrapped.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 13 of 13
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-draft-wrapped.txt as agy
+  input line "a short draft that goes on and on until it is longer than one row of this window so that the box has to wrap it somewhere, and then a" true, text "ashortdraftthatgoesonandonuntilitislongerthanonerowofthiswindowsothattheboxhastowrapitsomewhere,andthenalittlemoretobesureofit" true, rows 12-14 true, area 4 of 13
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  box with the cursor at [2 12]: start 12, empty false, 74ea2b4d93f624da8cd9df7ac0d9905dd07d3d87ee625852c96b4a968991c032
+  box with the cursor at [9 12]: start 12, empty false, 74ea2b4d93f624da8cd9df7ac0d9905dd07d3d87ee625852c96b4a968991c032
+  box with the cursor at [0 0]: start 12, empty false, 74ea2b4d93f624da8cd9df7ac0d9905dd07d3d87ee625852c96b4a968991c032
+screen agy-edit.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-edit.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-edit.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-idle.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 12 of 12
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-idle.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 12 of 12
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-idle.txt as agy
+  input line "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)" true, text "Automode:edits&safecommandsauto-approved(shift+tabtocycle)" true, rows 12-13 true, area 3 of 12
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact true
+  box with the cursor at [2 12]: start 12, empty false, 44d1e56e3c5a8945ff40e58530931086b2df8a487303665b6eab75aa728ffaaf
+  box with the cursor at [9 12]: start 12, empty false, 44d1e56e3c5a8945ff40e58530931086b2df8a487303665b6eab75aa728ffaaf
+  box with the cursor at [0 0]: start 12, empty false, 44d1e56e3c5a8945ff40e58530931086b2df8a487303665b6eab75aa728ffaaf
+screen agy-new-file.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-new-file.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-new-file.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-question.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-question.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-question.txt as agy
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-stopped.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-stopped.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-stopped.txt as agy
+  input line "" true, text "" true, rows 42-43 true, area 3 of 15
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  box with the cursor at [2 42]: start 42, empty true, 62b67e1f685b7fef51102005dddd27774be3fee38c42965c53aab035d0b6b221
+  box with the cursor at [9 42]: start 42, empty false, 62b67e1f685b7fef51102005dddd27774be3fee38c42965c53aab035d0b6b221
+  box with the cursor at [0 0]: start 42, empty true, 62b67e1f685b7fef51102005dddd27774be3fee38c42965c53aab035d0b6b221
+screen agy-subagent.txt as claude
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-subagent.txt as codex
+  input line "" false, text "" false, rows 0-0 false, area 15 of 15
+  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  exact false
+  no box
+screen agy-subagent.txt as agy
+  input line "Auto mode: edits & safe commands auto-approved (shift+tab to cycle)" true, text "Automode:edits&safecommandsauto-approved(shift+tabtocycle)" true, rows 40-41 true, area 5 of 15
+  ready true, started true, box ready true, waits false, blocked false, insert false, leading space false, trust title false
+  exact true
+  box with the cursor at [2 40]: start 40, empty false, 44d1e56e3c5a8945ff40e58530931086b2df8a487303665b6eab75aa728ffaaf
+  box with the cursor at [9 40]: start 40, empty false, 44d1e56e3c5a8945ff40e58530931086b2df8a487303665b6eab75aa728ffaaf
+  box with the cursor at [0 0]: start 40, empty false, 44d1e56e3c5a8945ff40e58530931086b2df8a487303665b6eab75aa728ffaaf
 screen agy-trust-narrow.txt as claude
   input line "" false, text "" false, rows 0-0 false, area 10 of 10
   ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
@@ -132,7 +343,7 @@ screen claude-trust-folder-cut.txt as codex
   no box
 screen claude-trust-folder-cut.txt as agy
   input line "" false, text "" false, rows 0-0 false, area 12 of 12
-  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
   exact false
   no box
 screen claude-trust-folder-narrow.txt as claude
@@ -149,7 +360,7 @@ screen claude-trust-folder-narrow.txt as codex
   no box
 screen claude-trust-folder-narrow.txt as agy
   input line "" false, text "" false, rows 0-0 false, area 11 of 11
-  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
   exact false
   menu Claude Code's folder trust check: option 0 true, narrow false
   no box
@@ -167,7 +378,7 @@ screen claude-trust-folder-nolink.txt as codex
   no box
 screen claude-trust-folder-nolink.txt as agy
   input line "" false, text "" false, rows 0-0 false, area 7 of 7
-  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
   exact false
   menu Claude Code's folder trust check: option 0 true, narrow false
   no box
@@ -185,7 +396,7 @@ screen claude-trust-folder.txt as codex
   no box
 screen claude-trust-folder.txt as agy
   input line "" false, text "" false, rows 0-0 false, area 7 of 7
-  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
   exact false
   menu Claude Code's folder trust check: option 0 true, narrow false
   no box
@@ -203,7 +414,7 @@ screen claude-trust-repository.txt as codex
   no box
 screen claude-trust-repository.txt as agy
   input line "" false, text "" false, rows 0-0 false, area 7 of 7
-  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
   exact false
   menu Claude Code's trust check for the whole repository: option 0 true, narrow false
   no box
@@ -221,7 +432,7 @@ screen claude-trust-worktree.txt as codex
   no box
 screen claude-trust-worktree.txt as agy
   input line "" false, text "" false, rows 0-0 false, area 8 of 8
-  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
   exact false
   menu Claude Code's trust check for the whole repository: option 0 true, narrow false
   no box
@@ -275,7 +486,7 @@ screen codex-hooks-narrow.txt as codex
   box with the cursor at [0 0]: start 6, empty false, 420fe1e742d034abda29ab2a528c8506dd56b90cfb3b065ca7996178d1be98e6
 screen codex-hooks-narrow.txt as agy
   input line "" false, text "" false, rows 0-0 false, area 9 of 9
-  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
   exact false
   menu Codex's hook review: option 0 false, narrow true
   no box
@@ -327,7 +538,7 @@ screen codex-trust.txt as codex
   box with the cursor at [0 0]: start 4, empty false, 75e2f01ec3e01d2b207e8dab192f4d48316823cfc043918d33ef6299aed185f9
 screen codex-trust.txt as agy
   input line "" false, text "" false, rows 0-0 false, area 5 of 5
-  ready false, started false, box ready false, waits false, blocked false, insert false, leading space false, trust title false
+  ready false, started false, box ready false, waits true, blocked true, insert false, leading space false, trust title false
   exact false
   no box
 record 00000000-0000-4000-8000-0000000000a1.jsonl of claude
@@ -370,7 +581,7 @@ record transcript.jsonl of agy
   last turn, expecting "": started false ended false matched false how "" guessed false reply "" error <nil>
   last turn, expecting "and the totals?": started false ended false matched false how "" guessed false reply "" error <nil>
   last turn, expecting "": started false ended false matched false how "" guessed false reply "" error <nil>
-  usage: id 00000000-0000-4000-8000-0000000000b1 folder "" launcher  name "" partial true, 5 points 381be62dea7cd2bca4ac73d1b51e0ef6b09c8cc0f3e8bed7507d4d1be4651f19
+  usage: id 00000000-0000-4000-8000-0000000000b1 folder "" launcher  name "" partial true, 5 points 6d0aafc7c210f2ea6273dfc403ceb857303f51fe399fb90a60102234029fb94b
 commands for "claude"
   effort "" true:| --model 'demo-1'
   effort "low" true: --effort low| --model 'demo-1' --effort low
@@ -437,4 +648,4 @@ commands for ""
   launcher named so: usage: launcher name "": lowercase letters, digits and -, at most 32 characters; of that tool: usage: a launcher's tool must be claude or codex
 {"name":"claude","label":"Claude Code","supported":true,"can":["start","read_only","resume","question","chat","title","usage","type","sessions","background"]}
 {"name":"codex","label":"Codex","supported":true,"can":["start","read_only","resume","question","chat","title","usage","type","sessions"]}
-{"name":"agy","label":"Antigravity CLI","supported":false,"can":["chat","usage","sessions"],"limits":["which conversation a running agy has is not told, so its row has no ID, and while one runs the state of every agy record is unknown","of a running agy only the wait at its folder trust check is told, not a turn or an approval","a folder is known only while it runs, and a title is not read","a reply is shown when the record has its text; that every reply is there is not proven","a subagent's conversation is listed as a session of its own"]}
+{"name":"agy","label":"Antigravity CLI","supported":false,"can":["chat","title","usage","type","sessions"],"limits":["a turn is told from the screen of its tmux pane, so outside tmux its state is unknown","a window on a shared agy server does not tell its conversation, and while one runs the state of every agy record is unknown"]}

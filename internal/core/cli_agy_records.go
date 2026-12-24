@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,8 +27,9 @@ func agyScanned() bool {
 	return err == nil
 }
 
-// agyScan lists the agy processes with a terminal. Which conversation one has
-// is not told, so a row has no session ID.
+// agyScan lists the agy processes with a terminal. One holds the lock of the
+// conversation it shows, and of no other, also after /clear. A window on a
+// shared server holds none, so its row has no session ID.
 func agyScan(*scanInput) (list []*HostSession, err error) {
 	if !agyScanned() {
 		return nil, nil
@@ -52,17 +54,38 @@ func agyScan(*scanInput) (list []*HostSession, err error) {
 			continue // a process of the one listed
 		}
 		seen[tty] = true
-		_, cwd, _ := openFiles(pid)
-		list = append(list, &HostSession{Tool: agyCLI.name, Kind: "interactive", PID: pid, TTY: tty, Cwd: cwd, Status: "unknown"})
+		files, cwd, _ := openFiles(pid)
+		s := &HostSession{Tool: agyCLI.name, Kind: "interactive", PID: pid, TTY: tty, Cwd: cwd, Status: "unknown", SessionID: agyShown(files)}
+		if s.SessionID != "" {
+			s.Transcript = agyRecordPath(s.SessionID)
+			s.Activity = agyActivity(s.Transcript)
+		}
+		list = append(list, s)
 	}
 	return list, nil
 }
 
-// agyStateNow: only the wait at the trust check is told.
+// agyShown is the conversation whose lock is among a process's open files,
+// "" with none or with more than one.
+func agyShown(files []string) (id string) {
+	dir := realPath(filepath.Join(agyHome(), "presence"))
+	for _, f := range files {
+		sid, ok := strings.CutSuffix(filepath.Base(f), ".lock")
+		if !ok || !IsSessionID(sid) || realPath(filepath.Dir(f)) != dir || sid == id {
+			continue
+		}
+		if id != "" {
+			return ""
+		}
+		id = sid
+	}
+	return id
+}
+
 func agyStateNow(s *liveSession, p *followedPane) {
 	s.Status = "unknown"
-	if p != nil && paneWaits(agyCLI.name, paneScreen(p.socket, p.id)) {
-		s.Status = "waiting"
+	if p != nil {
+		s.Status = agyScreenState(paneScreen(p.socket, p.id))
 	}
 }
 
@@ -95,14 +118,92 @@ func agyRecords([]string, bool) (rows []*Session, archived int) {
 	if agyOff() {
 		return nil, 0
 	}
-	files, _ := filepath.Glob(filepath.Join(agyHome(), "brain", "*", filepath.FromSlash(agyTranscript)))
-	for _, f := range files {
+	folders, children := agyFolders(), map[string]int{}
+	for _, f := range agyTranscripts() {
 		id := agyRecordID(f)
-		if st, err := os.Stat(f); err == nil && id != "" {
-			rows = append(rows, &Session{ID: id, Tool: agyCLI.name, path: f, at: st.ModTime(), origin: "cli"})
+		st, err := os.Stat(f)
+		if err != nil || id == "" {
+			continue
 		}
+		if parent := agyParent(f, st); parent != "" {
+			children[parent]++
+			continue
+		}
+		title, _ := SessionTitle(agyCLI.name, id)
+		rows = append(rows, &Session{ID: id, Tool: agyCLI.name, Name: title, Folder: folders[id], path: f, at: st.ModTime(), origin: "cli"})
+	}
+	for _, s := range rows {
+		s.subagents = children[s.ID]
 	}
 	return rows, 0
+}
+
+func agyTranscripts() []string {
+	files, _ := filepath.Glob(filepath.Join(agyHome(), "brain", "*", filepath.FromSlash(agyTranscript)))
+	return files
+}
+
+// agySender is in the first line of a subagent's record: a message of the
+// conversation that started it.
+var agySender = regexp.MustCompile(`^\[Message\] timestamp=\S+ sender=([0-9a-f-]{36}) `)
+
+func agyParent(path string, st os.FileInfo) string {
+	return recordFact(path, st, func(r *recordFacts) **recordHead { return &r.Head }, func() (h recordHead) {
+		var l agyLine
+		if json.Unmarshal(firstLine(path), &l) == nil && l.Source == "SYSTEM" && l.Type == "SYSTEM_MESSAGE" {
+			_, in, _ := strings.Cut(l.Content, "<SYSTEM_MESSAGE>\n")
+			if m := agySender.FindStringSubmatch(in); m != nil && IsSessionID(m[1]) {
+				h.Parent = m[1]
+			}
+		}
+		return h
+	}).Parent
+}
+
+// agySubagents: the conversations whose first line names it.
+func agySubagents(s *Session, add func(id, path string)) {
+	for _, f := range agyTranscripts() {
+		if st, err := os.Stat(f); err == nil && agyParent(f, st) == s.ID {
+			add(agyRecordID(f), f)
+		}
+	}
+}
+
+// agyFolders is the folder of each conversation, from the list of what was
+// typed. A transcript does not name it.
+func agyFolders() map[string]string {
+	folders := map[string]string{}
+	b, _ := os.ReadFile(filepath.Join(agyHome(), "history.jsonl"))
+	for _, line := range bytes.Split(b, []byte("\n")) {
+		var e struct {
+			ID     string `json:"conversationId"`
+			Folder string `json:"workspace"`
+		}
+		if json.Unmarshal(line, &e) == nil && filepath.IsAbs(e.Folder) {
+			folders[e.ID] = e.Folder
+		}
+	}
+	return folders
+}
+
+// agyTitle: a small file of its own, title:"..." with Go's kind of quotes.
+var agyTitle = &cliTitle{
+	where: func(sid string) (string, []byte) {
+		return filepath.Join(agyHome(), "annotations", sid+".pbtxt"), []byte(`title:"`)
+	},
+	read: func(line []byte, _ string) (string, bool) {
+		in, ok := strings.CutPrefix(string(line), "title:")
+		if !ok {
+			return "", false
+		}
+		quoted, err := strconv.QuotedPrefix(in)
+		if err != nil {
+			return "", false
+		}
+		title, err := strconv.Unquote(quoted)
+		return title, err == nil
+	},
+	noneIsUntitled: true,
 }
 
 // agyLine is one step of a conversation, as far as Sunstack reads it.
@@ -179,8 +280,8 @@ func agyModelNamed(e *modelRecord) (model string) {
 	return model
 }
 
-// agyUsage reads the tokens of a transcript. Whether its input tokens include
-// the cached ones is not known, so the input stays uncounted.
+// agyUsage reads the tokens of a transcript. Its input tokens are without the
+// cached ones.
 var agyUsage = &cliUsage{
 	places: func(*LaunchConfig) [][2]string {
 		if agyOff() {
@@ -212,13 +313,16 @@ var agyUsage = &cliUsage{
 		switch {
 		case l.Type == agyPrompt && l.Source == "USER_EXPLICIT":
 			p.turn = true
-		case l.Type == agyReply:
+		case l.Type == agyReply || l.Type == "CHECKPOINT": // the latter sums the conversation up
 			if l.Model != "" {
 				u.model = usageModel(l.Model)
 				p.model = u.model
 			}
-			p.output, p.cacheRead = l.Output, l.CacheRead
-			u.s.Partial = true // its input is not counted
+			p.output, p.cacheRead, p.uncached = l.Output, l.CacheRead, l.Input
+			if l.Input != nil && l.CacheRead != nil {
+				n := *l.Input + *l.CacheRead
+				p.input, p.context = &n, &n
+			}
 			if i := len(u.points) - 1; i >= 0 && u.points[i].turn {
 				u.points[i].model = u.model
 			}

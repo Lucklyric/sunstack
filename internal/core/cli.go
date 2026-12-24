@@ -35,8 +35,8 @@ type cliModule struct {
 	readOnly bool
 	// limits say what is not told of its sessions, or not proven.
 	limits []string
-	// sessionUntold: which session a running process has is not known. While
-	// one runs, a record of this CLI may be its session.
+	// sessionUntold: a running process may not tell which session it has. While
+	// such a one runs, a record of this CLI may be its session.
 	sessionUntold bool
 
 	minimum      string // the oldest version Sunstack is tested with
@@ -83,6 +83,7 @@ type cliModule struct {
 	running         func(p paneInfo, pid int) *HostSession                         // the session of one process
 	stateNow        func(s *liveSession, p *followedPane)                          // its state, with no look at other processes
 	waitsOnScreen   bool                                                           // it reports no waiting state: its pane is read
+	screenState     func(screen string) string                                     // its state, for one that only its screen tells
 	attach          func(job, dir string) string                                   // the command that shows a background session
 
 	// For a CLI whose windows do not tell their session.

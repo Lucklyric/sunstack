@@ -1,0 +1,43 @@
+
+      ▄▀▀▄        Antigravity CLI 1.6.3
+     ▀▀▀▀▀▀       demo@example.com
+    ▀▀▀▀▀▀▀▀      Gemini Neon (High)
+   ▄▀▀    ▀▀▄     /work/billing
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> /ren
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> /rename                                                   Rename the current conversation
+  /rewind                                                   Rewind conversation to a previous message
+  /remote-control                                           Turn on remote control for this session (off to disable)
+   ↓ 39 more
+
+  ↑/↓ Navigate · enter Select · tab Complete
+esc to cancel                                                                                                      auto · Gemini Neon · high
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

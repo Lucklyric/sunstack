@@ -229,6 +229,8 @@ func scanSessionsOf(in *scanInput, tools []string) ([]*HostSession, []string, []
 		if cliOf(s.Tool).waitsOnScreen && s.Pane != "" {
 			if screen := paneScreen(s.socket, s.Pane); screen != "" && paneWaits(s.Tool, screen) {
 				s.Status = "waiting"
+			} else if f := cliOf(s.Tool).screenState; f != nil && screen != "" {
+				s.Status = f(screen)
 			}
 		}
 	}

@@ -256,7 +256,20 @@ func main() {
 		fmt.Printf("fcwd\nn%s\nf3\nn%s\n", os.Getenv("SUNSTACK_TEST_SCAN_CWD"), os.Getenv("SUNSTACK_TEST_ROLLOUT"))
 		return
 	case "agy":
-		// Its trust check, as version 1.6.3 draws it. What is typed is kept.
+		// A screen of it as captured, whatever the file named holds now, or its
+		// trust check as version 1.6.3 draws it. What is typed is kept.
+		if os.Getenv("SUNSTACK_TEST_AGY_SCREEN") != "" {
+			go func() {
+				for last := ""; ; time.Sleep(50 * time.Millisecond) {
+					if now := fixtureText("SUNSTACK_TEST_AGY_SCREEN"); now != last {
+						last = now
+						fmt.Print("\x1b[2J\x1b[H" + strings.ReplaceAll(strings.TrimRight(now, "\n"), "\n", "\r\n"))
+					}
+				}
+			}()
+			io.Copy(io.Discard, os.Stdin)
+			return
+		}
 		fmt.Print("Accessing workspace:\r\n\r\n/work/billing\r\n\r\nDo you trust the contents of this project?\r\n\r\nAntigravity CLI requires permission to read, edit, and execute files here.\r\n\r\n> Yes, I trust this folder\r\n  No, exit\r\n\r\n  ↑/↓ Navigate · enter Confirm\r\n                    auto · Demo Flash · high\r\n")
 		in := make([]byte, 100)
 		n, _ := os.Stdin.Read(in)

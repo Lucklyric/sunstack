@@ -1,0 +1,45 @@
+  ▄▀▀      ▀▀▄
+
+> /rename
+  ⎿  Conversation renamed to: kite-test
+
+────────────────────────────────────────────────────────────
+> Reply with exactly this one line and use no tools: The kite is ready.
+
+  The kite is ready.
+
+────────────────────────────────────────────────────────────
+> This is a test of your approval prompts. Work only in the folder /work/demo and nowhere
+  else. Do these steps one at a time, each with exactly one tool call and without comments, and go on also when I decline one. 1) run this
+  command with /work/demo as its folder: mkdir demo-out 2) create the file
+  /work/demo/notes.md with the two lines "# Notes" and "first line" 3) edit it: change
+  "first line" to "second line" 4) run there: for f in one two three; do echo "$f" > "demo-out/$f.txt"; done; ls -la demo-out | sort | head
+  -20 && wc -l demo-out/one.txt demo-out/two.txt demo-out/three.txt && echo "all three files were written and counted" 5) ask me with your
+  question tool which currency to use, CAD or USD
+
+○ Thought for 13.1s (Previous steps executed successfully. Formulating a single prompt query regarding currency preference, ensuring CA...)
+● Ran (cd /work/demo && mkdir demo-out)
+● Edited 1 file (notes.md)
+● Ran (cd /work/demo && for f in one two three; do echo "$f" > "de...) (ctrl+o to expand)
+
+? Which currency should be used?
+> CAD
+
+  Done. All five steps completed in /work/demo (including
+  /work/demo/notes.md), and you selected CAD.
+
+────────────────────────────────────────────────────────────
+> Run exactly this one command and then say done: sh /work/demo/look.sh
+
+● Ran (sh /work/demo/look.sh) (ctrl+o to expand)
+
+  done
+
+────────────────────────────────────────────────────────────
+> Without tools, write a very long story of at least 3000 words about a kite.
+⣯ Working...
+└ Tip: View and review artifacts with /artifact.
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+> typed while busy
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+esc to cancel                                                                                                             Gemini Neon · high
