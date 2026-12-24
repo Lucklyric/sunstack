@@ -204,6 +204,17 @@ func TestWebTerminal(t *testing.T) {
 	soon(t, "it is open", func() bool { return strings.HasPrefix(windows(l.here), "45x29 ") })
 	b.conn.Close()
 	soon(t, "the window is as it was after a lost page", func() bool { return windows(l.here) == before })
+	// The connector is killed, and starts again.
+	b, _ = openTerm(t, l.address, at("hub-host", l.here.pane), "own")
+	soon(t, "it is open", func() bool { return strings.HasPrefix(windows(l.here), "45x29 ") })
+	l.hub.stop()
+	b.ended("")
+	if windows(l.here) == before {
+		t.Error("the window is as it was with no connector, so the test proves nothing")
+	}
+	l.hub.connector(t)
+	soon(t, "the window is as it was after a crash", func() bool { return windows(l.here) == before })
+	soon(t, "the app again", func() bool { code, _ := webGet(t, l.address+"/api/me"); return code == 200 })
 	b, _ = openTerm(t, l.address, at("hub-host", l.here.pane), "own")
 	soon(t, "it is open", func() bool { return b.says("opened") != "" })
 	expect(t, l.hub.run(t, "web", "off"), 0, "off")
