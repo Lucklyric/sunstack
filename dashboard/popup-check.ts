@@ -65,9 +65,9 @@ interface One {
   since?: string
 }
 let list: One[] = []
-/** As the connector orders them: the longest wait first, and else the latest first. */
+/** As the connector orders them: the longest wait first, what works by place, and else the latest first. */
 const RANK = ["pending", "active", "idle"]
-const sorted = () => [...list].sort((a, b) => RANK.indexOf(a.state) - RANK.indexOf(b.state) || (a.state === "pending" ? (a.since ?? "").localeCompare(b.since ?? "") : (b.last_active ?? "").localeCompare(a.last_active ?? "")))
+const sorted = () => [...list].sort((a, b) => RANK.indexOf(a.state) - RANK.indexOf(b.state) || (a.state === "pending" ? (a.since ?? "").localeCompare(b.since ?? "") : a.state === "active" ? 0 : (b.last_active ?? "").localeCompare(a.last_active ?? "")))
 const rows = (more: object = {}) => JSON.stringify({ schema: 1, at: ago((start - Date.now()) / 1000), connector: true, rows: sorted(), away: [{ name: "attic", seen_at: ago(3 * 3600), sessions: 1 }], ...more })
 const file = join(home, "cache", "activity.json")
 const put = () => writeFileSync(file, rows())

@@ -657,6 +657,13 @@ all.push(scenario('side list', 'wide', async ({ page, open, say, hook }) => {
   const cut = await side.locator('.row .sub').evaluateAll((els) => els.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent).join('; '))
   say(cut === '', `and none of it is cut ${cut}`)
 
+  const group = await page.locator('.now .group', { hasText: 'Working' }).first().locator('.row b').allInnerTexts()
+  say(group.join() === 'review,main,load test,report,Payment providers', `Activity has what works in the same order ${group}`)
+  await open('projects')
+  const projects = await page.locator('.groups h2').evaluateAll((els) => els.slice(0, 6).map((el) => el.firstChild.textContent).join())
+  say(projects === 'export,invoice work,main,load test,weekly report,research', `and Projects too ${projects}`)
+  await open('now')
+
   const fold = side.getByRole('button', { name: 'Older' })
   say(await names('older') === '' && (await fold.innerText()).includes('6'), 'what is idle for more than a day is one line with the count')
   await fold.click()

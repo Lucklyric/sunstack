@@ -34,6 +34,8 @@ type Row struct {
 	Folder  string `json:"folder,omitempty"`
 	Active  string `json:"last_active,omitempty"`
 	Since   string `json:"since,omitempty"` // it waits since then
+
+	at []string // its place on its host, to sort by
 }
 
 // Away is a host that is not connected.
@@ -55,6 +57,7 @@ func arrange(from *State) *State {
 		x := *h
 		x.Sessions = slices.Clone(h.Sessions)
 		s.Hosts = append(s.Hosts, &x)
+		var rows []Row
 		for i := range x.Sessions {
 			o := &x.Sessions[i]
 			folder := ""
@@ -80,13 +83,18 @@ func arrange(from *State) *State {
 			if folder != "" {
 				sub = folder + ", " + sub
 			}
-			s.Rows = append(s.Rows, Row{Host: x.Name, You: x.You, Session: o.ID, Pane: o.Pane, Tool: o.Tool, State: o.State, Name: o.Label, Title: o.Detail,
-				Sub: sub, Place: placeOf(&x, o), Folder: o.Folder, Active: o.Active, Since: since[x.Name+" "+o.ID]})
+			rows = append(rows, Row{Host: x.Name, You: x.You, Session: o.ID, Pane: o.Pane, Tool: o.Tool, State: o.State, Name: o.Label, Title: o.Detail,
+				Sub: sub, Place: placeOf(&x, o), Folder: o.Folder, Active: o.Active, Since: since[x.Name+" "+o.ID], at: atOf(o)})
 		}
+		slices.SortStableFunc(rows, func(a, b Row) int { return slices.Compare(a.at, b.at) })
+		s.Rows = append(s.Rows, rows...)
 	}
 	if s.Hosts == nil {
 		s.Hosts = []*Host{}
 	}
+	// The one order of every list: what waits, the longest wait first, what
+	// works, by its place, which does not change all the time, and what is
+	// idle, the most recent first.
 	order := []string{"pending", "active", "idle"}
 	rank := func(r Row) int {
 		if i := slices.Index(order, r.State); i >= 0 {
@@ -98,12 +106,26 @@ func arrange(from *State) *State {
 		if c := cmp.Compare(rank(a), rank(b)); c != 0 {
 			return c
 		}
-		if a.State == "pending" { // the longest wait first
+		switch a.State {
+		case "pending":
 			return strings.Compare(cmp.Or(a.Since, "9"), cmp.Or(b.Since, "9"))
+		case "active":
+			return 0
 		}
 		return strings.Compare(b.Active, a.Active)
 	})
 	return &s
+}
+
+// atOf is a session's tmux session, window and pane. One with no pane is after
+// them.
+func atOf(s *Session) []string {
+	name, rest, ok := strings.Cut(s.Where, ":")
+	if s.Pane == "" || !ok {
+		return []string{"1"}
+	}
+	win, pane, _ := strings.Cut(rest, ".")
+	return []string{"0", name, fmt.Sprintf("%6s", win), fmt.Sprintf("%6s", pane)}
 }
 
 // placeOf says that a session has no tmux pane only when that is known: the

@@ -80,11 +80,16 @@ function stateOf(row: Row) {
 /**
  * The rows of `next` for a screen that shows `shown`: a row stays where it is among those of its
  * state, however often its session does something. One that comes to a state goes to the end of
- * those that wait, since it waits the shortest, and else to the top, since it is the latest.
+ * those that wait, since it waits the shortest, and to the top of those that are idle, since it is
+ * the latest. What works is by place in `next`, and that does not change by itself.
  */
 export function settle(shown: readonly Row[], next: readonly Row[]) {
   const out: Row[] = []
   for (const state of STATES) {
+    if (state === "active") {
+      out.push(...next.filter((row) => row.state === state))
+      continue
+    }
     const now = new Map<string, Row>()
     for (const row of next) {
       if (stateOf(row) === state) {

@@ -119,33 +119,40 @@ function nowIn(w) {
   return ['shell', w.panes.length > 1 ? `${w.panes.length} panes, no agent` : w.panes[0].program ?? 'No agent']
 }
 
+// sorter gives each session its place in the one order of all lists, which is
+// that of the rows. One on a host that is not connected has none: Infinity.
+function sorter() {
+  const at = new Map((model.state?.rows ?? []).map((r, i) => [`${r.host} ${r.session} ${r.pane}`, i]))
+  return (sessions) => Math.min(...sessions.map((s) => at.get(`${s.host.name} ${s.id} ${s.pane}`) ?? Infinity))
+}
+const inOrder = (a, b) => (a === b ? 0 : a - b) // two that have none are equal
+
 // projects groups the sessions of all hosts by their folder. The same
 // project can be below another home on each host, so the last two parts of
 // the folder name it.
-const URGENT = ['pending', 'active', 'idle', 'unknown']
 export function projects() {
   const out = new Map()
-  const at = (folder) => {
+  const group = (folder) => {
     const parts = (folder ?? '').split('/').filter(Boolean)
     const key = parts.slice(-2).join('/')
     if (!out.has(key)) out.set(key, { key, name: parts.at(-1) ?? 'No folder', sessions: [], panes: [] })
     return out.get(key)
   }
-  for (const s of sessions()) at(s.folder).sessions.push(s)
-  for (const host of hosts()) for (const w of windows(host)) for (const p of w.panes) if (!p.session && p.folder) at(p.folder).panes.push({ ...p, window: w })
-  const rank = (x) => Math.min(9, ...x.sessions.filter((s) => s.host.state === 'live').map((s) => URGENT.indexOf(s.state)))
+  for (const s of sessions()) group(s.folder).sessions.push(s)
+  for (const host of hosts()) for (const w of windows(host)) for (const p of w.panes) if (!p.session && p.folder) group(p.folder).panes.push({ ...p, window: w })
+  const at = sorter()
   const last = (x) => x.sessions.map((s) => s.last_active ?? '').sort().at(-1) ?? ''
   const list = [...out.values()].filter((x) => x.sessions.length)
-  for (const x of list) x.sessions.sort((a, b) => URGENT.indexOf(a.state) - URGENT.indexOf(b.state) || (b.last_active ?? '').localeCompare(a.last_active ?? ''))
-  return list.sort((a, b) => rank(a) - rank(b) || last(b).localeCompare(last(a)))
+  for (const x of list) x.sessions.sort((a, b) => inOrder(at([a]), at([b])) || (b.last_active ?? '').localeCompare(a.last_active ?? ''))
+  return list.sort((a, b) => inOrder(at(a.sessions), at(b.sessions)) || last(b).localeCompare(last(a)))
 }
 
 export const hasAgent = (w) => w.panes.some((p) => p.session)
 
-// parts are the one list of all machines, by how much it needs the user: what
-// waits (as in Activity, the longest wait first), what works, what is idle
-// (the most recent first), what is idle for more than a day, and the rest.
-// What works and the rest stay by place: machine, tmux session, window.
+// parts are the one list of all machines, by how much it needs the user, in
+// the order of the rows: what waits, what works, what is idle, what is idle
+// for more than a day, and the rest, which stays by place: machine, tmux
+// session, window.
 const PARTS = [['pending', 'Needs you'], ['active', 'Working'], ['idle', 'Idle'], ['older', 'Older'], ['other', 'Other']]
 const DAY = 24 * 3600 * 1000
 
@@ -156,18 +163,15 @@ function partOf(x) {
 }
 
 function sorted() {
-  const wait = new Map(waiting().map((s, i) => [`${s.host.name} ${s.id} ${s.pane}`, i]))
-  const item = (host, sessions, more) => ({ host, last: sessions.map((s) => s.last_active ?? '').sort().at(-1) ?? '', wait: Math.min(...sessions.map((s) => wait.get(`${host.name} ${s.id} ${s.pane}`) ?? Infinity)), ...more })
+  const at = sorter()
+  const item = (host, sessions, more) => ({ host, last: sessions.map((s) => s.last_active ?? '').sort().at(-1) ?? '', at: at(sessions.map((s) => ({ ...s, host }))), ...more })
   const of = (host) => [
     ...windows(host).filter((w) => hasAgent(w) || w.hidden || host.state !== 'live').map((w) => item(host, w.panes.flatMap((p) => p.session ?? []), { key: w.id, w, state: summary(w)[0], hidden: w.hidden })),
     ...host.sessions.filter((s) => !s.pane || !panesOf(host)).map((s) => item(host, [s], { key: `${host.name} ${s.id} ${s.pane}`, s: { ...s, host }, state: s.state, hidden: s.hidden })),
   ]
   const live = hosts().filter((x) => x.state === 'live').flatMap(of)
   const out = PARTS.map(([id, name]) => ({ id, name, items: live.filter((x) => partOf(x) === id) })).filter((p) => p.items.length)
-  for (const p of out) {
-    if (p.id === 'pending') p.items.sort((a, b) => (a.wait === b.wait ? 0 : a.wait - b.wait))
-    if (p.id === 'idle' || p.id === 'older') p.items.sort((a, b) => b.last.localeCompare(a.last))
-  }
+  for (const p of out) if (p.id !== 'other') p.items.sort((a, b) => inOrder(a.at, b.at))
   return [...out, ...hosts().filter((x) => x.state !== 'live').map((x) => ({ id: `away ${x.name}`, name: x.name, away: true, items: of(x) }))]
 }
 
