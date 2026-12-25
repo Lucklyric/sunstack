@@ -1,6 +1,7 @@
 // The conversation of a session: the prompts and replies of its record.
 import { h, when } from './ui.js'
 import { markdown } from './md.js'
+import { cells } from './cells.js'
 import { composer } from './composer.js'
 
 const FEW = 20
@@ -12,7 +13,7 @@ const words = (t) => t.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map((x, n) => (n % 2
 function typed(text) {
   return text.split(/^```.*$/m).map((part, i) => {
     const t = part.replace(/^\n+|\n+$/g, '')
-    return t && (i % 2 ? h('pre.code', { tabindex: 0 }, t) : h('p', {}, words(t)))
+    return t && (i % 2 ? h('pre.code', { tabindex: 0 }, cells(t)) : h('p', {}, words(t)))
   })
 }
 

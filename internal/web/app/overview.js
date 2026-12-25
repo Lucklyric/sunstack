@@ -4,6 +4,7 @@ import { h, link, STATES, swap } from './ui.js'
 import { icon, sign, tool } from './icons.js'
 import { hostOf, missing, toolName, windowOf, windows } from './model.js'
 import { plain } from './ansi.js'
+import { cells } from './cells.js'
 import { follow } from './views.js'
 
 const LIVE = 8 // the most that one page follows
@@ -15,7 +16,7 @@ export function openOverview(route) {
   function screen(host, id) {
     if (!shown.has(id)) {
       const el = h('pre.mini', { 'aria-hidden': 'true' })
-      const close = follow(host, id, (v) => { el.textContent = v.reason ? v.message : plain(v.text).trimEnd().split('\n').slice(-22).join('\n') })
+      const close = follow(host, id, (v) => { el.replaceChildren(...(v.reason ? [v.message] : cells(plain(v.text).trimEnd().split('\n').slice(-22).join('\n')))) })
       shown.set(id, { el, close })
     }
     return shown.get(id).el

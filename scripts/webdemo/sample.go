@@ -23,6 +23,7 @@ type sample struct {
 	terms   []*echo
 	said    []core.ChatTurn
 	seen    int64
+	tables  bool // the screen of billing is a table
 	refused bool // kite gives no windows
 	unread  bool // billing's question can only be answered on its screen
 }
@@ -112,8 +113,8 @@ func (d *sample) change(name string) {
 		kite := *s.Hosts[1]
 		kite.Sessions = append([]web.Session{}, kite.Sessions...)
 		kite.Sessions[2].State, kite.Sessions[2].Active, s.Hosts[1] = "idle", ago(0), &kite
-	case "unread":
-		d.unread = true
+	case "unread", "tables":
+		d.unread, d.tables = true, name == "tables"
 	case "closed": // the pane of docs is gone
 		studio.Sessions = append(studio.Sessions[:2:2], studio.Sessions[3:]...)
 		studio.Panes = append(studio.Panes[:3:3], studio.Panes[4:]...)
@@ -170,6 +171,9 @@ func (d *sample) Chat(host, session string, turns int) (*core.SessionTurns, erro
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	c := &core.SessionTurns{Schema: 1, SessionID: session, Host: host, Turns: talk}
+	if strings.HasSuffix(session, "4") { // shop-ui
+		c.Turns = append(slices.Clone(talk), core.ChatTurn{Role: "assistant", Text: "The pages so far:\n\n```\n" + mixed + "\n```"})
+	}
 	if session == d.state.Hosts[1].Sessions[2].ID || strings.HasSuffix(session, "3") { // research and docs
 		c.Turns = long
 		if turns <= 20 {
@@ -195,11 +199,25 @@ var screens = map[string]string{
 	"studio:%0": esc + "2m❯ add the invoice status column" + esc + "0m\n\nThe migration adds one column and fills it for\n1,204 rows.\n\n  npm run migrate -- --env staging\n\n" + esc + "1;33mDo you want to proceed?" + esc + "0m\n" + esc + "36m❯ 1. Yes" + esc + "0m\n  2. No\n\n" + esc + "2mEsc to cancel" + esc + "0m\n\n" + esc + "30;44m \ue0a0 main " + esc + "0;34m\ue0b0" + esc + "0m \uf07b invoices \U000f0954 14:20",
 	"studio:%1": esc + "2m› review the invoice change" + esc + "0m\n\n" + esc + "32m•" + esc + "0m Reading src/invoice/status.ts\n" + esc + "32m•" + esc + "0m Reading src/invoice/status.test.ts\n\n" + esc + "7m Working " + esc + "0m (6m 12s)",
 	"studio:%2": "$ npm test -- --watch\n\n " + esc + "38;5;42m48 passed" + esc + "0m " + esc + "44m BLUE " + esc + "0m\n  0 failed\n\n" + esc + "38;2;150;170;200mWatching for changes <i>everywhere</i>" + esc + "0m",
+	"studio:%3": "Setup page\n\n" + esc + "1mPages \u9875\u9762" + esc + "0m\n" + mixed + "\n\n" + esc + "4;44m \u5df2\u4fdd\u5b58 saved " + esc + "0m",
 	"kite:%2":   "› build the monthly export\n\nThe export is ready except for one choice.\n\nWhich currency should the export use?\n› 1. CAD\n  2. USD",
 }
 
+// mixed is a table drawn with lines, with text of every width in it (Chinese,
+// Japanese and Korean as escapes: tracked text is English). small fits
+// a phone.
+const (
+	mixed = "┌──────────┬──────────────────────────────────────────┬───────────┐\n│ Page     │ \u5185\u5bb9                                     │ State     │\n├──────────┼──────────────────────────────────────────┼───────────┤\n│ install  │ \u5b89\u88c5\u8bf4\u660e\uff1a\u5148\u4e0b\u8f7d\uff0c\u518d\u8fd0\u884c\u4e00\u6b21\u300c\u8bbe\u7f6e\u300d\u3002   │ ✅ done   │\n│ billing  │ Invoice \u53d1\u7968\u7684\u72b6\u6001 “open” / “paid”       │ ⚠\ufe0f check  │\n│ kana     │ \u306f\u3058\u3081\u306b\u3001\uff83\uff7d\uff84 \u3068 \ud55c\uad6d\uc5b4 \uc548\ub0b4             │ ⏺ now     │\n│ marks    │ cafe\u0301 … naïve → 100\uff05                     │ \ue0a0 main    │\n│ demo     │ plain ASCII row                          │ 🚀 next   │\n└──────────┴──────────────────────────────────────────┴───────────┘"
+	small = "┌──────────────┬────────────┐\n│ \u540d\u79f0         │ State      │\n├──────────────┼────────────┤\n│ \u53d1\u7968\uff0c\u5df2\u4ed8   │ paid \u5df2\u4ed8  │\n│ demo         │ ✅ ok      │\n└──────────────┴────────────┘"
+)
+
 func (d *sample) View(stop <-chan struct{}, host, pane string, show func(string) error) error {
 	text, ok := screens[host+":"+pane]
+	d.mu.Lock()
+	if d.tables && host == "studio" && pane == "%0" {
+		text = small
+	}
+	d.mu.Unlock()
 	if !ok {
 		text = "$ " + host + " " + pane + strings.Repeat("\n", 20) + "the last line of a pane that is 180 cells wide " + strings.Repeat("-", 120) + " end"
 	}

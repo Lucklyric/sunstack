@@ -275,6 +275,64 @@ for (const size of ['phone', 'wide']) {
     say(true, 'a pane that closes is said to be gone')
   }))
 }
+// borders gives how far the lines of a drawn table are out of place: the most
+// that a column of them moves from row to row, in pixels.
+const borders = (el) => el.evaluate((el) => {
+  const rows = [[]], range = document.createRange(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  while (walk.nextNode()) {
+    for (const [i, c] of walk.currentNode.data.split('').entries()) {
+      if (c === '\n') rows.push([])
+      if (!'│┌┬┐├┼┤└┴┘'.includes(c)) continue
+      range.setStart(walk.currentNode, i)
+      range.setEnd(walk.currentNode, i + 1)
+      const b = range.getBoundingClientRect()
+      rows.at(-1).push(b.left + b.width / 2)
+    }
+  }
+  const table = rows.filter((r) => r.length)
+  const off = Math.max(...table[0].map((_, i) => { const xs = table.map((r) => r[i]); return Math.max(...xs) - Math.min(...xs) }))
+  return { rows: table.length, off: Number(off.toFixed(2)), same: table.every((r) => r.length === table[0].length) }
+})
+const MIXED = '│ install  │ \u5b89\u88c5\u8bf4\u660e\uff1a\u5148\u4e0b\u8f7d\uff0c\u518d\u8fd0\u884c\u4e00\u6b21\u300c\u8bbe\u7f6e\u300d\u3002   │ ✅ done   │\n│ billing  │ Invoice \u53d1\u7968\u7684\u72b6\u6001 “open” / “paid”       │ ⚠\ufe0f check  │'
+for (const size of ['phone', 'wide']) {
+  all.push(scenario('cells', size, async ({ page, open, say, hook }) => {
+    const straight = async (el, rows, what) => { const b = await borders(el); say(b.rows === rows && b.same && b.off < 1, `the borders of a mixed table are straight ${what} ${JSON.stringify(b)}`) }
+    await hook('tables')
+    await open('p/studio/%253')
+    const term = page.locator('.term', { hasText: '\u5b89\u88c5\u8bf4\u660e' })
+    await term.waitFor()
+    await straight(term, 9, 'on a screen')
+    const copied = await term.evaluate((el) => { getSelection().selectAllChildren(el); const t = getSelection().toString(); getSelection().removeAllRanges(); return [t.trimEnd(), el.textContent.trimEnd()] })
+    say(copied[0] === copied[1] && copied[0].includes(MIXED), 'what is copied is the text itself')
+    say(await term.getByText('\u5df2\u4fdd\u5b58').evaluate((el) => { for (let x = el; x.matches('.term *'); x = x.parentElement) if (getComputedStyle(x).textDecorationLine === 'underline') return true }), 'and it keeps its look')
+    if (size === 'phone') {
+      await page.locator('button', { hasText: 'Fit its whole width' }).click()
+      const room = await term.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return [r.getBoundingClientRect().width / (el.clientWidth - 28), el.scrollWidth <= el.clientWidth] })
+      say(room[1] && room[0] > 0.93, `the whole width is what it fits ${room}`)
+      await straight(term, 9, 'when it is fitted')
+    }
+    await open('p/studio/%254')
+    if (size === 'phone') await page.locator('[data-tab=chat]').click()
+    const code = page.locator('.code', { hasText: '\u5b89\u88c5\u8bf4\u660e' })
+    await code.waitFor()
+    await straight(code, 9, 'in a conversation')
+    let bad = await fits(page)
+    say(bad === '', `it fits ${bad}`)
+    await open('o/studio/%253')
+    const mini = page.locator('.mini', { hasText: '\u5b89\u88c5\u8bf4\u660e' })
+    await mini.waitFor()
+    await straight(mini, 9, 'in the overview')
+    await open('p/studio/%250')
+    await page.locator('.quick').locator('text=Open the terminal').waitFor()
+    if (size === 'phone') await page.locator('[data-tab=chat]').click()
+    else await open('now')
+    const tail = page.locator('.tail', { hasText: '\u53d1\u7968' })
+    await tail.waitFor()
+    await straight(tail, 3, 'at the end of a screen that waits')
+    bad = await fits(page)
+    say(bad === '', `and that fits ${bad}`)
+  }))
+}
 for (const size of ['phone', 'wide']) {
   all.push(scenario('ways', size, async ({ page, open, say }) => {
     await open('projects')

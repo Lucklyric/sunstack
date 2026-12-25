@@ -2,6 +2,7 @@
 // as text: an HTML tag stays the characters it is, only <br> is a new line,
 // and a link goes to http and https alone.
 import { h } from './ui.js'
+import { cells as inCells } from './cells.js'
 
 const INLINE = /(`+)(.+?)\1(?!`)|\*\*(?=\S)(.+?)\*\*|(?<![\w*])\*(?=[^\s*])([^*\n]+?)\*(?![\w*])|(?<![\w_])_(?=[^\s_])([^_\n]+?)_(?![\w_])|\[([^\]\n]{1,500})\]\((https?:\/\/[^\s()]+(?:\([^\s()]*\)[^\s()]*)*)\)|(https?:\/\/[^\s<>`|]*[^\s<>`|.,;:!?'"*_)\]])|<br\s*\/?>/
 
@@ -21,7 +22,7 @@ export function inline(text) {
   return [...out, text]
 }
 
-const code = (text) => h('pre.code', { tabindex: 0 }, text)
+const code = (text) => h('pre.code', { tabindex: 0 }, inCells(text))
 const FENCE = /^\s*(`{3,}(?=[^`]*$)|~{3,})/
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
 const RULE = /^\s{0,3}([-*_])(\s*\1){2,}\s*$/

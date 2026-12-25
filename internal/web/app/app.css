@@ -215,6 +215,12 @@ div.row.event:hover{background:none}
 .picker .pending i{color:var(--wait)}.picker .active i{color:var(--work)}
 .picker [aria-current]{background:#3A3A40;color:var(--ink)}
 .term{background:var(--term);color:var(--term-ink);font:13px/1.45 var(--mono);padding:14px;border-radius:18px;white-space:pre;overflow:auto;height:calc(100dvh - 300px);min-height:240px;max-width:100%;tab-size:8}
+/* text in cells (cells.js) */
+pre{font-variant-ligatures:none;text-autospace:no-autospace;text-spacing-trim:space-all}
+.square,.sign,.lines{display:inline-block;text-align:center;text-decoration:inherit;white-space:pre}
+.lines{text-align:left;transform:scaleY(1.25)} /* the lines of one row reach those of the next */
+.square{letter-spacing:calc(2ch - 1em)}
+.tail .lines,.tail .square{display:inline} /* its rows wrap */
 .term p{font:1rem/1.45 var(--sans);white-space:normal}
 .desk{display:none}
 .quiet{min-height:44px;padding:0 12px;color:var(--soft);font-size:.875rem;font-weight:500;border-radius:22px}
@@ -255,7 +261,7 @@ div.row.event:hover{background:none}
 .minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:16px 12px}
 .minis a{display:block;min-width:0;font-size:.875rem}
 .minis b,.minis .state{display:block;padding:0 4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.mini{height:190px;margin-bottom:8px;padding:10px;display:flex;flex-direction:column;justify-content:flex-start;overflow:hidden;font:6.5px/1.45 var(--mono);background:var(--term);color:var(--term-ink);border-radius:16px;box-shadow:inset 0 0 0 1px var(--line)}
+.mini{height:190px;margin-bottom:8px;padding:10px;overflow:hidden;font:6.5px/1.45 var(--mono);background:var(--term);color:var(--term-ink);border-radius:16px;box-shadow:inset 0 0 0 1px var(--line)}
 .minis [aria-current] .mini{box-shadow:0 0 0 2.5px var(--ink)}
 
 @media (min-width:900px){

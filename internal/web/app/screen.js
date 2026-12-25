@@ -1,6 +1,7 @@
 // A pane's screen, live.
 import { h } from './ui.js'
 import { colored, plain } from './ansi.js'
+import { cells, width } from './cells.js'
 import { follow } from './views.js'
 
 // liveScreen shows a pane. It stays at the bottom, where a CLI writes, until
@@ -16,7 +17,7 @@ export function liveScreen(host, pane, name) {
     }
     const lines = v.text.replace(/\n$/, '')
     const end = el.contains(note) || el.scrollHeight - el.scrollTop - el.clientHeight < 40
-    cols = Math.max(20, ...plain(lines).split('\n').map((l) => l.trimEnd().length))
+    cols = Math.max(20, ...plain(lines).split('\n').map((l) => width(l.trimEnd())))
     el.replaceChildren(...colored(lines))
     size()
     if (end) el.scrollTop = el.scrollHeight
@@ -24,7 +25,13 @@ export function liveScreen(host, pane, name) {
   // fit makes the text as small as the whole width needs.
   function size() {
     const fit = el.classList.contains('fit')
-    el.style.fontSize = fit ? `${Math.min(14, (el.clientWidth - 24) / (cols * 0.605))}px` : ''
+    el.style.fontSize = ''
+    if (!fit) return
+    const probe = h('span.lines', { style: { width: '100ch' } }), css = getComputedStyle(el)
+    el.append(probe)
+    const cell = probe.offsetWidth / 100 / parseFloat(css.fontSize) // of the font that the browser took
+    probe.remove()
+    el.style.fontSize = `${Math.min(14, (el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - 1) / (cols * cell))}px`
   }
   return { el, close: stop, fit(yes) { el.classList.toggle('fit', yes); size(); el.scrollTop = el.scrollHeight } }
 }
@@ -43,7 +50,7 @@ export function tail(host, pane) {
     const close = follow(host, pane, (v) => {
       const lines = v.reason ? [] : plain(v.text).split('\n').map((l) => l.trimEnd()).filter((l) => /[\p{L}\p{N}]/u.test(l)).slice(-LINES)
       el.hidden = !lines.length
-      el.textContent = lines.join('\n')
+      el.replaceChildren(...cells(lines.join('\n')))
     })
     tails.set(key, { el, close })
   }

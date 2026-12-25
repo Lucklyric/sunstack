@@ -1,6 +1,7 @@
 // A pane's screen as tmux gives it: text with color sequences, and nothing
 // else. It becomes elements with text in them.
 import { h } from './ui.js'
+import { cells } from './cells.js'
 
 const BASE = ['#3B4A5E', '#FF7B72', '#6FDD8B', '#E3B341', '#79B8FF', '#D2A8FF', '#56D4DD', '#C9D5E3',
   '#8495AB', '#FFA198', '#8CEBA4', '#F2CC60', '#A5D0FF', '#E2C5FF', '#7FE5EC', '#FFFFFF']
@@ -57,7 +58,7 @@ export function colored(text) {
       st = apply(st, part.slice(0, end).split(/[;:]/).map(Number))
       rest = part.slice(end + 1)
     }
-    if (rest) out.push(Object.keys(st).length ? h('span', { style: look(st) }, rest) : rest)
+    if (rest) out.push(...(Object.keys(st).length ? [h('span', { style: look(st) }, cells(rest))] : cells(rest)))
   }
   return out
 }
