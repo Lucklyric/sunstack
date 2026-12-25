@@ -158,7 +158,8 @@ func (s *tmuxFixture) stop(t *testing.T, name string) {
 	for _, pid := range pids {
 		for processAlive(pid) {
 			if time.Now().After(deadline) {
-				t.Errorf("private tmux process %d still alive after shutdown", pid)
+				what, _ := exec.Command("/bin/ps", "-o", "pid,ppid,stat,etime,args", "-p", strconv.Itoa(pid)).Output()
+				t.Errorf("private tmux process %d still alive after shutdown:\n%s", pid, what)
 				break
 			}
 			time.Sleep(20 * time.Millisecond)
