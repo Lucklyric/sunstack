@@ -27,7 +27,8 @@ function draw() {
   const r = route(), list = Boolean(LISTS[r.page])
   if (list) model.list = r.page
   document.body.classList.toggle('inside', !list)
-  swap($('side'), side(r))
+  held = holds()
+  swap($('side'), side(r, held))
   swap($('tabs'), tabs(r))
   lookedAt(r.page === 'news')
   const b = bell()
@@ -49,6 +50,22 @@ function draw() {
 // Only Tab goes from one thing to the next: a click shows no frame.
 addEventListener('keydown', (e) => { if (e.key === 'Tab') document.documentElement.classList.add('tabbing') }, true)
 addEventListener('pointerdown', () => document.documentElement.classList.remove('tabbing'), true)
+
+// ---- the list on the left ----
+
+// It is held while the pointer is over it, or the keyboard is in its rows. A
+// click leaves the focus on a row for as long as its window is read: that does
+// not hold it. A finger holds it until its tap or its scroll is over.
+let over = false, held = false, wait
+const holds = () => over || Boolean(document.documentElement.classList.contains('tabbing') && document.activeElement?.closest('#side section'))
+const letGo = () => { if (held && !holds()) draw() }
+const leave = (ms) => { clearTimeout(wait); wait = setTimeout(() => { wait = undefined; over = false; letGo() }, ms) }
+// Not pointerenter: a browser can say that while the page loads, with no
+// pointer there, and then never say that it left.
+for (const does of ['pointermove', 'pointerdown']) $('side').addEventListener(does, () => { clearTimeout(wait); wait = undefined; over = true })
+$('side').addEventListener('pointerleave', (e) => leave(e.pointerType === 'mouse' ? 0 : 500))
+$('side').addEventListener('scroll', () => { if (wait) leave(500) })
+$('side').addEventListener('focusout', () => setTimeout(letGo))
 
 // ---- find ----
 

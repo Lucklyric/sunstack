@@ -142,6 +142,45 @@ export function projects() {
 
 export const hasAgent = (w) => w.panes.some((p) => p.session)
 
+// parts are the one list of all machines, by how much it needs the user: what
+// waits (as in Activity, the longest wait first), what works, what is idle
+// (the most recent first), what is idle for more than a day, and the rest.
+// What works and the rest stay by place: machine, tmux session, window.
+const PARTS = [['pending', 'Needs you'], ['active', 'Working'], ['idle', 'Idle'], ['older', 'Older'], ['other', 'Other']]
+const DAY = 24 * 3600 * 1000
+
+function partOf(x) {
+  if (x.state === 'pending') return 'pending'
+  if (x.hidden || !['active', 'idle'].includes(x.state)) return 'other'
+  return x.state === 'idle' && Date.now() - Date.parse(x.last) > DAY ? 'older' : x.state
+}
+
+function sorted() {
+  const wait = new Map(waiting().map((s, i) => [`${s.host.name} ${s.id} ${s.pane}`, i]))
+  const item = (host, sessions, more) => ({ host, last: sessions.map((s) => s.last_active ?? '').sort().at(-1) ?? '', wait: Math.min(...sessions.map((s) => wait.get(`${host.name} ${s.id} ${s.pane}`) ?? Infinity)), ...more })
+  const of = (host) => [
+    ...windows(host).filter((w) => hasAgent(w) || w.hidden || host.state !== 'live').map((w) => item(host, w.panes.flatMap((p) => p.session ?? []), { key: w.id, w, state: summary(w)[0], hidden: w.hidden })),
+    ...host.sessions.filter((s) => !s.pane || !panesOf(host)).map((s) => item(host, [s], { key: `${host.name} ${s.id} ${s.pane}`, s: { ...s, host }, state: s.state, hidden: s.hidden })),
+  ]
+  const live = hosts().filter((x) => x.state === 'live').flatMap(of)
+  const out = PARTS.map(([id, name]) => ({ id, name, items: live.filter((x) => partOf(x) === id) })).filter((p) => p.items.length)
+  for (const p of out) {
+    if (p.id === 'pending') p.items.sort((a, b) => (a.wait === b.wait ? 0 : a.wait - b.wait))
+    if (p.id === 'idle' || p.id === 'older') p.items.sort((a, b) => b.last.localeCompare(a.last))
+  }
+  return [...out, ...hosts().filter((x) => x.state !== 'live').map((x) => ({ id: `away ${x.name}`, name: x.name, away: true, items: of(x) }))]
+}
+
+// While the list is held, under the pointer or the keyboard, each row stays
+// where it stands and only says what is new. One that is gone keeps its place.
+let stands = []
+export function parts(held) {
+  const now = sorted()
+  if (!held || !stands.length) return (stands = now)
+  const all = new Map(now.flatMap((p) => p.items).map((x) => [x.key, x]))
+  return (stands = stands.map((p) => ({ ...p, items: p.items.map((x) => all.get(x.key) ?? { ...x, gone: true }) })))
+}
+
 // inside names the panes of a window. Those with the same name are counted.
 export function inside(w) {
   const n = new Map()

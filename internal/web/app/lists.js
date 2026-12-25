@@ -6,7 +6,7 @@ import { icon, logo, sign, tool } from './icons.js'
 import { tail } from './screen.js'
 import { bell, question } from './asks.js'
 import { can, newTmux, startMenu, tmuxMenu } from './do.js'
-import { folderName, found, hasAgent, hosts, inside, model, panesOf, projects as byProject, rows, sessionFound, summary, toolName, waiting, windowFound, windowOf, windows } from './model.js'
+import { folderName, found, hasAgent, hosts, inside, model, panesOf, parts, projects as byProject, rows, sessionFound, summary, toolName, waiting, windowFound, windowOf, windows } from './model.js'
 
 // map draws a window as its real split layout. It is a picture: the words
 // beside it say the same.
@@ -163,24 +163,50 @@ export function machines() {
 
 const PAGES = [['now', 'Activity'], ['projects', 'Projects'], ['machines', 'Machines']]
 
-// side is the list that a wide window always shows.
-export function side(route) {
+// The fold of what is idle for long: this device keeps whether it is open.
+const FOLD = 'sunstack older'
+let unfolded = false
+try { unfolded = localStorage.getItem(FOLD) === 'open' } catch { /* the browser keeps nothing */ }
+function fold() {
+  unfolded = !unfolded
+  try { localStorage.setItem(FOLD, unfolded ? 'open' : 'closed') } catch { /* until the page is closed */ }
+  dispatchEvent(new Event('redraw'))
+}
+
+// sideRow is a window, or a session with no window to show.
+function sideRow(x, here, twice) {
+  const { host, w, s } = x
+  const name = w?.name ?? s.label
+  if (x.gone) return h('div.row.old', {}, w ? map(w) : mark(s), h('span', {}, h('b', {}, name), h('span.sub', {}, 'No longer listed')))
+  const [state, words] = w ? summary(w) : [s.state, `${(STATES[s.state] ?? STATES.unknown).word}${host.state === 'live' ? '' : ' then'}`]
+  const place = w && !w.hidden && twice.has(name) && ` in ${w.tmux}`
+  const at = [hosts().length > 1 && ` on ${host.name}`, x.hidden ? ', hidden' : s && `, ${s.pane ? 'window not known' : panesOf(host) ? 'no pane' : 'pane not known'}`].filter(Boolean).join('')
+  return h(`a.row${host.state === 'live' ? '' : '.old'}`, { href: w ? link(host.name, first(w)) : goTo(s), 'data-k': x.key, title: `${name}${place || ''}: ${words}${at}`, 'aria-current': here && 'page' }, w ? map(w) : mark(s),
+    h('span', {}, h('b', {}, name, place && h('span.sub', {}, place)), h('span.sub', {}, STATES[state] && w && [sign(state), ' '], words, at)))
+}
+
+let out = new Set() // the rows that stand outside the closed fold
+
+// side is the list that a wide window always shows. When it is held, no row
+// changes its place.
+export function side(route, held) {
   const n = waiting().length
+  const list = parts(held)
+  const isHere = ({ host, w, s }) => route.host === host.name && (w ? (route.page === 'p' || route.page === 'o') && w.panes.some((p) => p.id === route.id) : route.page === 's' ? route.id === s.id : route.page === 'p' && route.id === s.pane)
+  const names = list.flatMap((p) => p.items).filter((x) => x.w && !x.gone).map((x) => x.w.name)
+  const twice = new Set(names.filter((name, i) => names.indexOf(name) !== i))
+  if (!held) out = new Set()
+  for (const p of list) for (const x of p.items) if (isHere(x)) out.add(x.key)
   return [
     h('div.brand', {}, logo(), 'Sunstack'),
     PAGES.map(([page, text]) => h('a.nav', { href: `#${page}`, 'data-k': page, 'aria-current': route.page === page && 'page' }, icon(page), h('span', {}, text), page === 'now' && n > 0 && h('span.count', {}, `${n} waiting`))),
     h('a.nav', { href: '#news', 'data-k': 'news', 'aria-current': route.page === 'news' && 'page' }, icon('bell'), h('span', {}, 'Notifications'), bell().n > 0 && h('span.num', {}, bell().text)),
-    hosts().map((x) => [
-      h('h2', {}, x.name, x.state !== 'live' && h('span.sub', {}, 'not connected')),
-      windows(x).filter((w) => hasAgent(w) || w.hidden || x.state !== 'live').map((w) => {
-        const [state, words] = summary(w)
-        const here = (route.page === 'p' || route.page === 'o') && route.host === x.name && w.panes.some((p) => p.id === route.id)
-        return h(`a.row${x.state === 'live' ? '' : '.old'}`, { href: link(x.name, first(w)), 'data-k': w.id, 'aria-current': here && 'page' }, map(w),
-          h('span', {}, h('b', {}, w.name), h('span.sub', {}, STATES[state] && [sign(state), ' '], words, w.hidden && ', hidden')))
-      }),
-      x.sessions.filter((s) => !s.pane || !panesOf(x)).map((s) => h('a.row', { href: goTo({ ...s, host: x }), 'data-k': s.id, 'aria-current': route.host === x.name && (route.page === 's' ? route.id === s.id : route.page === 'p' && route.id === s.pane) && 'page' }, mark({ ...s, host: x }),
-        h('span', {}, h('b', {}, s.label), h('span.sub', {}, `${(STATES[s.state] ?? STATES.unknown).word}, ${s.pane ? 'window not known' : panesOf(x) ? 'no pane' : 'pane not known'}`)))),
-    ]),
+    list.map((p) => {
+      const older = p.id === 'older'
+      return h('section', { 'data-part': p.id },
+        h('h2', {}, older ? h('button.fold', { 'data-k': 'older', 'aria-expanded': String(unfolded), onclick: fold }, p.name, h('span.num', {}, p.items.length), icon('open')) : p.name, p.away && hosts().some((x) => x.name === p.name && x.state !== 'live') && h('span.sub', {}, 'not connected')),
+        p.items.filter((x) => !older || unfolded || out.has(x.key)).map((x) => sideRow(x, isHere(x), twice)))
+    }),
   ]
 }
 

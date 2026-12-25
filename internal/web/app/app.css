@@ -286,8 +286,11 @@ pre{font-variant-ligatures:none;text-autospace:no-autospace;text-spacing-trim:sp
   #side .nav .count{margin-left:auto}
   #side .nav:hover{color:var(--ink)}#side .nav[aria-current]{background:var(--raise);color:var(--ink)}
   #side h2{margin:20px 12px 6px;font-size:.875rem;font-weight:500;color:var(--soft);display:flex;justify-content:space-between;align-items:baseline}
+  #side .fold{display:flex;align-items:center;width:100%;min-height:44px;margin:-10px 0;padding:0;color:inherit;font-weight:inherit;text-align:left}
+  #side .fold:hover{color:var(--ink)}#side .fold .icon{margin-left:auto}#side .fold[aria-expanded=true] .icon{transform:rotate(180deg)}
   #side .row{grid-template-columns:44px minmax(0,1fr);min-height:56px;padding:8px 12px;border-radius:12px}
   #side .row b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;line-height:1.3}
+  #side .row b .sub{display:inline}
   #side .map i,#side .mark i{border-color:#000}
   #side .row[aria-current]{background:var(--raise)}
   /* all lists have one width, in the middle */

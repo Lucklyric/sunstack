@@ -3,7 +3,7 @@
 // tmux, no session and no Sunstack home. The browser tests use it, and it is
 // the way to look at the app without setting anything up.
 //
-//	go run ./scripts/webdemo [-listen 127.0.0.1:7799]
+//	go run ./scripts/webdemo [-listen 127.0.0.1:7799] [-many]
 //
 // The test hooks change what the app shows: POST /demo/<name>.
 package main
@@ -24,6 +24,7 @@ import (
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:7799", "where to serve the sample")
+	many := flag.Bool("many", false, "about 20 windows")
 	flag.Parse()
 	home, err := os.MkdirTemp("", "webdemo")
 	if err != nil {
@@ -31,7 +32,7 @@ func main() {
 	}
 	os.Setenv("SUNSTACK_HOME", home) // for the read log
 	os.Setenv("SUNSTACK_HOST_NAME", "studio")
-	d := newSample()
+	d := newSample(*many)
 	app := httptest.NewServer(web.Protect("sample", []string{"ana@example.com"}, web.Handler(d)))
 	target, _ := url.Parse(app.URL + "/sample")
 	serve := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {

@@ -53,6 +53,7 @@ const PAGES = {
   machines: [line('M4 5h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 17H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 5zM12 5v12M8 20.5h8')],
   screens: [line('M4 4h6.5v6.5H4zM13.5 4H20v6.5h-6.5zM4 13.5h6.5V20H4zM13.5 13.5H20V20h-6.5z')],
   back: [line('M14.5 5L8 12l6.5 7', 2.4)],
+  open: [line('M6 9.5l6 6 6-6', 2.4)],
   bell: [line('M6 10a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 15 6 10zM10 20a2.2 2.2 0 0 0 4 0')],
   more: [['circle', { cx: 5, cy: 12, r: 2, fill: 'currentColor' }], ['circle', { cx: 12, cy: 12, r: 2, fill: 'currentColor' }], ['circle', { cx: 19, cy: 12, r: 2, fill: 'currentColor' }]],
   close: [line('M6.5 6.5l11 11M17.5 6.5l-11 11')],

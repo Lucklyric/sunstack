@@ -31,7 +31,8 @@ type sample struct {
 
 func ago(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
 
-func newSample() *sample {
+// newSample has a few windows, or with many about as many as a full day has.
+func newSample(many bool) *sample {
 	d := &sample{panes: map[string][]*core.TmuxPane{}, bell: make(chan struct{}), seen: 4}
 	d.state = &web.State{Schema: 1, Host: "studio", News: 7, Tools: map[string]string{}}
 	for _, c := range core.ListCLIs() {
@@ -86,6 +87,26 @@ func newSample() *sample {
 	attic := host("attic", false)
 	add(attic, "backup", 0, "nightly copy", "@0", [4]int{0, 0, 180, 50}, "node", &web.Session{Tool: tool(0), Name: "copy", State: "active", Active: ago(3 * time.Hour)})
 	attic.State, attic.SeenAt = "offline", ago(3*time.Hour)
+	if many {
+		full := [4]int{0, 0, 180, 50}
+		one := func(h *web.Host, tmux string, win int, window string, cli int, state string, active time.Duration) {
+			add(h, tmux, win, window, fmt.Sprintf("@%d", len(h.Panes)+10), full, "node", &web.Session{Tool: tool(cli), Name: window, State: state, Active: ago(active)})
+		}
+		one(studio, "billing", 2, "main", 0, "idle", 40*time.Minute)
+		one(studio, "billing", 3, "tax rates", 1, "idle", 50*time.Hour)
+		one(studio, "billing", 4, "reminders", 0, "idle", 5*time.Hour)
+		one(studio, "shop", 1, "main", 0, "active", 10*time.Second)
+		one(studio, "shop", 2, "search", 1, "idle", 30*time.Hour)
+		one(studio, "shop", 3, "gift cards", 0, "idle", 74*time.Hour)
+		one(studio, "shop", 4, "checkout", 0, "idle", 2*time.Hour)
+		one(studio, "shop", 5, "photos", 2, "idle", 9*24*time.Hour)
+		one(kite, "office", 2, "meeting notes", 0, "idle", 28*time.Hour)
+		one(kite, "office", 3, "newsletter", 1, "idle", 7*time.Hour)
+		one(kite, "office", 4, "slides", 0, "unknown", 6*time.Hour)
+		one(kite, "demo", 0, "main", 0, "idle", 25*time.Minute)
+		one(kite, "demo", 1, "load test", 1, "active", 3*time.Minute)
+		one(kite, "demo", 2, "sign-up page", 0, "idle", 4*24*time.Hour)
+	}
 	d.state.Waiting = []web.Waiting{{Host: "kite", Session: kite.Sessions[1].ID, Since: ago(9 * time.Minute)}, {Host: "studio", Session: studio.Sessions[0].ID, Since: ago(2 * time.Minute)}}
 	return d
 }
