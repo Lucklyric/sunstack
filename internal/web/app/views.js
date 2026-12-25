@@ -1,5 +1,7 @@
 // The live screens. All that a page shows come over one connection, which is
 // made again when the panes on the page change.
+import { calm } from './press.js'
+
 const wanted = new Map() // "host:%1" -> { fns, last }
 let stream, open = '', timer, again
 
@@ -39,10 +41,10 @@ function connect() {
   stream = new EventSource(`api/view?${keys.map((k) => `at=${encodeURIComponent(k)}`).join('&')}`)
   stream.addEventListener('screen', (e) => {
     const v = JSON.parse(e.data)
-    const w = wanted.get(`${v.host}:${v.pane}`)
+    const key = `${v.host}:${v.pane}`, w = wanted.get(key)
     if (!w) return
     w.last = v
-    w.fns.forEach((fn) => fn(v))
+    calm(key, () => w.fns.forEach((fn) => fn(v)))
     if (PASSING.includes(v.reason)) retry()
   })
   stream.onerror = () => { if (stream?.readyState === EventSource.CLOSED) retry() }

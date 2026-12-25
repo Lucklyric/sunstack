@@ -8,6 +8,7 @@ import { notifications } from './news.js'
 import { readMe } from './do.js'
 import { openOverview } from './overview.js'
 import { openPane } from './pane.js'
+import { calm } from './press.js'
 import { sweepTails } from './screen.js'
 
 const $ = (id) => document.getElementById(id)
@@ -47,6 +48,8 @@ function draw() {
   sweepTails()
 }
 
+const redraw = () => calm('page', draw)
+
 // Only Tab goes from one thing to the next: a click shows no frame.
 addEventListener('keydown', (e) => { if (e.key === 'Tab') document.documentElement.classList.add('tabbing') }, true)
 addEventListener('pointerdown', () => document.documentElement.classList.remove('tabbing'), true)
@@ -58,7 +61,7 @@ addEventListener('pointerdown', () => document.documentElement.classList.remove(
 // not hold it. A finger holds it until its tap or its scroll is over.
 let over = false, held = false, wait
 const holds = () => over || Boolean(document.documentElement.classList.contains('tabbing') && document.activeElement?.closest('#side section'))
-const letGo = () => { if (held && !holds()) draw() }
+const letGo = () => { if (held && !holds()) redraw() }
 const leave = (ms) => { clearTimeout(wait); wait = setTimeout(() => { wait = undefined; over = false; letGo() }, ms) }
 // Not pointerenter: a browser can say that while the page loads, with no
 // pointer there, and then never say that it left.
@@ -85,8 +88,8 @@ addEventListener('keydown', (e) => {
 })
 
 addEventListener('hashchange', () => { const was = open; draw(); if (!open || open !== was) scrollTo(0, 0) })
-setInterval(draw, 30000) // the ages
-addEventListener('redraw', draw)
+setInterval(redraw, 30000) // the ages
+addEventListener('redraw', redraw)
 
 // ---- the hosts' windows ----
 
@@ -105,7 +108,7 @@ async function askWindows() {
       asked.delete(x.name) // the connection is lost: again with the next state
       return
     }
-    draw()
+    redraw()
   }))
 }
 // With no panes in the state, only the sessions in it tell of a change. Each
@@ -139,7 +142,7 @@ function connect() {
     heard = Date.now()
     lost(false)
     model.state = JSON.parse(e.data)
-    draw()
+    redraw()
     askWindows()
     askAll()
     readNews()

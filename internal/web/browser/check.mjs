@@ -787,6 +787,51 @@ all.push(scenario('columns known late', 'wide', async ({ page, open, say }) => {
   await page.locator('.head', { hasText: 'window docs' }).waitFor()
   say(before === '14px' && await letters() === '9px', `the letters follow the columns of a pane in the same place: ${before}, then ${await letters()}`)
 }))
+all.push(scenario('a click while the page changes', 'wide', async ({ page, open, say, hook }) => {
+  // The page counts what comes to it, and its clock stands while the mouse is
+  // down: so no load of the computer decides what is within the press.
+  await page.addInitScript(() => {
+    window.came = { state: 0, screen: 0 }
+    window.EventSource = class extends EventSource {
+      constructor(url) { super(url); for (const x of ['state', 'screen']) this.addEventListener(x, () => { window.came[x]++ }) }
+    }
+  })
+  const press = async (it, position, change, what) => {
+    await it.hover({ position })
+    const before = await page.evaluate(() => { const t = Date.now(); window.clock = Date.now; Date.now = () => t; return window.came })
+    await page.mouse.down()
+    await change()
+    await page.waitForFunction(([n, x]) => window.came[x] > n, [before[what], what])
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))))
+    await page.mouse.up()
+    await page.evaluate(() => { Date.now = window.clock })
+  }
+  await open('now')
+  await page.locator('.ask .question').nth(1).waitFor() // both are known: nothing moves after it
+  await press(page.locator('a.btn', { hasText: 'Open' }).nth(1), { x: 20, y: 20 }, () => hook('finished'), 'state')
+  await page.locator('.tile').first().waitFor()
+  say(page.url().endsWith('#p/studio/%250'), 'goes where it was pressed')
+  await open('now')
+  await page.locator('.group', { hasText: 'Idle' }).first().locator('.row', { hasText: 'Payment providers' }).waitFor()
+  say(true, 'and what changed is shown after it')
+  // The end of a screen comes late, and pushes down what is below it.
+  await hook('unread')
+  let tell
+  const told = new Promise((done) => { tell = done })
+  await page.route('**/api/view?*', async (r) => { await told; await r.continue().catch(() => {}) })
+  await page.reload()
+  await page.locator('.ask', { hasText: 'Answer it in its window' }).waitFor()
+  await page.locator('.ask .question').waitFor()
+  await press(page.locator('.ask', { hasText: 'Answer it in its window' }).locator('a.btn'), { x: 20, y: 20 }, tell, 'screen')
+  await page.locator('.tile').first().waitFor()
+  say(page.url().endsWith('#p/studio/%250'), 'also when a screen comes that moves it')
+  await open('p/studio/%253')
+  const screen = page.locator('.tile .term', { hasText: 'Setup page' })
+  await screen.waitFor()
+  await press(screen, { x: 40, y: 8 }, () => hook('finished'), 'screen')
+  await page.locator('.tile.is-type').waitFor()
+  say(true, 'and a click on a screen that changes types there')
+}))
 all.push(scenario('connection', 'phone', async ({ page, open, say, hook }) => {
   await open('now')
   await page.route('**/api/events', (r) => r.abort())

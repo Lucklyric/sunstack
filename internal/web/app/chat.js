@@ -3,6 +3,7 @@ import { h, when } from './ui.js'
 import { markdown } from './md.js'
 import { cells } from './cells.js'
 import { composer } from './composer.js'
+import { calm } from './press.js'
 
 const FEW = 20
 
@@ -53,7 +54,7 @@ export function conversation(host, id) {
     try {
       const res = await fetch(`api/chat?host=${encodeURIComponent(host)}&session=${encodeURIComponent(id)}&turns=${asked}`)
       const v = await res.json()
-      if (!closed) res.ok ? show(v.turns ?? [], asked, v.options ?? []) : fail(v)
+      calm(el, () => { if (!closed) res.ok ? show(v.turns ?? [], asked, v.options ?? []) : fail(v) })
     } catch { /* the connection is lost: the page says so, and asks again after */ }
     asking = false
     if (again) { again = false; load() }
