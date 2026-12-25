@@ -78,24 +78,8 @@ func (res *PaneResult) drive(r PaneRequest) error {
 		return fail(ExitUsage, "usage", "name the pane and its session")
 	}
 	socket, _ := DefaultSocket()
-	runs := false
-	for _, tool := range cliInFront() {
-		if !paneRunsTool(socket, r.Target, tool) {
-			continue
-		}
-		runs = true
-		proven := false
-		if path := paneTranscript(socket, r.Target, tool); path != "" {
-			proven = transcriptID(tool, path) == r.Session
-		} else if d, err := SessionRead(r.Session, false, true); err == nil { // no record before the first prompt
-			proven = d.Pane == r.Target && d.inPane() && d.Tool == tool
-		}
-		if !proven {
-			return fail(ExitFail, "not_proven", "it cannot be proven that pane %s runs that session: write there", r.Target)
-		}
-	}
-	if !runs {
-		return fail(ExitFail, "exited", "the session no longer runs in pane %s", r.Target)
+	if _, _, err := sessionInPane(socket, r.Target, r.Session); err != nil {
+		return err
 	}
 	o := DriveOptions{Target: r.Target, Socket: socket, AllowAgent: true, Cancel: r.Op == "stop"}
 	if r.Op == "prompt" {
@@ -113,6 +97,30 @@ func (res *PaneResult) drive(r PaneRequest) error {
 		res.Message = "No turn was running."
 	}
 	return nil
+}
+
+// sessionInPane proves from the running process that a pane runs a session,
+// and gives its CLI and its record, "" before the first prompt.
+func sessionInPane(socket, pane, sid string) (tool, path string, err error) {
+	for _, name := range cliInFront() {
+		if !paneRunsTool(socket, pane, name) {
+			continue
+		}
+		proven := false
+		if path = paneTranscript(socket, pane, name); path != "" {
+			proven = transcriptID(name, path) == sid
+		} else if d, err := SessionRead(sid, false, true); err == nil { // no record before the first prompt
+			proven = d.Pane == pane && d.inPane() && d.Tool == name
+		}
+		if !proven {
+			return "", "", fail(ExitFail, "not_proven", "it cannot be proven that pane %s runs that session: write there", pane)
+		}
+		tool = name
+	}
+	if tool == "" {
+		return "", "", fail(ExitFail, "exited", "the session no longer runs in pane %s", pane)
+	}
+	return tool, path, nil
 }
 
 // LogTarget is what the log calls the target of an operation.

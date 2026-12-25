@@ -38,6 +38,19 @@ export interface Question {
   end?: string[]
   why?: string
 }
+/** An option of a session's last reply. `why` says why it cannot be written for the user. */
+export interface Choice {
+  id: string
+  text: string
+  recommended?: boolean
+  why?: string
+}
+/** The options that a session on this host offers. */
+export interface Offer {
+  session: string
+  pane: string
+  options: Choice[]
+}
 export interface Part {
   /** Its column, or -1 for the right end. */
   x: number
@@ -174,6 +187,8 @@ export interface Page {
   asked: Map<string, Question>
   /** Why a host's questions could not be read. */
   errors: Map<string, string>
+  /** What the last reply of a session offers, by its row's key. */
+  offers: ReadonlyMap<string, readonly Choice[]>
   /** Rows the user hid in the dashboard. */
   hidden: number
   find: string
@@ -217,7 +232,10 @@ export function lay(page: Page, wide: number, high: number): Shown[] {
     }
     parts.push({ x: -1, text: since, fg: state === "pending" ? WAIT : SOFT, bold: false })
     out.push({ key, parts })
-    out.push({ key, parts: [{ x: 6, text: cut(row.place ? `${row.sub}, ${row.place}` : row.sub, wide - 8), fg: REST, bold: false }] })
+    const offered = state === "idle" ? (page.offers.get(key)?.length ?? 0) : 0
+    const end = offered > 0 ? `, ${offered} options` : ""
+    const sub = cut(row.place ? `${row.sub}, ${row.place}` : row.sub, wide - 8 - end.length)
+    out.push({ key, parts: [{ x: 6, text: sub, fg: REST, bold: false }, ...(end ? [{ x: 6 + widthOf(sub), text: end, fg: SOFT, bold: false }] : [])] })
     if (state === "pending") {
       const text = questionText(page.asked.get(askKey(row.host, row.session ?? "", row.pane ?? "")), page.errors.get(row.host) ?? "", count)
       for (let line = 0; line < count; line++) {

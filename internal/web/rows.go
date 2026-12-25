@@ -266,6 +266,32 @@ type Question struct {
 	Why     string   `json:"why,omitempty"`
 }
 
+// Offer is what the last reply of an idle session on this host lets the user
+// choose, for the popup. It is in no file.
+type Offer struct {
+	Session string               `json:"session"`
+	Pane    string               `json:"pane"`
+	Options []core.OfferedOption `json:"options"`
+}
+
+// Offers reads the replies of this host's idle sessions now.
+func Offers() []Offer {
+	k := loadKept()
+	if k == nil {
+		k = RowsNow()
+	}
+	out := []Offer{}
+	for _, r := range k.Rows {
+		if !r.You || r.State != "idle" || r.Session == "" || r.Pane == "" {
+			continue
+		}
+		if all := core.OfferedOptions(r.Session); len(all) > 0 {
+			out = append(out, Offer{r.Session, r.Pane, all})
+		}
+	}
+	return out
+}
+
 // Questions reads the questions of a host from its screens now.
 func Questions(host string) ([]Question, error) {
 	asks, err := Here{}.Asks(host)

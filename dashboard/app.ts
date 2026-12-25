@@ -35,7 +35,7 @@ import {
   widthOf,
   wrap,
 } from "tui"
-import { askKey, cut, INK, type Kept, keyOf as rowKey, lay, type Question, RAISE, REST, type Row, settle, SOFT, WAIT } from "./activity.ts"
+import { askKey, type Choice, cut, INK, type Kept, keyOf as rowKey, lay, type Offer, type Question, RAISE, REST, type Row, settle, SOFT, WAIT } from "./activity.ts"
 
 // Only the fields the screen reads. A field that is missing in some sessions is optional:
 // the native build checks parsed JSON against these types and throws on a mismatch.
@@ -541,6 +541,12 @@ let drawnAt = 0
 let waitsFor = ""
 const asked = new Map<string, Question>()
 const askErrors = new Map<string, string>()
+/** The options that sessions of this host offer, by row, and the rows they were read for. */
+let offers = new Map<string, readonly Choice[]>()
+let offersFor = ""
+let offersBusy = false
+/** Those of the open menu: they stay while it is open, so that no item moves under the keys. */
+let menuChoices: readonly Choice[] = []
 const asking = new Set<string>()
 let askedLast = 0
 const none: Rect = { x: 0, y: 0, columns: 0, rows: 0 }
@@ -2602,6 +2608,7 @@ function takeRows(next: Kept) {
   rowsRead = true
   placeRows()
   readAsks(false)
+  readOffers()
   current?.redraw()
 }
 
@@ -2652,6 +2659,61 @@ function readAsks(again: boolean) {
   }
 }
 
+/** What the idle sessions of this host offer in their last reply: read again when one of them did something. */
+function readOffers() {
+  const idle = (kept?.rows ?? []).filter((row) => row.you && row.state === "idle" && row.pane && row.session)
+  const now = idle.map((row) => `${rowKey(row)} ${row.last_active ?? ""}`).sort().join("\n")
+  if (now === offersFor || offersBusy) {
+    return
+  }
+  offersFor = now
+  offers = new Map([...offers].filter(([key]) => idle.some((row) => rowKey(row) === key)))
+  if (idle.length === 0) {
+    return
+  }
+  offersBusy = true
+  execFile("sunstack", ["tmux", "activity", "--options"], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+    offersBusy = false
+    const next = new Map<string, readonly Choice[]>()
+    try {
+      for (const one of error ? [] : (JSON.parse(stdout) as Offer[])) {
+        const row = idle.find((row) => row.session === one.session && row.pane === one.pane)
+        if (row) {
+          next.set(rowKey(row), one.options)
+        }
+      }
+    } catch {
+      // not whole: none are shown
+    }
+    offers = next
+    current?.redraw()
+  })
+}
+
+/** The options of a row on Activity whose menu opens. */
+function menuOffers(node: Node) {
+  const row = showing === "activity" ? rowNow() : undefined
+  return row && row.session === node.session?.session_id && row.pane === node.session?.pane && row.state === "idle" ? (offers.get(rowKey(row)) ?? []) : []
+}
+
+/** Writes an option into the session's input box and goes there. It is not sent: that is Enter, in the pane. */
+function writeOffer(node: Node, id: string) {
+  const session = node.session
+  if (!session?.pane || !session.session_id) {
+    return
+  }
+  say(`Writing it into ${node.label}`)
+  execFile("sunstack", ["tmux", "option", session.pane, "--session", session.session_id, "--pick", id], (error, _stdout, stderr) => {
+    if (error) {
+      say(`Not written. ${(firstLine(stderr) || firstLine(error.message)).replace(/^sunstack: (error: )?([a-z_]+: )?/, "")}`)
+      offersFor = ""
+      current?.redraw()
+      return
+    }
+    go(node)
+  })
+}
+
 /** Every tick of the page: the connector's news, the questions again, and the ages. */
 function tickRows() {
   const now = Date.now()
@@ -2664,6 +2726,7 @@ function tickRows() {
     placeRows()
     current?.redraw()
   }
+  readOffers()
   if (now - askedLast >= ASK_EVERY) {
     readAsks(true)
   }
@@ -2940,7 +3003,7 @@ function drawActivity(frame: Frame, wide: { x: number; y: number; columns: numbe
   const rect = { x: wide.x, y: 2, columns: wide.columns, rows: Math.max(1, wide.rows - 4) }
   rowsRect = rect
   const lines = rowsRead
-    ? lay({ rows: list, away: rowFind ? [] : (kept?.away ?? []), asked, errors: askErrors, hidden: rowFind ? 0 : rows.filter(rowHidden).length, find: rowFind, icons, now: Date.now() }, rect.columns, rect.rows)
+    ? lay({ rows: list, away: rowFind ? [] : (kept?.away ?? []), asked, errors: askErrors, offers, hidden: rowFind ? 0 : rows.filter(rowHidden).length, find: rowFind, icons, now: Date.now() }, rect.columns, rect.rows)
     : []
   // The selected row stays on its line of the screen when others come and go over it. At the top
   // the page stays at the top, so that a new question is seen.
@@ -3080,6 +3143,7 @@ function menuItems(node: Node): MenuItem[] {
     return [
       ...attach,
       { action: "go", label: `Go to pane${none}`, enabled: !!session.pane, danger: false, why: noPaneWhy(node, "there is no pane to go to") },
+      ...menuChoices.map((one): MenuItem => ({ action: `option:${one.id}`, label: `Write "${cut(printable(one.text), 48)}"${one.recommended ? " (recommended)" : ""}`, enabled: !one.why, danger: false, why: one.why })),
       { action: "copy", label: `Copy tmux target${none}`, enabled: !!target(session), danger: false, why: noPaneWhy(node, "there is no tmux target to copy") },
       { action: "pin", label: pinOf(node) ? "Unpin" : "Pin", enabled: here, danger: false },
       { action: "hide", label: shown ? "Unhide" : "Hide (this dashboard only)", enabled: true, danger: false },
@@ -3113,6 +3177,7 @@ function menuRows(list: readonly MenuItem[]) {
 }
 
 function openMenu(node: Node, x: number, y: number) {
+  menuChoices = menuOffers(node)
   const list = menuItems(node)
   // The keys start on the first safe action that applies, when there is one.
   let index = 0
@@ -3144,6 +3209,8 @@ function runMenu(action: string, frame: Frame) {
     openAsk(action, node)
   } else if (action === "spawn") {
     openSpawn(node)
+  } else if (action.startsWith("option:")) {
+    writeOffer(node, action.slice(7))
   }
 }
 

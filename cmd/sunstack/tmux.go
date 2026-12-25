@@ -42,6 +42,19 @@ func runTmux(rest []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if sub == "activity" {
 		return activity(rest, stdout)
 	}
+	if sub == "option" { // of the popup's menu, for the user alone
+		a, err := parse(rest, "session pick", "")
+		if err == nil {
+			err = a.atMost(1, "tmux option")
+		}
+		if err == nil && len(a.pos) == 0 {
+			err = missing("tmux pane")
+		}
+		if err != nil {
+			return err
+		}
+		return core.WriteOption(a.pos[0], a.flags["session"], a.flags["pick"])
+	}
 	a, err := parse(rest, "pane client window", "yes if-attached recover icons")
 	if err != nil {
 		return err
@@ -133,9 +146,10 @@ func tmuxDQ(v string) string {
 }
 
 // activity gives the popup what its connector does not: the rows, when none
-// keeps them, and the questions of a host's waiting sessions.
+// keeps them, the questions of a host's waiting sessions, and the options that
+// this host's idle ones offer.
 func activity(rest []string, stdout io.Writer) error {
-	a, err := parse(rest, "asks", "")
+	a, err := parse(rest, "asks", "options")
 	if err == nil {
 		err = a.atMost(0, "tmux activity")
 	}
@@ -143,7 +157,9 @@ func activity(rest []string, stdout io.Writer) error {
 		return err
 	}
 	var v any
-	if host := a.flags["asks"]; host == "" {
+	if host := a.flags["asks"]; a.has("options") {
+		v = web.Offers()
+	} else if host == "" {
 		v = web.RowsNow()
 	} else if v, err = web.Questions(host); err != nil {
 		return err

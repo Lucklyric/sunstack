@@ -31,6 +31,9 @@ case "$1 $2 $3" in
 "tmux popup"*) exec "${bin}/sunstack-real" "$@" ;;
 "tmux activity --asks")
   if [ -e "${scratch}/asks-$4.json" ]; then cat "${scratch}/asks-$4.json"; else echo "sunstack: error: $4 does not let studio read its panes" >&2; exit 1; fi ;;
+"tmux activity --options") cat "${scratch}/options.json" ;;
+"tmux option "*) "${bin}/sunstack-real" "$@" 2>> "${scratch}/real-option.log"
+  if [ -e "${scratch}/option-fail" ]; then echo "sunstack: draft: Its input box already has text" >&2; exit 4; fi ;;
 "tmux activity"*) sleep 1; cat "${scratch}/look.json" ;;
 "org --json"*) cat "${scratch}/org.json" ;;
 "attach "*) if [ -e "${scratch}/attach-fail" ]; then echo "sunstack: error: kite is not connected" >&2; exit 1; fi ;;
@@ -119,6 +122,8 @@ try {
   const billing = tm("new-window", "-d", "-P", "-F", "#{pane_id}", "-n", "invoice-work", "cat")
   tm("new-session", "-d", "-s", "shop", "-x", "114", "-y", "38", "cat")
   const shop = tm("list-panes", "-t", "shop", "-F", "#{pane_id}")
+  const choices = [{ id: "of-1", text: "1. Release now", recommended: true }, { id: "of-2", text: "2. Wait for the review" }, { id: "of-3", text: "3. Mail it to $TEAM", why: "This option has characters or words that the CLI could take as its own: type the answer there" }]
+  writeFileSync(join(scratch, "options.json"), JSON.stringify([{ session: id(3), pane: shop, options: choices }]))
   outer("-f", "/dev/null", "new-session", "-d", "-s", "c", "-x", "114", "-y", "38", `TMUX= ${real} -u -L ${servers[0]} attach -t work`)
   outer("set-option", "-g", "status", "off")
   await until("a client", () => tm("list-clients") !== "")
@@ -247,6 +252,50 @@ try {
   press("Enter")
   await until("the popup closes", closed)
   must(here_() === shop, "Go to pane in the menu")
+
+  // The options that the last reply of shop-ui ends with.
+  tm("switch-client", "-t", "work:home")
+  await open("3 options")
+  must(at("3 options") === at("shop-ui ") + 1 && inside().filter((line) => line.includes(" options")).length === 1, "a row says that its reply ends with options")
+  press("End")
+  press("Up")
+  await until("shop-ui", () => selected()[0]?.includes("shop-ui") === true)
+  if (keep) {
+    writeFileSync(join(keep, "popup-options-row.ansi"), outer("capture-pane", "-p", "-e", "-t", "c") + "\n")
+  }
+  type(".")
+  await until("the options", () => at('Write "1. Release now" (recommended)') > 0)
+  const go = at("Go to pane")
+  must(at("› Go to pane") === go && at('Write "2. Wait for the review"') === go + 2 && at("Copy tmux target") === go + 4, "the menu has them under Go to pane, which stays the first")
+  if (keep) {
+    writeFileSync(join(keep, "popup-options.txt"), inside().join("\n") + "\n")
+    writeFileSync(join(keep, "popup-options.ansi"), outer("capture-pane", "-p", "-e", "-t", "c") + "\n")
+  }
+  writeFileSync(join(scratch, "option-fail"), "")
+  press("Down")
+  press("Enter")
+  await until("why not", () => at("Not written. Its input box already has text") > 0)
+  must(!closed() && here_() === homePane, "a refusal says why, and the popup stays")
+  rmSync(join(scratch, "option-fail"))
+  type(".")
+  await until("the menu", () => at("Go to pane") > 0)
+  for (let n = 0; n < 3; n++) {
+    press("Down")
+  }
+  press("Enter")
+  await until("why not", () => at("type the answer there") > 0)
+  type(".")
+  await until("the menu", () => at("Go to pane") > 0)
+  press("Down")
+  press("Down")
+  press("Enter")
+  await until("the popup closes", closed)
+  const picked = calls().filter((line) => line.startsWith("tmux option "))
+  must(picked.join() === [1, 2].map((n) => `tmux option ${shop} --session ${id(3)} --pick of-${n}`).join() && here_() === shop, "one is written into its pane, which is then shown")
+  must(!readFileSync(file, "utf8").includes("Release now"), "no option is in the file")
+  // The panes here run no CLI, so the real command writes nothing. It is asked by the user.
+  const told = readFileSync(join(scratch, "real-option.log"), "utf8")
+  must(told.includes("no longer runs in pane") && !told.includes("user_only"), "sunstack takes the popup for the user")
   tm("switch-client", "-t", "work:home")
   await open("Which currency")
   press("Down")

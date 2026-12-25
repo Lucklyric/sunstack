@@ -727,7 +727,9 @@ Org (every team and Claude Code or Codex session on this host):
   sunstack tmux popup [--icons]                   Activity in a floating window, as in the web app: the sessions that wait for you
                                                   with their questions, then working, then idle, on every host
                                                   enter goes to the pane and closes it, . opens the actions, tab the whole
-                                                  dashboard, esc closes. --icons: Nerd Font signs
+                                                  dashboard, esc closes. --icons: Nerd Font signs. When the last reply of an
+                                                  idle session here ends with options, the actions have them: one is written
+                                                  into its input box, and you press enter there
   sunstack tmux install [--recover] [--icons] [--yes]
                                                   bind prefix F to the popup, optionally recover claimed sessions on first attach. Writes
                                                   ~/.config/sunstack/sunstack.tmux and sources it from your tmux config

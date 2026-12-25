@@ -69,6 +69,9 @@ what waits for them on every host: the longest wait first, with its question, th
 and the idle sessions, in the order of the web app. Enter goes to the session's pane, `.` or a
 right click opens its actions, `/` finds, `n` goes to the next one that waits, Tab opens the
 whole dashboard and backspace goes back. Questions are answered in the pane or the web app.
+When the last reply of an idle session on this host ends with options, its row says how many,
+and its actions have them. A chosen one is written into the session's input box as a draft,
+and the user presses Enter there. It is for the user alone: never run `sunstack tmux option`.
 
 The whole dashboard is also `sunstack` (or `sunstack tui`) in a terminal. It shows every
 session on this host and the hosts of its org in one tree by host, folder and role, with
