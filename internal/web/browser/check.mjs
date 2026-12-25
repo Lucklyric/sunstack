@@ -774,6 +774,19 @@ all.push(scenario('a question known before', 'wide', async ({ page, open, say, h
   await page.locator('.quick:visible .tail', { hasText: 'Do you want to proceed?' }).waitFor()
   say(true, 'the end of its screen is shown when the conversation takes the place of the screen')
 }))
+all.push(scenario('columns known late', 'wide', async ({ page, open, say }) => {
+  let tell
+  const told = new Promise((done) => { tell = done })
+  await page.route('**/api/tree?*', async (r) => { await told; await r.continue().catch(() => {}) })
+  await open('p/studio/%253')
+  const letters = () => page.locator('.tile .term').evaluate((el) => el.style.fontSize)
+  await page.locator('.tile .term', { hasText: 'Setup page' }).waitFor()
+  await page.waitForFunction(() => document.querySelector('.tile .term').style.fontSize)
+  const before = await letters()
+  tell()
+  await page.locator('.head', { hasText: 'window docs' }).waitFor()
+  say(before === '14px' && await letters() === '9px', `the letters follow the columns of a pane in the same place: ${before}, then ${await letters()}`)
+}))
 all.push(scenario('connection', 'phone', async ({ page, open, say, hook }) => {
   await open('now')
   await page.route('**/api/events', (r) => r.abort())

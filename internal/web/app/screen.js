@@ -35,7 +35,8 @@ export function liveScreen(host, id, name) {
     } else if (fit) el.style.fontSize = `${Math.min(14, fitting(el, cols, 1))}px`
   }
   function end() { el.scrollTop = el.scrollHeight }
-  const sized = new ResizeObserver(() => { const at = el.scrollHeight - el.scrollTop - el.clientHeight < 40; size(); if (at) end() })
+  function resize() { const at = el.scrollHeight - el.scrollTop - el.clientHeight < 40; size(); if (at) end() }
+  const sized = new ResizeObserver(resize)
   return {
     el,
     close() { stop(); sized.disconnect() },
@@ -43,8 +44,10 @@ export function liveScreen(host, id, name) {
     // wide is for a window with room: the pane's columns set the letters.
     wide(n) {
       if (across === n) return
+      const was = across
       across = n
-      if (n) sized.observe(el.parentElement) // which calls size
+      if (was && n) resize() // the same place, for other columns
+      else if (n) sized.observe(el.parentElement) // which calls resize
       else { sized.disconnect(); size(); end() }
     },
   }
