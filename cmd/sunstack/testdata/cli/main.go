@@ -697,6 +697,17 @@ func (d *driver) submit(prompt string, redraw func()) {
 	}()
 }
 
+// picks draws a menu that the user opened between two turns, while the test
+// keeps the file "picker".
+func picks(tool string) bool {
+	if _, err := os.Stat(filepath.Join(os.Getenv("SUNSTACK_TEST_EVENTS"), "picker")); err != nil {
+		return false
+	}
+	mark := map[string]string{"claude": " ❯ ", "codex": "› ", "agy": "> "}[tool]
+	fmt.Printf("  Select a model\r\n\r\n%s1. Demo Flash\r\n%s2. Demo Pro\r\n\r\n  Press enter to confirm or esc to go back\r\n", mark, strings.Repeat(" ", len([]rune(mark))))
+	return true
+}
+
 func interactive(tool string, args []string) {
 	reportResume := func() {}
 	// Emulate the identity the CLI reports at SessionStart, including a
@@ -1149,6 +1160,9 @@ func interactive(tool string, args []string) {
 		}
 		if loading() {
 			fmt.Print("Starting, loading plugins ...\r\n")
+			return
+		}
+		if picks(tool) {
 			return
 		}
 		if drv.ask != nil {

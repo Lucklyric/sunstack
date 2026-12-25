@@ -82,6 +82,9 @@ func WriteOption(pane, sid, id string) (err error) {
 	if path == "" {
 		return fail(ExitClaim, "changed", "Its options changed")
 	}
+	if !ReadyForInput(tool, paneScreen(socket, pane)) {
+		return fail(ExitWait, "blocked", "It shows a question or a menu, or no input box")
+	}
 	tr := &transcript{tool: tool, path: path}
 	if err := tr.recent(); err != nil {
 		return err
@@ -90,9 +93,6 @@ func WriteOption(pane, sid, id string) (err error) {
 	tr.adopt(socket, pane)
 	if tr.started && !tr.ended {
 		return fail(ExitClaim, "busy", "It is working now")
-	}
-	if !ReadyForInput(tool, paneScreen(socket, pane)) {
-		return fail(ExitWait, "blocked", "It shows a question or a menu, or no input box")
 	}
 	text := ""
 	for _, o := range offered(OptionsOf(ChatTurns(path, tool, 1))) {

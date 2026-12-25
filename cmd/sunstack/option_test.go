@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Lucklyric/sunstack/internal/core"
 	"github.com/Lucklyric/sunstack/internal/web"
 )
 
@@ -84,6 +85,16 @@ func TestOptionIsWritten(t *testing.T) {
 			eventually(t, "the draft", func() bool { return strings.Contains(box(), "my own words") })
 			refused("a box with text", first, "already has text")
 			clear()
+
+			// A menu that the user opened: a key could choose in it.
+			picker := filepath.Join(envValue(a.tm.env, "SUNSTACK_TEST_EVENTS"), "picker")
+			must(t, os.WriteFile(picker, nil, 0o600))
+			a.tm.tmux(t, "send-keys", "-t", a.pane, "C-e") // it draws again
+			eventually(t, "the menu", func() bool { return strings.Contains(box(), "Select a model") })
+			refused("a menu", first, "It shows a question or a menu")
+			must(t, os.Remove(picker))
+			a.tm.tmux(t, "send-keys", "-t", a.pane, "C-e")
+			eventually(t, "the input box", func() bool { return core.ReadyForInput(tool, box()) })
 
 			// It is written, and only that.
 			r := pick(first)

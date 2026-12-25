@@ -232,6 +232,9 @@ func (p *agyPlays) submit(prompt string) {
 
 func (p *agyPlays) draw() {
 	fmt.Print("\x1b[2J\x1b[H")
+	if picks("agy") {
+		return
+	}
 	if p.ask != nil {
 		p.ask.draw()
 		return
