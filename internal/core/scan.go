@@ -323,6 +323,69 @@ func openFiles(pid int) ([]string, string, error) {
 	return files, cwd, lerr
 }
 
+// cliProcesses are the processes of a CLI, each as pid, terminal, the five
+// fields of its start (Sat Oct 24 14:58:22 2026) and its name, and what gives
+// the files one holds open.
+func cliProcesses(c *cliModule) (rows [][]string, open func(pid int) ([]string, string, error), err error) {
+	lines, err := psTTY("pid=,tty=,lstart=,comm=")
+	if err != nil {
+		return nil, nil, err
+	}
+	var pids []int
+	for _, l := range lines {
+		f := strings.Fields(l)
+		if len(f) < 8 || cliProcess(strings.Join(f[7:], " ")) != c {
+			continue
+		}
+		pid, _ := strconv.Atoi(f[0])
+		rows, pids = append(rows, f), append(pids, pid)
+	}
+	return rows, openFilesOf(pids), nil
+}
+
+// openFilesOf is openFiles for several processes. On macOS lsof is started
+// once for all of them, and again for each one that it did not answer for.
+func openFilesOf(pids []int) func(pid int) ([]string, string, error) {
+	type open struct {
+		files []string
+		cwd   string
+	}
+	found := map[int]*open{}
+	if runtime.GOOS == "darwin" && len(pids) > 1 {
+		var list []string
+		for _, pid := range pids {
+			list = append(list, strconv.Itoa(pid))
+		}
+		cmd, done := quick("lsof", "-p", strings.Join(list, ","), "-Fpftn")
+		defer done()
+		if out, err := cmd.Output(); err == nil {
+			var at *open
+			fd := ""
+			for _, l := range strings.Split(string(out), "\n") {
+				switch {
+				case len(l) < 2:
+				case l[0] == 'p':
+					pid, _ := strconv.Atoi(l[1:])
+					at, fd = &open{}, ""
+					found[pid] = at
+				case l[0] == 'f':
+					fd = l[1:]
+				case l[0] == 'n' && at != nil && fd == "cwd":
+					at.cwd = l[1:]
+				case l[0] == 'n' && at != nil:
+					at.files = append(at.files, l[1:])
+				}
+			}
+		}
+	}
+	return func(pid int) ([]string, string, error) {
+		if o := found[pid]; o != nil {
+			return o.files, o.cwd, nil
+		}
+		return openFiles(pid)
+	}
+}
+
 // processAlive reports whether pid still exists, so a process that exited
 // during the scan is not reported as a failed check.
 // A ps that does not answer in time counts as alive: the check is then
@@ -478,6 +541,66 @@ func tmuxPanes() map[string]paneInfo {
 	return out
 }
 
+// psTTY asks ps about at least these processes, or about all, with a format
+// that has tty= in it, and gives its lines with single spaces. The ps of macOS
+// takes half a second of CPU to name terminals or to pick processes: it is
+// asked for all, with the numbers of the terminals.
+func psTTY(format string, pids ...string) ([]string, error) {
+	run := func(format string, pids ...string) ([]string, error) {
+		args := []string{"-axo", format}
+		if len(pids) > 0 {
+			args = []string{"-o", format, "-p", strings.Join(pids, ",")}
+		}
+		cmd, done := quick("ps", args...)
+		defer done()
+		cmd.Env = append(os.Environ(), "TZ=UTC", "LC_ALL=C") // one format to parse
+		out, err := cmd.Output()
+		var lines []string
+		for _, l := range strings.Split(string(out), "\n") {
+			if f := strings.Fields(l); len(f) > 0 {
+				lines = append(lines, strings.Join(f, " "))
+			}
+		}
+		return lines, err
+	}
+	if runtime.GOOS == "darwin" {
+		at := slices.Index(strings.Split(format, ","), "tty=")
+		if lines, err := run(strings.Replace(format, "tty=", "tdev=", 1)); len(lines) > 0 {
+			for i, l := range lines {
+				if f := strings.Split(l, " "); len(f) > at {
+					f[at] = ttyNamed(f[at])
+					lines[i] = strings.Join(f, " ")
+				}
+			}
+			return lines, err
+		}
+	}
+	return run(format, pids...)
+}
+
+var ttyNames struct {
+	sync.Mutex
+	of map[string]string
+}
+
+// ttyNamed is the name of a terminal by its number (16/3), "??" when it has
+// none. The number of a name does not change, and new ones come.
+func ttyNamed(number string) string {
+	if major, _, ok := strings.Cut(number, "/"); !ok || strings.Trim(major, "0123456789") != "" {
+		return number // none, or a name
+	}
+	t := &ttyNames
+	t.Lock()
+	defer t.Unlock()
+	if t.of[number] == "" {
+		t.of = terminals()
+	}
+	if name := t.of[number]; name != "" {
+		return name
+	}
+	return "??"
+}
+
 func processTTY(pid int) string { return processTTYs([]*HostSession{{PID: pid}})[pid] }
 
 // processTTYs is the terminal of each session's process that has none yet,
@@ -493,10 +616,8 @@ func processTTYs(ss []*HostSession) map[int]string {
 	if len(pids) == 0 {
 		return out
 	}
-	cmd, done := quick("ps", "-o", "pid=,tty=", "-p", strings.Join(pids, ","))
-	defer done()
-	b, _ := cmd.Output() // it fails when one of them is gone, and tells of the others
-	for _, l := range strings.Split(string(b), "\n") {
+	lines, _ := psTTY("pid=,tty=", pids...) // it fails when one of them is gone, and tells of the others
+	for _, l := range lines {
 		f := strings.Fields(l)
 		if len(f) != 2 || f[1] == "??" || f[1] == "?" {
 			continue

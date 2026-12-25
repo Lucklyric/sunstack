@@ -35,18 +35,13 @@ func agyScan(*scanInput) (list []*HostSession, err error) {
 	if !agyScanned() {
 		return nil, nil
 	}
-	cmd, done := quick("ps", "-axo", "pid=,tty=,lstart=,comm=")
-	cmd.Env = append(os.Environ(), "TZ=UTC", "LC_ALL=C") // one format to parse
-	out, err := cmd.Output()
-	done()
+	rows, open, err := cliProcesses(agyCLI)
 	if err != nil {
 		return nil, err
 	}
 	seen := map[string]bool{}
-	for _, l := range strings.Split(string(out), "\n") {
-		f := strings.Fields(l)
-		// pid, tty, lstart as five fields, comm.
-		if len(f) < 8 || cliProcess(strings.Join(f[7:], " ")) != agyCLI || f[1] == "?" || f[1] == "??" {
+	for _, f := range rows {
+		if f[1] == "?" || f[1] == "??" {
 			continue
 		}
 		pid, _ := strconv.Atoi(f[0])
@@ -55,7 +50,7 @@ func agyScan(*scanInput) (list []*HostSession, err error) {
 			continue // a process of the one listed
 		}
 		seen[tty] = true
-		files, cwd, _ := openFiles(pid)
+		files, cwd, _ := open(pid)
 		s := &HostSession{Tool: agyCLI.name, Kind: "interactive", PID: pid, TTY: tty, Cwd: cwd, Status: "unknown", SessionID: agyShown(files)}
 		if s.SessionID != "" {
 			s.Transcript = agyRecordPath(s.SessionID)

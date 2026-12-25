@@ -177,22 +177,14 @@ type codexPool struct {
 }
 
 func readCodexPool() (*codexPool, error) {
-	pc, done := quick("ps", "-axo", "pid=,tty=,lstart=,comm=")
-	pc.Env = append(os.Environ(), "TZ=UTC", "LC_ALL=C") // one format to parse
-	out, err := pc.Output()
-	done()
+	rows, open, err := cliProcesses(cliOf("codex"))
 	if err != nil {
 		return nil, err
 	}
 	pool := &codexPool{}
-	for _, l := range strings.Split(string(out), "\n") {
-		f := strings.Fields(l)
-		// pid, tty, lstart as five fields (Sat Oct 24 14:58:22 2026), comm.
-		if len(f) < 8 || filepath.Base(strings.Join(f[7:], " ")) != "codex" {
-			continue
-		}
+	for _, f := range rows {
 		pid, _ := strconv.Atoi(f[0])
-		files, cwd, ferr := openFiles(pid)
+		files, cwd, ferr := open(pid)
 		if f[1] == "??" || f[1] == "?" {
 			if ferr != nil {
 				pool.failed = append(pool.failed, f[0]+" (shared process)")

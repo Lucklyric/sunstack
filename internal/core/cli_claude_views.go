@@ -46,9 +46,7 @@ func attachViews(sessions []*HostSession, panes map[string]paneInfo) {
 	if len(bg) == 0 || len(panes) == 0 {
 		return
 	}
-	cmd, done := quick("ps", "-axo", "tty=,pid=,pgid=,tpgid=,stat=,command=")
-	out, err := cmd.Output()
-	done()
+	lines, err := psTTY("tty=,pid=,pgid=,tpgid=,stat=,command=")
 	if err != nil {
 		return
 	}
@@ -57,7 +55,7 @@ func attachViews(sessions []*HostSession, panes map[string]paneInfo) {
 		pane  AttachedPane
 	}
 	found := map[*HostSession][]view{}
-	for _, l := range strings.Split(string(out), "\n") {
+	for _, l := range lines {
 		f := strings.Fields(l)
 		if len(f) < 6 {
 			continue

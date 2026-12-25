@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -132,13 +133,19 @@ func runningClaudeDirs() []string {
 	if len(pids) == 0 {
 		return nil
 	}
-	ec, edone := quick("ps", "eww", "-o", "pid=,command=", "-p", strings.Join(pids, ","))
+	ec, edone := quick("ps", "axeww", "-o", "pid=,command=") // with a list of processes it is five times as slow (psTTY)
 	defer edone()
 	env, err := ec.Output()
 	if err != nil {
 		return nil
 	}
-	return claudeDirsFromPS(string(env))
+	var theirs []string
+	for _, l := range strings.Split(string(env), "\n") {
+		if pid, _, _ := strings.Cut(strings.TrimSpace(l), " "); slices.Contains(pids, pid) {
+			theirs = append(theirs, l)
+		}
+	}
+	return claudeDirsFromPS(strings.Join(theirs, "\n"))
 }
 
 // claudePIDs picks the claude processes from ps lines of pid and full name.
