@@ -120,6 +120,7 @@ type cliScreen struct {
 	box       func(lines []string) (start, end int, ok bool) // the rows of the box
 	started   func(tail []string) bool                       // it is done starting; nil: once the box is there
 	insert    func(line string) bool                         // a line that shows vim's insert mode
+	typed     func(rows []string, at int) bool               // the row, which looks like a menu's chosen option, is surely the input line; nil: none looks so
 	hintNoise string                                         // what it draws around the hint of an empty box
 	hardSpace bool                                           // a no-break space can follow the mark
 }

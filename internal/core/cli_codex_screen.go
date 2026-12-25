@@ -19,6 +19,7 @@ var codexScreen = &cliScreen{
 	// review it may show at start.
 	started: codexStarted,
 	insert:  vimInsert.MatchString,
+	typed:   codexTyped,
 	// The startup animation can surround any dim hint with single dots.
 	hintNoise: "⠁⠂⠄⠈⠐⠠⡀⢀",
 }
@@ -45,7 +46,7 @@ func codexLine(tail []string) (string, bool) {
 func codexArea(tail []string) []string {
 	for i := len(tail) - 1; i >= 0; i-- {
 		if codexMark(tail[i]) != "" {
-			if menuLine.MatchString(tail[i]) {
+			if menuLine.MatchString(tail[i]) && !codexTyped(tail, i) {
 				return tail // a numbered choice: a menu, not the input box
 			}
 			return tail[i:]
@@ -53,6 +54,30 @@ func codexArea(tail []string) []string {
 	}
 	return tail
 }
+
+// codexTyped: under the input line come its wrapped lines and the status line
+// with the model and the folder. Under a menu's option come the next one, and
+// what Enter and Esc do. A status line of the user's own may name no folder:
+// then it cannot be told, and counts as a menu.
+func codexTyped(rows []string, at int) bool {
+	if codexMark(rows[at]) == "" || strings.HasPrefix(rows[at], " ") {
+		return false
+	}
+	status := false
+	for _, l := range rows[at+1:] {
+		if !status && optionLine.MatchString(l) || codexMenuKeys.MatchString(l) {
+			return false
+		}
+		status = status || codexFolder.MatchString(l)
+	}
+	return status
+}
+
+// codexFolder is its status line, such as "gpt-6 high · ~/project".
+var codexFolder = regexp.MustCompile(`^  \S.* · [~/]`)
+
+// codexMenuKeys is in the last line of each of its menus.
+var codexMenuKeys = regexp.MustCompile(`(?i)\b(enter|esc)\b|[↑↓]`)
 
 // codexBox: a box can be framed with rules. One without a frame ends above
 // the model footer or a custom status line.

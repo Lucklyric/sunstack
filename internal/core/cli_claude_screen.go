@@ -13,6 +13,7 @@ var claudeScreen = &cliScreen{
 	area:      claudeArea,
 	box:       claudeRows,
 	insert:    func(l string) bool { return strings.Contains(l, "-- INSERT --") },
+	typed:     claudeTyped,
 	hardSpace: true,
 }
 
@@ -50,6 +51,23 @@ func claudeBox(tail []string) (int, bool) {
 		}
 	}
 	return 0, false
+}
+
+// claudeTyped: the input line is at the left edge between two rules. A menu's
+// options are indented, under its question, and the next one follows.
+func claudeTyped(rows []string, at int) bool {
+	if at == 0 || !claudeRule(rows[at-1]) || !strings.HasPrefix(rows[at], "❯") {
+		return false
+	}
+	for _, l := range rows[at+1:] {
+		if claudeRule(l) {
+			return true
+		}
+		if optionLine.MatchString(l) {
+			return false
+		}
+	}
+	return false
 }
 
 // claudeRows: from the mark under the top border to the bottom border.

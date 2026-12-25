@@ -184,6 +184,7 @@ type turn struct {
 	matched        bool   // the turn holds the prompt this drive sent
 	answered       bool   // its last record is an answer that calls no tool: with an idle screen it is over
 	turnID, msgID  string // Codex's turn, Claude's last assistant message
+	asked          string // the last prompt
 	how            string // done or interrupted, once ended
 	reply          []string
 	at             time.Time // when the last record was read
@@ -306,6 +307,7 @@ func (t *transcript) begin() {
 }
 
 func (t *transcript) prompt(s string) {
+	t.asked = strings.TrimSpace(s)
 	// A check nudge may come back expanded (a slash command's tags, a
 	// skill's text): it is ours when it names the check skill.
 	if t.expect != "" && (strings.TrimSpace(s) == t.expect || checkNudge(t.expect) && strings.Contains(s, "sunstack:check")) {
@@ -377,6 +379,16 @@ func commandTurn(socket, pane, tool string) bool {
 	return false
 }
 
+// withoutPrompt is a screen without the line that shows the prompt of the
+// turn: "❯ 1. Release now" is no menu there.
+func (t *transcript) withoutPrompt(screen string) string {
+	lines := strings.Split(screen, "\n")
+	return strings.Join(slices.DeleteFunc(lines, func(l string) bool {
+		_, text, ok := strings.Cut(strings.TrimSpace(l), " ")
+		return ok && menuLine.MatchString(l) && strings.HasPrefix(t.asked, strings.TrimSpace(text))
+	}), "\n")
+}
+
 // settle ends a turn that the transcript leaves open: a version that writes
 // no record of a turn's end, or a prompt no turn followed. The CLI's own
 // report decides, when it gives one: idle, with the transcript still for a
@@ -388,7 +400,7 @@ func (t *transcript) settle(socket, pane string) {
 	}
 	// Idle alone is not enough: at an approval prompt the turn is not over.
 	screen := paneScreen(socket, pane)
-	if !ReadyForInput(t.tool, screen) || hasMenu(screen) {
+	if !ReadyForInput(t.tool, screen) || hasMenu(t.withoutPrompt(screen)) {
 		return
 	}
 	if saysOf(socket, pane, t.tool) == "idle" {
@@ -971,8 +983,8 @@ func pressEnter(socket, pane, tool, line, target string, inTeam bool, note strin
 // boxReady is ReadyForInput for an input box holding a line drive typed,
 // which may wrap: no menu or approval prompt, and the box is there.
 func boxReady(tool, screen string) bool {
-	area := strings.Join(promptArea(tool, screenTail(screen, 15)), "\n")
-	if hasDialog(area) || hasMenu(area) {
+	area := promptArea(tool, screenTail(screen, 15))
+	if hasDialog(strings.Join(area, "\n")) || menuIn(tool, area) {
 		return false
 	}
 	_, ok := inputText(tool, screen)

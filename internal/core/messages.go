@@ -556,6 +556,22 @@ var dialogMarkers = []string{
 // "› 2. Trust all"; a numbered list in ordinary output has no cursor.
 var menuLine = regexp.MustCompile(`^\s*[›»❯]\s*[0-9]+\.\s`)
 
+// optionLine is an option of a numbered menu that is not the chosen one.
+var optionLine = regexp.MustCompile(`^\s*[0-9]+\.\s`)
+
+// menuIn reports a numbered menu in the rows of a CLI's input area. The user
+// can type "1. Release now" too: that is one only when the CLI's module cannot
+// tell that it stands in the input box.
+func menuIn(tool string, rows []string) bool {
+	c := cliOf(tool).screen
+	for i, l := range rows {
+		if menuLine.MatchString(l) && (c == nil || c.typed == nil || !c.typed(rows, i)) {
+			return true
+		}
+	}
+	return false
+}
+
 // screenTail returns the last non-blank lines of a pane capture.
 func screenTail(screen string, n int) []string {
 	lines := strings.Split(strings.ReplaceAll(screen, "\r", ""), "\n")
@@ -597,10 +613,8 @@ func ReadyForInput(tool, screen string) bool {
 			return false
 		}
 	}
-	for _, l := range tail {
-		if menuLine.MatchString(l) {
-			return false
-		}
+	if menuIn(tool, tail) {
+		return false
 	}
 	_, ok := inputLine(tool, tail)
 	return ok

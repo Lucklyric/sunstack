@@ -258,8 +258,8 @@ func paneWaits(tool, screen string) bool {
 	if ReadyForInput(tool, screen) {
 		return false
 	}
-	area := strings.Join(promptArea(tool, screenTail(screen, 15)), "\n")
-	return hasDialog(area) || hasMenu(area)
+	area := promptArea(tool, screenTail(screen, 15))
+	return hasDialog(strings.Join(area, "\n")) || menuIn(tool, area)
 }
 
 func hasDialog(screen string) bool {
