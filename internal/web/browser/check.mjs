@@ -106,7 +106,7 @@ for (const size of ['phone', 'wide']) {
   }))
 }
 for (const size of ['phone', 'wide']) {
-  all.push(scenario('panes not known', size, async ({ page, open, say, hook }) => {
+  all.push(scenario('panes not known', size, async ({ page, open, say, hook, reload }) => {
     await hook('unknown')
     await open('machines')
     const kite = page.locator('section.machine', { hasText: 'Payment providers' })
@@ -118,7 +118,7 @@ for (const size of ['phone', 'wide']) {
     await hook('refused')
     await page.waitForTimeout(1100) // an answer holds for a second
     await open('machines')
-    await page.reload() // the page asks again by itself, but not at once
+    await reload() // the page asks again by itself, but not at once
     await kite.locator('.note', { hasText: 'kite does not let studio peek' }).waitFor() // not known they are also while it asks
     const t = await kite.innerText()
     say(t.includes('Its windows are not known: kite does not let studio peek') && t.indexOf('Monthly export') < t.indexOf('Outside tmux') && t.indexOf('Monthly export') > 0 && t.indexOf('Payment providers') > t.indexOf('Outside tmux'), 'a host that does not give them: only the session with no pane is outside tmux')
@@ -408,7 +408,7 @@ for (const size of ['phone', 'wide']) {
     say(sent.length === 2 && sent[1].choice === 1 && sent[1].kind === 'yes' && sent[1].question === 'q1', `a double tap on Yes answers once ${JSON.stringify(sent)}`)
     say(await quick.count() === 0, 'the question goes when the session goes on')
   }))
-  all.push(scenario('notifications', size, async ({ page, open, say, hook }) => {
+  all.push(scenario('notifications', size, async ({ page, open, say, hook, reload }) => {
     await open('projects')
     const bell = size === 'phone' ? page.locator('#bell') : page.locator('#side a[href="#news"]')
     await bell.filter({ hasText: '4' }).waitFor() // two wait, two are new beside them
@@ -428,7 +428,7 @@ for (const size of ['phone', 'wide']) {
     await page.locator('h1:visible', { hasText: 'shop-ui' }).waitFor()
     say(true, 'an event opens its session')
     await view // WebKit calls a reload that cuts a connection in its making an error of the page
-    await page.reload()
+    await reload()
     await open('news')
     await page.locator('.event').first().waitFor()
     say(await page.locator('.new').count() === 0, 'what was seen is not new again')
@@ -518,8 +518,12 @@ for (const size of ['phone', 'wide']) {
     await screen.filter({ hasText: '1. Yes' }).waitFor()
     if (wide) {
       say(loaded === 0, 'the terminal is not loaded before it is asked for')
-      const cut = await page.locator('.tile .term').evaluateAll((els) => els.map((el) => { const l = parseFloat(getComputedStyle(el).lineHeight); return [el.scrollTop / l, el.clientHeight / l].map((n) => Math.abs(n - Math.round(n)) > 0.1) }).flat().some(Boolean))
-      say(!cut, 'each tile begins and ends with a whole line')
+      // The size comes from an observer, which can be later than the text.
+      const lines = () => page.locator('.tile .term').evaluateAll((els) => els.map((el) => { const l = parseFloat(getComputedStyle(el).lineHeight); return [el.scrollTop / l, el.clientHeight / l] }))
+      const cut = (all) => all.flat().some((n) => Math.abs(n - Math.round(n)) > 0.1)
+      let at = await lines()
+      for (let i = 0; i < 20 && cut(at); i++) { await page.waitForTimeout(100); at = await lines() }
+      say(!cut(at), `each tile begins and ends with a whole line${cut(at) ? ` ${JSON.stringify(at)}` : ''}`)
       const b = await screen.boundingBox()
       await page.mouse.move(b.x + 12, b.y + 8)
       await page.mouse.down()
