@@ -13,8 +13,7 @@ export function follow(host, pane, fn) {
   plan()
   return () => {
     w.fns.delete(fn)
-    if (!w.fns.size) wanted.delete(key)
-    plan()
+    plan() // which forgets it, unless it is wanted again at once
   }
 }
 
@@ -26,6 +25,9 @@ function plan(wait = 30) {
 const PASSING = ['lost', 'no_answer', 'no_connector', 'hub_unreachable', 'too_many', 'error']
 
 function connect() {
+  // Until here a pane keeps its last screen: the server sends none again to a
+  // connection that stays, and a pane that waits does not change by itself.
+  for (const [key, w] of wanted) if (!w.fns.size) wanted.delete(key)
   const keys = document.hidden ? [] : [...wanted.keys()].sort().slice(0, 8)
   const now = keys.join(' ')
   if (now === open && stream && stream.readyState !== EventSource.CLOSED) return

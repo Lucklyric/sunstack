@@ -765,6 +765,15 @@ all.push(scenario('side list by keyboard', 'wide', async ({ page, open, say, hoo
   await part('active').locator('.row', { hasText: 'invoice work' }).waitFor()
   say(await part('pending').locator('.row').count() === 1, 'and move when it leaves')
 }))
+all.push(scenario('a question known before', 'wide', async ({ page, open, say, hook }) => {
+  await hook('unread')
+  await open('p/studio/%250')
+  await page.locator('.quick:visible', { hasText: 'Type there' }).waitFor()
+  await page.locator('.tile .term').first().filter({ hasText: '1. Yes' }).waitFor()
+  await talk(page, 'wide', 'billing')
+  await page.locator('.quick:visible .tail', { hasText: 'Do you want to proceed?' }).waitFor()
+  say(true, 'the end of its screen is shown when the conversation takes the place of the screen')
+}))
 all.push(scenario('connection', 'phone', async ({ page, open, say, hook }) => {
   await open('now')
   await page.route('**/api/events', (r) => r.abort())
