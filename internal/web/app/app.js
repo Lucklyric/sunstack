@@ -8,15 +8,14 @@ import { notifications } from './news.js'
 import { readMe } from './do.js'
 import { openOverview } from './overview.js'
 import { openPane } from './pane.js'
-import { openTerminal } from './term.js'
-import { can } from './do.js'
 import { sweepTails } from './screen.js'
 
 const $ = (id) => document.getElementById(id)
 
 function route() {
   const [page, host, id] = location.hash.slice(1).split('/').map(decodeURIComponent)
-  if (['p', 's', 'o', 't'].includes(page) && host && id) return { page, host, id }
+  if (page === 't' && host && id) return { page: 'p', host, id, type: true } // the pane, and the keys go to it
+  if (['p', 's', 'o'].includes(page) && host && id) return { page, host, id }
   return { page: LISTS[page] ? page : 'now' }
 }
 
@@ -34,11 +33,11 @@ function draw() {
   const b = bell()
   $('bell').setAttribute('aria-label', b.say)
   swap($('bell'), icon('bell'), b.n > 0 && h('span.count', {}, b.text))
-  if (r.page === 't' && !can()) return // until it is known that the login may
+  if (r.type && !model.me) return // until it is known that the login may
   const at = LISTS[r.page] ? '' : location.hash
   if (at !== openAt && !(at && open?.take(r))) {
     open?.close()
-    open = at ? ({ o: openOverview, t: openTerminal }[r.page] ?? openPane)(r) : undefined
+    open = at ? (r.page === 'o' ? openOverview : openPane)(r) : undefined
     if (open) $('main').replaceChildren(...open.el)
   }
   openAt = at

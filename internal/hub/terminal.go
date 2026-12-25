@@ -36,6 +36,9 @@ type StreamAsk struct {
 	// Fit: the pane fills its window, and the window takes the viewer's size,
 	// until the viewer leaves. A host before this field leaves them as they are.
 	Fit bool `json:"fit,omitempty"`
+	// Pane: only the pane, at its own size, by tmux's control mode. A size
+	// that comes later fits it, and 0 takes that back.
+	Pane bool `json:"one_pane,omitempty"`
 }
 
 // StreamEnd is why a stream ended, as the side that ended it says.
@@ -207,7 +210,7 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 	if err := mayStream(jb, controlKind); err != nil {
 		return refused(err)
 	}
-	if a.Cols < 1 || a.Rows < 1 || a.Cols > 2000 || a.Rows > 2000 {
+	if !a.Pane && (a.Cols < 1 || a.Rows < 1 || a.Cols > 2000 || a.Rows > 2000) {
 		return refused(failErr("usage", "bad terminal size"))
 	}
 	v, err := core.FindView(nil, a.Target)
@@ -217,7 +220,20 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 	if err != nil {
 		return refused(err)
 	}
-	c, err := newTmuxClient(v, a)
+	var c interface {
+		start() error
+		copy(show func([]byte) error) StreamEnd
+		write(p []byte)
+		paste(p []byte)
+		resize(cols, rows int)
+		sent() int64
+		close()
+	}
+	if a.Pane {
+		c, err = newPaneClient(v)
+	} else {
+		c, err = newTmuxClient(v, a)
+	}
 	if err != nil {
 		return refused(err)
 	}
@@ -226,7 +242,7 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 	}
 	began := time.Now()
 	defer func() {
-		line.Seconds, line.Typed = int(time.Since(began).Seconds()), c.typed.Load()
+		line.Seconds, line.Typed = int(time.Since(began).Seconds()), c.sent()
 		var err error
 		if end.Reason != "detached" {
 			err = failErr(end.Reason, "%s", end.Message)
@@ -252,8 +268,12 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 	w.reads = true
 	go func() { // the viewer to tmux
 		defer w.close()
+		var part []byte
 		for {
 			kind, p, err := w.next()
+			if kind != framePart && part != nil {
+				p, part = append(part, p...), nil
+			}
 			switch {
 			case err != nil || kind == frameEnd:
 				if kind == frameEnd {
@@ -261,8 +281,12 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 				}
 				stop(StreamEnd{Reason: "lost"}) // no effect after detached
 				return
+			case kind == framePart && len(part) < pasteMost:
+				part = append(part, p...)
 			case kind == frameData:
 				c.write(p)
+			case kind == framePaste:
+				c.paste(p)
 			case kind == frameSize && len(p) == 4:
 				c.resize(int(binary.BigEndian.Uint16(p)), int(binary.BigEndian.Uint16(p[2:])))
 			}
@@ -384,6 +408,15 @@ func endError(name string, p []byte) error {
 func (r *Remote) Type(p []byte) error {
 	r.sent.Add(int64(len(p)))
 	return r.w.send(frameData, p)
+}
+
+// pasteMost is the most that one paste can have.
+const pasteMost = 1 << 20
+
+// Paste sends what the user pasted.
+func (r *Remote) Paste(p []byte) error {
+	r.sent.Add(int64(len(p)))
+	return r.w.send(framePaste, p)
 }
 
 // Resize tells the other host the size of the viewer's terminal.

@@ -1,39 +1,53 @@
 // A pane's screen, live.
 import { h } from './ui.js'
 import { colored, plain } from './ansi.js'
-import { cells, width } from './cells.js'
+import { cells, fitting, LINE, width } from './cells.js'
 import { follow } from './views.js'
 
 // liveScreen shows a pane. It stays at the bottom, where a CLI writes, until
 // the user scrolls up.
-export function liveScreen(host, pane, name) {
-  let cols = 80
+export function liveScreen(host, id, name) {
+  let cols = 80, across = 0 // of its text, and of the pane in a wide window
   const note = h('p.soft', {}, 'Waiting for its screen')
   const el = h('pre.term', { tabindex: 0, 'aria-label': `Screen of ${name}` }, note)
-  const stop = follow(host, pane, (v) => {
+  const stop = follow(host, id, (v) => {
     if (v.reason) {
       el.replaceChildren(h('p.why', {}, v.reason === 'no_pane' ? 'The pane was closed.' : `Its screen cannot be shown. ${v.message}`))
       return
     }
     const lines = v.text.replace(/\n$/, '')
-    const end = el.contains(note) || el.scrollHeight - el.scrollTop - el.clientHeight < 40
+    const atEnd = el.contains(note) || el.scrollHeight - el.scrollTop - el.clientHeight < 40
     cols = Math.max(20, ...plain(lines).split('\n').map((l) => width(l.trimEnd())))
     el.replaceChildren(...colored(lines))
-    size()
-    if (end) el.scrollTop = el.scrollHeight
+    if (!across) size()
+    if (atEnd) end()
   })
-  // fit makes the text as small as the whole width needs.
+  // fit makes the text as small as the whole width needs, on a phone. In a
+  // wide window it has the size and the lines of the terminal that a click
+  // puts there, and the place a height of whole lines.
   function size() {
     const fit = el.classList.contains('fit')
-    el.style.fontSize = ''
-    if (!fit) return
-    const probe = h('span.lines', { style: { width: '100ch' } }), css = getComputedStyle(el)
-    el.append(probe)
-    const cell = probe.offsetWidth / 100 / parseFloat(css.fontSize) // of the font that the browser took
-    probe.remove()
-    el.style.fontSize = `${Math.min(14, (el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - 1) / (cols * cell))}px`
+    Object.assign(el.style, { fontSize: '', lineHeight: '', height: '' })
+    if (across && el.clientWidth) {
+      const letters = fitting(el, across), line = letters * LINE
+      Object.assign(el.style, { fontSize: `${letters}px`, lineHeight: `${line}px` })
+      el.style.height = `${Math.max(1, Math.floor(el.parentElement.clientHeight / line)) * line}px`
+    } else if (fit) el.style.fontSize = `${Math.min(14, fitting(el, cols, 1))}px`
   }
-  return { el, close: stop, fit(yes) { el.classList.toggle('fit', yes); size(); el.scrollTop = el.scrollHeight } }
+  function end() { el.scrollTop = el.scrollHeight }
+  const sized = new ResizeObserver(() => { const at = el.scrollHeight - el.scrollTop - el.clientHeight < 40; size(); if (at) end() })
+  return {
+    el,
+    close() { stop(); sized.disconnect() },
+    fit(yes) { el.classList.toggle('fit', yes); size(); end() },
+    // wide is for a window with room: the pane's columns set the letters.
+    wide(n) {
+      if (across === n) return
+      across = n
+      if (n) sized.observe(el.parentElement) // which calls size
+      else { sized.disconnect(); size(); end() }
+    },
+  }
 }
 
 // ---- the last lines of a pane that waits, on Now ----

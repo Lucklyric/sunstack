@@ -23,7 +23,7 @@ var viewers = struct {
 }{n: map[string]int{}}
 
 // tmuxClient is a tmux client of this host for a terminal that is somewhere
-// else: at the end of a stream, or in a browser.
+// else, at the end of a stream. It shows the whole window.
 type tmuxClient struct {
 	v     *core.ViewPane
 	ask   StreamAsk
@@ -47,7 +47,7 @@ func (c *tmuxClient) start() (err error) {
 		c.held = true
 		viewers.n[c.key()]++
 		if c.ask.Fit {
-			err = c.v.Fit(c.ask.Cols, c.ask.Rows)
+			err = c.v.Fit(c.ask.Cols, c.ask.Rows, false)
 		}
 	}
 	viewers.Unlock()
@@ -94,13 +94,17 @@ func (c *tmuxClient) write(p []byte) {
 	_, _ = c.tty.Write(p) // a client that ended is noticed by its output
 }
 
+func (c *tmuxClient) paste(p []byte) { c.write(p) }
+
+func (c *tmuxClient) sent() int64 { return c.typed.Load() }
+
 func (c *tmuxClient) resize(cols, rows int) {
 	if cols < 1 || rows < 1 || cols > 2000 || rows > 2000 {
 		return
 	}
 	if c.ask.Fit {
 		viewers.Lock()
-		_ = c.v.Fit(cols, rows)
+		_ = c.v.Fit(cols, rows, false)
 		viewers.Unlock()
 	}
 	_ = pty.Setsize(c.tty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
@@ -133,6 +137,9 @@ func (c *tmuxClient) close() {
 // or a stream to another one.
 type Terminal interface {
 	Type(p []byte) error
+	Paste(p []byte) error
+	// Resize gives the pane's window this size and fills it with the pane,
+	// until the terminal ends or the size is 0.
 	Resize(cols, rows int) error
 	// Copy hands every piece of output to show until the terminal ends: nil
 	// when the user detached or the session ended.
@@ -142,7 +149,7 @@ type Terminal interface {
 }
 
 type terminalHere struct {
-	*tmuxClient
+	*paneClient
 	line core.OpLine
 	from time.Time
 	done sync.Once
@@ -153,18 +160,17 @@ type terminalHere struct {
 func UserTerminal(hostName, login string, a StreamAsk) (Terminal, *core.ViewPane, error) {
 	op := core.NewOpInfo("user")
 	op.By = "web:" + login
-	a.Mode = ModeTerminal
-	if a.Cols < 1 || a.Rows < 1 || a.Cols > 2000 || a.Rows > 2000 {
-		return nil, nil, failErr("usage", "bad terminal size")
-	}
+	// With no size, a host before this refuses it, instead of bringing the
+	// pane to the front there.
+	a.Mode, a.Pane, a.Cols, a.Rows = ModeTerminal, true, 0, 0
 	if hostName != core.LocalHostName() {
 		if way, err := WayTo(hostName); err == nil && way.SSH != "" {
 			return nil, nil, failErr(way.Reason, "no terminal on %s here: %s", hostName, way.SSH)
 		}
 		r, err := OpenStream(hostName, a, op)
 		var e *core.Error
-		if errors.As(err, &e) && e.Reason == "user_only" {
-			err = failErr("old_version", "%s runs a version before terminals in the web app: upgrade it (on %s, sunstack update)", hostName, hostName)
+		if errors.As(err, &e) && (e.Reason == "user_only" || e.Reason == "usage") {
+			err = failErr("old_version", "%s runs a version before typing into one pane: upgrade it (on %s, sunstack update)", hostName, hostName)
 		}
 		if err != nil {
 			return nil, nil, err
@@ -178,11 +184,11 @@ func UserTerminal(hostName, login string, a StreamAsk) (Terminal, *core.ViewPane
 	if err != nil {
 		return nil, nil, err
 	}
-	c, err := newTmuxClient(v, a)
+	c, err := newPaneClient(v)
 	if err != nil {
 		return nil, nil, err
 	}
-	t := &terminalHere{tmuxClient: c, line: op.Begin("here", core.NewMessageID("user"), hostName, hostName, "terminal", a.Target), from: time.Now()}
+	t := &terminalHere{paneClient: c, line: op.Begin("here", core.NewMessageID("user"), hostName, hostName, "terminal", a.Target), from: time.Now()}
 	t.line.Path = "web"
 	if a.Server != "" {
 		t.line.Reason = "reconnect"
@@ -198,6 +204,8 @@ func UserTerminal(hostName, login string, a StreamAsk) (Terminal, *core.ViewPane
 }
 
 func (t *terminalHere) Type(p []byte) error { t.write(p); return nil }
+
+func (t *terminalHere) Paste(p []byte) error { t.paste(p); return nil }
 
 func (t *terminalHere) Resize(cols, rows int) error { t.resize(cols, rows); return nil }
 
@@ -215,7 +223,7 @@ func (t *terminalHere) Leave() {}
 func (t *terminalHere) End(err error) {
 	t.done.Do(func() {
 		t.close()
-		t.line.Seconds, t.line.Typed = int(time.Since(t.from).Seconds()), t.typed.Load()
+		t.line.Seconds, t.line.Typed = int(time.Since(t.from).Seconds()), t.sent()
 		core.EndOp(t.line, err)
 	})
 }

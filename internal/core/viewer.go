@@ -205,6 +205,7 @@ type heldWindow struct {
 	// Zoomed is the pane that it filled the window with.
 	Fitted bool   `json:"fitted,omitempty"`
 	Zoomed string `json:"zoomed,omitempty"`
+	Active string `json:"active,omitempty"` // the active pane: a zoom takes that place
 }
 
 type heldSizes struct {
@@ -225,17 +226,17 @@ func (v *ViewPane) HoldSizes() error {
 	if _, err := os.Stat(v.sizesPath()); err == nil {
 		return nil
 	}
-	out, err := v.tmux("list-windows", "-t", v.Session, "-F", "#{window_id}\t#{window_width}\t#{window_height}\t#{window_layout}")
+	out, err := v.tmux("list-windows", "-t", v.Session, "-F", "#{window_id}\t#{window_width}\t#{window_height}\t#{pane_id}\t#{window_layout}")
 	if err != nil {
 		return fail(ExitFail, "tmux", "could not read the windows of %s", v.Where)
 	}
 	h := heldSizes{Socket: v.Socket, Server: v.Server, Session: v.Session}
 	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		f := strings.SplitN(l, "\t", 4)
-		if len(f) != 4 {
+		f := strings.SplitN(l, "\t", 5)
+		if len(f) != 5 {
 			continue
 		}
-		w := heldWindow{ID: f[0], Layout: f[3]}
+		w := heldWindow{ID: f[0], Active: f[3], Layout: f[4]}
 		w.Width, _ = strconv.Atoi(f[1])
 		w.Height, _ = strconv.Atoi(f[2])
 		opt, _ := v.tmux("show-options", "-wqv", "-t", w.ID, "window-size")
@@ -251,8 +252,9 @@ func (v *ViewPane) HoldSizes() error {
 
 // Fit gives the pane's window the size of the viewer's terminal and fills it
 // with the pane. It is for a small screen, where panes side by side cannot be
-// read. HoldSizes has to come before it, and ReleaseSizes takes it back.
-func (v *ViewPane) Fit(cols, rows int) error {
+// read. HoldSizes has to come before it, and ReleaseSizes takes it back. With
+// bare the viewer shows no status line, so the window gets all its rows.
+func (v *ViewPane) Fit(cols, rows int, bare bool) error {
 	out, err := v.tmux("display-message", "-p", "-t", v.Pane, "#{window_id}\t#{window_panes}\t#{window_zoomed_flag}\t#{status}")
 	f := strings.Split(strings.TrimSpace(string(out)), "\t")
 	if err != nil || len(f) != 4 {
@@ -288,6 +290,9 @@ func (v *ViewPane) Fit(cols, rows int) error {
 	if !known {
 		lines = 1
 	}
+	if bare {
+		lines = 0
+	}
 	_, err = v.tmux("resize-window", "-t", w.ID, "-x", strconv.Itoa(max(cols, 1)), "-y", strconv.Itoa(max(rows-lines, 1)))
 	return err
 }
@@ -316,10 +321,18 @@ func releaseSizes(path string) {
 	}
 	defer os.Remove(path)
 	v := &ViewPane{Socket: h.Socket}
+	// Who looks at them. A client of control mode has no size to give.
+	looking, _ := v.tmux("list-clients", "-F", "#{client_control_mode} #{session_id} #{window_id}")
+	looks := func(w heldWindow) bool {
+		return slices.ContainsFunc(strings.Split(string(looking), "\n"), func(l string) bool {
+			f := strings.Fields(l)
+			return len(f) == 3 && f[0] != "1" && (f[1] == h.Session || f[2] == w.ID)
+		})
+	}
 	for _, w := range h.Windows {
-		out, err := v.tmux("display-message", "-p", "-t", w.ID, "#{pid}\t#{session_attached}\t#{window_active_clients}\t#{window_width}\t#{window_height}")
+		out, err := v.tmux("display-message", "-p", "-t", w.ID, "#{pid}\t#{window_width}\t#{window_height}")
 		f := strings.Split(strings.TrimSpace(string(out)), "\t")
-		if err != nil || len(f) != 5 || f[0] != h.Server {
+		if err != nil || len(f) != 3 || f[0] != h.Server {
 			continue
 		}
 		if w.Zoomed != "" {
@@ -327,19 +340,26 @@ func releaseSizes(path string) {
 				_, _ = v.tmux("resize-pane", "-Z", "-t", w.Zoomed)
 			}
 		}
-		if f[1] != "0" || f[2] != "0" && f[2] != "" {
+		active := func() { // after the layout, and only when the user chose no other since
+			if now, err := v.tmux("display-message", "-p", "-t", w.ID, "#{pane_id}"); err == nil && w.Active != "" && w.Zoomed != "" && strings.TrimSpace(string(now)) == w.Zoomed {
+				_, _ = v.tmux("select-pane", "-t", w.Active)
+			}
+		}
+		if looks(w) {
 			if w.Fitted { // it takes the size of who looks at it again
 				v.windowSize(w)
 				_, _ = v.tmux("select-layout", "-t", w.ID, w.Layout)
+				active()
 			}
 			continue
 		}
-		if !w.Fitted && f[3] == strconv.Itoa(w.Width) && f[4] == strconv.Itoa(w.Height) {
+		if !w.Fitted && f[1] == strconv.Itoa(w.Width) && f[2] == strconv.Itoa(w.Height) {
 			continue
 		}
 		_, _ = v.tmux("resize-window", "-t", w.ID, "-x", strconv.Itoa(w.Width), "-y", strconv.Itoa(w.Height))
 		// The panes' own shares, when they are the same panes.
 		_, _ = v.tmux("select-layout", "-t", w.ID, w.Layout)
+		active()
 		// resize-window fixes the size for good: the next real client must
 		// be able to change it again.
 		v.windowSize(w)

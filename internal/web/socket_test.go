@@ -22,6 +22,7 @@ type quietTerminal struct {
 }
 
 func (q *quietTerminal) Type(p []byte) error         { q.typed <- string(p); return nil }
+func (q *quietTerminal) Paste(p []byte) error        { return nil }
 func (q *quietTerminal) Resize(cols, rows int) error { return nil }
 func (q *quietTerminal) Copy(func([]byte, bool)) error {
 	<-q.over
@@ -68,7 +69,7 @@ func TestTerminalSocket(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, _ = io.WriteString(conn, "GET /?host=kite&pane=%251&cols=45&rows=30 HTTP/1.1\r\nHost: x\r\nOrigin: http://x\r\nConnection: keep-alive, Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: a\r\n\r\n")
+		_, _ = io.WriteString(conn, "GET /?host=kite&pane=%251 HTTP/1.1\r\nHost: x\r\nOrigin: http://x\r\nConnection: keep-alive, Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: a\r\n\r\n")
 		if res, err := http.ReadResponse(bufio.NewReader(conn), nil); err != nil || res.StatusCode != 101 {
 			t.Fatal(err, res)
 		}

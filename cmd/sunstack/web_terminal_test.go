@@ -11,10 +11,15 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/creack/pty"
 )
 
 // browserTerm is a page with a terminal.
@@ -133,52 +138,165 @@ func (b *browserTerm) ended(reason string) {
 	})
 }
 
-// The user types into a pane from the app, here and on another host. While
-// it is fitted to a phone the pane fills its window, and all is as before
-// when the terminal ends, however it ends. Nothing typed is in a log.
+// text is a message of the page about the terminal.
+func (b *browserTerm) text(s string) { b.frame(1, []byte(s)) }
+
+// seen says that the page has drawn n bytes, or all that came.
+func (b *browserTerm) seen() {
+	b.mu.Lock()
+	n := len(b.out)
+	b.mu.Unlock()
+	b.text(fmt.Sprintf(`{"shown":%d}`, n))
+}
+
+// attached is a user's own tmux client on a fixture's server.
+func attached(t *testing.T, s *tmuxFixture, cols, rows uint16) {
+	t.Helper()
+	cmd := exec.Command(realTmux, "-S", s.socket, "attach-session")
+	cmd.Env = append(slices.DeleteFunc(os.Environ(), func(e string) bool { return strings.HasPrefix(e, "TMUX") }), "TERM=xterm-256color")
+	tty, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: cols, Rows: rows})
+	must(t, err)
+	go func() { _, _ = io.Copy(io.Discard, tty) }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait(); tty.Close() })
+	eventually(t, "the user's client", func() bool { return s.tmux(t, "list-clients") != "" })
+}
+
+// looks is all that a user of a tmux server sees of it: the sizes and
+// layouts, what is active and in front, and their own clients.
+func looks(t *testing.T, s *tmuxFixture) string {
+	return s.tmux(t, "list-panes", "-a", "-F", "#{pane_id} #{pane_width}x#{pane_height} #{pane_active} #{window_active} #{window_width}x#{window_height} #{window_layout} #{window_zoomed_flag}") +
+		"\n" + s.tmux(t, "list-clients", "-f", "#{!=:#{client_control_mode},1}", "-F", "#{client_width}x#{client_height} #{window_id} #{pane_id}")
+}
+
+func noClient(t *testing.T, s *tmuxFixture) {
+	t.Helper()
+	soon(t, "no control client is left", func() bool { return s.tmux(t, "list-clients", "-f", "#{client_control_mode}") == "" })
+}
+
+// The user types into one pane from the app, here and on another host. It is
+// in a window that is not in front, and is not the active pane there. For
+// another client of that tmux, and for windows that nobody is attached to,
+// nothing changes, however the terminal ends. Fitted to a phone the pane
+// fills its window until that is taken back. Nothing typed is in a log.
 func TestWebTerminal(t *testing.T) {
 	t.Parallel()
 	l := newWebLab(t)
 	openPage(t, l.address)
-	windows := func(s *tmuxFixture) string {
-		return s.tmux(t, "list-windows", "-a", "-F", "#{window_width}x#{window_height} #{window_layout} #{window_zoomed_flag}")
-	}
-	at := func(host, pane string) string {
-		return "host=" + host + "&pane=" + url.QueryEscape(pane) + "&cols=45&rows=30&fit=1"
-	}
+	at := func(host, pane string) string { return "host=" + host + "&pane=" + url.QueryEscape(pane) }
 	expect(t, l.laptop.run(t, "org", "trust", "hub-host", "--control"), 0, "control")
+	behind := map[*tmuxFixture]string{}
 	for _, c := range []struct {
 		host string
 		tm   *tmuxFixture
 	}{{"hub-host", l.here}, {"laptop", l.far}} {
-		before := windows(c.tm)
-		b, code := openTerm(t, l.address, at(c.host, c.tm.pane), "own")
-		if code != 101 {
-			t.Fatalf("%s: %d", c.host, code)
-		}
-		soon(t, "it is open", func() bool { return b.says("opened") == c.tm.pane })
-		soon(t, "the pane fills a window of the phone's size", func() bool {
-			w := windows(c.tm)
-			return strings.HasPrefix(w, "45x29 ") && strings.HasSuffix(w, " 1")
-		})
-		b.keys("echo se''cret-key\r")
-		b.shows("secret-key")
-		var took []string
-		for i := range 5 {
-			time.Sleep(50 * time.Millisecond)
-			b.keys(fmt.Sprintf("echo %d''%d\r", 7000+i, i))
-			took = append(took, b.shows(fmt.Sprintf("%d%d", 7000+i, i)).Round(time.Millisecond).String())
-		}
-		t.Logf("key to screen on %s: %s", c.host, strings.Join(took, " "))
-		b.frame(1, []byte(`{"cols":60,"rows":20}`)) // the phone was turned
-		soon(t, "the new size", func() bool { return strings.HasPrefix(windows(c.tm), "60x19 ") })
-		b.frame(8, nil)
-		b.ended("")
-		soon(t, "the window is as it was on "+c.host, func() bool { return windows(c.tm) == before })
-		if n := c.tm.tmux(t, "list-clients"); n != "" {
-			t.Errorf("a client is left on %s: %s", c.host, n)
+		pane := c.tm.tmux(t, "new-window", "-d", "-P", "-F", "#{pane_id}", "env PS1='$ ' sh")
+		c.tm.tmux(t, "split-window", "-h", "-t", pane, "exec sleep 600")
+		behind[c.tm] = pane
+		for _, user := range []bool{false, true} {
+			if user {
+				attached(t, c.tm, 132, 40)
+			}
+			before := looks(t, c.tm)
+			same := func(when string) {
+				t.Helper()
+				if now := looks(t, c.tm); now != before {
+					t.Errorf("%s, %s (a user attached: %v): %s\nbefore: %s", c.host, when, user, now, before)
+				}
+			}
+			b, code := openTerm(t, l.address, at(c.host, pane), "own")
+			if code != 101 {
+				t.Fatalf("%s: %d", c.host, code)
+			}
+			soon(t, "it is open", func() bool { return b.says("opened") == pane })
+			b.shows("\x1b]7718;" + c.tm.show(t, pane, "#{pane_width};#{pane_height}") + "\a")
+			b.keys("echo se''cret-key\r")
+			b.shows("secret-key")
+			var took []string
+			for i := range 5 {
+				time.Sleep(50 * time.Millisecond)
+				b.keys(fmt.Sprintf("echo %d''%d\r", 7000+i, i))
+				took = append(took, b.shows(fmt.Sprintf("%d%d", 7000+i, i)).Round(time.Millisecond).String())
+			}
+			t.Logf("key to screen on %s: %s", c.host, strings.Join(took, " "))
+			same("while typing")
+			soon(t, "the keys count as Sunstack's own", func() bool {
+				n := c.tm.show(t, pane, "#{@sunstack_in} #{@sunstack_own}")
+				in, own, _ := strings.Cut(n, " ")
+				return in != "" && in == own
+			})
+
+			// A second page on the same pane: both see it all, and both type.
+			b2, _ := openTerm(t, l.address, at(c.host, pane), "own")
+			b2.shows("70044")
+			b2.keys("echo from-t''wo\r")
+			b.shows("from-two")
+			b2.shows("from-two")
+			b2.frame(8, nil)
+			b2.ended("")
+			same("after the second page")
+
+			// What is pasted is told as such to a program that asks for that.
+			b.keys("printf '\\033[?2004h'; cat -v; printf '\\033[?2004l'\r")
+			soon(t, "cat", func() bool { return c.tm.show(t, pane, "#{pane_current_command}") == "cat" })
+			b.text(`{"paste":"line \"one\" $HOME\nline \\two ~\n"}`)
+			b.shows("^[[200~line \"one\" $HOME")
+			b.shows("line \\two ~")
+			b.keys("\x03")
+			soon(t, "the shell", func() bool { return c.tm.show(t, pane, "#{pane_current_command}") != "cat" })
+
+			// Fitted, turned, and back at its own size.
+			b.text(`{"cols":45,"rows":30}`)
+			soon(t, "the pane fills a window of the phone's size", func() bool {
+				return c.tm.show(t, pane, "#{window_width}x#{window_height} #{window_zoomed_flag}") == "45x30 1"
+			})
+			b.shows("\x1b]7718;45;30\a")
+			b.text(`{"cols":60,"rows":20}`)
+			b.shows("\x1b]7718;60;20\a")
+			b.text(`{"cols":0,"rows":0}`)
+			eventually(t, "the window has its size on "+c.host, func() bool { return c.tm.show(t, pane, "#{window_width} #{window_zoomed_flag}") != "60 1" })
+			soon(t, "the window is as it was on "+c.host, func() bool { return looks(t, c.tm) == before })
+			b.text(`{"cols":45,"rows":30}`)
+			b.shows("\x1b]7718;45;30\a")
+			b.frame(8, nil)
+			b.ended("")
+			soon(t, "and when it ends", func() bool { return looks(t, c.tm) == before })
+			noClient(t, c.tm)
 		}
 	}
+
+	// Very much output. The page that is slow gets the end of it, and the
+	// program is not held up.
+	pane := behind[l.here]
+	b, _ := openTerm(t, l.address, at("hub-host", pane), "own")
+	soon(t, "it is open", func() bool { return b.says("opened") != "" })
+	b.keys("yes 0123456789012345678901234567890123456789 | head -c 40000000; echo all-d''one\r")
+	soon(t, "the program ended while the page took nothing", func() bool {
+		return strings.Contains(l.here.tmux(t, "capture-pane", "-p", "-t", pane), "all-done")
+	})
+	got := func() int { b.mu.Lock(); defer b.mu.Unlock(); return len(b.out) }
+	if n := got(); n > 2<<20 {
+		t.Errorf("a page that draws nothing was sent %d bytes", n)
+	}
+	soon(t, "the end of it", func() bool {
+		b.seen()
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		return strings.Contains(b.out[max(0, len(b.out)-4000):], "all-done")
+	})
+	t.Logf("40 MB of output came as %d kB", got()>>10)
+	b.conn.Close()
+	noClient(t, l.here)
+
+	// The pane closes. Its number is not another one's then.
+	b, _ = openTerm(t, l.address, at("hub-host", pane), "own")
+	soon(t, "it is open", func() bool { return b.says("opened") != "" })
+	l.here.tmux(t, "kill-pane", "-t", pane)
+	b.keys("echo nowhere\r")
+	b.ended("no_pane")
+	if all := l.here.tmux(t, "capture-pane", "-p", "-t", l.here.pane); strings.Contains(all, "nowhere") {
+		t.Error("keys went to another pane")
+	}
+	noClient(t, l.here)
 
 	// Another website, a page that does not say who it is, and a pane that is not there.
 	if _, code := openTerm(t, l.address, at("hub-host", l.here.pane), "https://evil.example"); code != 403 {
@@ -187,7 +305,7 @@ func TestWebTerminal(t *testing.T) {
 	if _, code := openTerm(t, l.address, at("hub-host", l.here.pane), ""); code != 409 {
 		t.Errorf("no origin: %d", code)
 	}
-	b, _ := openTerm(t, l.address, at("hub-host", "%99"), "own")
+	b, _ = openTerm(t, l.address, at("hub-host", "%99"), "own")
 	b.ended("no_pane")
 
 	// The other host takes its control back.
@@ -199,14 +317,19 @@ func TestWebTerminal(t *testing.T) {
 	b.ended("no_control")
 
 	// The page is lost with no word, and the app is turned off.
+	windows := func(s *tmuxFixture) string { return looks(t, s) }
+	fitted := func() *browserTerm {
+		b, _ := openTerm(t, l.address, at("hub-host", l.here.pane), "own")
+		b.text(`{"cols":45,"rows":30}`)
+		soon(t, "it is fitted", func() bool { return l.here.show(t, l.here.pane, "#{window_width}") == "45" })
+		return b
+	}
 	before := windows(l.here)
-	b, _ = openTerm(t, l.address, at("hub-host", l.here.pane), "own")
-	soon(t, "it is open", func() bool { return strings.HasPrefix(windows(l.here), "45x29 ") })
+	b = fitted()
 	b.conn.Close()
 	soon(t, "the window is as it was after a lost page", func() bool { return windows(l.here) == before })
 	// The connector is killed, and starts again.
-	b, _ = openTerm(t, l.address, at("hub-host", l.here.pane), "own")
-	soon(t, "it is open", func() bool { return strings.HasPrefix(windows(l.here), "45x29 ") })
+	b = fitted()
 	l.hub.stop()
 	b.ended("")
 	if windows(l.here) == before {

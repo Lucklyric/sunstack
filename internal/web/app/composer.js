@@ -66,7 +66,7 @@ export function composer(host, id, sent) {
     text.disabled = sending
     send.disabled = sending || !text.value.trim()
     stop.hidden = session?.state !== 'active' && !working
-    text.placeholder = sending ? 'Sending' : 'Message'
+    text.placeholder = sending ? 'Sending' : `Message ${session?.label ?? ''}`.trim()
   }
   return { el, update(s) { session = s; if (s?.state === 'active') working = false; show() }, grow }
 }

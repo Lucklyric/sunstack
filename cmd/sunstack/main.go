@@ -513,8 +513,9 @@ Org (every team and Claude Code or Codex session on this host):
                                                   the web app, for a phone or a browser: what waits on the user on every host of
                                                   the org, each host's tmux windows, a pane's live screen and a session's
                                                   conversation. The user also answers questions, writes to sessions, types into
-                                                  a pane, changes windows, and starts, resumes and ends sessions there, unless on with
-                                                  --read-only. This host's connector serves it, on this machine's
+                                                  a pane where it is shown (no size and no active pane changes for it, and
+                                                  that host needs v0.33.0), changes windows, and starts, resumes and ends
+                                                  sessions there, unless on with --read-only. This host's connector serves it, on this machine's
                                                   Tailscale addresses only (port 7732). on prints the address to open, whose end is
                                                   a secret. Tailscale says who asks, and only the account that this machine is
                                                   signed in with gets in, or the logins given here (--also adds one); they can

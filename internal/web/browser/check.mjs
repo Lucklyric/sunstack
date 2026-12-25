@@ -59,7 +59,7 @@ async function scenario(name, size, story) {
 }
 
 // fits says that nothing scrolls sideways, nothing to tap is too small, and
-// no text is.
+// no text is: only the panes of a wide window can have letters down to 9 px.
 async function fits(page) {
   return page.evaluate(() => {
     const bad = []
@@ -69,11 +69,14 @@ async function fits(page) {
       if (r.width && r.height < 43.5 && !el.closest('.text')) bad.push(`${el.textContent.trim().slice(0, 30)} is ${Math.round(r.height)} px high`)
     }
     for (const el of document.querySelectorAll('#app *, #tabs *')) {
-      if ([...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && !el.closest('[aria-hidden]') && !el.closest('.fit') && el.getBoundingClientRect().width && parseFloat(getComputedStyle(el).fontSize) < 12) bad.push(`small text: ${el.textContent.slice(0, 30)}`)
+      if ([...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && !el.closest('[aria-hidden]') && !el.closest('.fit') && el.getBoundingClientRect().width && parseFloat(getComputedStyle(el).fontSize) < (el.closest('.tile .term, .here') ? 9 : 12)) bad.push(`small text: ${el.textContent.slice(0, 30)}`)
     }
     return bad.join('; ')
   })
 }
+
+// talk turns a pane to its conversation.
+const talk = (page, size, name) => (size === 'phone' ? page.locator('[data-tab=chat]') : page.locator('.tile', { has: page.locator('header', { hasText: name }) }).getByRole('button', { name: 'Conversation' })).click()
 
 const text = (page) => page.locator('#main').innerText()
 
@@ -130,7 +133,7 @@ for (const size of ['phone', 'wide']) {
   all.push(scenario('conversation', size, async ({ page, open, say, hook }) => {
     await open('now')
     await page.locator('a', { hasText: 'Open' }).nth(1).click()
-    if (size === 'phone') await page.locator('[data-tab=chat]').click()
+    await talk(page, size, 'billing')
     await page.locator('.turn').nth(3).waitFor()
     say((await text(page)).includes('<script>alert(1)</script>') && await page.locator('.turn script').count() === 0, 'a prompt with HTML in it is text')
     const bad = await fits(page)
@@ -140,6 +143,7 @@ for (const size of ['phone', 'wide']) {
     say(true, 'a new reply comes by itself')
     say(await page.locator('.turn').last().evaluate((el) => el.getBoundingClientRect().bottom < innerHeight), 'and is in view')
     await open('p/kite/%252')
+    await talk(page, size, 'data')
     await page.locator('.chat', { hasText: 'sunstack org allow studio peek' }).waitFor()
     say(true, 'a host that does not allow it says how to')
   }))
@@ -186,25 +190,25 @@ for (const size of ['phone', 'wide']) {
     if (size === 'wide') {
       const frame = () => page.locator('.tile.sel').evaluate((el) => getComputedStyle(el, '::after').content)
       await open('p/studio/%253')
-      await page.locator('.tile.sel').waitFor()
-      const alone = await frame()
+      await page.locator('.tile .term').waitFor()
+      const alone = await page.locator('.tile.sel').count()
       await open('p/studio/%250')
       await page.locator('.tile').nth(2).waitFor()
-      say(alone === 'none' && await frame() !== 'none', 'the chosen pane has a frame only among others')
+      say(alone === 0 && await frame() !== 'none', 'the chosen pane has a frame only among others')
     }
     await hook('unread')
     await open('p/studio/%250')
-    if (size === 'phone') await page.locator('[data-tab=chat]').click()
-    const quick = page.locator('.quick')
-    await quick.locator('text=Open the terminal').waitFor()
-    if (size === 'phone') await quick.locator('.tail', { hasText: 'Do you want to proceed?' }).waitFor()
+    await talk(page, size, 'billing')
+    const quick = page.locator('.quick:visible')
+    await quick.locator('text=Type there').waitFor()
+    await quick.locator('.tail', { hasText: 'Do you want to proceed?' }).waitFor()
     say(await quick.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && [...el.children].every((c) => c.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom - 8)), 'a question that only its screen can answer: shown whole, with the way to answer')
-    say(!await page.locator('.composer').isVisible(), 'and no message box that would refuse')
+    say(!await page.locator('.composer:visible').count(), 'and no message box that would refuse')
     bad = await fits(page)
     say(bad === '', `it fits ${bad}`)
-    await quick.locator('text=Open the terminal').click()
-    await page.locator('.xterm-rows').waitFor()
-    say(true, 'which opens the terminal')
+    await quick.locator('text=Type there').click()
+    await page.locator('.here.ready').waitFor()
+    say(await page.evaluate(() => Boolean(document.activeElement.closest('.here'))), 'which gives the keys to its terminal')
   }))
 }
 for (const size of ['wide']) {
@@ -251,7 +255,7 @@ for (const size of ['phone', 'wide']) {
     if (size === 'wide') await page.locator('.term', { hasText: 'Watching for changes' }).waitFor()
     const before = streams
     if (size === 'phone') await page.locator('.picker a', { hasText: 'npm' }).click()
-    else await page.locator('.tile', { hasText: 'Watching for changes' }).locator('.term').click()
+    else await page.locator('.tile', { hasText: 'Watching for changes' }).locator('header a').click()
     await page.locator('.term', { hasText: 'Watching for changes <i>everywhere</i>' }).waitFor()
     await page.locator('.head h1', { hasText: 'npm' }).waitFor()
     say(await page.locator('.term i').count() === 0, 'another pane of the window, with HTML in it as text')
@@ -312,7 +316,7 @@ for (const size of ['phone', 'wide']) {
       await straight(term, 9, 'when it is fitted')
     }
     await open('p/studio/%254')
-    if (size === 'phone') await page.locator('[data-tab=chat]').click()
+    await talk(page, size, 'shop-ui')
     const code = page.locator('.code', { hasText: '\u5b89\u88c5\u8bf4\u660e' })
     await code.waitFor()
     await straight(code, 9, 'in a conversation')
@@ -323,8 +327,8 @@ for (const size of ['phone', 'wide']) {
     await mini.waitFor()
     await straight(mini, 9, 'in the overview')
     await open('p/studio/%250')
-    await page.locator('.quick').locator('text=Open the terminal').waitFor()
-    if (size === 'phone') await page.locator('[data-tab=chat]').click()
+    await page.locator('.quick:visible').locator('text=Type there').waitFor()
+    if (size === 'phone') await talk(page, size, 'billing')
     else await open('now')
     const tail = page.locator('.tail', { hasText: '\u53d1\u7968' })
     await tail.waitFor()
@@ -390,7 +394,7 @@ for (const size of ['phone', 'wide']) {
     await page.locator('.why', { hasText: 'sunstack org trust studio --control' }).waitFor()
     say(await page.locator('.ask').count() === 2, 'a host that does not allow it says how to, and the question stays')
     await open('p/studio/%250')
-    const quick = page.locator('.quick')
+    const quick = page.locator('.quick:visible')
     await quick.locator('.choice.keeps').click()
     await quick.locator('text=Tap it again to give it').waitFor()
     say(sent.length === 1 && await quick.locator('.choice.yes').count() === 0, 'what allows more than once is asked again, and not sent yet')
@@ -400,7 +404,7 @@ for (const size of ['phone', 'wide']) {
     await quick.locator('.choice.yes').dblclick()
     await page.locator('.head .state', { hasText: 'Working' }).waitFor()
     say(sent.length === 2 && sent[1].choice === 1 && sent[1].kind === 'yes' && sent[1].question === 'q1', `a double tap on Yes answers once ${JSON.stringify(sent)}`)
-    say(!await quick.isVisible(), 'the question goes when the session goes on')
+    say(await quick.count() === 0, 'the question goes when the session goes on')
   }))
   all.push(scenario('notifications', size, async ({ page, open, say, hook }) => {
     await open('projects')
@@ -433,8 +437,9 @@ for (const size of ['phone', 'wide']) {
     const sent = []
     page.on('request', (r) => { if (r.url().endsWith('/api/do')) sent.push(r.postDataJSON()) })
     await open('p/studio/%251')
-    if (size === 'phone') await page.locator('[data-tab=chat]').click()
+    await talk(page, size, 'review')
     const box = page.getByLabel('Message', { exact: true })
+    say(await box.getAttribute('placeholder') === 'Message review', 'the message box says who gets it')
     await box.fill('over a draft')
     await page.getByLabel('Send').click()
     const why = page.locator('.composer .why')
@@ -488,7 +493,7 @@ for (const size of ['phone', 'wide']) {
     await page.locator('#sheet').getByRole('button', { name: 'End the session' }).click()
     say((await page.locator('#sheet').innerText()).includes('still runs in the background') && sent.at(-1).op === 'start', 'an idle session with a command in the background is not ended at once')
     await page.locator('#sheet').getByRole('button', { name: 'Leave it' }).click()
-    if (size === 'phone') await page.locator('[data-tab=chat]').click()
+    await talk(page, size, 'Setup page')
     const stop = page.locator('.composer:visible .stop')
     const before = await stop.isVisible()
     await page.getByLabel('Message', { exact: true }).fill('in its turn')
@@ -500,46 +505,135 @@ for (const size of ['phone', 'wide']) {
 }
 for (const size of ['phone', 'wide']) {
   all.push(scenario('terminal', size, async ({ page, open, say, hook }) => {
+    const wide = size === 'wide'
     let loaded = 0
     page.on('request', (r) => { if (r.url().includes('/xterm/')) loaded++ })
+    let ws, reach = true
+    await page.routeWebSocket(/api\/terminal/, (x) => { if (!reach) { x.close(); return } ws = x; x.connectToServer() })
     await open('p/studio/%250')
-    say(loaded === 0, 'the terminal is not loaded before it is asked for')
-    await page.locator(size === 'phone' ? 'text=Type here' : '[aria-label="Type in this pane"]').click()
-    const rows = page.locator('.xterm-rows')
-    await rows.filter({ hasText: size === 'phone' ? 'Terminal of %0, fitted' : 'Terminal of %0' }).waitFor()
-    await page.locator('.goes.on', { hasText: 'Keys go to this pane' }).waitFor()
-    say(await rows.locator('span', { hasText: 'true color' }).evaluate((el) => getComputedStyle(el).color) === 'rgb(120, 200, 160)', 'it opens with its colors, and says where keys go')
+    const screen = page.locator('.tile .term').first(), rows = page.locator('.xterm-rows'), here = page.locator('.here.ready'), says = page.locator('.says:visible')
+    const has = () => page.evaluate(() => Boolean(document.activeElement?.closest('.here')))
+    await screen.filter({ hasText: '1. Yes' }).waitFor()
+    if (wide) {
+      say(loaded === 0, 'the terminal is not loaded before it is asked for')
+      const cut = await page.locator('.tile .term').evaluateAll((els) => els.map((el) => { const l = parseFloat(getComputedStyle(el).lineHeight); return [el.scrollTop / l, el.clientHeight / l].map((n) => Math.abs(n - Math.round(n)) > 0.1) }).flat().some(Boolean))
+      say(!cut, 'each tile begins and ends with a whole line')
+      const b = await screen.boundingBox()
+      await page.mouse.move(b.x + 12, b.y + 8)
+      await page.mouse.down()
+      await page.mouse.move(b.x + 220, b.y + 30, { steps: 4 })
+      await page.mouse.up()
+      await page.waitForTimeout(200)
+      say(await page.evaluate(() => getSelection().toString().length > 3) && await page.locator('.here').count() === 0, 'to mark text does not type')
+      await page.evaluate(() => getSelection().removeAllRanges())
+      await screen.click({ position: { x: 150, y: 20 } })
+    } else {
+      const q = page.locator('.quick:visible .choice')
+      const over = await q.evaluateAll((els) => els.map((el) => { el.scrollIntoView({ block: 'end' }); const r = el.getBoundingClientRect(); return [0.1, 0.5, 0.9].every((y) => el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height * y))) }))
+      say(over.length === 3 && over.every(Boolean), `nothing covers an answer ${over}`)
+      await screen.tap({ position: { x: 100, y: 60 } })
+    }
+    await here.waitFor()
+    await rows.filter({ hasText: 'Terminal of %0' }).waitFor()
+    say(await has() && await page.locator('.term', { hasText: '1. Yes' }).count() === 0, `a ${wide ? 'click' : 'tap'} puts the terminal there, with the keys`)
+    if (wide) say(await page.locator('.tile.is-type').count() === 1 && (await page.locator('.tile.is-type header').innerText()).includes('Keys go here') && await page.locator('.tile.is-type').evaluate((el) => getComputedStyle(el, '::after').borderTopWidth) === '3px', 'and says where the keys go')
+    say(await rows.locator('span', { hasText: 'true color' }).evaluate((el) => getComputedStyle(el).color) === 'rgb(120, 200, 160)', 'it has its colors')
+    const size0 = await rows.locator('> div').count()
+    say(size0 === 50, `it has the pane's own size ${size0}`)
     const bad = await fits(page)
     say(bad === '', `it fits ${bad}`)
     await page.keyboard.type('hello')
     await rows.filter({ hasText: '$ hello' }).waitFor()
-    if (size === 'phone') {
+    await page.evaluate(() => { const d = new DataTransfer(); d.setData('text/plain', 'one\ntwo'); document.querySelector('.xterm-helper-textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })
+    await rows.filter({ hasText: '</paste>' }).waitFor()
+    say((await rows.innerText()).includes('<paste>one'), 'what is pasted goes as one paste')
+    if ((process.env.BROWSER ?? 'chromium') === 'chromium') {
+      const cdp = await page.context().newCDPSession(page)
+      for (const t of ['n', 'ni', 'ni hao']) await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length })
+      await page.waitForTimeout(100)
+      const early = (await rows.innerText()).includes('ni hao')
+      await cdp.send('Input.insertText', { text: '\u4f60\u597d' })
+      await rows.filter({ hasText: '\u4f60\u597d' }).waitFor()
+      say(!early && !(await rows.innerText()).includes('ni\u4f60'), 'what an input method composes goes when it is chosen')
+    }
+    if (wide) {
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Tab')
+      say(await has(), 'Esc and Tab belong to the pane')
+    } else {
       await page.getByLabel('Ctrl', { exact: true }).tap()
       await page.keyboard.type('c')
       await rows.filter({ hasText: '^C' }).waitFor()
       await page.getByLabel('Up', { exact: true }).tap()
       await rows.filter({ hasText: '<up>' }).waitFor()
-      say(await page.evaluate(() => Boolean(document.activeElement.closest('.xt'))), 'the key bar sends its keys, and the keyboard stays open')
+      say(await has(), 'the key bar sends its keys, and the keyboard stays open')
+      await page.getByLabel('Fit the pane to this screen').tap()
+      await rows.filter({ hasText: 'fitted' }).waitFor()
+      await page.waitForFunction(() => { const x = document.querySelector('.here'); return x.scrollWidth <= x.clientWidth && document.querySelectorAll('.xterm-rows > div').length < 50 })
+      await page.getByLabel('Fit the pane to this screen').tap()
+      await rows.filter({ hasText: 'its own size' }).waitFor()
+      say(await rows.locator('> div').count() === 50, 'fit is a button, and gives the size back')
     }
-    await page.getByLabel('Fit the pane to this screen').click()
-    await rows.filter({ hasText: size === 'phone' ? /Terminal of %0(?!, fitted)/ : 'Terminal of %0, fitted' }).waitFor()
-    say(true, 'fit is a button')
-    await page.locator('.goes.on').waitFor()
-    await hook('drop')
-    await page.locator('.goes', { hasText: 'Keys go nowhere' }).waitFor()
-    await page.locator('.xterm-helper-textarea').focus()
+    await hook('answered')
+    await page.waitForTimeout(500)
+    await page.keyboard.type('xstate') // Esc takes the first one
+    await rows.filter({ hasText: 'state' }).waitFor()
+    say(await has(), 'a change of state leaves the keys where they are')
+    reach = false
+    await ws.close()
+    await says.filter({ hasText: 'Keys go nowhere' }).waitFor()
     await page.keyboard.type('gone')
-    await page.locator('.goes.on').waitFor()
-    await page.locator('.xterm-helper-textarea').focus()
+    reach = true
+    await says.waitFor({ state: 'hidden' })
     await page.keyboard.type('here')
     await rows.filter({ hasText: '$ here' }).waitFor()
     say(!(await rows.innerText()).includes('gone'), 'it connects again by itself, and does not send what was typed meanwhile')
-    await page.getByLabel('Back').click()
-    await page.locator('.names h1', { hasText: 'billing' }).waitFor()
+    if (wide) {
+      await page.locator('.tile.is-type').getByRole('button', { name: 'Enlarge' }).click()
+      say(await page.locator('.tile').count() === 1 && await has(), 'one pane can have all the room, and keeps the keys')
+      await page.getByRole('button', { name: 'Show all' }).click()
+      await page.keyboard.press('Control+Shift+Period')
+      await screen.waitFor()
+      say(!await has() && await screen.evaluate((el) => el === document.activeElement), 'Ctrl Shift . leaves it')
+      await page.keyboard.press('Enter')
+      await here.waitFor()
+      say(await has(), 'and Enter goes back in')
+      const review = page.locator('.tile', { has: page.locator('header', { hasText: 'review' }) })
+      await review.getByRole('button', { name: 'Conversation' }).click()
+      await review.locator('.turn').first().waitFor()
+      say(await page.locator('.here').count() === 1 && await review.locator('.term').count() === 0, 'another pane can show its conversation meanwhile')
+      await review.getByLabel('Message', { exact: true }).click()
+      await page.locator('.here').waitFor({ state: 'detached' })
+      say(true, 'who goes to a message box has left the terminal')
+      await open('p/studio/%253')
+      await open('p/studio/%251')
+      say(await review.locator('.composer').isVisible() && await page.locator('.is-chat').count() === 1, 'each pane keeps its choice')
+      await review.getByRole('button', { name: 'Terminal' }).click()
+      await here.waitFor()
+      say(await has(), 'and goes back to its terminal the same way')
+    } else {
+      await page.getByRole('button', { name: 'Done' }).tap()
+      await screen.waitFor()
+      say(await page.locator('.keys').count() === 0, 'Done leaves it')
+    }
+    await open('p/studio/%254')
+    await page.locator('.here').waitFor({ state: 'detached' })
     say(await page.evaluate(() => !Object.hasOwn(document, 'createElement') && document.adoptedStyleSheets.length === 0), 'and leaves nothing behind')
+    await open('t/studio/%253')
+    await rows.filter({ hasText: 'Terminal of %3' }).waitFor()
+    say(await has(), 'an old link to a terminal opens the pane with its keys')
+    await hook('closed')
+    await page.locator('h1:visible', { hasText: 'It is no longer there' }).waitFor()
+    say(!await has(), 'a pane that closes gives its keys to nobody')
     await open('t/kite/%252')
-    await page.locator('.goes', { hasText: 'sunstack org trust studio --control' }).waitFor()
-    say(true, 'a host that does not allow it says how to')
+    await says.filter({ hasText: 'sunstack org trust studio --control' }).waitFor()
+    say(await page.locator('.here').count() === 0, 'a host that does not allow it says how to')
+    await hook('old')
+    await open('t/studio/%250')
+    await says.filter({ hasText: 'older version' }).waitFor()
+    await screen.click({ position: { x: 100, y: 20 } })
+    await talk(page, size, 'billing')
+    say(await page.locator('.here').count() === 0, 'a host with an older version keeps its live screens and conversations')
   }))
 }
 all.push(scenario('connection', 'phone', async ({ page, open, say, hook }) => {

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -24,8 +23,6 @@ var terminals atomic.Int32
 func terminal(from Source) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		cols, _ := strconv.Atoi(q.Get("cols"))
-		rows, _ := strconv.Atoi(q.Get("rows"))
 		if r.Header.Get(readOnlyHeader) != "" {
 			failed(w, &core.Error{Reason: "read_only", Msg: "the app is on for reading only"})
 			return
@@ -62,7 +59,7 @@ func terminal(from Source) http.HandlerFunc {
 			return
 		}
 		defer terminals.Add(-1)
-		t, v, err := from.Terminal(q.Get("host"), r.Header.Get(loginHeader), hub.StreamAsk{Target: q.Get("pane"), Term: "xterm-256color", Cols: cols, Rows: rows, Server: q.Get("server"), Fit: q.Get("fit") != ""})
+		t, v, err := from.Terminal(q.Get("host"), r.Header.Get(loginHeader), hub.StreamAsk{Target: q.Get("pane"), Server: q.Get("server")})
 		if err != nil {
 			ended(err)
 			return
@@ -74,6 +71,7 @@ func terminal(from Source) http.HandlerFunc {
 		}
 		done := make(chan struct{})
 		defer close(done)
+		shown := &shown{bell: make(chan struct{}, 1), done: done}
 		go func() { // the app is turned off, or this login taken off the list
 			tick := time.NewTicker(quiet)
 			defer tick.Stop()
@@ -95,6 +93,7 @@ func terminal(from Source) http.HandlerFunc {
 		}()
 		go func() {
 			err := t.Copy(func(p []byte, _ bool) {
+				shown.wait(len(p))
 				if s.send(wsBinary, p) != nil {
 					s.conn.Close()
 				}
@@ -118,10 +117,51 @@ func terminal(from Source) http.HandlerFunc {
 				}
 				continue
 			}
-			var size struct{ Cols, Rows int }
-			if json.Unmarshal(p, &size) == nil && size.Cols > 0 && size.Rows > 0 {
-				_ = t.Resize(size.Cols, size.Rows)
+			var says struct {
+				Cols, Rows *int // the size to fit the pane to, 0 for its own
+				Paste      string
+				Shown      int64 // bytes of the output so far
 			}
+			if json.Unmarshal(p, &says) != nil {
+				continue
+			}
+			if says.Cols != nil && says.Rows != nil {
+				_ = t.Resize(*says.Cols, *says.Rows)
+			}
+			if says.Paste != "" {
+				_ = t.Paste([]byte(says.Paste))
+			}
+			shown.said(says.Shown)
+		}
+	}
+}
+
+// shown holds the output back for a page that is slower than the pane: a
+// browser takes in all that it is sent, and draws it later.
+type shown struct {
+	sent, seen atomic.Int64
+	bell, done chan struct{}
+}
+
+const aheadMost = 512 << 10
+
+func (s *shown) wait(n int) {
+	for s.sent.Load()-s.seen.Load() > aheadMost {
+		select {
+		case <-s.bell:
+		case <-s.done:
+			return
+		}
+	}
+	s.sent.Add(int64(n))
+}
+
+func (s *shown) said(n int64) {
+	if n > s.seen.Load() {
+		s.seen.Store(n)
+		select {
+		case s.bell <- struct{}{}:
+		default:
 		}
 	}
 }

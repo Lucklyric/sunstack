@@ -313,6 +313,7 @@ const (
 	frameData   = 'd' // terminal bytes, or the last part of a live view's screen
 	framePart   = 'D' // more of the same follows
 	frameSize   = 'r' // columns and rows, two bytes each
+	framePaste  = 'v' // what the viewer pasted, into a terminal of one pane
 	framePing   = 'p'
 	frameOpened = 's' // JSON: what was opened
 	frameEnd    = 'x' // JSON: why it ended; nothing follows

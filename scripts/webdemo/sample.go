@@ -24,6 +24,7 @@ type sample struct {
 	said    []core.ChatTurn
 	seen    int64
 	tables  bool // the screen of billing is a table
+	old     bool
 	refused bool // kite gives no windows
 	unread  bool // billing's question can only be answered on its screen
 }
@@ -113,6 +114,8 @@ func (d *sample) change(name string) {
 		kite := *s.Hosts[1]
 		kite.Sessions = append([]web.Session{}, kite.Sessions...)
 		kite.Sessions[2].State, kite.Sessions[2].Active, s.Hosts[1] = "idle", ago(0), &kite
+	case "old": // studio runs an older version
+		d.old = true
 	case "unread", "tables":
 		d.unread, d.tables = true, name == "tables"
 	case "closed": // the pane of docs is gone
@@ -300,9 +303,10 @@ func (d *sample) Do(host, login string, r core.PaneRequest) (*core.PaneResult, e
 
 // echo is a terminal that says what is typed, until its connection is lost.
 type echo struct {
-	out  chan string
-	lost chan struct{}
-	once sync.Once
+	cols, rows int // the pane's own size
+	out        chan string
+	lost       chan struct{}
+	once       sync.Once
 }
 
 func (e *echo) say(s string) {
@@ -317,9 +321,20 @@ func (e *echo) Type(p []byte) error {
 	return nil
 }
 
+func (e *echo) Paste(p []byte) error { return e.Type([]byte("<paste>" + string(p) + "</paste>")) }
+
 func (e *echo) Resize(cols, rows int) error {
-	e.say(fmt.Sprintf("\r\n[%d wide]\r\n$ ", cols))
+	says := "fitted"
+	if cols == 0 {
+		cols, rows, says = e.cols, e.rows, "its own size"
+	}
+	e.say(sized(cols, rows) + fmt.Sprintf("%s: %d wide\r\n$ ", says, cols))
 	return nil
+}
+
+// sized is how a terminal begins, and again when the pane has another size.
+func sized(cols, rows int) string {
+	return fmt.Sprintf(esc[:1]+"c"+esc[:1]+"]7718;%d;%d\x07", cols, rows)
 }
 
 func (e *echo) Copy(show func([]byte, bool)) error {
@@ -340,11 +355,19 @@ func (d *sample) Terminal(host, login string, a hub.StreamAsk) (hub.Terminal, *c
 	if host == "kite" {
 		return nil, nil, &core.Error{Reason: "no_control", Msg: "kite does not let studio open a terminal there: on kite, in a terminal: sunstack org trust studio --control"}
 	}
-	e := &echo{out: make(chan string, 100), lost: make(chan struct{})}
+	if d.old {
+		return nil, nil, &core.Error{Reason: "old_version", Msg: host + " runs a version before typing into one pane"}
+	}
+	e := &echo{cols: 80, rows: 24, out: make(chan string, 100), lost: make(chan struct{})}
+	for _, p := range d.panes[host] {
+		if p.Pane == a.Target {
+			e.cols, e.rows = p.Width, p.Height
+		}
+	}
 	d.mu.Lock()
 	d.terms = append(d.terms, e)
 	d.mu.Unlock()
-	e.say("Terminal of " + a.Target + map[bool]string{true: ", fitted"}[a.Fit] + "\r\n" + esc + "38;2;120;200;160mtrue color" + esc + "0m \ue0a0 main <b>text</b>\r\n$ ")
+	e.say(sized(e.cols, e.rows) + strings.Repeat("\r\n", e.rows-4) + "Terminal of " + a.Target + "\r\n" + esc + "38;2;120;200;160mtrue color" + esc + "0m \ue0a0 main <b>text</b>\r\n$ ")
 	return e, &core.ViewPane{Pane: a.Target, Server: "a"}, nil
 }
 

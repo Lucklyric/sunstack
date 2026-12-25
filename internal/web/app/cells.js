@@ -40,3 +40,23 @@ export function width(line) {
   each(line, (_, part, n) => { sum += n })
   return sum
 }
+
+// ofSign is the cells of one code point, for the terminal.
+export function ofSign(n) {
+  const s = String.fromCodePoint(n)
+  return n === 0xfe0f || /[\p{M}\p{Cf}]/u.test(s) ? 0 : WIDE.test(s) ? 2 : 1
+}
+
+// ---- the size of the letters of a wide window ----
+
+export const LINE = 1.25 // the height of a line, in letters
+
+// fitting is the size that shows cols whole in an element, if it can be read.
+export function fitting(el, cols, least = 9) {
+  const css = getComputedStyle(el), probe = h('span.sign', { style: { width: '100ch', fontSize: '10px', position: 'absolute' } })
+  el.append(probe)
+  const cell = probe.offsetWidth / 1000 // of the font that the browser took
+  probe.remove()
+  const wide = el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight) - 1
+  return Math.max(least, Math.min(14, Math.floor((10 * wide) / (cols * cell)) / 10))
+}

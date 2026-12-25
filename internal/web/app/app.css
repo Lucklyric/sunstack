@@ -14,7 +14,7 @@
 *{box-sizing:border-box;margin:0;scrollbar-width:thin;scrollbar-color:#3A3A40 #0000}
 [hidden]{display:none!important}
 /* Chromium on Linux rounds each symbol to whole pixels otherwise, so it is not one cell wide. */
-.tail,.file,.term,.text code,.code,.mini,.xt{text-rendering:geometricPrecision}
+.tail,.file,.term,.text code,.code,.mini,.here{text-rendering:geometricPrecision}
 html{background:var(--bg);color:var(--ink);font:16px/1.4 var(--sans);-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}
 body{min-height:100dvh;overflow-wrap:anywhere}
 a{color:inherit;text-decoration:none}
@@ -164,13 +164,15 @@ svg{display:block;flex:none}
 .row.event{width:100%;text-align:left}
 
 /* the terminal: all of the page, above the keyboard of a phone */
-.typing{position:fixed;left:0;right:0;top:0;height:100dvh;z-index:7;display:flex;flex-direction:column;padding:8px 8px calc(6px + env(safe-area-inset-bottom));background:var(--term)}
-.typing .head{flex:none;padding:0 4px;margin-bottom:4px;padding-top:env(safe-area-inset-top)}
-.typing [aria-pressed=true]{background:var(--ink);color:#000}
-.goes{flex:none;display:flex;align-items:center;justify-content:center;gap:4px;min-height:28px;font-size:.8125rem;font-weight:600;color:var(--soft)}
-.goes.on{color:var(--work)}
-.xt{flex:1;min-height:0;overflow:hidden;padding:4px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line)}
-.goes.on+.xt{box-shadow:inset 0 0 0 1.5px var(--work)}
+/* the terminal of a pane, in its tile */
+.place{position:relative;min-width:0}
+.here{overflow:auto;background:var(--term);scrollbar-width:none}
+.here:not(.ready){position:absolute;inset:0;opacity:0;pointer-events:none}
+.here .in{width:max-content;padding:0 8px}
+.here .scrollbar.vertical,.here .scrollbar.vertical .slider{width:5px!important}
+.here .xterm,.here .xterm *{text-autospace:no-autospace;text-spacing-trim:space-all}
+.says{display:flex;align-items:center;gap:12px;padding:8px 14px;background:var(--wait);color:#000;font-size:.875rem;font-weight:500}
+.says button{min-height:44px;padding:0 16px;border-radius:22px;background:#000;color:var(--ink);font-weight:500}
 .keys{flex:none;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:8px 2px 2px}
 .keys button{flex:none;min-width:48px;min-height:44px;padding:0 12px;border-radius:12px;background:var(--raise);font-size:.9375rem;font-weight:500}
 
@@ -264,6 +266,16 @@ pre{font-variant-ligatures:none;text-autospace:no-autospace;text-spacing-trim:sp
 .mini{height:190px;margin-bottom:8px;padding:10px;overflow:hidden;font:6.5px/1.45 var(--mono);background:var(--term);color:var(--term-ink);border-radius:16px;box-shadow:inset 0 0 0 1px var(--line)}
 .minis [aria-current] .mini{box-shadow:0 0 0 2.5px var(--ink)}
 
+/* a phone that types: the screen of the pane and the keys, above its keyboard */
+.keys-on #tabs,.keys-on .picker,.keys-on .seg,.keys-on .head .sub{display:none}
+@media (max-width:899px){
+  .keys-on .view{position:fixed;left:0;right:0;top:var(--from);height:var(--room);z-index:7;display:flex;flex-direction:column;padding:8px 8px calc(6px + env(safe-area-inset-bottom));background:#000}
+  .keys-on .head{flex:none}
+  .keys-on .tiles,.keys-on .tile,.keys-on .body,.keys-on .place{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+  .keys-on .place{border-radius:14px;overflow:hidden;background:var(--term);box-shadow:inset 0 0 0 2px var(--work);padding:2px}
+  .keys-on .place>.term{height:auto;flex:1;min-height:0}
+}
+
 @media (min-width:900px){
   :root{--side:clamp(272px,22vw,340px)}
   #app{grid-template-columns:var(--side) minmax(0,1fr)}
@@ -294,10 +306,8 @@ pre{font-variant-ligatures:none;text-autospace:no-autospace;text-spacing-trim:sp
   #sheet{width:420px;max-height:80dvh;margin:auto;padding-bottom:20px;border-radius:24px}
   #notice{bottom:24px}
   .desk{display:flex}span.desk:not(.mark){display:inline}
-  .typing{left:var(--side);padding:14px 20px 16px}
   .tile header .round{width:44px;height:44px;margin-right:-10px;background:none}
-  .view{display:grid;grid-template-columns:minmax(0,1fr) clamp(360px,30vw,640px);grid-template-rows:auto minmax(0,1fr);gap:12px 24px;height:calc(100dvh - 50px)}
-  .view.one{grid-template-columns:minmax(0,1fr) clamp(380px,36vw,760px)}
+  .view{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:12px;height:calc(100dvh - 50px)}
   /* the conversation alone: one column in the middle, for all of it */
   .view.alone{grid-template-columns:minmax(0,760px);justify-content:center}
   .head{position:static;padding:0;display:flex;flex-wrap:wrap;gap:8px 14px;text-align:left;margin:0 0 4px}
@@ -311,10 +321,25 @@ pre{font-variant-ligatures:none;text-autospace:no-autospace;text-spacing-trim:sp
   .tile header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:0 14px;min-height:44px;background:var(--surface);color:var(--soft);font-size:.875rem;font-weight:500;white-space:nowrap;border-radius:16px 16px 0 0}
   .tile header a{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:44px;color:var(--ink)}
   .tile.pending header>span{color:var(--wait);font-weight:600}.tile.active header>span{color:var(--work)}
-  .tile .term{flex:1;height:auto;min-height:0;border-radius:0 0 16px 16px;font-size:12.5px}
+  .tile .body,.tile .place{flex:1;display:flex;flex-direction:column;justify-content:flex-end;min-height:0;overflow:hidden}
+  .tile .body{background:var(--term);border-radius:0 0 16px 16px}
+  .tile .term,.tile .here{flex:none;min-height:0;border-radius:0;padding:0 8px}.tile .here{padding:0}
+  .tile.is-screen .term{cursor:text}
+  .tile .says{flex:none}
+  .tile.is-chat .body{background:none;padding:0 14px 10px;box-shadow:inset 0 0 0 1px var(--line)}
+  .alone .tiles{margin:0}.alone .tile{padding:0}.alone .tile.is-chat .body{padding:0;box-shadow:none}
+  /* beside its screen, which has the question: the choices alone */
+  .quick.brief{margin:0;padding:8px 10px;border-radius:0}
+  .brief .question>:not(.choices,[role=status]){display:none}
+  .brief .choices{display:flex;flex-wrap:wrap;gap:10px}.brief .choice{width:auto;min-height:44px;padding:6px 18px;font-size:.8125rem}
+  .turn-to{min-height:44px;padding:0 6px;color:var(--soft);font-size:.8125rem;font-weight:500}
+  .turn-to:hover{color:var(--ink)}
   .tile.sel::after{content:"";position:absolute;inset:3px;border:2px solid var(--ink);border-radius:18px;pointer-events:none}
-  .one .tile.sel::after{content:none} /* there is no other to tell it from */
-  .talk{display:flex;flex-direction:column;min-height:0}
+  /* where the keys go: the terminal, or a message box */
+  .tile.is-type::after,.tile.is-chat:has(textarea:focus)::after{content:"";position:absolute;inset:2px;border:3px solid var(--work);border-radius:19px;pointer-events:none}
+  .alone .tile.is-chat::after{content:none!important}
+  .tile.is-type header{background:#12283D}.tile.is-type header .goes{color:var(--work);font-weight:600}
+  .tile header kbd{font:inherit;padding:1px 6px;border-radius:5px;background:var(--press);color:var(--ink)}
   .chat{flex:1;overflow-y:auto;padding-right:6px}
   .minis{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}.mini{font-size:8px;height:220px}
 }

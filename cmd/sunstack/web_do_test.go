@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -133,6 +134,9 @@ func TestWebDo(t *testing.T) {
 		return strings.Contains(body, `"read_only":true`)
 	})
 	no("hub-host", core.PaneRequest{Op: "split", Target: here.pane}, "read_only")
+	if _, code := openTerm(t, address, "host=hub-host&pane="+url.QueryEscape(here.pane), "own"); code != 409 {
+		t.Errorf("a terminal for reading only: %d", code)
+	}
 	if code, _, _ := post(context.Background(), address, "/api/do", map[string]any{"host": "hub-host", "op": "split"}, func(h http.Header) { h.Del("Origin") }); code != 403 {
 		t.Errorf("not from the app: %d", code)
 	}

@@ -1,46 +1,121 @@
-// One window with its panes, or one session. It stays as it is while the
-// state changes around it: what is read or marked in it is not drawn again.
-import { clock, h, link, overviewLink, STATES, stateTag, swap, typeLink } from './ui.js'
+// One window with its panes, or one session. Each pane shows its screen, its
+// conversation, or its terminal: a click on the screen puts that there. What
+// is read or marked stays as it is while the state changes around it.
+import { clock, h, link, overviewLink, STATES, stateTag, swap } from './ui.js'
 import { folderName, hostOf, labels, missing, model, noWindow, sessionAt, toolName, windowOf, windows } from './model.js'
 import { icon, sign, tool } from './icons.js'
 import { conversation } from './chat.js'
-import { place } from './lists.js'
+import { place as placeOf } from './lists.js'
 import { liveScreen, tail } from './screen.js'
+import { loadTerminal, typing } from './term.js'
 import { question } from './asks.js'
 import { can, closePane, paneMenu, renameWindow, stopTurn } from './do.js'
 
 const desk = matchMedia('(min-width: 900px)')
 const cli = (s) => h(`span.cli.${s.tool}`, { 'aria-hidden': 'true' }, tool(s.tool, toolName(s.tool)))
-const LIVE = 6 // panes of a wide window that are live at once
-let tab = 'screen' // the part that a phone shows
+let pressed = false
+addEventListener('pointerdown', () => { pressed = true }, true)
+for (const up of ['pointerup', 'pointercancel']) addEventListener(up, () => { pressed = false }, true)
+
+const LIVE = 7 // panes of a wide window that are live at once, beside the chosen one
+const talks = new Set() // the panes that show their conversation, by host
+const old = new Map() // why a host's panes cannot be typed into
 
 export function openPane(route) {
   const head = h('div.head'), picker = h('div.picker.phone')
-  const parts = h('div.seg.phone', { role: 'tablist' }, ['screen', 'chat'].map((x) => h('button', { role: 'tab', onclick: () => { tab = x; update(); if (x === 'chat') chat?.toEnd() }, 'data-tab': x }, x === 'screen' ? 'Screen' : 'Conversation')))
+  const parts = h('div.seg.phone', { role: 'tablist' }, ['screen', 'chat'].map((x) => h('button', { role: 'tab', onclick: () => talk(route.id, x === 'chat'), 'data-tab': x }, x === 'screen' ? 'Screen' : 'Conversation')))
   const fit = h('button.quiet.phone', { onclick: () => { small = !small; update() } })
-  const type = h('a.quiet.phone', {}, icon('keys'), 'Type here')
-  const tiles = h('div.tiles'), talk = h('section.talk', { 'aria-label': 'Conversation' })
-  const quick = h('div.quick', { role: 'group', 'aria-label': 'What it asks' })
-  const gone = h('div', { hidden: true })
+  const type = h('button.quiet.phone', { onclick: () => typeIn(route.id) }, icon('keys'), 'Type here')
+  const tiles = h('div.tiles'), gone = h('div', { hidden: true })
+  const quick = h('div.quick', { role: 'group', 'aria-label': 'What it asks' }) // of a phone's screen
   const away = h('p.soft', {}, 'Its screen can be shown when the machine is connected.')
-  const view = h('div.view', {}, head, quick, parts, tiles, h('div.under.phone', {}, type, fit), talk, picker)
-  const shown = new Map() // pane -> its tile
-  let chat, chatOf = null, small = false, wanted = new Set()
+  const view = h('div.view', {}, head, quick, parts, tiles, h('div.under.phone', {}, type, fit), picker)
+  const shown = new Map() // pane, or a session with none -> its tile
+  let typed = route.type ? route.id : '' // the pane that has the keys. Only the user gives them to one
+  let small = false, big = false
 
-  function drop(id) { shown.get(id)?.screen?.close(); shown.get(id)?.el.remove(); shown.delete(id) }
+  const key = (id) => `${route.host} ${id}`
+  function typeIn(id) {
+    typed = id
+    talks.delete(key(id))
+    if (id === route.id) update()
+    else location.hash = link(route.host, id)
+  }
+  function talk(id, yes) {
+    if (yes) { talks.add(key(id)); if (typed === id) typed = '' } else talks.delete(key(id))
+    update()
+    if (yes) shown.get(id)?.chat?.toEnd()
+  }
+  function leave(id, keyboard) {
+    if (typed !== id) return
+    typed = ''
+    update()
+    if (keyboard) shown.get(id)?.screen?.el.focus()
+  }
 
-  function tile(host, p, live) {
-    let t = shown.get(p.id)
-    if (t && Boolean(t.screen) !== live) { drop(p.id); t = undefined }
-    if (!t) {
-      const bar = h('header.desk')
-      const screen = live ? liveScreen(host.name, p.id, p.name) : undefined
-      t = { bar, screen, el: h('section.tile', {}, bar, screen ? screen.el : h('button.quiet', { onclick: () => { wanted.add(p.id); update() } }, 'Show its screen')) }
-      t.el.addEventListener('click', (e) => { if (desk.matches && !getSelection().toString() && !e.target.closest('a, button')) location.hash = link(host.name, p.id) })
-      shown.set(p.id, t)
-      tiles.append(t.el)
-    }
+  function drop(id) { const t = shown.get(id); t?.close?.(); t?.el.remove(); shown.delete(id) }
+
+  function tile(id) {
+    if (shown.has(id)) return shown.get(id)
+    const place = h('div.place'), bar = h('header.desk'), ask = h('div.quick', { role: 'group', 'aria-label': 'What it asks' }), note = h('p.says', { role: 'status', hidden: true }), body = h('div.body')
+    const t = { place, bar, ask, note, body, el: h('section.tile', {}, bar, body) }
+    // A click types there, unless it ends a selection.
+    t.el.addEventListener('click', (e) => {
+      if (getSelection().toString() || e.target.closest('a, button, textarea, .here')) return
+      if (t.kind === 'screen' && t.may && e.target.closest('.term')) typeIn(id)
+      else if (desk.matches && id !== route.id) location.hash = link(route.host, id)
+    })
+    body.addEventListener('keydown', (e) => { if (e.key === 'Enter' && t.kind === 'screen' && t.may && e.target.matches('.term')) { e.preventDefault(); typeIn(id) } })
+    // The buttons of the panes do not take the keys away from a terminal.
+    for (const x of [bar, ask]) x.addEventListener('mousedown', (e) => { if (typed) e.preventDefault() })
+    // Who goes to something else has left it. Another window of the browser
+    // or of the computer is not that, nor a phone that puts its keyboard away.
+    // A click that takes the focus comes first: its button is drawn again.
+    body.addEventListener('focusout', () => {
+      const look = () => setTimeout(() => { if (t.kind === 'type' && desk.matches && document.hasFocus() && !t.term.has(document.activeElement)) leave(id) })
+      if (pressed) addEventListener('pointerup', look, { once: true })
+      else look()
+    })
+    shown.set(id, t)
+    tiles.append(t.el)
     return t
+  }
+
+  // fill puts into a tile what it is to show, when that is another thing.
+  function fill(t, host, p, kind) {
+    const is = kind === 'chat' ? `chat ${p.session.id}` : kind
+    if (t.is === is) return
+    const close = t.close, before = t.place.isConnected ? [...t.place.children] : []
+    Object.assign(t, { is, kind, chat: undefined, screen: undefined, term: undefined, close: undefined })
+    if (kind === 'type') { // the screen stays until the terminal has its own
+      t.note.hidden = true
+      t.term = typing({ host: host.name, pane: p.id, phone: !desk.matches, leave: (keyboard) => leave(p.id, keyboard === true),
+        ready() { before.forEach((x) => x.remove()) }, // its last screen is there until then
+        refused(reason, message) {
+          if (reason === 'old_version') old.set(host.name, `${host.name} runs an older version of Sunstack. Update it there to type here. Its conversation takes messages.`)
+          t.note.textContent = old.get(host.name) ?? message
+          t.note.hidden = false
+          leave(p.id)
+        } })
+      const term = t.term
+      t.close = () => { term.close(); close?.() }
+      if (!t.place.isConnected) t.body.replaceChildren(t.place, t.note, t.ask)
+      t.place.append(term.el)
+      t.ask.before(...term.beside)
+      term.open()
+      return
+    }
+    if (kind === 'chat') {
+      t.chat = conversation(host.name, p.session.id)
+      t.close = t.chat.close
+      t.body.replaceChildren(t.chat.el, t.ask, t.chat.write)
+    } else if (kind === 'screen') {
+      t.screen = liveScreen(host.name, p.id, p.name)
+      t.close = t.screen.close
+      t.place.replaceChildren(t.screen.el)
+      t.body.replaceChildren(t.place, t.note, t.ask)
+    } else t.body.replaceChildren(kind === 'none' ? h('p.soft', {}, 'This session has no record yet.') : h('button.quiet', { onclick: () => { location.hash = link(host.name, p.id) } }, 'Show its screen'))
+    close?.()
   }
 
   const more = (host, w, p) => can() && host.state === 'live' && h('button.round', { 'aria-label': `More for ${p.name}`, 'data-k': `more ${p.id}`, onclick: () => paneMenu(host, w, p, windows(host).filter((o) => o.id !== w.id && !o.hidden)) }, icon('more'))
@@ -61,7 +136,6 @@ export function openPane(route) {
       h('div.names', {}, h('h1', {}, name), state, title && h('span.title.desk', {}, title),
         h('p.sub', {}, [project !== name && project, s ? `${toolName(s.tool)} on ${host.name}` : `on ${host.name}`].filter(Boolean).join(', '), h(w && !loose && !w.hidden ? 'span.desk' : 'span', {}, `, ${at}`))),
       h('div.acts', {},
-        (yes || (loose && live && can())) && h('a.pill.desk', { href: typeLink(host.name, p.id), 'aria-label': 'Type in this pane', title: 'Terminal', 'data-k': 'type' }, icon('keys'), h('span', {}, 'Terminal')),
         yes && s?.state === 'active' && does('stop', 'Stop', () => stopTurn(host.name, p)),
         yes && does('rename', 'Rename', () => renameWindow(host.name, w, p)),
         yes && does('close', 'Close', () => closePane(host.name, p)),
@@ -71,13 +145,14 @@ export function openPane(route) {
   }
 
   // asks is what a waiting session wants, with the way to answer it: its
-  // choices, or the end of its screen and the terminal.
-  function asks(host, s, seen) {
-    const q = s?.state === 'pending' && host.state === 'live' && question({ ...s, host })
+  // choices, or why only its terminal can answer it. brief is beside its
+  // screen, which has the question.
+  function asks(host, p, brief) {
+    const s = p?.session, q = s?.state === 'pending' && host.state === 'live' && question({ ...s, host })
     if (!q || !(q.el || q.known)) return undefined
-    const type = (words, cls) => can() && s.pane && h(`a.btn${cls}`, { href: typeLink(host.name, s.pane), 'data-k': 'answer' }, words)
-    if (q.el) return [q.el, q.left && type('Type an answer', '.second')]
-    return [h('p.asks-for', {}, 'It waits for your answer'), q.why && h('p.sub', {}, `Answer it on its screen: ${q.why}.`), !seen && s.pane && tail(host.name, s.pane), type('Open the terminal', '')]
+    const open = (words, cls) => can() && s.pane && h(`button.btn${cls}`, { onclick: () => typeIn(p.id), 'data-k': 'answer' }, words)
+    if (q.el) return [q.el, !brief && q.left && open('Type an answer', '.second')]
+    return [h('p.asks-for', {}, 'It waits for your answer'), q.why && h('p.sub', {}, `Answer it on its screen: ${q.why}.`), !brief && s.pane && tail(host.name, s.pane), open('Type there', '')]
   }
 
   function update() {
@@ -86,20 +161,26 @@ export function openPane(route) {
     const s = route.page === 'p' ? sessionAt(host, route.id) : host?.sessions.find((x) => x.id === route.id)
     // A pane whose window is not known has a screen all the same.
     const loose = !w && s?.pane && host.state === 'live' && !model.trees.get(host.name)?.error
-    if (loose) w = { panes: [{ id: s.pane, name: labels(s).name, session: s, state: s.state, box: [0, 0, 10, 10] }], width: 10, height: 10 }
+    if (loose) w = { panes: [{ id: s.pane, name: labels(s).name, session: s, state: s.state, box: [0, 0, 80, 24] }], width: 80, height: 24 }
     const p = w?.panes.find((x) => x.id === (loose ? s.pane : route.id))
     const there = Boolean(p || s)
     gone.hidden = there
     view.hidden = !there
+    if (!w?.panes.some((x) => x.id === typed)) typed = '' // it closed: the keys go nowhere
     if (!there) {
       const [title, why] = missing(host, route)
       swap(gone, h('h1', {}, title), h('p.gone', {}, why), h('a.btn', { href: '#machines', 'data-k': 'machines' }, 'Show machines'))
       ;[...shown.keys()].forEach(drop)
+      document.body.classList.remove('keys-on')
       return
     }
     header(host, w, p, s, loose)
+    const wide = desk.matches, live = host.state === 'live'
+    // A session with no pane is one tile, with its conversation.
+    const all = !w ? [{ id: s.id, session: s, name: labels(s).name, state: s.state }] : wide && !big ? w.panes : [p]
+    const chosen = p?.id ?? s.id, talked = !w || (Boolean(s) && talks.has(key(chosen)))
     view.classList.toggle('alone', !w)
-    view.classList.toggle('one', w?.panes.length === 1)
+    view.classList.toggle('one', all.length === 1)
 
     // The panes of the window, to go from one to the next. A swipe does too.
     picker.hidden = !w || w.panes.length < 2
@@ -108,46 +189,59 @@ export function openPane(route) {
         STATES[x.state] && h('i', {}, sign(x.state)), h('span', {}, x.name))))
       picker.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     }
-
-    const wide = desk.matches, screens = !w || host.state !== 'live' ? [] : wide ? w.panes : [p]
     parts.hidden = !w || !s
-    const chatShown = wide || !w || (s && tab === 'chat')
-    parts.querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === (chatShown ? 'chat' : 'screen')))
-    tiles.hidden = !w || (!wide && Boolean(chatShown))
-    const q = asks(host, s, !tiles.hidden), came = quick.hidden && Boolean(q)
-    quick.hidden = !q
-    swap(quick, q)
-    fit.hidden = tiles.hidden || wide || !screens.length
-    type.hidden = fit.hidden || !can() || Boolean(w?.hidden)
-    if (p) type.href = typeLink(host.name, p.id)
-    fit.textContent = small ? 'Show it at reading size' : 'Fit its whole width'
-    talk.hidden = !chatShown
+    parts.querySelectorAll('button').forEach((b) => b.setAttribute('aria-selected', String((b.dataset.tab === 'chat') === talked)))
 
-    for (const id of [...shown.keys()]) if (!screens.some((x) => x.id === id)) drop(id)
-    const live = new Set([p, ...screens].filter(Boolean).slice(0, LIVE + 1).map((x) => x.id))
-    for (const x of screens) {
-      const t = tile(host, x, live.has(x.id) || wanted.has(x.id))
-      Object.assign(t.el.style, wide ? place(x, w) : { left: '', top: '', width: '', height: '' })
-      t.el.className = `tile ${x.state}${wide && x.id === p.id ? ' sel' : ''}`
-      swap(t.bar, h('a', { href: link(host.name, x.id), 'data-k': `t${x.id}`, 'aria-current': x.id === p.id && 'true' }, x.session && cli(x.session), x.name), h('span', {}, x.session ? [sign(x.state), ` ${STATES[x.state].word}`] : x.ended ? 'Ended' : x.program !== x.name ? x.program ?? '' : ''), w.panes.length > 1 && more(host, w, x))
+    for (const id of [...shown.keys()]) if (!all.some((x) => x.id === id)) drop(id)
+    const near = new Set([p, ...all].filter(Boolean).slice(0, LIVE + 1).map((x) => x.id))
+    for (const x of all) {
+      const t = tile(x.id), chat = !w || (x.session && talks.has(key(x.id)))
+      t.may = live && can() && Boolean(w) && !w.hidden && !old.has(host.name)
+      if (t.may && !wide) loadTerminal().catch(() => {}) // before the tap
+      const kind = chat ? (x.session.id ? 'chat' : 'none') : !live ? 'off' : t.may && typed === x.id ? 'type' : near.has(x.id) ? 'screen' : 'off'
+      Object.assign(t.el.style, !wide ? { left: '', top: '', width: '', height: '' } : all.length > 1 ? placeOf(x, w) : { left: 0, top: 0, width: '100%', height: '100%' })
+      t.el.className = `tile ${x.state} is-${kind}${wide && x.id === chosen && all.length > 1 ? ' sel' : ''}`
+      fill(t, host, x, kind)
+      t.screen?.wide(wide ? x.box[2] : 0)
       if (t.screen && !wide && t.screen.el.classList.contains('fit') !== small) t.screen.fit(small)
-      if (t.screen && wide && t.screen.el.classList.contains('fit')) t.screen.fit(false)
+      const q = (wide || chat) && asks(host, x, !chat), came = t.ask.hidden && Boolean(q)
+      t.ask.hidden = !q
+      t.ask.classList.toggle('brief', !chat)
+      swap(t.ask, q)
+      if (came) t.chat?.toEnd()
+      t.chat?.update(x.session, host)
+      if (w) {
+        swap(t.bar, h('a', { href: link(host.name, x.id), 'data-k': `t${x.id}`, 'aria-current': x.id === chosen && 'true' }, x.session && cli(x.session), x.name),
+          kind === 'type' ? h('span.goes', {}, 'Keys go here. ', h('kbd', {}, 'Ctrl Shift .'), ' leaves') : h('span', {}, x.session ? [sign(x.state), ` ${STATES[x.state].word}`] : x.ended ? 'Ended' : x.program !== x.name ? x.program ?? '' : ''),
+          x.session && live && h('button.turn-to', { 'data-k': `c${x.id}`, onclick: () => (chat && t.may ? typeIn(x.id) : talk(x.id, !chat)) }, chat ? 'Terminal' : 'Conversation'),
+          w.panes.length > 1 && h('button.turn-to', { 'data-k': `b${x.id}`, onclick: () => { big = !big; if (x.id === route.id) update(); else location.hash = link(host.name, x.id) } }, big ? 'Show all' : 'Enlarge'),
+          w.panes.length > 1 && more(host, w, x))
+      }
+      t.bar.hidden = !w
     }
-    if (w && host.state !== 'live') tiles.append(away)
+    if (w && !live) tiles.append(away)
     else away.remove()
 
-    if ((s?.id ?? '') !== chatOf) {
-      chat?.close()
-      chatOf = s?.id ?? ''
-      chat = s?.id ? conversation(host.name, s.id) : undefined
-      talk.replaceChildren(...(chat ? [chat.el, chat.write] : [h('p.soft', {}, s ? 'This session has no record yet.' : 'No agent runs in this pane, so there is no conversation.')]))
-    }
-    // It is where the message box would be, or above the screen on a phone.
-    if (chatShown && chat ? quick.previousSibling !== chat.el : quick.previousSibling !== head) (chatShown && chat ? chat.el : head).after(quick)
-    if (came && chatShown) chat?.toEnd()
-    chat?.update(s, host)
-    view.classList.toggle('talking', !wide && Boolean(chatShown) && Boolean(chat))
+    const keys = !wide && Boolean(typed), onScreen = !wide && !talked && live
+    const q = onScreen && !keys && asks(host, p)
+    quick.hidden = !q
+    swap(quick, q)
+    fit.hidden = !onScreen || keys
+    type.hidden = fit.hidden || !can() || Boolean(w?.hidden) || old.has(host.name)
+    fit.textContent = small ? 'Show it at reading size' : 'Fit its whole width'
+    document.body.classList.toggle('keys-on', keys)
+    view.classList.toggle('talking', !wide && talked && Boolean(s?.id))
+    room()
   }
+
+  // The room there is on a phone: above its keyboard.
+  const seen = window.visualViewport
+  function room() {
+    view.style.setProperty('--room', `${seen?.height ?? innerHeight}px`)
+    view.style.setProperty('--from', `${seen?.offsetTop ?? 0}px`)
+  }
+  seen?.addEventListener('resize', room)
+  seen?.addEventListener('scroll', room)
 
   // A swipe to the side goes to the next pane, and before the first one back
   // to the list. A screen that is wider than the phone scrolls first.
@@ -159,7 +253,7 @@ export function openPane(route) {
   view.addEventListener('touchend', (e) => {
     const t = e.changedTouches[0], was = from
     from = undefined
-    if (!was || desk.matches || was.box?.classList.contains('picker')) return
+    if (!was || typed || desk.matches || was.box?.classList.contains('picker')) return
     const x = t.clientX - was.x
     if (Math.abs(x) < 70 || Math.abs(x) < 2 * Math.abs(t.clientY - was.y) || (was.box && was.box.scrollLeft !== was.left)) return
     const panes = windowOf(hostOf(route.host), route.id)?.panes ?? []
@@ -177,9 +271,17 @@ export function openPane(route) {
       const host = hostOf(next.host)
       if (route.page !== 'p' || next.page !== 'p' || next.host !== route.host || !host || windowOf(host, next.id)?.id !== windowOf(host, route.id)?.id) return false
       route = next
+      if (next.type) typed = next.id
+      else if (typed !== next.id) typed = ''
       update()
       return true
     },
-    close() { chat?.close(); [...shown.keys()].forEach(drop); desk.removeEventListener('change', update) },
+    close() {
+      ;[...shown.keys()].forEach(drop)
+      document.body.classList.remove('keys-on')
+      desk.removeEventListener('change', update)
+      seen?.removeEventListener('resize', room)
+      seen?.removeEventListener('scroll', room)
+    },
   }
 }

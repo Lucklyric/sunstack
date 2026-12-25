@@ -3,7 +3,7 @@
 import { h } from './ui.js'
 import { cells } from './cells.js'
 
-const BASE = ['#3B4A5E', '#FF7B72', '#6FDD8B', '#E3B341', '#79B8FF', '#D2A8FF', '#56D4DD', '#C9D5E3',
+export const BASE = ['#3B4A5E', '#FF7B72', '#6FDD8B', '#E3B341', '#79B8FF', '#D2A8FF', '#56D4DD', '#C9D5E3',
   '#8495AB', '#FFA198', '#8CEBA4', '#F2CC60', '#A5D0FF', '#E2C5FF', '#7FE5EC', '#FFFFFF']
 
 function indexed(n) {
