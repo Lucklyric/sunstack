@@ -230,6 +230,8 @@ Sessions and messages:
                                                   released their agent, and claims whose pane is closed (one confirmation
                                                   for the list; next shows them); --plan is the code the list printed, and
                                                   refuses if the list changed since; also sunstack kill --idle.
+                                                  A session whose command still runs in the background is left
+                                                  alone and named, since closing it would end the command
                                                   Outside a team: this folder's free sessions, idle or exited
   sunstack hr                                     staffing facts: load, idle agents, uncovered objectives, gaps,
                                                   unused templates, what the project is made of
@@ -307,7 +309,8 @@ Org (every team and Claude Code or Codex session on this host):
                                                     pending      its CLI runs and waits on the user
                                                     active       its CLI runs and is in a turn (a Codex session with no
                                                                  tmux pane also shows active while it waits on an approval)
-                                                    idle         its CLI runs and waits at its prompt
+                                                    idle         its CLI runs and waits at its prompt, also while a
+                                                                 command it started still runs in the background
                                                     not_running  its record is on this host and no running CLI holds it
                                                     unknown      it cannot be told; reason is held_no_window (a running Codex
                                                                  process holds the thread's record and no window is proven
@@ -3693,10 +3696,17 @@ func killIdle(a *args, stdin io.Reader, stdout io.Writer) error {
 	default:
 		return err
 	}
-	idle := list()
+	idle, running := core.LeaveRunning(list())
+	left := []string{}
+	for _, s := range running {
+		left = append(left, s.Name+" (pane "+s.Pane+"): a command still runs in its background, and closing it would end that")
+		if !a.has("json") {
+			fmt.Fprintln(stdout, "sunstack: left alone "+left[len(left)-1])
+		}
+	}
 	preview := func(items []string, plan string) error {
 		return json.NewEncoder(stdout).Encode(map[string]any{
-			"schema": 1, "items": items, "plan": plan,
+			"schema": 1, "items": items, "plan": plan, "left_alone": left,
 			"idle_after_seconds":     int(core.IdleAfter.Seconds()),
 			"released_after_seconds": int(core.ReleasedAfter.Seconds()),
 		})
@@ -3739,7 +3749,8 @@ func killIdle(a *args, stdin io.Reader, stdout io.Writer) error {
 	}
 	// The user may have taken a while: close each only if it is still on the list.
 	stillIdle := func(s core.IdleSession) bool {
-		for _, n := range list() {
+		now, _ := core.LeaveRunning(list())
+		for _, n := range now {
 			if n.Key() == s.Key() {
 				return true
 			}

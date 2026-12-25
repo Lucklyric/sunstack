@@ -133,7 +133,13 @@ func claudeSessionsIn(dir string, only int) ([]*HostSession, error) {
 		if s.Status == "" {
 			s.Status = "unknown"
 		}
-		s.Headless = claudeHeadless(dir, e.PID, e.SessionID)
+		// The list calls it interactive, and busy while only a command of it
+		// runs in the background: the process's own file tells both apart.
+		c := claudeFile(dir, e.PID, e.SessionID)
+		s.Headless = c.Entrypoint == headless
+		if c.background && (s.Status == "busy" || s.Status == "idle") {
+			s.Status, s.BackgroundCommand = c.Status, true
+		}
 		if s.SessionID != "" {
 			if t := claudeTranscriptIn(dir, s.SessionID); t != "" {
 				s.Transcript = t
@@ -152,13 +158,6 @@ func claudeSessionsIn(dir string, only int) ([]*HostSession, error) {
 		out = append(out, s)
 	}
 	return out, nil
-}
-
-// claudeHeadless reports whether a listed process is claude -p. The list
-// calls it interactive. Only the file Claude Code keeps for each process
-// says how it was started.
-func claudeHeadless(dir string, pid int, sid string) bool {
-	return claudeFile(dir, pid, sid).Entrypoint == headless
 }
 
 // launcherConfigDirs are the Claude config folders this host's launchers set.
@@ -189,6 +188,7 @@ type claudeState struct {
 	Entrypoint string `json:"entrypoint"`
 	Status     string `json:"status"`
 	Cwd        string `json:"cwd"`
+	background bool   // its turn is over and a command of it still runs
 }
 
 // headless is the entrypoint of claude -p.
@@ -204,6 +204,9 @@ func claudeFile(dir string, pid int, sid string) (c claudeState) {
 	if err != nil || json.Unmarshal(b, &c) != nil || sid != "" && c.SessionID != sid {
 		return claudeState{}
 	}
+	if c.Status == "shell" { // at its prompt, with a command in the background
+		c.Status, c.background = "idle", true
+	}
 	return c
 }
 
@@ -215,7 +218,7 @@ func claudeRunning(p paneInfo, pid int) *HostSession {
 		if c.SessionID == "" || c.Status == "" {
 			continue
 		}
-		s := &HostSession{Tool: "claude", Kind: "interactive", PID: pid, SessionID: c.SessionID, Cwd: c.Cwd, Status: c.Status, TTY: p.tty, ConfigDir: dir, Headless: c.Entrypoint == headless}
+		s := &HostSession{Tool: "claude", Kind: "interactive", PID: pid, SessionID: c.SessionID, Cwd: c.Cwd, Status: c.Status, TTY: p.tty, ConfigDir: dir, Headless: c.Entrypoint == headless, BackgroundCommand: c.background}
 		s.Transcript = claudeTranscriptIn(dir, c.SessionID)
 		return s
 	}
@@ -223,8 +226,8 @@ func claudeRunning(p paneInfo, pid int) *HostSession {
 }
 
 func claudeStateNow(s *liveSession, _ *followedPane) {
-	if st := claudeFile(s.ConfigDir, s.PID, s.SessionID).Status; st == "busy" || st == "idle" || st == "waiting" {
-		s.Status = st
+	if c := claudeFile(s.ConfigDir, s.PID, s.SessionID); c.Status == "busy" || c.Status == "idle" || c.Status == "waiting" {
+		s.Status, s.BackgroundCommand = c.Status, c.background
 	}
 }
 

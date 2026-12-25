@@ -40,6 +40,9 @@ type IdleSession struct {
 	agent string        // an exited pane with no claim: the agent its mark names
 	// session: a released pane, the session ID that released the agent
 	session string
+	// Running: a command of it still runs in the background, which a close
+	// would end. clean leaves it and says so.
+	Running bool
 }
 
 // Key identifies an entry across two runs of clean: what kind it is and
@@ -112,7 +115,7 @@ func (p *Project) releasedPanes(sessions []*HostSession, now time.Time) []IdleSe
 				if title != "" {
 					name = title + " (released " + id + ", " + s.Tool + " at its prompt)"
 				}
-				out = append(out, IdleSession{Kind: IdleReleased, Name: name, Pane: pane, For: d, agent: id, session: released})
+				out = append(out, IdleSession{Kind: IdleReleased, Name: name, Pane: pane, For: d, agent: id, session: released, Running: s.BackgroundCommand})
 			}
 		}
 	}
@@ -159,7 +162,7 @@ func (p *Project) idleAgents(sessions []*HostSession, now time.Time) []IdleSessi
 				continue
 			}
 			if d, ok := idleFor(now, c.Claimed, c.LastContact, c.DoingAt, s.Activity.LastActive); ok {
-				out = append(out, IdleSession{Kind: IdleAgent, Label: name, Name: name, Pane: c.TmuxPane, For: d, session: c.Session})
+				out = append(out, IdleSession{Kind: IdleAgent, Label: name, Name: name, Pane: c.TmuxPane, For: d, session: c.Session, Running: s.BackgroundCommand})
 			}
 		}
 	}
@@ -201,7 +204,7 @@ func idleFreeIn(scope string, claimed map[string]bool, sessions []*HostSession, 
 				continue
 			}
 			if d, ok := idleFor(now, s.Activity.LastActive); ok {
-				out = append(out, IdleSession{Kind: IdleFree, Label: fp.label, Name: fp.label + " (free)", Pane: fp.pane, For: d, free: true, session: s.SessionID})
+				out = append(out, IdleSession{Kind: IdleFree, Label: fp.label, Name: fp.label + " (free)", Pane: fp.pane, For: d, free: true, session: s.SessionID, Running: s.BackgroundCommand})
 			}
 		}
 	}
@@ -442,8 +445,22 @@ func (p *Project) CloseIdle(s IdleSession) (string, error) {
 	return "closed " + s.Name + " (pane " + s.Pane + ")", nil
 }
 
+// LeaveRunning splits a list into what clean closes and what it leaves
+// because a command still runs in the background.
+func LeaveRunning(all []IdleSession) (idle, running []IdleSession) {
+	for _, s := range all {
+		if s.Running {
+			running = append(running, s)
+		} else {
+			idle = append(idle, s)
+		}
+	}
+	return idle, running
+}
+
 // IdleIssue is next's one line for the idle sessions and exited panes, if any.
-func IdleIssue(idle []IdleSession) (Issue, bool) {
+func IdleIssue(all []IdleSession) (Issue, bool) {
+	idle, _ := LeaveRunning(all)
 	if len(idle) == 0 {
 		return Issue{}, false
 	}

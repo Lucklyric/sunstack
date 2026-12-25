@@ -57,6 +57,8 @@ type Session struct {
 	Where  string           `json:"where,omitempty"`
 	Hidden *core.HiddenPane `json:"hidden,omitempty"`
 	Active string           `json:"last_active,omitempty"`
+	// Background: idle, and a command it started still runs (it ends with it).
+	Background bool `json:"background,omitempty"`
 }
 
 // Waiting is one session that waits for the user, and since when it was seen.
@@ -206,7 +208,7 @@ func hostOf(h *hub.HostView, o *core.Org) *Host {
 				title = ""
 			}
 			x.Sessions = append(x.Sessions, Session{ID: s.SessionID, Tool: s.Tool, Name: name, Title: title, State: core.StateOf(s.Status), Folder: s.Cwd, Team: team,
-				Pane: s.Pane, Where: s.Where, Hidden: s.Hidden, Active: s.Activity.LastActive})
+				Pane: s.Pane, Where: s.Where, Hidden: s.Hidden, Active: s.Activity.LastActive, Background: s.BackgroundCommand})
 		}
 	}
 	for _, t := range o.Teams {

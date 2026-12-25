@@ -40,10 +40,13 @@ type HostSession struct {
 	Reach     string `json:"reach"`             // nudge (a tmux pane: woken at once), next prompt (no pane), background
 	Pending   int    `json:"pending,omitempty"` // messages in its host inbox (sessions without an agent)
 	// A run of claude -p: no window and nobody at it, often a plugin's helper.
-	Headless bool   `json:"headless,omitempty"`
-	TTY      string `json:"tty,omitempty"`
-	Pane     string `json:"pane,omitempty"`
-	Where    string `json:"where,omitempty"` // tmux session:window.pane
+	Headless bool `json:"headless,omitempty"`
+	// Its turn is over and a command it started still runs in the background
+	// (Claude Code). It takes a prompt, and a close would end the command.
+	BackgroundCommand bool   `json:"background_command,omitempty"`
+	TTY               string `json:"tty,omitempty"`
+	Pane              string `json:"pane,omitempty"`
+	Where             string `json:"where,omitempty"` // tmux session:window.pane
 	// Hidden: the pane was closed with an undo, or hidden (panehide.go).
 	Hidden *HiddenPane `json:"hidden,omitempty"`
 	// How a Codex pane was tied to its thread when no process evidence did:

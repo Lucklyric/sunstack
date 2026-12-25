@@ -71,7 +71,7 @@ type Session struct {
 var SessionStates = [][2]string{
 	{"pending", "its CLI runs and waits on the user: an approval prompt, a menu or a question"},
 	{"active", "its CLI runs and is in a turn (a Codex session with no tmux pane also shows active while it waits on an approval, which only the pane shows)"},
-	{"idle", "its CLI runs and waits at its prompt"},
+	{"idle", "its CLI runs and waits at its prompt, also while a command it started still runs in the background"},
 	{"not_running", "its record is on this host and no running CLI process holds it"},
 	{"unknown", "it cannot be told, and reason says why: held_no_window (a running Codex process holds this thread's record and no window is proven for it: it may run outside tmux or in the app, or its window closed), ambiguous_thread (the same, and a Codex window in its folder has no proven thread, so it may be that window's), no_scan (this tool's processes were not looked at), scan_failed (the look was incomplete), session_not_told (a CLI of this kind runs and does not tell which session it has, so it may be this one), cli_state (the CLI reports no state)"},
 }

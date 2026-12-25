@@ -38,6 +38,10 @@ all five kinds and decides which items qualify.
   <id_task> --stale` drops them. Nothing is closed; the claim goes and its taken messages go
   back to the inbox.
 
+A session whose command still runs in the background (Claude Code shows "1 shell still running")
+is at its prompt, but closing it would end the command. `clean` leaves it alone and says so with
+`left alone <name>` and the reason, `left_alone` in `--json`. Tell the user which ones stay.
+
 It never closes this session's own pane, and it closes an exited pane only when sunstack opened
 it and it runs nothing but its shell. An idle session is closed even in a pane you opened, so
 check the list. It checks only taken messages and staged saves for unfinished work: a session

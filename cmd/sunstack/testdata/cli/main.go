@@ -457,10 +457,25 @@ func newDriver(tool, dir string) *driver {
 }
 
 // status rewrites this session's line in the list `claude agents` prints.
+// With the file background in the events folder, a command of each turn goes
+// on after it: Claude Code then keeps "shell" in the file of its process, and
+// its list says busy.
 func (d *driver) status(st string) {
 	agents := os.Getenv("SUNSTACK_CLAUDE_AGENTS")
 	if d.tool != "claude" || agents == "" {
 		return
+	}
+	if fileExists(filepath.Join(os.Getenv("SUNSTACK_TEST_EVENTS"), "background")) {
+		own := st
+		if st == "idle" {
+			own, st = "shell", "busy"
+		}
+		home, _ := os.UserHomeDir()
+		file := filepath.Join(home, ".claude", "sessions", strconv.Itoa(os.Getpid())+".json")
+		os.MkdirAll(filepath.Dir(file), 0o755)
+		b, _ := json.Marshal(map[string]any{"pid": os.Getpid(), "sessionId": strings.TrimSuffix(filepath.Base(d.path), ".jsonl"), "entrypoint": "cli", "status": own})
+		os.WriteFile(file+".tmp", b, 0o600)
+		os.Rename(file+".tmp", file)
 	}
 	var list []map[string]any
 	b, _ := os.ReadFile(agents)

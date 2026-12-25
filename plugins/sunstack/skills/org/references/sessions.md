@@ -7,7 +7,8 @@ Part of the org skill ("Read first: start wide, then narrow").
 - A row is `id`, `tool`, `host`, `folder`, `state`, `last_active` and `name` when there is one.
   `total` counts the sessions before the filters, `matched` after them, and `cut` the rows
   `--limit` left out (50 rows by default, newest activity first, `--limit 0` for all).
-- States: `pending` (its CLI waits on the user), `active` (in a turn), `idle` (at its prompt),
+- States: `pending` (its CLI waits on the user), `active` (in a turn), `idle` (at its prompt, also while a
+  command it started still runs in the background),
   `not_running` (a record with no running CLI), `unknown` with a `reason`:
   - `held_no_window`: a running Codex process holds the thread's record and no window is
     proven for it, so it may run outside tmux or in the app, or its window closed.
