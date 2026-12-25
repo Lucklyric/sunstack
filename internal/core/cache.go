@@ -198,6 +198,40 @@ func liveStamp(t time.Time) string {
 	return t.UTC().Format("2006-01-02T15:04:05Z")
 }
 
+// fileMemo keeps, in this process only, what was read from a file for as long
+// as the file has the same size and time.
+type fileMemo[T any] struct {
+	mu   sync.Mutex
+	read map[string]memoOf[T]
+}
+
+type memoOf[T any] struct {
+	size int64
+	at   time.Time
+	v    T
+}
+
+func (f *fileMemo[T]) get(path string, read func() T) T {
+	st, err := os.Stat(path)
+	if err != nil {
+		return read()
+	}
+	f.mu.Lock()
+	m, ok := f.read[path]
+	f.mu.Unlock()
+	if ok && m.size == st.Size() && m.at.Equal(st.ModTime()) {
+		return m.v
+	}
+	v := read()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.read == nil || len(f.read) > 20000 { // files that are gone are not looked for
+		f.read = map[string]memoOf[T]{}
+	}
+	f.read[path] = memoOf[T]{st.Size(), st.ModTime(), v}
+	return v
+}
+
 // ---- record facts ----
 
 // recordFacts is what was read from one record file of this size and time.

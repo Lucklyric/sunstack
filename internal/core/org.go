@@ -161,7 +161,7 @@ func BuildOrg() *Org {
 		g, kind := realPath(s.Cwd), "folder"
 		if r, ok := remotes[s.Cwd]; ok {
 			g, kind = r, "remote"
-		} else if r := gitRemote(s.Cwd); r != "" {
+		} else if r := remoteKept(s.Cwd); r != "" {
 			remotes[s.Cwd], g, kind = r, r, "remote"
 		}
 		if g == "" {
@@ -356,15 +356,7 @@ func discoverTeams(sessions []*HostSession, register bool) []*Project {
 // no claim are placed in the deepest team whose project holds their folder.
 func classify(sessions []*HostSession, teams []*Project) map[string]map[string][]*HostSession {
 	host := localHostName()
-	servers := map[string]string{}
-	serverOf := func(socket string) string {
-		if v, ok := servers[socket]; ok {
-			return v
-		}
-		pid, _ := serverPID(socket)
-		servers[socket] = pid
-		return pid
-	}
+	tm := newTmuxAsk()
 	out := map[string]map[string][]*HostSession{}
 	dup := DuplicateSessions(sessions)
 	for _, p := range teams {
@@ -385,12 +377,12 @@ func classify(sessions []*HostSession, teams []*Project) map[string]map[string][
 					// With the session in two panes, only the claim's own
 					// pane matches (§34.1).
 					bySession := c.Session != "" && x.SessionID == c.Session &&
-						(dup[c.Session] == nil || c.TmuxPane != "" && x.Pane == c.TmuxPane && sameServer(c) &&
-							sameTmuxServer(c, serverOf(x.socket), serverOf))
+						(dup[c.Session] == nil || c.TmuxPane != "" && x.Pane == c.TmuxPane && tm.same(c) &&
+							sameTmuxServer(c, tm.server(x.socket), tm.server))
 					// A pane can be reused by a later session: when both sides
 					// know their session ID, they must agree.
-					byPane := c.TmuxPane != "" && x.Pane == c.TmuxPane && sameServer(c) &&
-						sameTmuxServer(c, serverOf(x.socket), serverOf) &&
+					byPane := c.TmuxPane != "" && x.Pane == c.TmuxPane && tm.same(c) &&
+						sameTmuxServer(c, tm.server(x.socket), tm.server) &&
 						(c.Session == "" || x.SessionID == "" || c.Session == x.SessionID)
 					if bySession || byPane {
 						s = x
@@ -400,8 +392,8 @@ func classify(sessions []*HostSession, teams []*Project) map[string]map[string][
 				if s == nil {
 					// No running process matches the claim: outside tmux with
 					// no session ID recorded, or the session has ended.
-					where := TmuxWhere(c.TmuxSocket, c.TmuxPane)
-					if where != "" && where != "pane closed" && serverChanged(c) {
+					where := tm.where(c)
+					if where != "" && where != "pane closed" && tm.changed(c) {
 						// A restarted server reuses pane IDs: the one
 						// recorded is not this session's any more.
 						where = "pane closed"
@@ -631,6 +623,33 @@ func gitRemote(dir string) string {
 	if u, err := url.Parse(r); err == nil && u.User != nil {
 		u.User = nil
 		r = u.String()
+	}
+	return r
+}
+
+// remotesKept are the remotes of folders as the connector last asked git.
+var remotesKept = struct {
+	sync.Mutex
+	of map[string]string
+	at time.Time
+}{}
+
+// remoteKept is gitRemote, for the connector at most a minute old: it asks
+// for each session's folder at every look.
+func remoteKept(dir string) string {
+	if !KeepLiveLook {
+		return gitRemote(dir)
+	}
+	k := &remotesKept
+	k.Lock()
+	defer k.Unlock()
+	if time.Since(k.at) > time.Minute {
+		k.of, k.at = map[string]string{}, time.Now()
+	}
+	r, ok := k.of[dir]
+	if !ok {
+		r = gitRemote(dir)
+		k.of[dir] = r
 	}
 	return r
 }

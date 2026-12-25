@@ -175,14 +175,15 @@ func main() {
 			os.Stdout.Write(b)
 			return
 		}
-		if len(args) == 4 && args[0] == "-o" && args[1] == "tty=" && args[2] == "-p" {
+		if len(args) == 4 && args[0] == "-o" && args[1] == "pid=,tty=" && args[2] == "-p" {
 			var ttys map[string]string
 			json.Unmarshal([]byte(os.Getenv("SUNSTACK_TEST_PROCESS_TTYS")), &ttys)
-			if tty := ttys[args[3]]; tty != "" {
-				fmt.Println(tty)
-				return
+			for _, pid := range strings.Split(args[3], ",") {
+				if tty := ttys[pid]; tty != "" {
+					fmt.Println(pid, tty)
+				}
 			}
-			os.Exit(1)
+			return
 		}
 		// A parent's terminal (CallerPane): only one with no terminal, or a
 		// terminal of our private server.

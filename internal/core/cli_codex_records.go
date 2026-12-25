@@ -196,6 +196,22 @@ func codexBoundary(path string) (state, id string) {
 // codexRollout reads a rollout's tail: the thread ID, busy or idle (a turn
 // started and not yet complete), and the last prompt and reply.
 func codexRollout(path string) (id, status string, a Activity) {
+	r := codexRolloutsRead.get(path, func() (r codexRead) {
+		r.id, r.status, r.a = readCodexRollout(path)
+		return r
+	})
+	return r.id, r.status, r.a
+}
+
+type codexRead struct {
+	id, status string
+	a          Activity
+}
+
+// codexRolloutsRead: most threads rest, and each look reads the end of all.
+var codexRolloutsRead fileMemo[codexRead]
+
+func readCodexRollout(path string) (id, status string, a Activity) {
 	var meta struct {
 		Payload struct {
 			ID string `json:"id"`

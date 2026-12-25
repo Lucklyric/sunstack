@@ -684,9 +684,70 @@ func TmuxWhere(socket, pane string) string {
 	return strings.TrimSpace(string(out))
 }
 
+// tmuxAsk is what one look asks tmux about the claims: each server once, not
+// once for each claim. It is made anew for each look.
+type tmuxAsk struct {
+	servers map[string]string
+	panes   map[string]map[string]string // by socket, nil when it gave none
+}
+
+func newTmuxAsk() *tmuxAsk {
+	return &tmuxAsk{map[string]string{}, map[string]map[string]string{}}
+}
+
+func (t *tmuxAsk) server(socket string) string {
+	pid, ok := t.servers[socket]
+	if !ok {
+		pid, _ = serverPID(socket)
+		t.servers[socket] = pid
+	}
+	return pid
+}
+
+// same and changed are sameServer and serverChanged.
+func (t *tmuxAsk) same(c *Live) bool {
+	return c.TmuxServer == "" || t.server(c.TmuxSocket) == c.TmuxServer
+}
+
+func (t *tmuxAsk) changed(c *Live) bool {
+	if c.TmuxServer == "" {
+		return false
+	}
+	pid := t.server(c.TmuxSocket)
+	return pid != "" && pid != c.TmuxServer
+}
+
+// where is TmuxWhere.
+func (t *tmuxAsk) where(c *Live) string {
+	socket := c.TmuxSocket
+	if c.TmuxPane == "" || socket == "" {
+		return TmuxWhere(socket, c.TmuxPane)
+	}
+	panes, ok := t.panes[socket]
+	if !ok {
+		if out, err := quickTmux(socket, "list-panes", "-a", "-F", "#{pane_id} #{session_name}:#{window_index}.#{pane_index}"); err == nil {
+			panes = map[string]string{}
+			for _, l := range paneRows(out) {
+				id, where, _ := strings.Cut(l, " ")
+				panes[id] = where
+			}
+		}
+		t.panes[socket] = panes
+	}
+	switch where := panes[c.TmuxPane]; {
+	case panes == nil:
+		return TmuxWhere(socket, c.TmuxPane) // it says why
+	case where == "":
+		return "pane closed"
+	default:
+		return where
+	}
+}
+
 // Status collects the team view (design §6 team).
 func (p *Project) Status() []AgentStatus {
 	var out []AgentStatus
+	tm := newTmuxAsk()
 	for _, id := range p.Agents() {
 		agent, _ := os.ReadFile(p.RolePath(id))
 		ctx, _ := os.ReadFile(filepath.Join(p.AgentDir(id), "context.md"))
@@ -703,8 +764,8 @@ func (p *Project) Status() []AgentStatus {
 			s.Threads = append(s.Threads, strings.TrimSuffix(t, ".md"))
 		}
 		for _, c := range s.Claims {
-			where := TmuxWhere(c.TmuxSocket, c.TmuxPane)
-			if where != "" && where != "pane closed" && serverChanged(c) {
+			where := tm.where(c)
+			if where != "" && where != "pane closed" && tm.changed(c) {
 				where = "pane closed" // tmux restarted; that pane ID now names another pane
 			}
 			s.Where = append(s.Where, where)

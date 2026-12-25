@@ -45,7 +45,9 @@ func (p *Project) allMessages() []*Message {
 	read := func(dir, state string) {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
 		for _, f := range files {
-			if m, err := parseMessage(f); err == nil {
+			if m := messagesRead.get(f, func() *Message { m, _ := parseMessage(f); return m }); m != nil {
+				one := *m
+				m := &one
 				m.State = state
 				if state == "taken" {
 					m.takenBy = filepath.Base(dir)
@@ -71,6 +73,10 @@ func (p *Project) allMessages() []*Message {
 	read(p.messageArchive(), "acked")
 	return out
 }
+
+// messagesRead: a message does not change, and the connector reads them all
+// at every look.
+var messagesRead fileMemo[*Message]
 
 // findMessage finds one message of the team by ID, wherever it is.
 func (p *Project) findMessage(id string) *Message {

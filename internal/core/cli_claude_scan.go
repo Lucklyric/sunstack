@@ -80,6 +80,10 @@ func backgroundUpdated(dir, job, sid string) time.Time {
 	return state.UpdatedAt
 }
 
+// claudeActivities: most sessions rest, and each look reads the end of all
+// their transcripts.
+var claudeActivities fileMemo[Activity]
+
 // claudeSessionsIn lists the sessions of one config folder ("" the default):
 // all, or only that of the process only.
 func claudeSessionsIn(dir string, only int) ([]*HostSession, error) {
@@ -143,7 +147,7 @@ func claudeSessionsIn(dir string, only int) ([]*HostSession, error) {
 		if s.SessionID != "" {
 			if t := claudeTranscriptIn(dir, s.SessionID); t != "" {
 				s.Transcript = t
-				s.Activity = claudeActivity(s.Transcript)
+				s.Activity = claudeActivities.get(t, func() Activity { return claudeActivity(t) })
 			}
 		}
 		if s.Kind == "background" {

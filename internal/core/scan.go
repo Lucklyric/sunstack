@@ -198,9 +198,10 @@ func scanSessionsOf(in *scanInput, tools []string) ([]*HostSession, []string, []
 		}
 		out = append(out, list...)
 	}
+	ttys := processTTYs(out)
 	for _, s := range out {
 		if s.TTY == "" && s.PID > 0 {
-			s.TTY = processTTY(s.PID)
+			s.TTY = ttys[s.PID]
 		}
 		if p, ok := panes[s.TTY]; ok && s.TTY != "" {
 			s.Pane, s.Where, s.socket, s.window, s.Hidden = p.id, p.where, p.socket, p.window, p.hidden
@@ -477,18 +478,34 @@ func tmuxPanes() map[string]paneInfo {
 	return out
 }
 
-func processTTY(pid int) string {
-	cmd, done := quick("ps", "-o", "tty=", "-p", strconv.Itoa(pid))
+func processTTY(pid int) string { return processTTYs([]*HostSession{{PID: pid}})[pid] }
+
+// processTTYs is the terminal of each session's process that has none yet,
+// from one question.
+func processTTYs(ss []*HostSession) map[int]string {
+	var pids []string
+	for _, s := range ss {
+		if s.TTY == "" && s.PID > 0 {
+			pids = append(pids, strconv.Itoa(s.PID))
+		}
+	}
+	out := map[int]string{}
+	if len(pids) == 0 {
+		return out
+	}
+	cmd, done := quick("ps", "-o", "pid=,tty=", "-p", strings.Join(pids, ","))
 	defer done()
-	b, err := cmd.Output()
-	if err != nil {
-		return ""
+	b, _ := cmd.Output() // it fails when one of them is gone, and tells of the others
+	for _, l := range strings.Split(string(b), "\n") {
+		f := strings.Fields(l)
+		if len(f) != 2 || f[1] == "??" || f[1] == "?" {
+			continue
+		}
+		if pid, err := strconv.Atoi(f[0]); err == nil {
+			out[pid] = strings.TrimPrefix(f[1], "/dev/")
+		}
 	}
-	t := strings.TrimPrefix(strings.TrimSpace(string(b)), "/dev/")
-	if t == "??" || t == "?" {
-		return ""
-	}
-	return t
+	return out
 }
 
 // withoutTMUX is the environment for a tmux command: without the caller's
