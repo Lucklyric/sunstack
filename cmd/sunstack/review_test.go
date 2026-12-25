@@ -175,10 +175,10 @@ func TestOperationLogAndReview(t *testing.T) {
 	for i := 0; i < 4; i++ {
 		expect(t, agent.run(t, "send", "hub-host:"+other, "again"), 4, "refused")
 	}
-	_, rules = review(laptop, "--host", "hub-host")
+	a, rules = review(laptop, "--host", "hub-host")
 	slices.Sort(rules)
 	if want := []string{"after_end laptop", "no_grant laptop", "one_sided laptop", "outside_grant laptop", "refused_often laptop"}; !slices.Equal(rules, want) {
-		t.Errorf("findings %v, want %v", rules, want)
+		t.Errorf("findings %v, want %v, limits %v", rules, want, a.Limits)
 	}
 	// A crowd is information. A log that starts too late proves nothing.
 	for i := 0; i < 21; i++ {
@@ -195,4 +195,24 @@ func TestOperationLogAndReview(t *testing.T) {
 		t.Errorf("no burst: %+v", a.Findings)
 	}
 	requireContains(t, laptop.run(t, "review").out, "by claude session "+asker, "not checked: one_sided")
+}
+
+// A connector can bring the answer to a request at once. So the request is
+// noted before it can leave: with no note, nothing is asked. An answer that
+// no note matches is dropped, and the command would wait for it in vain.
+func TestRequestIsNotedFirst(t *testing.T) {
+	t.Parallel()
+	hub, addr, hosts := newOrg(t, "laptop")
+	laptop := hosts[0]
+	laptop.join(t, hub, addr)
+	expect(t, laptop.run(t, "sessions", "--host", "hub-host"), 0, "an answer")
+	asked := laptop.file("remote/asked")
+	must(t, os.RemoveAll(asked))
+	must(t, os.WriteFile(asked, nil, 0o600))
+	if r := laptop.run(t, "peek", "hub-host:%1"); r.code == 0 || strings.Contains(r.stderr, "no_answer") || strings.Contains(r.stderr, "timeout") {
+		t.Errorf("asked with no note: %d %s", r.code, r.stderr)
+	}
+	if left, _ := filepath.Glob(laptop.file("outbox/*.json")); len(left) != 0 {
+		t.Errorf("it can still leave: %v", left)
+	}
 }

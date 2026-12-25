@@ -102,12 +102,11 @@ func requestOp(hostName, kind string, args any, ttl time.Duration, op *core.OpIn
 	exp := stamp(time.Now().Add(ttl))
 	body, _ := json.Marshal(Control{Expires: exp, Args: b})
 	// The outbox keeps a command to run only sealed.
-	s, err := queueLetter(hostName, &Letter{From: "user", To: "host", Type: kind, Body: string(body), Op: op, log: line}, kind != panesKind)
+	s, err := queueLetter(hostName, &Letter{From: "user", To: "host", Type: kind, Body: string(body), Op: op, log: line, ask: &asked{Kind: kind, Expires: exp}}, kind != panesKind)
 	if err != nil {
 		return "", err
 	}
-	a := asked{ID: s.Mail.ID, HostID: s.Mail.ToHost, Host: s.ToName, Kind: kind, Expires: exp}
-	return a.ID, writeJSON(filepath.Join(askedDir(), a.ID+".json"), a, 0o600)
+	return s.Mail.ID, nil
 }
 
 // Await waits up to timeout for the reply to request id, opens it in
@@ -599,7 +598,8 @@ func RecoverRequests() {
 // cleanAsked forgets requests past their expiry and deletes, unopened,
 // replies no open request waits for (§20.5).
 func cleanAsked() {
-	open := map[string]bool{}
+	// The replies first: the request of each was noted before it came.
+	replies, open := jsonFiles(repliesDir()), map[string]bool{}
 	for _, p := range jsonFiles(askedDir()) {
 		var a asked
 		if readJSON(p, &a) != nil {
@@ -612,7 +612,7 @@ func cleanAsked() {
 		}
 		open[a.ID] = true
 	}
-	for _, p := range jsonFiles(repliesDir()) {
+	for _, p := range replies {
 		if !open[strings.TrimSuffix(filepath.Base(p), ".json")] {
 			os.Remove(p)
 		}

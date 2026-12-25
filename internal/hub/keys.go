@@ -121,6 +121,7 @@ type Letter struct {
 	Op *core.OpInfo `json:"op,omitempty"`
 
 	log *core.OpLine // the asking host's begin line, written once the ID is known
+	ask *asked       // the request that waits for an answer, noted once the ID is known
 }
 
 func mailAAD(id, from, to string) []byte { return []byte(id + "|" + from + "|" + to) }

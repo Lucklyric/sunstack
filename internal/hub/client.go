@@ -594,7 +594,18 @@ func queueTo(id, name string, l *Letter, keep bool) (*Sent, error) {
 	} else {
 		s.Letter = Letter{From: l.From, To: l.To, Type: l.Type, ReplyTo: l.ReplyTo, FromSession: l.FromSession, At: l.At}
 	}
+	if l.ask != nil {
+		// Before it can leave: an answer that no open request matches is
+		// dropped, and a connector can bring it at once.
+		l.ask.ID, l.ask.HostID, l.ask.Host = m.ID, id, name
+		if err := writeJSON(filepath.Join(askedDir(), m.ID+".json"), l.ask, 0o600); err != nil {
+			return nil, err
+		}
+	}
 	if err := writeJSON(filepath.Join(outboxDir(), m.ID+".json"), s, 0o600); err != nil {
+		if l.ask != nil {
+			os.Remove(filepath.Join(askedDir(), m.ID+".json"))
+		}
 		return nil, err
 	}
 	bells.ring(outboxBell)
