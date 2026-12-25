@@ -34,6 +34,7 @@ export const loadTerminal = () => (loading ??= Promise.all([import('./xterm/xter
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 const SLEEP = 30000 // a page that nobody sees gives the terminal back after this
 const NAMES = ['black', 'red', 'green', 'yellow', 'blue', 'magenta', 'cyan', 'white']
+const MOST = 1 << 20 // bytes of one message (socket.go)
 const SIZE = 7718 // the control sequence with the pane's columns and rows (paneclient.go)
 
 function make() {
@@ -65,7 +66,7 @@ function make() {
 export function typing({ host, pane, phone, leave, ready, refused }) {
   const box = h('div.in'), el = h('div.here', {}, box), says = h('p.says', { role: 'status', hidden: true })
   const keys = phone ? h('div.keys', { role: 'toolbar', 'aria-label': 'Keys' }) : undefined
-  let term, ws, opened = false, server = '', heard = 0, over = '', closed = false, again, asleep, ctrl = false, fits = false, plainStyles
+  let term, ws, opened = false, server = '', heard = 0, over = '', closed = false, again, asleep, ctrl = false, fits = false, plainStyles, noted
 
   function show() {
     says.hidden = opened || !el.classList.contains('ready')
@@ -170,10 +171,23 @@ export function typing({ host, pane, phone, leave, ready, refused }) {
     ['Fit', () => { fits = !fits; bar(); fitPane() }, 'Fit the pane to this screen'], ['⇧Tab', '\x1b[Z', 'Shift Tab'], ['^C', '\x03', 'Control C'], ['^D', '\x04', 'Control D'], ['PgUp', '\x1b[5~', 'Page up'], ['PgDn', '\x1b[6~', 'Page down'], ['Home', '\x1b[H'], ['End', '\x1b[F'], ['/', '/'], ['|', '|'], ['~', '~'], ['-', '-']]
 
   async function paste() {
-    try { tell({ paste: await navigator.clipboard.readText() }) } catch {
-      says.hidden = false
-      says.textContent = 'This browser does not give the clipboard here. Hold the screen to paste.'
-    }
+    let text
+    try { text = await navigator.clipboard.readText() } catch { note('This browser does not give the clipboard here. Hold the screen to paste.'); return }
+    put(text)
+  }
+
+  // put pastes a text through tmux: it knows what the program in the pane
+  // wants to be told.
+  function put(text) {
+    if (new TextEncoder().encode(JSON.stringify({ paste: text })).length > MOST) note('That is too much for one paste: 1 MB is the most. Nothing was pasted.')
+    else tell({ paste: text })
+  }
+
+  function note(text) {
+    says.hidden = false
+    says.textContent = text
+    clearTimeout(noted)
+    noted = setTimeout(show, 8000)
   }
 
   function bar() {
@@ -207,8 +221,7 @@ export function typing({ host, pane, phone, leave, ready, refused }) {
     term.onData(send)
     term.onBinary((s) => opened && ws?.send(Uint8Array.from(s, (c) => c.charCodeAt(0))))
     term.onCursorMove(() => { if (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) follow() })
-    // tmux pastes: it knows what the program in the pane wants to be told.
-    box.addEventListener('paste', (e) => { e.preventDefault(); e.stopPropagation(); tell({ paste: e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n') }) }, true)
+    box.addEventListener('paste', (e) => { e.preventDefault(); e.stopPropagation(); put(e.clipboardData.getData('text/plain')) }, true)
     term.focus() // by the click that opened it: nothing later moves the keys here
     document.fonts.load(`13px ${css('--mono')}`, '\ue0a0').then(fit, () => {})
     connect()
@@ -239,7 +252,7 @@ export function typing({ host, pane, phone, leave, ready, refused }) {
     has: (x) => !term || el.contains(x) || Boolean(keys?.contains(x)) || says.contains(x),
     close() {
       closed = true
-      clearTimeout(again); clearTimeout(asleep); clearTimeout(later); clearInterval(watch); sized.disconnect()
+      clearTimeout(again); clearTimeout(asleep); clearTimeout(later); clearTimeout(noted); clearInterval(watch); sized.disconnect()
       document.removeEventListener('visibilitychange', woke)
       const was = ws
       ws = undefined

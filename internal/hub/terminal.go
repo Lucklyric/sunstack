@@ -269,10 +269,15 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 	go func() { // the viewer to tmux
 		defer w.close()
 		var part []byte
+		tooMuch := false
 		for {
 			kind, p, err := w.next()
-			if kind != framePart && part != nil {
+			if kind != framePart {
 				p, part = append(part, p...), nil
+				if tooMuch { // all of it or nothing
+					tooMuch = false
+					continue
+				}
 			}
 			switch {
 			case err != nil || kind == frameEnd:
@@ -281,8 +286,12 @@ func serveTerminal(w *wire, jb job, a StreamAsk) (end StreamEnd) {
 				}
 				stop(StreamEnd{Reason: "lost"}) // no effect after detached
 				return
-			case kind == framePart && len(part) < pasteMost:
-				part = append(part, p...)
+			case kind == framePart:
+				if tooMuch = tooMuch || len(part) > pasteMost; tooMuch {
+					part = nil
+				} else {
+					part = append(part, p...)
+				}
 			case kind == frameData:
 				c.write(p)
 			case kind == framePaste:
@@ -410,7 +419,8 @@ func (r *Remote) Type(p []byte) error {
 	return r.w.send(frameData, p)
 }
 
-// pasteMost is the most that one paste can have.
+// pasteMost is the most that one paste can have. A page sends no message that
+// is larger, and says so.
 const pasteMost = 1 << 20
 
 // Paste sends what the user pasted.

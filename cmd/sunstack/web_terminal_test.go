@@ -251,6 +251,10 @@ func TestWebTerminal(t *testing.T) {
 			b.text(`{"paste":"line \"one\" $HOME\nline \\two ~\n"}`)
 			b.shows("^[[200~line \"one\" $HOME")
 			b.shows("line \\two ~")
+			// What says that the paste is over, in the text itself, is no
+			// such thing: the line ends after it would submit.
+			b.text(`{"paste":"odd\u001b[201~ \u009b201~\u0000\u007fone\r\ntwo\n"}`)
+			b.shows("^[[200~odd[201~ 201~one\r\ntwo\r\n^[[201~")
 			b.keys("\x03")
 			soon(t, "the shell", func() bool { return c.tm.show(t, pane, "#{pane_current_command}") != "cat" })
 

@@ -547,6 +547,11 @@ for (const size of ['phone', 'wide']) {
     await page.evaluate(() => { const d = new DataTransfer(); d.setData('text/plain', 'one\ntwo'); document.querySelector('.xterm-helper-textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })
     await rows.filter({ hasText: '</paste>' }).waitFor()
     say((await rows.innerText()).includes('<paste>one'), 'what is pasted goes as one paste')
+    await page.evaluate(() => { const d = new DataTransfer(); d.setData('text/plain', 'much '.repeat(250000)); document.querySelector('.xterm-helper-textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) })
+    await says.filter({ hasText: 'Nothing was pasted' }).waitFor()
+    await page.keyboard.type('after')
+    await rows.filter({ hasText: 'after' }).waitFor()
+    say(!(await rows.innerText()).includes('much'), 'a paste that is too large is refused whole, and said so')
     if ((process.env.BROWSER ?? 'chromium') === 'chromium') {
       const cdp = await page.context().newCDPSession(page)
       for (const t of ['n', 'ni', 'ni hao']) await cdp.send('Input.imeSetComposition', { text: t, selectionStart: t.length, selectionEnd: t.length })

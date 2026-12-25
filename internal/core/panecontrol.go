@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"unicode"
 )
 
 // A terminal of one pane is a client of tmux's control mode: tmux writes
@@ -43,9 +44,23 @@ func (v *ViewPane) KeysLine(p []byte) string {
 	return ownLine(args...)
 }
 
+// pasted is a text without control characters but tab and line end. One of
+// them could say that the paste is over, and the line ends after it would
+// submit.
+func pasted(p []byte) []byte {
+	s := strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(strings.ToValidUTF8(string(p), ""))
+	return []byte(strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s))
+}
+
 // PasteLines are the commands that paste p. tmux knows whether the program
 // wants to be told of a paste, so that its line ends do not submit it.
 func (v *ViewPane) PasteLines(p []byte) (lines []string) {
+	p = pasted(p)
 	name := "sunstack-" + NewToken()
 	for more := ""; len(p) > 0; more = "-a " {
 		n := min(len(p), 4000)
