@@ -412,6 +412,7 @@ func enterHeld(socket, pane, target string, h *held) (*transcript, string, error
 	if err := tr.recent(); err != nil {
 		return nil, "", err
 	}
+	tr.settle(socket, pane)
 	if tr.started && !tr.ended {
 		return nil, "", fail(ExitClaim, "busy", "the session is in a turn. Nothing sent")
 	}

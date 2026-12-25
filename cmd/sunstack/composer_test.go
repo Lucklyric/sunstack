@@ -156,3 +156,26 @@ func TestDriveReadbackRecovery(t *testing.T) {
 		})
 	}
 }
+
+// A prompt that was held is sent again after a turn whose end Claude Code did
+// not record: the session is idle, so it is not refused as in a turn.
+func TestHeldPromptAfterUnendedTurn(t *testing.T) {
+	t.Parallel()
+	for _, again := range [][]string{{"review billing"}, {"--resume"}} {
+		t.Run(again[0], func(t *testing.T) {
+			t.Parallel()
+			dir := fixture(t)
+			s := privateTmux(t, dir, isolatedEnv(t))
+			w := s.worker(t, "claude", "SUNSTACK_TEST_TURN_MS=200 SUNSTACK_TEST_DRIVE=held")
+			expect(t, sh(t, dir, s.env, "drive", w, "build it", "--timeout", "15"), 0, "the first turn")
+			r := sh(t, dir, s.env, "drive", w, "review billing", "--timeout", "15")
+			expect(t, r, 1, "read-back obscured")
+			requireContains(t, r.stderr, "not_accepted")
+			s.tmux(t, "send-keys", "-t", w, "C-l")
+			eventually(t, "the line shows", func() bool { return strings.Contains(s.tmux(t, "capture-pane", "-p", "-t", w), "review billing") })
+			r = sh(t, dir, s.env, append(append([]string{"drive", w}, again...), "--timeout", "15")...)
+			expect(t, r, 0, "sent again")
+			requireContains(t, r.out, "reply: review billing")
+		})
+	}
+}

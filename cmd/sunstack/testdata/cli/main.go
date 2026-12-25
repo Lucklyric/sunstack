@@ -340,7 +340,8 @@ func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 // ways a prompt gets lost. SUNSTACK_TEST_DRIVE turns it on; its value picks
 // a twist: late (no transcript before the first prompt), approval (the turn
 // stops at a menu), dropenter (the first Enter is lost), notranscript,
-// noduration (Claude Code ends a turn with no turn_duration record), shared
+// noduration (Claude Code ends a turn with no turn_duration record), held
+// (the same, and from the second prompt on its input box is obscured), shared
 // (Codex: the shared process writes the thread, so this one holds no file, and
 // its start hook cannot tell which pane resumed).
 type driver struct {
@@ -684,7 +685,7 @@ func (d *driver) submit(prompt string, redraw func()) {
 				d.emit(msg("assistant", "let me look"))
 				d.emit(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": []map[string]any{{"type": "tool_result", "content": "ok"}}}})
 				d.emit(msg("assistant", reply))
-				if d.twist != "noduration" {
+				if d.twist != "noduration" && d.twist != "held" {
 					d.emit(map[string]any{"type": "system", "subtype": "turn_duration"})
 				}
 			}
@@ -1161,7 +1162,7 @@ func interactive(tool string, args []string) {
 		if drv.busy {
 			fmt.Print("Working (esc to interrupt)\r\n")
 		}
-		if drv.twist == "obscured" && len(draft) > 0 {
+		if (drv.twist == "obscured" || drv.twist == "held") && len(draft) > 0 && drv.turns >= map[string]int{"held": 1}[drv.twist] {
 			fmt.Print("Refreshing input ...")
 			return
 		}
@@ -1250,7 +1251,7 @@ func interactive(tool string, args []string) {
 			continue
 		}
 		drv.mu.Lock()
-		if drv.twist == "obscured" && ch == '\x0c' {
+		if (drv.twist == "obscured" || drv.twist == "held") && ch == '\x0c' {
 			drv.twist = "rules"
 			draw()
 			drv.mu.Unlock()
