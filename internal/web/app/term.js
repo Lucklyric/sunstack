@@ -122,7 +122,7 @@ export function openTerminal(route) {
     const at = keys.scrollLeft
     swap(keys, KEYS.map(([text, does, say]) => h('button', {
       'aria-label': say ?? text, 'aria-pressed': text === 'Ctrl' ? String(ctrl) : undefined, 'data-k': `key ${text}`,
-      onpointerdown: (e) => e.preventDefault(), // the keyboard stays open
+      onmousedown: (e) => e.preventDefault(), // the keyboard stays open. On pointerdown, WebKit would send no click
       onclick: () => {
         if (text === 'Ctrl') { ctrl = !ctrl; bar() } else if (text === 'Paste') paste()
         else typeof does === 'function' ? does() : send(does)

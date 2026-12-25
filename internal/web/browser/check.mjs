@@ -514,10 +514,10 @@ for (const size of ['phone', 'wide']) {
     await page.keyboard.type('hello')
     await rows.filter({ hasText: '$ hello' }).waitFor()
     if (size === 'phone') {
-      await page.getByLabel('Ctrl', { exact: true }).click()
+      await page.getByLabel('Ctrl', { exact: true }).tap()
       await page.keyboard.type('c')
       await rows.filter({ hasText: '^C' }).waitFor()
-      await page.getByLabel('Up', { exact: true }).click()
+      await page.getByLabel('Up', { exact: true }).tap()
       await rows.filter({ hasText: '<up>' }).waitFor()
       say(await page.evaluate(() => Boolean(document.activeElement.closest('.xt'))), 'the key bar sends its keys, and the keyboard stays open')
     }
