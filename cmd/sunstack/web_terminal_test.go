@@ -28,6 +28,7 @@ type browserTerm struct {
 	conn net.Conn
 	mu   sync.Mutex
 	out  string
+	from int               // of out: what came since the page last sent something
 	told map[string]string // what it was told as text, the last of each key
 	over bool
 }
@@ -105,7 +106,15 @@ func (b *browserTerm) frame(kind byte, p []byte) {
 	_, _ = b.conn.Write(h)
 }
 
-func (b *browserTerm) keys(s string) { b.frame(2, []byte(s)) }
+func (b *browserTerm) keys(s string) { b.now(); b.frame(2, []byte(s)) }
+
+// now makes shows look only at what comes from here on: a terminal begins with
+// the pane's history, which has what an earlier one was sent.
+func (b *browserTerm) now() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.from = len(b.out)
+}
 
 func (b *browserTerm) says(key string) string {
 	b.mu.Lock()
@@ -113,12 +122,13 @@ func (b *browserTerm) says(key string) string {
 	return b.told[key]
 }
 
+// shows waits for text since the page last sent something.
 func (b *browserTerm) shows(text string) time.Duration {
 	b.t.Helper()
 	began := time.Now()
 	for time.Since(began) < 15*time.Second {
 		b.mu.Lock()
-		found := strings.Contains(b.out, text)
+		found := strings.Contains(b.out[b.from:], text)
 		b.mu.Unlock()
 		if found {
 			return time.Since(began)
@@ -139,7 +149,7 @@ func (b *browserTerm) ended(reason string) {
 }
 
 // text is a message of the page about the terminal.
-func (b *browserTerm) text(s string) { b.frame(1, []byte(s)) }
+func (b *browserTerm) text(s string) { b.now(); b.frame(1, []byte(s)) }
 
 // seen says that the page has drawn n bytes, or all that came.
 func (b *browserTerm) seen() {
@@ -245,18 +255,20 @@ func TestWebTerminal(t *testing.T) {
 			soon(t, "the shell", func() bool { return c.tm.show(t, pane, "#{pane_current_command}") != "cat" })
 
 			// Fitted, turned, and back at its own size.
-			b.text(`{"cols":45,"rows":30}`)
-			soon(t, "the pane fills a window of the phone's size", func() bool {
-				return c.tm.show(t, pane, "#{window_width}x#{window_height} #{window_zoomed_flag}") == "45x30 1"
-			})
-			b.shows("\x1b]7718;45;30\a")
-			b.text(`{"cols":60,"rows":20}`)
-			b.shows("\x1b]7718;60;20\a")
+			fit := func(size string) {
+				t.Helper()
+				cols, rows, _ := strings.Cut(size, "x")
+				b.text(`{"cols":` + cols + `,"rows":` + rows + `}`)
+				soon(t, "the pane fills a window of "+size, func() bool {
+					return c.tm.show(t, pane, "#{window_width}x#{window_height} #{window_zoomed_flag}") == size+" 1"
+				})
+				b.shows("\x1b]7718;" + cols + ";" + rows + "\a")
+			}
+			fit("45x30")
+			fit("60x20")
 			b.text(`{"cols":0,"rows":0}`)
-			eventually(t, "the window has its size on "+c.host, func() bool { return c.tm.show(t, pane, "#{window_width} #{window_zoomed_flag}") != "60 1" })
 			soon(t, "the window is as it was on "+c.host, func() bool { return looks(t, c.tm) == before })
-			b.text(`{"cols":45,"rows":30}`)
-			b.shows("\x1b]7718;45;30\a")
+			fit("45x30")
 			b.frame(8, nil)
 			b.ended("")
 			soon(t, "and when it ends", func() bool { return looks(t, c.tm) == before })
