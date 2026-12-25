@@ -161,10 +161,27 @@ func TestEventsAndWaitFor(t *testing.T) {
 	// The laptop goes away: its last contact was long ago.
 	gone := waiting("laptop:"+far, "--for", "idle")
 	stopLaptop()
-	seen, _ := filepath.Glob(filepath.Join(hub.home, ".sunstack", "hub", "*", "seen", "*"))
-	for _, f := range seen {
-		must(t, os.WriteFile(f, []byte("2026-01-02T03:04:05Z - laptop\n"), 0o600))
-	}
+	// A request of the laptop that was under way when it stopped can still
+	// write a contact of now, however late: the old one is put back then.
+	const old = "2026-01-02T03:04:05Z - laptop\n"
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			seen, _ := filepath.Glob(filepath.Join(hub.home, ".sunstack", "hub", "*", "seen", "*"))
+			for _, f := range seen {
+				if b, _ := os.ReadFile(f); string(b) != old {
+					_ = os.WriteFile(f, []byte(old), 0o600)
+				}
+			}
+			select {
+			case <-stop:
+				return
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}()
+	defer func() { close(stop); <-stopped }()
 	if e := next("the host is lost"); e["event"] != "host_lost" || e["host"] != "laptop" || e["reason"] != "no_contact" {
 		t.Fatalf("a host out of reach: %v", e)
 	}
