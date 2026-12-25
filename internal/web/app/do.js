@@ -15,10 +15,37 @@ export async function act(host, r) {
   try {
     const res = await fetch('api/do', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host, ...r }) })
     const v = await res.json()
+    if (r.op === 'prompt' || r.op === 'stop') Object.assign(v, plain(v, r.op))
     return res.ok ? { ok: true, ...v } : v
   } catch {
-    return { reason: 'lost', message: 'The connection was lost. Look whether it was done.' }
+    return { reason: 'lost', unsure: true, message: 'The connection was lost. Look whether it was done.' }
   }
+}
+
+// plain says what became of a message or a stop. The host's own words are for
+// the command line: they name panes and commands. working: a turn runs there.
+// unsure: a message may have been sent.
+function plain({ reason, message = '' }, op) {
+  if (op === 'prompt' && reason === 'busy' && /in a turn/.test(message)) return { working: true, message: 'It is still working. Send it when the turn ends, or use the Stop button here.' }
+  if (op === 'prompt' && (reason === 'unconfirmed' || /do not send it again/.test(message))) return { unsure: true, message: 'It may have been sent. Look at its screen before you send it again.' }
+  return { message: words(reason, message, op) }
+}
+
+function words(reason, message, op) {
+  if (op === 'stop') {
+    if (!reason) return /box is empty/.test(message) ? 'The turn is stopped.' : /input box/.test(message) ? 'The turn is stopped. Its input box still holds text: look at its screen.' : message
+    if (reason === 'blocked') return 'It waits for an answer. Answer that first.'
+    if (reason === 'running') return 'It was asked to stop and has not stopped yet. Wait a moment, or look at its screen.'
+  }
+  if (reason === 'busy') return 'Something else is being typed there, or its state is not known yet. Try again in a moment.'
+  if (reason === 'draft') return 'Its input box already holds text that was typed there. Send or clear that on its screen first.'
+  if (reason === 'held_prompt') return 'An earlier message still stands in its input box. Send or clear that on its screen first.'
+  if (reason === 'not_accepted') return 'Its input box could not be checked. Look at its screen first.'
+  if (reason === 'blocked') return 'It waits for an answer, or is still starting. Look at its screen first.'
+  if (reason === 'read_only_viewer') return 'Someone looks at its tmux read-only, so nothing can be typed there.'
+  if (reason === 'untrusted' || reason === 'no_control') return 'Its host does not let this one write to its sessions. That has to be allowed on that host first.'
+  if (reason === 'exited') return 'It no longer runs there.'
+  return /sunstack |--[a-z]/.test(message) ? 'Its host refused it. Look at its screen.' : message
 }
 
 // ---- the notice ----
@@ -96,6 +123,7 @@ export function paneMenu(host, w, p, others) {
     s && part('Session', s.state === 'active' && item('Stop its turn', () => stopTurn(x, p)),
       s.id && (s.state === 'active' || s.state === 'pending'
         ? asking('End the session', `End ${p.name}?`, 'It is at work. Its pane closes, and what is not saved is lost. The conversation can be resumed.', 'End the session', x, { op: 'end', session: s.id })
+        : s.background ? asking('End the session', `End ${p.name}?`, 'A command it started still runs in the background and ends with it. The conversation can be resumed.', 'End the session', x, { op: 'end', session: s.id })
         : doing('End the session', x, { op: 'end', session: s.id }, 'The conversation can be resumed', 'The session ended.'))),
     part('Pane', many && doing(p.zoomed ? 'Show the others again' : 'Fill the window', x, { op: 'zoom', target: p.id }),
       item('Split it', () => open('Split it', h('div.card', {}, [['right', 'To the right'], ['below', 'Below'], ['left', 'To the left'], ['above', 'Above']].map(([side, text]) => doing(text, x, { op: 'split', target: p.id, side }))))),

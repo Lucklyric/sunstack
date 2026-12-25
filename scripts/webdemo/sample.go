@@ -71,7 +71,7 @@ func newSample() *sample {
 	add(studio, "billing", 0, "invoice work", "@0", [4]int{0, 0, 100, 50}, "node", &web.Session{Tool: tool(0), Name: "billing", Title: "Invoice status column", State: "pending", Active: ago(2 * time.Minute)})
 	add(studio, "billing", 0, "invoice work", "@0", [4]int{101, 0, 79, 24}, "node", &web.Session{Tool: tool(1), Name: "review", Title: "Review of the invoice change", State: "active", Active: ago(20 * time.Second)})
 	add(studio, "billing", 0, "invoice work", "@0", [4]int{101, 25, 79, 25}, "npm", nil)
-	add(studio, "billing", 1, "docs", "@1", [4]int{0, 0, 180, 50}, "node", &web.Session{Tool: tool(0), Name: "docs", Title: "Setup page", State: "idle", Active: ago(3 * time.Hour)})
+	add(studio, "billing", 1, "docs", "@1", [4]int{0, 0, 180, 50}, "node", &web.Session{Tool: tool(0), Name: "docs", Title: "Setup page", State: "idle", Background: true, Active: ago(3 * time.Hour)})
 	add(studio, "shop", 0, "cart", "@2", [4]int{0, 0, 180, 25}, "node", &web.Session{Tool: tool(2), Name: "shop-ui", Title: "Cart on small screens <b>not bold</b>", State: "idle", Active: ago(14 * time.Minute)})
 	add(studio, "shop", 0, "cart", "@2", [4]int{0, 26, 180, 24}, "npm", nil)
 	add(studio, core.HiddenSession, 1, "old notes", "@3", [4]int{0, 0, 90, 30}, "nvim", nil)
@@ -239,6 +239,16 @@ func (d *sample) Asks(host string) ([]core.PaneAsked, error) {
 		Choices: []core.AskChoice{{Text: "Yes", Kind: "yes"}, {Text: "Yes, and always allow access to /work/invoices from this project", Kind: "keeps"}, {Text: "No", Kind: "no"}}}}}, nil
 }
 
+// refusals are what a host says to a message with these words, as
+// sunstack drive words it.
+var refusals = map[string][2]string{
+	"over a draft":  {"draft", "the input box of pane PANE holds a draft; it was left as it was and nothing was sent"},
+	"in its turn":   {"busy", "the session in pane PANE is in a turn; wait for it (sunstack drive PANE --wait) or stop it (--cancel)"},
+	"at a menu":     {"blocked", "the session in pane PANE shows no empty input box (a menu, an approval prompt, or it is still starting); nothing was sent"},
+	"held before":   {"held_prompt", "pane PANE holds a different prompt typed by drive. Nothing changed. Use sunstack drive PANE --resume for that prompt"},
+	"not confirmed": {"unconfirmed", "the prompt left the input box of pane PANE, but its transcript shows no turn with it after 20s; it was probably sent, so do not send it again: sunstack peek PANE shows the pane"},
+}
+
 func (d *sample) Do(host, login string, r core.PaneRequest) (*core.PaneResult, error) {
 	res := &core.PaneResult{Schema: 1, Op: r.Op, Host: host, Result: "done", Pane: r.Target}
 	switch {
@@ -253,8 +263,10 @@ func (d *sample) Do(host, login string, r core.PaneRequest) (*core.PaneResult, e
 	case "answer":
 		d.given = append(d.given, r.Choice)
 	case "prompt":
-		if strings.Contains(r.Text, "draft") {
-			return nil, &core.Error{Reason: "draft", Msg: "the input box of pane " + r.Target + " holds a draft"}
+		for text, e := range refusals {
+			if strings.Contains(r.Text, text) {
+				return nil, &core.Error{Reason: e[0], Msg: strings.ReplaceAll(e[1], "PANE", r.Target)}
+			}
 		}
 		d.said = append(d.said, core.ChatTurn{Role: "user", Text: r.Text})
 		return res, nil
