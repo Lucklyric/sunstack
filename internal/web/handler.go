@@ -96,7 +96,10 @@ func Handler(from Source) http.Handler {
 			failed(w, err)
 			return
 		}
-		answer(w, c)
+		answer(w, struct {
+			*core.SessionTurns
+			Options []core.ReplyOption `json:"options,omitempty"`
+		}{c, core.OptionsOf(c.Turns)})
 	})
 	asks := &recent[[]core.PaneAsked]{}
 	mux.HandleFunc("GET /api/asks", func(w http.ResponseWriter, r *http.Request) {

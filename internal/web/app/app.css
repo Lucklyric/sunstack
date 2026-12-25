@@ -141,6 +141,13 @@ svg{display:block;flex:none}
 .send.stop{background:var(--raise);color:var(--ink)}
 .composer .why{padding:0 14px 8px;font-size:.875rem}
 
+/* the options that a reply ends with, above the message box */
+.options{display:flex;flex-wrap:wrap;gap:8px;flex:none;padding-top:12px}
+.option{min-height:44px;max-width:100%;padding:8px 18px;border-radius:22px;background:var(--raise);font-size:.9375rem;font-weight:500;line-height:1.3;text-align:left}
+.option:hover{background:var(--press)}
+.option[aria-pressed=true]{background:var(--ink);color:#000}.option[aria-pressed=true] .sub{color:inherit}
+.options .round{background:none;color:var(--soft)}
+
 /* what came of it, and the menus */
 #notice{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;display:flex;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 24px);padding:4px 6px 4px 18px;border-radius:26px;background:var(--ink);color:#000;font-weight:500;box-shadow:0 8px 28px #000}
 #notice button{flex:none;min-height:44px;padding:0 12px;color:#000}

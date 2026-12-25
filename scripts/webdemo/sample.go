@@ -26,6 +26,7 @@ type sample struct {
 	tables  bool // the screen of billing is a table
 	old     bool
 	refused bool // kite gives no windows
+	offers  bool // shop-ui ends its reply with options
 	unread  bool // billing's question can only be answered on its screen
 }
 
@@ -135,6 +136,11 @@ func (d *sample) change(name string) {
 		kite := *s.Hosts[1]
 		kite.Sessions = append([]web.Session{}, kite.Sessions...)
 		kite.Sessions[2].State, kite.Sessions[2].Active, s.Hosts[1] = "idle", ago(0), &kite
+	case "offers": // shop-ui ends its reply with options
+		d.offers = true
+		studio.Sessions[3].Active = ago(0)
+	case "works", "rests": // shop-ui
+		studio.Sessions[3].State, studio.Sessions[3].Active = map[string]string{"works": "active", "rests": "idle"}[name], ago(0)
 	case "old": // studio runs an older version
 		d.old = true
 	case "unread", "tables":
@@ -197,6 +203,9 @@ func (d *sample) Chat(host, session string, turns int) (*core.SessionTurns, erro
 	c := &core.SessionTurns{Schema: 1, SessionID: session, Host: host, Turns: talk}
 	if strings.HasSuffix(session, "4") { // shop-ui
 		c.Turns = append(slices.Clone(talk), core.ChatTurn{Role: "assistant", Text: "The pages so far:\n\n```\n" + mixed + "\n```"})
+		if d.offers {
+			c.Turns = append(slices.Clone(talk[:3]), core.ChatTurn{Role: "assistant", Text: offered})
+		}
 	}
 	if session == d.state.Hosts[1].Sessions[2].ID || strings.HasSuffix(session, "3") { // research and docs
 		c.Turns = long
@@ -216,6 +225,9 @@ func (d *sample) Chat(host, session string, turns int) (*core.SessionTurns, erro
 	}
 	return c, nil
 }
+
+// offered ends with options. Its marks of no width are not to be seen.
+const offered = "The cart fits a small screen now, and both tests pass.\n\nWhat would you like to do next?\n\n1. **Release now** (recommended): tag it and push\n2. **Wait for the re\u200bview** <b>of review</b>\n3. \u5148\u770b\u7ed3\u8d26\u9875\u9762"
 
 const esc = "\x1b["
 

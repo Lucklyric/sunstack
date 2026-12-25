@@ -108,7 +108,7 @@ export function openPane(route) {
     if (kind === 'chat') {
       t.chat = conversation(host.name, p.session.id)
       t.close = t.chat.close
-      t.body.replaceChildren(t.chat.el, t.ask, t.chat.write)
+      t.body.replaceChildren(t.chat.el, t.ask, t.chat.choices, t.chat.write)
     } else if (kind === 'screen') {
       t.screen = liveScreen(host.name, p.id, p.name)
       t.close = t.screen.close

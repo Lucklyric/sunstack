@@ -53,7 +53,7 @@ export function conversation(host, id) {
     try {
       const res = await fetch(`api/chat?host=${encodeURIComponent(host)}&session=${encodeURIComponent(id)}&turns=${asked}`)
       const v = await res.json()
-      if (!closed) res.ok ? show(v.turns ?? [], asked) : fail(v)
+      if (!closed) res.ok ? show(v.turns ?? [], asked, v.options ?? []) : fail(v)
     } catch { /* the connection is lost: the page says so, and asks again after */ }
     asking = false
     if (again) { again = false; load() }
@@ -64,10 +64,13 @@ export function conversation(host, id) {
     note.textContent = v.reason === 'no_record' ? 'Nothing was said yet.' : `The conversation cannot be read. ${v.message}`
   }
 
-  function show(all, asked) {
+  function show(all, asked, options) {
+    const end = shown === '' || atEnd()
+    // While it works, its last text is not its reply yet.
+    if (session?.state === 'active') options = []
+    write.offer(options.length ? JSON.stringify(all.at(-1)) : '', options)
     const key = JSON.stringify([all, session?.state === 'active'])
-    if (key === shown) return
-    const first = shown === '', end = first || atEnd()
+    if (key === shown) { if (end) toEnd(); return }
     const b = box(), below = b.scrollHeight - b.scrollTop
     shown = key
     note.hidden = all.length > 0
@@ -88,6 +91,7 @@ export function conversation(host, id) {
   return {
     el,
     write: write.el,
+    choices: write.choices,
     toEnd() { toEnd(); write.grow() },
     update(s, at) {
       write.update(s && { ...s, host: at })
