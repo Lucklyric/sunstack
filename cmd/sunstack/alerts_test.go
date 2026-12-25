@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -105,6 +106,28 @@ func TestAlerts(t *testing.T) {
 	if got := told(); got != "billing on hub-host\nkite on laptop\n" {
 		t.Errorf("notifications:\n%s", got)
 	}
+	// A terminal of the web app is nobody who looks, and no client to switch.
+	page, _ := openTerm(t, hub.webOn(t), "host=hub-host&pane="+url.QueryEscape(s.pane), "own")
+	soon(t, "the terminal", func() bool { return page.says("opened") != "" })
+	other := s.tmux(t, "new-window", "-d", "-t", "tests", "-P", "-F", "#{pane_id}")
+	expect(t, sh(t, hub.home, append(key, "TMUX_PANE="+s.pane), "attach", other), 0, "attach")
+	if got := s.tmux(t, "display-message", "-p", "-c", client, "#{pane_id}"); got != other {
+		t.Errorf("attach took the user to %s, not %s", got, other)
+	}
+	away := s.tmux(t, "new-session", "-d", "-P", "-F", "#{pane_id}")
+	expect(t, sh(t, hub.home, append(key, "TMUX_PANE="+s.pane), "attach", away), 0, "attach in another session")
+	if got := s.tmux(t, "list-clients", "-f", "#{!=:#{client_control_mode},1}", "-F", "#{pane_id}"); got != away {
+		t.Errorf("attach took the user to %s, not %s", got, away)
+	}
+	s.tmux(t, "select-window", "-t", s.pane)
+	state("idle")
+	count("■ 1")
+	time.Sleep(1100 * time.Millisecond)
+	state("waiting")
+	soon(t, "told, as nobody looks", func() bool { return told() == "billing on hub-host\nkite on laptop\nbilling on hub-host\n" })
+	// Taken to another session it hears nothing more of its pane, and ends.
+	s.tmux(t, "switch-client", "-c", s.tmux(t, "list-clients", "-f", "#{client_control_mode}", "-F", "#{client_name}"), "-t", away)
+	page.ended("lost")
 	// With no connector the count is unknown, never the old one.
 	hub.stop()
 	b := readText(t, hub.file("cache/waiting.json"))

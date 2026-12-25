@@ -23,6 +23,29 @@ func (v *ViewPane) Control() (*exec.Cmd, error) {
 	return cmd, nil
 }
 
+// UserClient is the tmux client of a person: the one last used on the session
+// of pane, else on the server, and "" when there is none. tmux itself would
+// also take a client of control mode, which is no window to look at.
+func UserClient(socket, pane string) string {
+	session, _ := quickTmux(socket, "display-message", "-p", "-t", pane, "#{session_id}")
+	out, _ := quickTmux(socket, "list-clients", "-F", "#{client_control_mode} #{session_id} #{client_activity} #{client_name}")
+	best, name := "", ""
+	for _, l := range paneRows(out) {
+		f := strings.SplitN(l, " ", 4)
+		if len(f) != 4 || f[0] == "1" {
+			continue
+		}
+		at := "0 "
+		if pane != "" && f[1] == strings.TrimSpace(string(session)) {
+			at = "1 "
+		}
+		if at += f[2]; at > best { // seconds since 1970, all of one length
+			best, name = at, f[3]
+		}
+	}
+	return name
+}
+
 // ownLine is ownMark for a command line of control mode.
 func ownLine(args ...string) string {
 	line := strings.Join(args, " ")

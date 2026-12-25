@@ -3982,7 +3982,11 @@ func attach(at *core.AttachPlace, stdout io.Writer) error {
 	command := "tmux -S " + at.Socket + " attach -t " + at.Session
 	switch mine := tmuxSocket(); {
 	case mine != "" && same(mine, at.Socket):
-		if err := tm("switch-client", "-t", at.Pane); err != nil {
+		to := []string{"switch-client", "-t", at.Pane}
+		if client := core.UserClient(at.Socket, os.Getenv("TMUX_PANE")); client != "" {
+			to = append(to, "-c", client)
+		}
+		if err := tm(to...); err != nil {
 			return &core.Error{Code: core.ExitFail, Reason: "tmux", Msg: "could not switch to " + at.Pane + ": " + err.Error()}
 		}
 		fmt.Fprintf(stdout, "sunstack: switched to %s (%s, pane %s)\n", at.Label, at.Session, at.Pane)

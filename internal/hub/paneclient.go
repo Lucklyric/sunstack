@@ -136,6 +136,10 @@ func (c *paneClient) read() {
 			c.output(l[len(ours):])
 		case bytes.HasPrefix(l, []byte("%begin ")):
 			began = string(l[len("%begin "):])
+		case bytes.HasPrefix(l, []byte("%session-changed ")) && !bytes.HasPrefix(l, []byte("%session-changed "+c.v.Session+" ")):
+			// Somebody's switch-client took this client along. It hears nothing
+			// of the pane there: the viewer comes back.
+			c.over(StreamEnd{"lost", "tmux took the terminal to another session"})
 		case bytes.HasPrefix(l, []byte("%layout-change")), bytes.HasPrefix(l, []byte("%window-")), bytes.HasPrefix(l, []byte("%unlinked-window-")), bytes.HasPrefix(l, []byte("%session")):
 			c.ask(false)
 		}

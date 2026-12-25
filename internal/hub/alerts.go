@@ -180,18 +180,19 @@ func alertText(ss []*WaitingSession) string {
 
 // lookedAt reports whether the user looks at the session's pane right now: a
 // tmux client that has the terminal's focus shows it. Without tmux's
-// focus-events that cannot be told, and it is false.
+// focus-events that cannot be told, and it is false. A client of control mode
+// always says that it has the focus: it is a program, as the app's terminal.
 func lookedAt(s *WaitingSession) bool {
 	if s.Pane == "" {
 		return false
 	}
-	out, err := exec.Command("tmux", core.TmuxArgs(s.Socket, "list-clients", "-F", "#{focus-events} #{pane_id} #{client_flags}")...).Output()
+	out, err := exec.Command("tmux", core.TmuxArgs(s.Socket, "list-clients", "-F", "#{focus-events} #{client_control_mode} #{pane_id} #{client_flags}")...).Output()
 	if err != nil {
 		return false
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		f := strings.Fields(line)
-		if len(f) == 3 && f[0] == "1" && f[1] == s.Pane && contains(strings.Split(f[2], ","), "focused") {
+		if len(f) == 4 && f[0] == "1" && f[1] != "1" && f[2] == s.Pane && contains(strings.Split(f[3], ","), "focused") {
 			return true
 		}
 	}
