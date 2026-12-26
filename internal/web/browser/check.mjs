@@ -25,6 +25,11 @@ function must(ok, what) {
 
 const SIZES = { phone: { viewport: { width: 390, height: 844 }, hasTouch: true }, wide: { viewport: { width: 1280, height: 800 } } }
 
+// The browsers are where it is noon now: just after midnight nothing of the
+// sample would be from today.
+const east = 12 - new Date().getUTCHours()
+const timezoneId = `Etc/GMT${east > 0 ? '-' : '+'}${Math.abs(east)}` // its sign is the other way round
+
 // openPage goes to a part of the app, and ends once that is drawn: the part
 // before has a heading too. Its listener comes after the app's own.
 async function openPage(page, url, hash) {
@@ -39,7 +44,7 @@ async function scenario(name, size, story, ...args) {
   const demo = spawn(demoBin, ['-listen', '127.0.0.1:0', ...args], { stdio: ['ignore', 'pipe', 'inherit'] })
   const line = await new Promise((done) => demo.stdout.once('data', done))
   const url = String(line).trim().split(' ').at(-1)
-  const context = await browser.newContext(SIZES[size])
+  const context = await browser.newContext({ ...SIZES[size], timezoneId })
   const page = await context.newPage()
   if (process.env.SLOW) await page.route(`**/api/${process.env.SLOW}{,?*}`, async (r) => { await new Promise((done) => setTimeout(done, 1500)); await r.continue().catch(() => {}) })
   page.setDefaultTimeout(8000)
