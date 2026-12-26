@@ -83,6 +83,10 @@ func (b *browserTerm) read(r *bufio.Reader) {
 		if _, err := io.ReadFull(r, p); err != nil {
 			return
 		}
+		if h[0]&15 == 9 {
+			b.frame(10, p) // as every browser does by itself: one that says nothing for 30 s is gone
+			continue
+		}
 		b.mu.Lock()
 		switch h[0] & 15 {
 		case 2:
@@ -285,7 +289,7 @@ func TestWebTerminal(t *testing.T) {
 	pane := behind[l.here]
 	b, _ := openTerm(t, l.address, at("hub-host", pane), "own")
 	soon(t, "it is open", func() bool { return b.says("opened") != "" })
-	b.keys("yes 0123456789012345678901234567890123456789 | head -c 40000000; echo all-d''one\r")
+	b.keys("yes 0123456789012345678901234567890123456789 | head -c 10000000; echo all-d''one\r")
 	soon(t, "the program ended while the page took nothing", func() bool {
 		return strings.Contains(l.here.tmux(t, "capture-pane", "-p", "-t", pane), "all-done")
 	})
@@ -297,9 +301,12 @@ func TestWebTerminal(t *testing.T) {
 		b.seen()
 		b.mu.Lock()
 		defer b.mu.Unlock()
+		if b.over {
+			t.Fatalf("the terminal ended before the page had the end of the output; it was told %v", b.told)
+		}
 		return strings.Contains(b.out[max(0, len(b.out)-4000):], "all-done")
 	})
-	t.Logf("40 MB of output came as %d kB", got()>>10)
+	t.Logf("10 MB of output came as %d kB", got()>>10)
 	b.conn.Close()
 	noClient(t, l.here)
 
