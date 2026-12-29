@@ -19,20 +19,23 @@ for (const up of ['pointerup', 'pointercancel']) addEventListener(up, () => { pr
 
 const LIVE = 7 // panes of a wide window that are live at once, beside the chosen one
 const talks = new Set() // the panes that show their conversation, by host
+let small = false // on a phone, screens at their whole width: kept for the next ones too
+try { small = localStorage.getItem('whole') === 'yes' } catch { /* not kept */ }
 const old = new Map() // why a host's panes cannot be typed into
 
 export function openPane(route) {
-  const head = h('div.head'), picker = h('div.picker.phone')
-  const parts = h('div.seg.phone', { role: 'tablist' }, ['screen', 'chat'].map((x) => h('button', { role: 'tab', onclick: () => talk(route.id, x === 'chat'), 'data-tab': x }, x === 'screen' ? 'Screen' : 'Conversation')))
-  const fit = h('button.quiet.phone', { onclick: () => { small = !small; update() } })
-  const type = h('button.quiet.phone', { onclick: () => typeIn(route.id) }, icon('keys'), 'Type here')
+  const head = h('div.head'), picker = h('div.picker')
+  const parts = h('div.seg', { role: 'tablist' }, ['screen', 'chat'].map((x) => h('button', { role: 'tab', onclick: () => talk(route.id, x === 'chat'), 'data-tab': x }, x === 'screen' ? 'Screen' : 'Conversation')))
+  const fit = h('button.round', { onclick: () => { small = !small; try { localStorage.setItem('whole', small ? 'yes' : 'no') } catch { /* not kept */ } update() } })
+  const type = h('button.type', { onclick: () => typeIn(route.id) }, icon('keys'), h('span', {}, 'Type here'))
+  const dock = h('div.dock.phone', {}, picker, type) // of a phone, in reach of the thumb
   const tiles = h('div.tiles'), gone = h('div', { hidden: true })
   const quick = h('div.quick', { role: 'group', 'aria-label': 'What it asks' }) // of a phone's screen
   const away = h('p.soft', {}, 'Its screen can be shown when the machine is connected.')
-  const view = h('div.view', {}, head, quick, parts, tiles, h('div.under.phone', {}, type, fit), picker)
+  const view = h('div.view', {}, head, quick, h('div.shows.phone', {}, parts, fit), tiles, dock)
   const shown = new Map() // pane, or a session with none -> its tile
   let typed = route.type ? route.id : '' // the pane that has the keys. Only the user gives them to one
-  let small = false, big = false
+  let big = false
 
   const key = (id) => `${route.host} ${id}`
   function typeIn(id) {
@@ -114,6 +117,7 @@ export function openPane(route) {
       t.close = t.screen.close
       t.place.replaceChildren(t.screen.el)
       t.body.replaceChildren(t.place, t.note, t.ask)
+      if (!desk.matches) t.screen.watch()
     } else t.body.replaceChildren(kind === 'none' ? h('p.soft', {}, 'This session has no record yet.') : h('button.quiet', { onclick: () => { location.hash = link(host.name, p.id) } }, 'Show its screen'))
     close?.()
   }
@@ -133,8 +137,8 @@ export function openPane(route) {
     const state = s ? stateTag(s.state, !live && host.seen_at) : p.ended && h('span.state', {}, `Ended${p.exit === undefined ? '' : ` with exit code ${p.exit}`}`)
     swap(head, h('a.round.phone', { href: `#${model.list}`, 'aria-label': 'Back', 'data-k': 'back' }, icon('back')),
       s && h(`span.mark.desk.${s.tool}`, { 'aria-hidden': 'true' }, tool(s.tool, toolName(s.tool))),
-      h('div.names', {}, h('h1', {}, name), state, title && h('span.title.desk', {}, title),
-        h('p.sub', {}, [project !== name && project, s ? `${toolName(s.tool)} on ${host.name}` : `on ${host.name}`].filter(Boolean).join(', '), h(w && !loose && !w.hidden ? 'span.desk' : 'span', {}, `, ${at}`))),
+      h(`div.names${w && !loose && !w.hidden ? '.short' : ''}`, {}, h('h1', {}, s && h('span.phone', { role: 'img', 'aria-label': toolName(s.tool) }, cli(s)), name), state, title && h('span.title.desk', {}, title),
+        h('p.sub', {}, h('span.what', {}, project !== name && project && `${project}, `, s && `${toolName(s.tool)} `), `on ${host.name}`, h(w && !loose && !w.hidden ? 'span.desk' : 'span', {}, `, ${at}`))),
       h('div.acts', {},
         yes && s?.state === 'active' && does('stop', 'Stop', () => stopTurn(host.name, p)),
         yes && does('rename', 'Rename', () => renameWindow(host.name, w, p)),
@@ -228,7 +232,9 @@ export function openPane(route) {
     swap(quick, q)
     fit.hidden = !onScreen || keys
     type.hidden = fit.hidden || !can() || Boolean(w?.hidden) || old.has(host.name)
-    fit.textContent = small ? 'Show it at reading size' : 'Fit its whole width'
+    swap(fit, icon(small ? 'letters' : 'fit'), h('span.said', {}, small ? 'Show it at reading size' : 'Fit its whole width'))
+    dock.classList.toggle('only', picker.hidden)
+    view.classList.toggle('on-screen', onScreen && !keys)
     document.body.classList.toggle('keys-on', keys)
     view.classList.toggle('talking', !wide && talked && Boolean(s?.id))
     room()

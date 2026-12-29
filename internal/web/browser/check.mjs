@@ -119,7 +119,7 @@ for (const size of ['phone', 'wide']) {
     say(!(await kite.innerText()).includes('not known'), 'a state with no panes: the host itself gives its windows')
     await open('p/kite/%252')
     await page.locator('.term', { hasText: 'Which currency' }).waitFor()
-    say((await page.locator('.head').innerText()).includes('Codex on kite'), 'and a pane opens with its screen')
+    say((await page.locator('.head').innerText()).includes('on kite') && await page.locator('.head .cli.codex, .head .mark.codex').locator('visible=true').count() === 1, 'and a pane opens with its screen')
     await hook('refused')
     await page.waitForTimeout(1100) // an answer holds for a second
     await open('machines')
@@ -136,6 +136,23 @@ for (const size of ['phone', 'wide']) {
     say((await text(page)).includes('Its window is not known') && !(await text(page)).includes('no longer there'), 'and a pane is not said to be closed')
   }))
 }
+all.push(scenario('room for the screen', 'phone', async ({ page, open, say }) => {
+  await open('p/studio/%251')
+  await page.locator('.term', { hasText: 'review the invoice change' }).waitFor()
+  const at = () => page.evaluate(() => Object.fromEntries(['.head', '.shows', '.term', '.dock'].map((x) => { const r = document.querySelector(x).getBoundingClientRect(); return [x, [r.top, r.bottom, r.width]] })))
+  let r = await at()
+  say(r['.term'][1] - r['.term'][0] > 0.7 * 844 && r['.term'][2] > 370, `the screen has most of the phone ${JSON.stringify(r)}`)
+  say(r['.head'][1] <= r['.shows'][0] && r['.shows'][1] <= r['.term'][0] && r['.term'][1] <= r['.dock'][0] && r['.dock'][1] <= 844, 'and nothing is over it')
+  await page.locator('button', { hasText: 'Fit its whole width' }).click()
+  await page.locator('.picker a', { hasText: 'billing' }).click()
+  await page.locator('.head h1', { hasText: 'billing' }).waitFor()
+  say(await page.locator('.term.fit').count() === 1, 'the next pane has the size that was chosen')
+  await page.locator('.quick .choice').first().waitFor()
+  await page.locator('.term', { hasText: '14:20' }).waitFor()
+  await page.waitForTimeout(200)
+  r = await at()
+  say(r['.dock'][1] <= 844 && r['.term'][1] - r['.term'][0] > 150 && await page.locator('.term').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 5), `with a question it still shows its end ${JSON.stringify(r)}`)
+}))
 for (const size of ['phone', 'wide']) {
   all.push(scenario('conversation', size, async ({ page, open, say, hook }) => {
     await open('now')

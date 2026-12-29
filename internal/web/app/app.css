@@ -203,7 +203,7 @@ div.row.event:hover{background:none}
 
 /* one window, one session. On a phone the message box takes the place of
    the pane tabs */
-.talking .picker{display:none}
+.talking .dock{display:none}
 .talking .composer{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:8px 12px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(#0000,#000 24px)}
 .head{position:sticky;top:0;z-index:4;background:var(--bg);display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:0 10px;align-items:center;text-align:center;margin:-8px 0 6px;padding:calc(8px + env(safe-area-inset-top)) 0 6px}
 .head h1{font-size:1.0625rem;letter-spacing:-.01em}
@@ -215,15 +215,23 @@ div.row.event:hover{background:none}
 .acts{display:flex;gap:8px}
 .pill{align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:22px;background:var(--raise);font-size:.875rem;font-weight:500;white-space:nowrap}
 .pill:hover{background:var(--press)}.pill .icon{width:18px;height:18px}
-.seg{display:grid;grid-template-columns:1fr 1fr;width:max-content;margin:0 auto 10px;padding:3px;border-radius:25px;background:var(--surface)}
+.seg{display:grid;grid-template-columns:1fr 1fr;width:max-content;padding:3px;border-radius:25px;background:var(--surface)}
+.shows{position:relative;display:flex;justify-content:center;align-items:center;min-height:50px;margin-bottom:10px}
+.shows:not(:has(>:not([hidden]))){display:none}
+.shows .round{position:absolute;right:0}
 .seg button{min-height:44px;padding:0 20px;text-align:center;font-size:.9375rem;font-weight:500;color:var(--soft);border-radius:22px}
 .seg [aria-selected=true]{background:#3A3A40;color:var(--ink)}
-.picker{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:5;display:flex;gap:2px;width:max-content;max-width:calc(100vw - 24px);overflow-x:auto;scrollbar-width:none;padding:4px;border-radius:28px;background:var(--raise);box-shadow:0 0 0 1px var(--line),0 8px 28px #000}
+.dock{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:5;display:flex;justify-content:center;align-items:center;gap:8px}
+.type{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;width:52px;height:52px;border-radius:26px;background:var(--ink);color:#000;font-weight:600}
+.type .icon{width:24px;height:24px}
+.dock:not(.only) .type span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.only .type{width:100%;height:48px}
+.picker{display:flex;gap:2px;min-width:0;overflow-x:auto;scrollbar-width:none;padding:4px;border-radius:28px;background:var(--raise);box-shadow:0 0 0 1px var(--line),0 8px 28px #000}
 .picker a{display:flex;flex:none;align-items:center;gap:7px;min-height:44px;padding:0 16px;border-radius:22px;font-size:.9375rem;font-weight:500;color:var(--soft)}
 .picker i{font-size:.875rem}
 .picker .pending i{color:var(--wait)}.picker .active i{color:var(--work)}
 .picker [aria-current]{background:#3A3A40;color:var(--ink)}
-.term{background:var(--term);color:var(--term-ink);font:13px/1.45 var(--mono);padding:14px;border-radius:18px;white-space:pre;overflow:auto;height:calc(100dvh - 300px);min-height:240px;max-width:100%;tab-size:8}
+.term{background:var(--term);color:var(--term-ink);font:13px/1.45 var(--mono);padding:14px;border-radius:18px;white-space:pre;overflow:auto;height:calc(100dvh - 240px);min-height:240px;max-width:100%;tab-size:8}
 /* text in cells (cells.js) */
 pre{font-variant-ligatures:none;text-autospace:no-autospace;text-spacing-trim:space-all}
 .square,.sign,.lines{display:inline-block;text-align:center;text-decoration:inherit;white-space:pre}
@@ -236,8 +244,6 @@ pre{font-variant-ligatures:none;text-autospace:no-autospace;text-spacing-trim:sp
 .wide{display:block;width:100%;max-width:420px;margin:0 auto;min-height:48px;border-radius:24px;background:var(--raise);font-size:.9375rem;font-weight:500}
 .wide:hover{background:var(--press)}
 .quiet:hover{color:var(--ink)}
-.under{display:flex;justify-content:center;gap:6px;margin:2px 0}
-.under a{display:flex;align-items:center;gap:7px;color:var(--ink)}
 .turns{display:grid;gap:20px;max-width:760px;margin:0 auto;padding:6px 0}
 .turn{min-width:0}
 .turn p{white-space:pre-wrap;line-height:1.5}
@@ -274,8 +280,25 @@ pre{font-variant-ligatures:none;text-autospace:no-autospace;text-spacing-trim:sp
 .minis [aria-current] .mini{box-shadow:0 0 0 2.5px var(--ink)}
 
 /* a phone that types: the screen of the pane and the keys, above its keyboard */
-.keys-on #tabs,.keys-on .picker,.keys-on .seg,.keys-on .head .sub{display:none}
+.keys-on #tabs,.keys-on .dock,.keys-on .shows,.keys-on .head .sub{display:none}
 @media (max-width:899px){
+  /* the name, and one line for the rest */
+  .names{min-width:0}
+  .names .cli{margin-right:8px}
+  .names.short h1,.names.short{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .names.short .sub{display:inline;margin-left:8px}
+  .names.short .what{display:none} /* its sign says the CLI */
+  /* a screen has all the room between the head and the dock, from edge to edge */
+  #main:has(>.on-screen){padding:0 8px}
+  .on-screen{display:flex;flex-direction:column;height:100dvh;padding:8px 0 calc(10px + env(safe-area-inset-bottom))}
+  .on-screen .head,.on-screen .shows,.on-screen .dock{flex:none}
+  .on-screen .head{padding-left:4px;padding-right:4px}
+  .on-screen .shows{margin-bottom:8px}.on-screen .shows .round{right:4px}
+  .on-screen .dock{position:static;margin:10px 4px 0}
+  .on-screen .quick:not([hidden])~.dock .type{background:var(--raise);color:var(--ink)} /* its answers come first */
+  .on-screen .quick{flex:0 1 auto;min-height:0;max-height:55%;overflow:auto}
+  .on-screen .tiles,.on-screen .tile,.on-screen .body,.on-screen .place{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
+  .on-screen .term{flex:1;height:auto;min-height:0;padding:10px 8px;border-radius:14px}
   .keys-on .view{position:fixed;left:0;right:0;top:var(--from);height:var(--room);z-index:7;display:flex;flex-direction:column;padding:8px 8px calc(6px + env(safe-area-inset-bottom));background:#000}
   .keys-on .head{flex:none}
   .keys-on .tiles,.keys-on .tile,.keys-on .body,.keys-on .place{flex:1;display:flex;flex-direction:column;min-width:0;min-height:0}
