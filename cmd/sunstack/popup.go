@@ -182,8 +182,8 @@ func popupPane(host, pane string) (closes bool, err error) {
 	// The popup can be closed from outside: the pane still gets its size back.
 	gone := make(chan os.Signal, 1)
 	signal.Notify(gone, syscall.SIGHUP, syscall.SIGTERM)
-	fit()
 	open.Store(&t)
+	fit() // after it: a pane that has the popup's size takes the keys
 	ended := make(chan error, 1)
 	go func() {
 		var q noQueries
