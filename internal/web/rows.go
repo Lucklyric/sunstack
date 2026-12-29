@@ -32,6 +32,7 @@ type Row struct {
 	Sub     string `json:"sub"`             // the folder, the CLI and the host
 	Place   string `json:"place,omitempty"` // said of its tmux pane, when there is something to say
 	Folder  string `json:"folder,omitempty"`
+	Where   string `json:"where,omitempty"` // tmux session:window.pane
 	Active  string `json:"last_active,omitempty"`
 	Since   string `json:"since,omitempty"` // it waits since then
 
@@ -84,7 +85,7 @@ func arrange(from *State) *State {
 				sub = folder + ", " + sub
 			}
 			rows = append(rows, Row{Host: x.Name, You: x.You, Session: o.ID, Pane: o.Pane, Tool: o.Tool, State: o.State, Name: o.Label, Title: o.Detail,
-				Sub: sub, Place: placeOf(&x, o), Folder: o.Folder, Active: o.Active, Since: since[x.Name+" "+o.ID], at: atOf(o)})
+				Sub: sub, Place: placeOf(&x, o), Folder: o.Folder, Where: o.Where, Active: o.Active, Since: since[x.Name+" "+o.ID], at: atOf(o)})
 		}
 		slices.SortStableFunc(rows, func(a, b Row) int { return slices.Compare(a.at, b.at) })
 		s.Rows = append(s.Rows, rows...)

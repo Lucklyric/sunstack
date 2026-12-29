@@ -48,7 +48,7 @@ func TestTmuxPopupAndOutsideTmux(t *testing.T) {
 	env, state := tmuxEnv(t)
 	dash := envValue(env, "SUNSTACK_DASHBOARD")
 	expect(t, sh(t, t.TempDir(), env, "tmux", "popup", "--client", "/dev/ttys9"), 0, "popup")
-	if log := tmuxLog(t, state); !strings.Contains(log, "display-popup -E -w 90% -h 85% -T  sunstack  -c /dev/ttys9 -d /work "+dash+" --popup --pane %1") {
+	if log := tmuxLog(t, state); !strings.Contains(log, "display-popup -E -w 90% -h 85% -T  sunstack  ctrl+] back to the list  -c /dev/ttys9 -d /work "+bin+" tmux popup-run "+dash+" --popup --pane %1") {
 		t.Errorf("popup: %s", log)
 	}
 	// The pane the key was pressed in, as the binding passes it.

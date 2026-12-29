@@ -1,5 +1,5 @@
-// Activity, the first page of the tmux popup: what waits for the user, then what works, then what
-// is idle. The rows come from sunstack (internal/web/rows.go), so the web app has the same ones.
+// Activity, the first page of the tmux popup: what waits for the user, with its question, then all
+// other sessions by host, project and tmux window, a line each. The rows come from sunstack (internal/web/rows.go), so the web app has the same ones.
 import { type Color, widthOf } from "tui"
 
 export interface Row {
@@ -13,6 +13,8 @@ export interface Row {
   title?: string
   sub: string
   place?: string
+  folder?: string
+  where?: string
   last_active?: string
   since?: string
 }
@@ -73,7 +75,6 @@ export const WORK: Color = "#6bb3ff"
 export const RAISE: Color = "#1f1f22"
 
 const STATES = ["pending", "active", "idle", "unknown"]
-const TITLES = ["", "Working", "Idle", "State not known"]
 const PLAIN: Record<string, string> = { pending: "!", active: "▶", idle: "‖", unknown: "?", claude: "✳", codex: "❯", agy: "∧" }
 const NERD: Record<string, string> = { pending: "\u{f12a}", active: "\u{f04b}", idle: "\u{f04c}", unknown: "\u{f128}", claude: "\u{f06a9}", codex: "\u{f121}", agy: "\u{f077}" }
 
@@ -120,6 +121,51 @@ export function settle(shown: readonly Row[], next: readonly Row[]) {
     out.push(...(state === "pending" ? [...stay, ...now.values()] : [...now.values(), ...stay]))
   }
   return out
+}
+
+/** What the row's session works on: its folder. */
+export function projectOf(row: Row) {
+  return (row.folder ?? "").replace(/\/+$/, "").split("/").pop() ?? ""
+}
+
+/** Its tmux session, window and pane, to compare. One with no pane is after them. */
+function placeKey(row: Row) {
+  const at = /^(.*):(\d+)\.(\d+)$/.exec(row.where ?? "")
+  return at && row.pane ? `0 ${at[1] ?? ""} ${(at[2] ?? "").padStart(6)} ${(at[3] ?? "").padStart(6)}` : "1"
+}
+
+/**
+ * The rows as they are on the page: those that wait first, as they are, then this host and the
+ * others, each by project and place. `seen` keeps the hosts and projects in the order in which they
+ * came, the busiest first, so that none moves while the page is open.
+ */
+export function arrange(rows: readonly Row[], seen: string[]) {
+  const rest = rows.filter((row) => row.state !== "pending")
+  for (const mine of [true, false]) {
+    for (const row of rows) {
+      for (const one of [row.host, `${row.host} ${projectOf(row)}`]) {
+        if ((row.you === true) === mine && !seen.includes(one)) {
+          seen.push(one)
+        }
+      }
+    }
+  }
+  const at = new Map(rest.map((row) => [row, { host: seen.indexOf(row.host), project: seen.indexOf(`${row.host} ${projectOf(row)}`), place: placeKey(row) }]))
+  rest.sort((a, b) => {
+    const one = at.get(a)
+    const two = at.get(b)
+    return !one || !two ? 0 : one.host - two.host || one.project - two.project || (one.place < two.place ? -1 : one.place > two.place ? 1 : 0)
+  })
+  return [...rows.filter((row) => row.state === "pending"), ...rest]
+}
+
+/** What the sessions do, in words: "2 working, 5 idle". */
+export function tally(rows: readonly Row[]) {
+  const count = (state: string) => rows.filter((row) => stateOf(row) === state).length
+  return [[count("pending"), "waiting"], [count("active"), "working"], [count("idle"), "idle"], [count("unknown"), "not known"]]
+    .filter(([n]) => n !== 0)
+    .map(([n, word]) => `${n} ${word}`)
+    .join(", ")
 }
 
 /** How long ago, in the web app's words. */
@@ -189,6 +235,8 @@ export interface Page {
   errors: Map<string, string>
   /** What the last reply of a session offers, by its row's key. */
   offers: ReadonlyMap<string, readonly Choice[]>
+  /** The names of the tmux windows, by host and pane. */
+  windows: ReadonlyMap<string, string>
   /** Rows the user hid in the dashboard. */
   hidden: number
   find: string
@@ -204,25 +252,13 @@ export function lay(page: Page, wide: number, high: number): Shown[] {
   const gap = () => out.push({ key: "", parts: [] })
   const waits = page.rows.filter((row) => row.state === "pending").length
   const count = questionLines(waits, high)
-  let last = "pending"
-  for (const row of page.rows) {
-    const state = stateOf(row)
+  for (const row of page.rows.slice(0, waits)) {
     const key = keyOf(row)
-    if (state !== last) {
-      if (last !== "pending") {
-        gap()
-      }
-      last = state
-      const found = page.rows.filter((one) => stateOf(one) === state).length
-      const title = TITLES[STATES.indexOf(state)] ?? ""
-      out.push({ key: "", parts: [{ x: 1, text: title, fg: INK, bold: true }, { x: widthOf(title) + 3, text: String(found), fg: REST, bold: false }] })
-    }
-    const color = state === "pending" ? WAIT : state === "active" ? WORK : REST
-    const since = age(state === "pending" ? row.since : row.last_active, page.now)
+    const since = age(row.since, page.now)
     const room = wide - 6 - widthOf(since) - 3
     const name = cut(row.name, room)
     const parts: Part[] = [
-      { x: 2, text: signs[state] ?? "?", fg: color, bold: true },
+      { x: 2, text: signs.pending ?? "!", fg: WAIT, bold: true },
       { x: 4, text: signs[row.tool] ?? row.tool.slice(0, 1), fg: SOFT, bold: false },
       { x: 6, text: name, fg: INK, bold: true },
     ]
@@ -230,20 +266,63 @@ export function lay(page: Page, wide: number, high: number): Shown[] {
     if (row.title && left >= 8) {
       parts.push({ x: 8 + widthOf(name), text: cut(row.title, left), fg: SOFT, bold: false })
     }
-    parts.push({ x: -1, text: since, fg: state === "pending" ? WAIT : SOFT, bold: false })
+    parts.push({ x: -1, text: since, fg: WAIT, bold: false })
     out.push({ key, parts })
-    const offered = state === "idle" ? (page.offers.get(key)?.length ?? 0) : 0
-    const end = offered > 0 ? `, ${offered} options` : ""
-    const sub = cut(row.place ? `${row.sub}, ${row.place}` : row.sub, wide - 8 - end.length)
-    out.push({ key, parts: [{ x: 6, text: sub, fg: REST, bold: false }, ...(end ? [{ x: 6 + widthOf(sub), text: end, fg: SOFT, bold: false }] : [])] })
-    if (state === "pending") {
-      const text = questionText(page.asked.get(askKey(row.host, row.session ?? "", row.pane ?? "")), page.errors.get(row.host) ?? "", count)
-      for (let line = 0; line < count; line++) {
-        const one = text[line]
-        out.push(one ? { key, parts: [{ x: 6, text: cut(one.text, wide - 8), fg: one.fg, bold: false }] } : { key: "", parts: [] })
-      }
-      gap()
+    out.push({ key, parts: [{ x: 6, text: cut(row.place ? `${row.sub}, ${row.place}` : row.sub, wide - 8), fg: REST, bold: false }] })
+    const text = questionText(page.asked.get(askKey(row.host, row.session ?? "", row.pane ?? "")), page.errors.get(row.host) ?? "", count)
+    for (let line = 0; line < count; line++) {
+      const one = text[line]
+      out.push(one ? { key, parts: [{ x: 6, text: cut(one.text, wide - 8), fg: one.fg, bold: false }] } : { key: "", parts: [] })
     }
+    gap()
+  }
+  // The columns: the project, its window, and what runs there. With little room the window goes.
+  const rest = page.rows.slice(waits)
+  const windowOf = (row: Row) => (row.place ? row.place.replace("tmux pane", "pane") : (page.windows.get(`${row.host} ${row.pane ?? ""}`) ?? `window ${/:(\d+)\./.exec(row.where ?? "")?.[1] ?? "?"}`))
+  const fits = (all: string[], most: number) => Math.min(most, all.reduce((room, one) => Math.max(room, widthOf(one)), 0))
+  const first = fits(rest.map(projectOf), Math.floor(wide * 0.22))
+  const second = wide < 76 ? 0 : fits(rest.map(windowOf), Math.floor(wide * 0.2))
+  const from = 2 + first + 2 + (second > 0 ? second + 2 : 0)
+  let host = ""
+  let project = ""
+  let window = ""
+  for (const row of rest) {
+    if (row.host !== host) {
+      if (host !== "") {
+        gap()
+      }
+      host = row.host
+      project = ""
+      const all = tally(rest.filter((one) => one.host === host))
+      const title = cut(host, wide - widthOf(all) - 5)
+      out.push({ key: "", parts: [{ x: 1, text: title, fg: INK, bold: true }, { x: widthOf(title) + 3, text: all, fg: REST, bold: false }] })
+    }
+    const state = stateOf(row)
+    const key = keyOf(row)
+    const parts: Part[] = []
+    const mine = projectOf(row)
+    const inside = `${/^(.*)\.\d+$/.exec(row.where ?? "")?.[1] ?? row.where ?? ""} ${row.place ?? ""}`
+    if (mine !== project) {
+      parts.push({ x: 2, text: cut(mine, first), fg: INK, bold: false })
+    }
+    if (second > 0 && (mine !== project || inside !== window)) {
+      parts.push({ x: first + 4, text: cut(windowOf(row), second), fg: REST, bold: false })
+    }
+    project = mine
+    window = inside
+    const offered = state === "idle" ? (page.offers.get(key)?.length ?? 0) : 0
+    const end = `${offered > 0 ? `${offered} options  ` : ""}${age(row.last_active, page.now)}`
+    const room = wide - from - 4 - widthOf(end) - 3
+    const name = cut(row.name, room)
+    parts.push({ x: from, text: signs[state] ?? "?", fg: state === "active" ? WORK : REST, bold: true })
+    parts.push({ x: from + 2, text: signs[row.tool] ?? row.tool.slice(0, 1), fg: SOFT, bold: false })
+    parts.push({ x: from + 4, text: name, fg: INK, bold: state === "active" })
+    const left = room - widthOf(name) - 2
+    if (row.title && left >= 8) {
+      parts.push({ x: from + 6 + widthOf(name), text: cut(row.title, left), fg: SOFT, bold: false })
+    }
+    parts.push({ x: -1, text: end, fg: SOFT, bold: false })
+    out.push({ key, parts })
   }
   if (page.rows.length === 0) {
     say(page.find ? `Nothing here has "${page.find}" in it.` : "No agent session runs on a connected host.")

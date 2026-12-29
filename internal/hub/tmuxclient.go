@@ -155,11 +155,13 @@ type terminalHere struct {
 	done sync.Once
 }
 
-// UserTerminal opens a terminal for the user in the web app, on this host or
-// on another one.
+// UserTerminal opens a terminal of one pane for the user, on this host or on
+// another one: in the web app, or with no login in the tmux popup.
 func UserTerminal(hostName, login string, a StreamAsk) (Terminal, *core.ViewPane, error) {
-	op := core.NewOpInfo("user")
-	op.By = "web:" + login
+	op, path := core.NewOpInfo("user"), "popup"
+	if login != "" {
+		op.By, path = "web:"+login, "web"
+	}
 	// With no size, a host before this refuses it, instead of bringing the
 	// pane to the front there.
 	a.Mode, a.Pane, a.Cols, a.Rows = ModeTerminal, true, 0, 0
@@ -189,7 +191,7 @@ func UserTerminal(hostName, login string, a StreamAsk) (Terminal, *core.ViewPane
 		return nil, nil, err
 	}
 	t := &terminalHere{paneClient: c, line: op.Begin("here", core.NewMessageID("user"), hostName, hostName, "terminal", a.Target), from: time.Now()}
-	t.line.Path = "web"
+	t.line.Path = path
 	if a.Server != "" {
 		t.line.Reason = "reconnect"
 	}

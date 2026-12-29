@@ -65,10 +65,11 @@ pane.
 ## The live dashboard
 
 Tell the user to press prefix F in tmux (`sunstack tmux install` binds it) for a popup with
-what waits for them on every host: the longest wait first, with its question, then the working
-and the idle sessions, in the order of the web app. Enter goes to the session's pane, `.` or a
-right click opens its actions, `/` finds, `n` goes to the next one that waits, Tab opens the
-whole dashboard and backspace goes back. Questions are answered in the pane or the web app.
+what waits for them on every host: the longest wait first, with its question, then all other
+sessions by host, project and tmux window. Enter opens a session in the popup itself, of any
+host, to read and to type. `ctrl+]` goes back to the list, and nothing opens or moves in the
+user's own tmux. `.` or a right click opens its actions, `/` finds, `n` goes to the next one that waits, Tab opens the
+whole dashboard and backspace goes back. Questions are answered there or in the web app.
 When the last reply of an idle session on this host ends with options, its row says how many,
 and its actions have them. A chosen one is written into the session's input box as a draft,
 and the user presses Enter there. It is for the user alone: never run `sunstack tmux option`.

@@ -725,9 +725,10 @@ Org (every team and Claude Code or Codex session on this host):
                                                   All seven actions accept --json, --plan ID and --yes. Preview first.
                                                   The first four also take --grant, and <host>: for another host
   sunstack tmux popup [--icons]                   Activity in a floating window, as in the web app: the sessions that wait for you
-                                                  with their questions, then working, then idle, on every host
-                                                  enter goes to the pane and closes it, . opens the actions, tab the whole
-                                                  dashboard, esc closes. --icons: Nerd Font signs. When the last reply of an
+                                                  with their questions, then all others by host, project and tmux window
+                                                  enter opens a session in the popup, to read and to type: ctrl+] goes back.
+                                                  Nothing opens or moves in your own tmux. . opens the actions, tab the
+                                                  whole dashboard, esc closes. --icons: Nerd Font signs. When the last reply of an
                                                   idle session here ends with options, the actions have them: one is written
                                                   into its input box, and you press enter there
   sunstack tmux install [--recover] [--icons] [--yes]

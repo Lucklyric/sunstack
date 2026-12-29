@@ -2,7 +2,7 @@
 // Run: node app.ts [--file saved.json] [--dir folder] [--pane %id] [--order dashboard.json] [--popup]
 // Build: scripts/build-dashboard.sh (scriptc, for this platform)
 import { type ChildProcess, execFile } from "node:child_process"
-import { closeSync, existsSync, mkdir, openSync, readdir, readFile, readFileSync, readSync, rename, statSync, unlink, writeFile } from "node:fs"
+import { closeSync, existsSync, mkdir, openSync, readdir, readFile, readFileSync, readSync, rename, statSync, unlink, writeFile, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import {
   type Color,
@@ -35,7 +35,7 @@ import {
   widthOf,
   wrap,
 } from "tui"
-import { askKey, type Choice, cut, INK, type Kept, keyOf as rowKey, lay, type Offer, type Question, RAISE, REST, type Row, settle, SOFT, WAIT } from "./activity.ts"
+import { arrange, askKey, type Choice, cut, INK, type Kept, keyOf as rowKey, lay, type Offer, type Question, RAISE, REST, type Row, settle, SOFT, tally, WAIT } from "./activity.ts"
 
 // Only the fields the screen reads. A field that is missing in some sessions is optional:
 // the native build checks parsed JSON against these types and throws on a mismatch.
@@ -525,7 +525,14 @@ let rowsRead = false
 let rowsBusy = false
 let rowsAsked = 0
 let rowsWhy = ""
-let rowOn = ""
+let rowOn = arg("--row")
+/** The hosts and projects in the order in which the page shows them. */
+let rowPlaces: string[] = []
+/** The names of the tmux windows, by host and pane, and the places they were read for. */
+let windowNames = new Map<string, string>()
+const windowsFor = new Map<string, string>()
+/** Where `sunstack tmux popup` reads which pane to open in the popup, in place of the dashboard. */
+const openPath = process.env.SUNSTACK_POPUP_OPEN ?? ""
 let rowIndexOn = 0
 let rowsTop = 0
 /** The screen line the selected row was drawn on, to keep it there when rows come and go. */
@@ -968,7 +975,7 @@ function readLaunchers() {
 
 function parseLaunchers(text: string) {
   try {
-    const data = JSON.parse(text) as { schema: number; defaults?: Record<string, string>; launchers: { name: string; tool: string; command: string; model?: string; models?: string[] }[] }
+    const data = JSON.parse(text) as { schema: number; defaults?: Record<string, string> | null; launchers: { name: string; tool: string; command: string; model?: string; models?: string[] }[] }
     if (data.schema !== 1 || !Array.isArray(data.launchers)) return
     launchDefs = data.launchers.map((l) => ({
       name: l.name,
@@ -2524,20 +2531,29 @@ function opensThere(node: Node | undefined) {
 }
 
 /**
- * Goes to a session's tmux pane. The dashboard stays open over it, except in a popup, which closes.
+ * Goes to a session's tmux pane. The dashboard stays open over it. In a popup the pane opens in the
+ * popup itself, of every host, and nothing moves in the user's own tmux.
  * For another host `sunstack attach` opens that host's tmux in a new window here, and that window
  * says why when it cannot.
  */
 function go(node: Node) {
   const pane = node.session?.pane ?? ""
   const none = node.host.local ? noPaneWhy(node, "there is no pane to go to") : `${node.label} is on ${node.host.name} and has no tmux pane there: there is nothing to open`
-  goPane(node.label, node.host.local ? "" : node.host.name, node.session?.session_id ?? "", pane, none)
+  goPane(node.label, node.host.name, node.host.local, node.session?.session_id ?? "", pane, none)
 }
 
-/** Goes to a pane of this host, or with `host` of that one. `none` is why there is none. */
-function goPane(label: string, host: string, session: string, pane: string, none: string) {
+/** Goes to a pane, in a popup inside it. `none` is why there is none. */
+function goPane(label: string, name: string, here: boolean, session: string, pane: string, none: string) {
+  const host = here ? "" : name
   if (!pane) {
     say(none)
+  } else if (popup && openPath) {
+    try {
+      writeFileSync(openPath, JSON.stringify({ host: name, pane, row: `${name} ${session} ${pane}` }), { mode: 0o600 })
+      quit()
+    } catch (error) {
+      say(`It cannot be opened: ${error instanceof Error ? error.message : "no file for it"}`)
+    }
   } else if (!process.env.TMUX) {
     say("not inside tmux: nothing to switch")
   } else if (host) {
@@ -2609,6 +2625,7 @@ function takeRows(next: Kept) {
   placeRows()
   readAsks(false)
   readOffers()
+  readWindows()
   current?.redraw()
 }
 
@@ -2653,6 +2670,29 @@ function readAsks(again: boolean) {
       }
       for (const one of list) {
         asked.set(askKey(host, one.session ?? "", one.pane ?? ""), one)
+      }
+      current?.redraw()
+    })
+  }
+}
+
+/** The names of the tmux windows, read again when a session of the host has another place. */
+function readWindows() {
+  for (const host of new Set(rows.map((row) => row.host))) {
+    const now = rows.filter((row) => row.host === host && row.pane).map((row) => `${row.pane} ${row.where ?? ""}`).sort().join("\n")
+    if (now === "" || windowsFor.get(host) === now) {
+      continue
+    }
+    windowsFor.set(host, now)
+    execFile("sunstack", ["tmux", "activity", "--windows", host], { maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+      if (error) {
+        return // the page has their numbers
+      }
+      try {
+        const names = JSON.parse(stdout) as Record<string, string>
+        windowNames = new Map([...[...windowNames].filter(([key]) => !key.startsWith(`${host} `)), ...Object.entries(names).map(([pane, name]): [string, string] => [`${host} ${pane}`, name])])
+      } catch {
+        // not whole: the numbers stay
       }
       current?.redraw()
     })
@@ -2747,8 +2787,8 @@ function rowHidden(row: Row) {
 /** The rows on the page: those not hidden, and with words to find those that have all of them. */
 function pageRows() {
   const words = rowFind.toLowerCase().split(/\s+/)
-  return rows.filter((row) => {
-    const told = `${row.name} ${row.title ?? ""} ${row.sub}`.toLowerCase()
+  return arrange(rows, rowPlaces).filter((row) => {
+    const told = `${row.name} ${row.title ?? ""} ${row.sub} ${windowNames.get(`${row.host} ${row.pane ?? ""}`) ?? ""}`.toLowerCase()
     return !rowHidden(row) && words.every((word) => told.includes(word))
   })
 }
@@ -2783,7 +2823,7 @@ function stepRow(step: number) {
 function goRow(row: Row | undefined) {
   if (row) {
     const none = row.place === "no tmux pane" ? `${row.name} runs in no tmux pane: there is nothing to go to` : `The tmux pane of ${row.name} is not known: there is nothing to go to`
-    goPane(row.name, row.you ? "" : row.host, row.session ?? "", row.pane ?? "", none)
+    goPane(row.name, row.host, row.you === true, row.session ?? "", row.pane ?? "", none)
   }
 }
 
@@ -2897,6 +2937,8 @@ function rowKeys(key: Key) {
     openAll()
   } else if (matchesShortcut(key, "ctrl+r")) {
     rows = []
+    rowPlaces = []
+    windowsFor.clear()
     lookAgain()
     load()
   } else if (!plainChar) {
@@ -2995,7 +3037,7 @@ function drawActivity(frame: Frame, wide: { x: number; y: number; columns: numbe
   const line = { x: wide.x, y: 0, columns: wide.columns, rows: 1 }
   const head = !rowsRead ? "Reading the sessions" : waits > 0 ? `${waits} waiting for you` : "Nothing waits for you"
   const after = text(frame, line.x + 1, 0, head, { fg: waits > 0 ? WAIT : INK, bold: true }, line)
-  const hosts = cut([...new Set(rows.map((one) => one.host))].sort().join(", "), wide.columns - (after - line.x) - 4)
+  const hosts = cut(tally(rows.filter((one) => one.state !== "pending")), wide.columns - (after - line.x) - 4)
   text(frame, line.x + line.columns - widthOf(hosts) - 1, 0, hosts, { fg: REST }, line)
   if (rowTyping || rowFind) {
     text(frame, wide.x + 1, 1, cut(`/ ${rowFind}`, wide.columns - 3) + (rowTyping ? "▏" : ""), { fg: INK }, { ...line, y: 1 })
@@ -3003,7 +3045,7 @@ function drawActivity(frame: Frame, wide: { x: number; y: number; columns: numbe
   const rect = { x: wide.x, y: 2, columns: wide.columns, rows: Math.max(1, wide.rows - 4) }
   rowsRect = rect
   const lines = rowsRead
-    ? lay({ rows: list, away: rowFind ? [] : (kept?.away ?? []), asked, errors: askErrors, offers, hidden: rowFind ? 0 : rows.filter(rowHidden).length, find: rowFind, icons, now: Date.now() }, rect.columns, rect.rows)
+    ? lay({ rows: list, away: rowFind ? [] : (kept?.away ?? []), asked, errors: askErrors, offers, windows: windowNames, hidden: rowFind ? 0 : rows.filter(rowHidden).length, find: rowFind, icons, now: Date.now() }, rect.columns, rect.rows)
     : []
   // The selected row stays on its line of the screen when others come and go over it. At the top
   // the page stays at the top, so that a new question is seen.
@@ -3142,7 +3184,7 @@ function menuItems(node: Node): MenuItem[] {
     const shown = node.hidden || hiddenEntry(session, node.path, nodes.get(node.parent)?.agent?.id ?? "")
     return [
       ...attach,
-      { action: "go", label: `Go to pane${none}`, enabled: !!session.pane, danger: false, why: noPaneWhy(node, "there is no pane to go to") },
+      { action: "go", label: `${popup && openPath ? "Open here" : "Go to pane"}${none}`, enabled: !!session.pane, danger: false, why: noPaneWhy(node, "there is no pane to go to") },
       ...menuChoices.map((one): MenuItem => ({ action: `option:${one.id}`, label: `Write "${cut(printable(one.text), 48)}"${one.recommended ? " (recommended)" : ""}`, enabled: !one.why, danger: false, why: one.why })),
       { action: "copy", label: `Copy tmux target${none}`, enabled: !!target(session), danger: false, why: noPaneWhy(node, "there is no tmux target to copy") },
       { action: "pin", label: pinOf(node) ? "Unpin" : "Pin", enabled: here, danger: false },
@@ -3934,14 +3976,14 @@ const HELP_KEYS: [string, string][] = [
 ]
 const HELP_ACTIVITY: [string, string][] = [
   ["↑ ↓", "Move through the sessions. The list keeps its order while you do."],
-  ["enter", "Go to the session's pane, and close the popup. One of another host opens in a new window. So does a double click."],
-  [".", "Its actions: go to pane, copy tmux target, pin, hide, kill. So does a right click."],
+  ["enter", "Open the session in the popup, of any host, and type there. ctrl+] goes back to the list. So does a double click. Your own tmux stays as it is."],
+  [".", "Its actions: open here, the options of its last reply, copy tmux target, pin, hide, kill. So does a right click."],
   ["n", "The next session that waits for you."],
   ["/", "Find sessions by name, title, folder, tool or host. Enter keeps what is found, Esc shows all again."],
   ["tab", "The whole dashboard, with the same session. Backspace there goes back."],
   ["N p -", "Start a session in the same place, pin this one, hide it."],
   ["a letter", "The next session that starts with it (n, N and p are taken)."],
-  ["ctrl+r", "Read all again, and put the rows in order: a session keeps its place while the popup is open."],
+  ["ctrl+r", "Read all again, and put the busiest projects first: they keep their places while the popup is open."],
   ["esc", "Close the popup. So does the tmux prefix, then F."],
 ]
 const HELP_LIVE: [string, string][] = [
@@ -8346,7 +8388,7 @@ function drawFooter(frame: Frame, rect: Rect) {
   } else if (showing === "activity" && rowTyping) {
     list = [hint("", "type", "to find"), hint("", "↑↓", "move"), hint("", "enter", "keep"), hint("", "esc", "clear")]
   } else if (showing === "activity") {
-    list = [hint("act-go", "enter", rect.columns < 80 ? "go to pane" : "go to its pane"), hint("act-find", "/", "find"), hint("act-all", "tab", "all"), hint("act-menu", ".", "actions"), hint("act-next", "n", "next that waits")]
+    list = [hint("act-go", "enter", rect.columns < 80 ? "open" : "open and type"), hint("act-find", "/", "find"), hint("act-all", "tab", "all"), hint("act-menu", ".", "actions"), hint("act-next", "n", "next that waits")]
   } else if (focused.startsWith("view/") || focused.startsWith("tabs/")) {
     // Enter for live mode is said in the pane's title.
     list = peeking() ? [hint("live", "enter", "type"), hint("", "↑↓", "history"), hint("", "←→", "sideways")] : [hint("", "↑↓", "scroll")]
@@ -8644,6 +8686,9 @@ function main() {
   // `exit` puts the terminal back and ends the process, whatever is still running.
   stop = () => app.exit(0)
   running = true
+  if (arg("--say")) {
+    say(arg("--say"))
+  }
   // A terminal that goes away, such as a closed popup or a tmux server that exits, ends the app:
   // on Node the timers would keep it running with no screen.
   process.stdin.on("end", quit)

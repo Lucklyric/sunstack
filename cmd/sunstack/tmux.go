@@ -42,6 +42,26 @@ func runTmux(rest []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	if sub == "activity" {
 		return activity(rest, stdout)
 	}
+	if sub == "popup-run" { // what the popup starts: the dashboard's command
+		return popupLoop(rest, stderr)
+	}
+	if sub == "popup-pane" { // a pane in the popup, for the user alone
+		a, err := parse(rest, "host", "")
+		if err == nil {
+			err = a.atMost(1, "tmux popup-pane")
+		}
+		if err == nil && len(a.pos) == 0 {
+			err = missing("tmux pane")
+		}
+		if err != nil {
+			return err
+		}
+		closes, err := popupPane(a.flags["host"], a.pos[0])
+		if closes {
+			os.Exit(leftPopup)
+		}
+		return err
+	}
 	if sub == "option" { // of the popup's menu, for the user alone
 		a, err := parse(rest, "session pick", "")
 		if err == nil {
@@ -124,11 +144,15 @@ func needTmux() error {
 
 // selfCmd is this binary with arguments, quoted for the shell tmux runs.
 func selfCmd(args ...string) string {
+	return shellJoin(append([]string{selfPath()}, args...))
+}
+
+func selfPath() string {
 	exe, err := os.Executable()
 	if err != nil {
-		exe = "sunstack"
+		return "sunstack"
 	}
-	return shellJoin(append([]string{exe}, args...))
+	return exe
 }
 
 func shellJoin(words []string) string {
@@ -146,10 +170,10 @@ func tmuxDQ(v string) string {
 }
 
 // activity gives the popup what its connector does not: the rows, when none
-// keeps them, the questions of a host's waiting sessions, and the options that
-// this host's idle ones offer.
+// keeps them, the questions of a host's waiting sessions, the names of its
+// tmux windows, and the options that this host's idle ones offer.
 func activity(rest []string, stdout io.Writer) error {
-	a, err := parse(rest, "asks", "options")
+	a, err := parse(rest, "asks windows", "options")
 	if err == nil {
 		err = a.atMost(0, "tmux activity")
 	}
@@ -157,18 +181,24 @@ func activity(rest []string, stdout io.Writer) error {
 		return err
 	}
 	var v any
-	if host := a.flags["asks"]; a.has("options") {
+	switch asks, windows := a.flags["asks"], a.flags["windows"]; {
+	case a.has("options"):
 		v = web.Offers()
-	} else if host == "" {
+	case windows != "":
+		v, err = windowNames(windows)
+	case asks != "":
+		v, err = web.Questions(asks)
+	default:
 		v = web.RowsNow()
-	} else if v, err = web.Questions(host); err != nil {
+	}
+	if err != nil {
 		return err
 	}
 	return json.NewEncoder(stdout).Encode(v)
 }
 
 // popup opens Activity in a floating window over the client, from pane
-// (default: this pane); going to a pane closes it.
+// (default: this pane). A session opens in it too (popup.go).
 func popup(pane, client string, icons bool) error {
 	if err := needTmux(); err != nil {
 		return err
@@ -183,11 +213,11 @@ func popup(pane, client string, icons bool) error {
 	if err := core.RequireTmux("popup"); err != nil {
 		return err
 	}
-	args := []string{"display-popup", "-E", "-w", "90%", "-h", "85%", "-T", " sunstack "}
+	args := []string{"display-popup", "-E", "-w", "90%", "-h", "85%", "-T", " sunstack  ctrl+] back to the list "}
 	if client != "" {
 		args = append(args, "-c", client)
 	}
-	run := []string{dash, "--popup"}
+	run := []string{selfPath(), "tmux", "popup-run", dash, "--popup"}
 	if pane != "" {
 		run = append(run, "--pane", pane)
 		if dir, _ := tmuxOut("display-message", "-p", "-t", pane, "#{pane_current_path}"); dir != "" {
