@@ -39,7 +39,7 @@ function where(s) {
 // row is one agent session.
 function row(s, withState) {
   return h('a.row', { href: goTo(s), 'data-k': `${s.host.name} ${s.id} ${s.pane}` }, mark(s),
-    h('span', {}, h('b', {}, s.label), s.detail && h('span.title', {}, s.detail), h('span.sub', {}, s.sub ?? on(s), where(s))),
+    h('span.words', {}, h('b', {}, s.label), s.detail && h('span.title', { title: s.detail }, s.detail), h('span.sub', {}, s.sub ?? on(s), where(s))),
     h('span.end', {}, withState && stateTag(s.state, s.host.state !== 'live' && s.host.seen_at), age(s.last_active)))
 }
 
@@ -78,6 +78,9 @@ export function now() {
       h('p.soft.small', {}, x.seen_at ? `Last heard from at ${clock(x.seen_at)}, ${ago(x.seen_at)} ago. It had ${plural(x.sessions.length, 'session', 'sessions')} then.` : 'Nothing is known of it yet.'))))
 }
 
+// room says how many columns of a wide page a group with n rows takes.
+const room = (n) => (n > 8 ? '.all' : n > 3 ? '.two' : '')
+
 // ---- Projects ----
 
 const SHELLS = ['zsh', 'bash', 'fish', 'sh']
@@ -95,7 +98,7 @@ export function projects() {
     h('div.groups', {}, list.map((x) => {
       const other = x.panes.filter((p) => !SHELLS.includes(p.name)), shells = x.panes.length - other.length
       const on = [...new Set(x.sessions.map((s) => s.host.name))]
-      return h('section.group', {},
+      return h(`section.group${room(x.sessions.length)}`, {},
         h('div.line', {}, h('h2', {}, x.name, hosts().length > 1 && h('span.sub', {}, on.join(', '))), can() && places(x).length > 0 && h('button.round.small-round', { 'aria-label': `Start a session in ${x.name}`, 'data-k': `start ${x.key}`, onclick: () => startMenu(x.name, places(x)) }, icon('plus'))),
         h('div.card', {}, x.sessions.map((s) => row(s, true)),
           x.panes.length > 0 && h('p.more', {}, 'Also open here: ', other.map((p, i) => [i > 0 && ', ', h('a', { href: link(p.host.name, p.id), 'data-k': `also ${p.host.name} ${p.id}` }, p.name)]), shells > 0 && `${other.length ? ' and ' : ''}${plural(shells, 'plain shell', 'plain shells')}`)))
@@ -149,11 +152,11 @@ export function machines() {
     return h(`section.machine${x.state === 'live' ? '' : '.old'}`, {},
       h('header.line', {}, h('div', {}, h('h2', {}, x.name), h('span.sub', {}, hostLine(x))), can() && x.state === 'live' && h('button.round.small-round', { 'aria-label': `New tmux session on ${x.name}`, 'data-k': `new ${x.name}`, onclick: () => newTmux(x) }, icon('plus'))),
       error && x.state === 'live' && h('p.note', {}, `${panesOf(x) ? 'The names and sizes of its windows are missing' : 'Its windows are not known'}: ${error}`),
-      h('div.groups', {}, tmux.map((t) => h('div.group', {},
+      h('div.groups', {}, tmux.map((t) => h(`div.group${room(t.wins.length)}`, {},
         h('h3', {}, t.title, !t.wins[0].hidden && x.state === 'live' && h('a.quiet', { href: overviewLink(x.name, first(t.wins[0])), 'data-k': `all ${x.name} ${t.title}`, 'aria-label': `Show the screens of ${t.title}` }, icon('screens'), 'Screens'), can() && !t.wins[0].hidden && x.state === 'live' && h('button.quiet', { 'aria-label': `More for ${t.title}`, 'data-k': `tmux ${x.name} ${t.title}`, onclick: () => tmuxMenu(x, t.title) }, icon('more'))),
         h('div.card', {}, t.wins.map((w) => win(x, w))))),
-      unknown.length > 0 && h('div.group', {}, h('h3', {}, 'Window not known'), h('div.card', {}, unknown.map((s) => row(s, true)))),
-      outside.length > 0 && h('div.group', {}, h('h3', {}, 'Outside tmux'), h('div.card', {}, outside.map((s) => row(s, true))))),
+      unknown.length > 0 && h(`div.group${room(unknown.length)}`, {}, h('h3', {}, 'Window not known'), h('div.card', {}, unknown.map((s) => row(s, true)))),
+      outside.length > 0 && h(`div.group${room(outside.length)}`, {}, h('h3', {}, 'Outside tmux'), h('div.card', {}, outside.map((s) => row(s, true))))),
       x.sessions.length === 0 && !panesOf(x)?.length && h('p.soft', {}, panesOf(x) ? 'No tmux pane and no session.' : 'No session. Its tmux panes are not known.'))
   }), shown.length === 0 && nothing(),
   shells > 0 && h('button.wide', { 'data-k': 'shells', onclick: () => { model.shells = !model.shells; dispatchEvent(new Event('redraw')) } }, model.shells ? 'Hide the windows with no agent' : `Show ${plural(shells, 'window', 'windows')} with no agent`))

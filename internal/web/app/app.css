@@ -300,18 +300,33 @@ pre{font-variant-ligatures:none;text-autospace:no-autospace;text-spacing-trim:sp
   #side .row b .sub{display:inline}
   #side .map i,#side .mark i{border-color:#000}
   #side .row[aria-current]{background:var(--raise)}
-  /* all lists have one width, in the middle */
-  #find,body:not(.inside) #main{padding:18px max(32px,(100% - 1240px)/2) 0}
-  #find input{max-width:460px}
+  /* All lists have the same edges and the same columns, and so has the search
+     box: as many as fit, up to the width of nine. */
+  #find,body:not(.inside) #main{padding:18px max(32px,(100% - 3440px)/2) 0}
+  #find,.asks,.groups,#main .card{display:grid;grid-template-columns:repeat(auto-fill,minmax(344px,1fr));gap:10px}
   #main{padding:18px 32px 32px}
   body:not(.inside) #main{padding-bottom:32px}
-  .now{display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:0 24px;align-items:start}
-  .now>*{min-width:0}.now>:not(.group,.half){grid-column:1/-1}
-  .asks{grid-template-columns:repeat(auto-fill,minmax(340px,1fr));align-items:start}
-  .half .group:first-child{margin-top:0}
+  /* each row stands alone, and all are of one height */
+  #main .card{grid-auto-rows:1fr;border-radius:0;overflow:visible;background:none}
+  #main .card>*+*::before{content:none}
+  #main .card .row{align-content:center;border-radius:16px;background:var(--surface)}
+  #main .card .row:is(a,button):hover{background:var(--raise)}
+  #main .row:not(.event) .words{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 8px;align-items:baseline}
+  .row:not(.event) .words .sub{grid-column:1/-1}
+  .words .title{color:var(--soft);font-size:.875rem}
+  #main .group :is(h2,h3),#main .machine header,.part{padding-left:0}
   .quick{margin:10px 0 0;flex:none;max-height:60%;overflow:auto}
   .ask{display:flex;flex-direction:column}.ask .btn{align-self:start;margin-top:auto}
-  .groups{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:0 20px;align-items:start}
+  /* A group with many rows takes more columns of the page, so that it is not
+     a long strip beside short ones. */
+  .groups{row-gap:0}
+  .groups .group{display:grid;grid-template-columns:subgrid;align-content:start}
+  .groups .group>*{grid-column:1/-1}
+  #main .groups .card{grid-template-columns:subgrid}
+  .group.all{grid-column:1/-1}
+  .group h3{justify-content:flex-start}.group h3 a.quiet{margin-left:8px}
+  #main .more{padding:4px 0}
+  #main .wide{margin-left:0}
   .phone{display:none!important}
   #sheet{width:420px;max-height:80dvh;margin:auto;padding-bottom:20px;border-radius:24px}
   #notice{bottom:24px}
@@ -355,4 +370,5 @@ pre{font-variant-ligatures:none;text-autospace:no-autospace;text-spacing-trim:sp
 }
 @media (hover:none){.row:hover{background:none}.row:active{background:var(--raise)}}
 @media (min-width:900px) and (max-width:1399px){.view:not(.alone) .pill{padding:0 13px}.view:not(.alone) .pill span{display:none}}
+@media (min-width:1040px){.group.two{grid-column:span 2}}
 @media (min-width:900px){.machine header.line,.group .line{justify-content:flex-start}}

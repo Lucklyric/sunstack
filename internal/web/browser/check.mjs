@@ -841,6 +841,45 @@ all.push(scenario('a click while the page changes', 'wide', async ({ page, open,
   await page.locator('.tile.is-type').waitFor()
   say(true, 'and a click on a screen that changes types there')
 }))
+
+// uneven says what is not balanced on a wide page: the margins, a column
+// that is longer than the others, a row of another height, or an order that
+// is not that of the keyboard.
+const uneven = (page) => page.evaluate(() => {
+  const bad = [], box = (el) => el.getBoundingClientRect()
+  const main = document.querySelector('#main'), room = box(main), list = box(main.firstElementChild)
+  const left = list.left - room.left, right = room.right - list.right
+  if (Math.abs(left - right) > 1 || left > 33) bad.push(`margins of ${left} and ${right}`)
+  if (Math.abs(box(document.querySelector('#find input')).left - list.left) > 1) bad.push('the search box has another edge')
+  if (document.documentElement.scrollWidth > innerWidth) bad.push('scrolls sideways')
+  const all = [...main.querySelectorAll('.now .group')].map(box)
+  if (all.some((a, i) => i && a.top < all[i - 1].bottom)) bad.push('sections side by side')
+  for (const card of main.querySelectorAll('.card')) {
+    const rows = [...card.querySelectorAll('.row')].map(box), columns = new Map(), name = card.parentElement.textContent.slice(0, 12)
+    for (const r of rows) columns.set(Math.round(r.left), (columns.get(Math.round(r.left)) ?? 0) + 1)
+    const n = [...columns.values()], fit = Math.min(rows.length, Math.floor((box(card).width + 10) / 354))
+    if (n.length !== fit || Math.max(...n) - Math.min(...n) > 1) bad.push(`${name}: columns of ${n}, ${fit} fit`)
+    if (rows.some((r) => Math.abs(r.height - rows[0].height) > 1)) bad.push(`${name}: rows of more than one height`)
+    if (rows.some((r, i) => i && (r.top < rows[i - 1].top - 1 || (Math.abs(r.top - rows[i - 1].top) <= 1 && r.left < rows[i - 1].left)))) bad.push(`${name}: another order`)
+  }
+  return [...new Set(bad)].join('; ')
+})
+for (const counts of ['0,2,40', '3,12,5', '0,0,0']) {
+  all.push(scenario(`balance of ${counts}`, 'wide', async ({ page, open, say }) => {
+    for (const view of ['now', 'projects', 'machines', 'news']) {
+      await open(view)
+      if (counts !== '0,0,0') await page.locator(view === 'machines' ? '#main .win b' : '#main .row').first().waitFor()
+      for (const width of [900, 1280, 1440, 1920, 2560, 3840]) {
+        await page.setViewportSize({ width, height: 900 })
+        const bad = await uneven(page)
+        say(bad === '', `${view} is balanced at ${width} px ${bad}`)
+      }
+    }
+    await open('now')
+    const t = await text(page)
+    say(!t.includes('lead:') && (counts !== '0,2,40' || t.includes('Checkout under load')), 'a second name is there only when it says more')
+  }, '-counts', counts))
+}
 all.push(scenario('connection', 'phone', async ({ page, open, say, hook }) => {
   await open('now')
   await page.route('**/api/events', (r) => r.abort())

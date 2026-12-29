@@ -3,7 +3,7 @@
 // tmux, no session and no Sunstack home. The browser tests use it, and it is
 // the way to look at the app without setting anything up.
 //
-//	go run ./scripts/webdemo [-listen 127.0.0.1:7799] [-many]
+//	go run ./scripts/webdemo [-listen 127.0.0.1:7799] [-many] [-counts 3,12,5]
 //
 // The test hooks change what the app shows: POST /demo/<name>.
 package main
@@ -25,6 +25,7 @@ import (
 func main() {
 	listen := flag.String("listen", "127.0.0.1:7799", "where to serve the sample")
 	many := flag.Bool("many", false, "about 20 windows")
+	counts := flag.String("counts", "", "so many sessions that wait, work and are idle")
 	flag.Parse()
 	home, err := os.MkdirTemp("", "webdemo")
 	if err != nil {
@@ -33,7 +34,16 @@ func main() {
 	os.Setenv("SUNSTACK_HOME", home) // for the read log
 	os.Setenv("SUNSTACK_HOST_NAME", "studio")
 	d := newSample(*many)
-	app := httptest.NewServer(web.Protect("sample", []string{"ana@example.com"}, web.Handler(d)))
+	var from web.Source = d
+	if *counts != "" {
+		var n [3]int
+		if _, err := fmt.Sscanf(*counts, "%d,%d,%d", &n[0], &n[1], &n[2]); err != nil {
+			log.Fatal(err)
+		}
+		c := newCounted(n[0], n[1], n[2])
+		d, from = c.sample, c
+	}
+	app := httptest.NewServer(web.Protect("sample", []string{"ana@example.com"}, web.Handler(from)))
 	target, _ := url.Parse(app.URL + "/sample")
 	serve := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
 		r.SetURL(target)
