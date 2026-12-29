@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -153,44 +155,126 @@ func codexActivity(path string) Activity {
 	return a
 }
 
-// A large tool result can push the last turn boundary outside an ordinary
-// tail. Look farther back, but never infer idle from a truncated history.
+// boundary is the last start or end of a turn in the first end bytes of a
+// record.
+type boundary struct {
+	file      os.FileInfo
+	end       int64
+	state, id string
+}
+
+var codexBoundaries struct {
+	sync.Mutex
+	of map[string]boundary
+}
+
+const (
+	boundaryPiece = 4 << 20
+	boundaryFar   = 512 << 20
+)
+
+// codexBoundary looks for it from the end back. A turn can go on for hours,
+// so its start can be far away: idle is never inferred from a history that
+// was not read to there. What was found holds until more is written, and then
+// only that is read.
 func codexBoundary(path string) (state, id string) {
-	for _, limit := range []int64{2 << 20, 32 << 20} {
-		b := tail(path, limit)
-		for len(b) > 0 {
-			b = bytes.TrimSuffix(b, []byte("\n"))
-			i := bytes.LastIndexByte(b, '\n') + 1
-			line := b[i:]
-			b = b[:i]
-			if !bytes.Contains(line, []byte("event_msg")) && !bytes.Contains(line, []byte("session_meta")) {
-				continue
-			}
-			var e struct {
-				Type    string
-				Payload struct {
-					Type   string
-					TurnID string `json:"turn_id"`
-				}
-			}
-			if json.Unmarshal(line, &e) != nil {
-				continue
-			}
-			if e.Type == "session_meta" {
-				return "idle", ""
-			}
-			if e.Type != "event_msg" {
-				continue
-			}
-			switch e.Payload.Type {
-			case "task_started":
-				return "busy", e.Payload.TurnID
-			case "task_complete", "turn_aborted":
-				return "idle", ""
+	f, err := os.Open(path)
+	if err != nil {
+		return "unknown", ""
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "unknown", ""
+	}
+	codexBoundaries.Lock()
+	known, ok := codexBoundaries.of[path]
+	codexBoundaries.Unlock()
+	from := max(0, st.Size()-boundaryFar)
+	if ok = ok && os.SameFile(known.file, st) && known.end <= st.Size() && known.end >= from; ok {
+		from = known.end
+	}
+	whole := int64(-1) // the end of the last whole line
+	var rest []byte    // the start of a line that goes on in the piece after
+	for at := st.Size(); at > from; {
+		n := min(boundaryPiece, at-from)
+		at -= n
+		b := make([]byte, n, n+int64(len(rest)))
+		if _, err := f.ReadAt(b, at); err != nil {
+			return "unknown", ""
+		}
+		b = append(b, rest...)
+		if whole < 0 {
+			if i := bytes.LastIndexByte(b, '\n'); i >= 0 {
+				whole = at + int64(i) + 1
 			}
 		}
+		first := 0
+		if at > from || at > 0 && !ok {
+			if first = bytes.IndexByte(b, '\n') + 1; first == 0 {
+				rest = b
+				continue
+			}
+		}
+		if state, id = lastBoundary(b[first:]); state != "" {
+			break
+		}
+		rest = b[:first:first]
 	}
-	return "unknown", ""
+	if state == "" {
+		if !ok {
+			return "unknown", ""
+		}
+		state, id = known.state, known.id
+	}
+	if whole < 0 {
+		whole = from
+	}
+	codexBoundaries.Lock()
+	defer codexBoundaries.Unlock()
+	if codexBoundaries.of == nil || len(codexBoundaries.of) > 20000 {
+		codexBoundaries.of = map[string]boundary{}
+	}
+	codexBoundaries.of[path] = boundary{st, whole, state, id}
+	return state, id
+}
+
+var boundaryNames = [][]byte{[]byte("task_started"), []byte("task_complete"), []byte("turn_aborted"), []byte("session_meta")}
+
+// lastBoundary is the last one in these lines, or nothing.
+func lastBoundary(b []byte) (state, id string) {
+	for len(b) > 0 {
+		b = bytes.TrimSuffix(b, []byte("\n"))
+		i := bytes.LastIndexByte(b, '\n') + 1
+		line := b[i:]
+		b = b[:i]
+		if !slices.ContainsFunc(boundaryNames, func(n []byte) bool { return bytes.Contains(line, n) }) {
+			continue
+		}
+		var e struct {
+			Type    string
+			Payload struct {
+				Type   string
+				TurnID string `json:"turn_id"`
+			}
+		}
+		if json.Unmarshal(line, &e) != nil {
+			continue
+		}
+		if e.Type == "session_meta" {
+			return "idle", ""
+		}
+		if e.Type != "event_msg" {
+			continue
+		}
+		switch e.Payload.Type {
+		case "task_started":
+			return "busy", e.Payload.TurnID
+		case "task_complete", "turn_aborted":
+			return "idle", ""
+		}
+	}
+	return "", ""
 }
 
 // codexRollout reads a rollout's tail: the thread ID, busy or idle (a turn

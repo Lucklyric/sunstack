@@ -58,11 +58,15 @@ func TestCodexDriveLongTurn(t *testing.T) {
 		r := sh(t, p, s.env, "drive", w, "hello", "--no-wait")
 		unchanged()
 		expect(t, r, 4, "hold a long turn")
-		requireContains(t, r.stderr, "busy")
-		if size == 33 {
-			requireContains(t, r.stderr, "unknown")
-		}
+		requireContains(t, r.stderr, "busy", "is in a turn")
 	}
+	// Neither a turn nor the beginning: nothing is sent either.
+	must(t, os.WriteFile(paths[0], []byte("{}\n"), 0600))
+	unchanged := s.noKeys(t)
+	r := sh(t, p, s.env, "drive", w, "hello", "--no-wait")
+	unchanged()
+	expect(t, r, 4, "hold an unknown state")
+	requireContains(t, r.stderr, "unknown")
 }
 
 func TestDriveLastCapture(t *testing.T) {

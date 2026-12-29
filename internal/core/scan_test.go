@@ -49,6 +49,46 @@ func TestCodexRollout(t *testing.T) {
 	}
 }
 
+// A turn can go on for so long that its start is far from the end. Later
+// looks read only what is new.
+func TestCodexBoundaryFarBack(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "rollout-long.jsonl")
+	add := func(lines ...string) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err == nil {
+			_, err = f.WriteString(strings.Join(lines, "\n"))
+			f.Close()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	is := func(what, state, id string) {
+		t.Helper()
+		if s, i := codexBoundary(path); s != state || i != id {
+			t.Errorf("%s: %q %q", what, s, i)
+		}
+		if _, s, _ := codexRollout(path); s != state {
+			t.Errorf("%s: the thread is %q", what, s)
+		}
+	}
+	output := `{"type":"response_item","payload":{"type":"function_call_output","output":"says task_complete ` + strings.Repeat("x", 9<<20) + `"}}` + "\n"
+	add(`{"type":"session_meta","payload":{"id":"long"}}`, `{"type":"event_msg","payload":{"type":"task_started","turn_id":"one"}}`, "")
+	for range 5 { // 45 MB, in lines that are longer than what is read at once
+		add(output)
+	}
+	is("far from its start", "busy", "one")
+	add(output)
+	is("more of it", "busy", "one")
+	add(`{"type":"event_msg","payload":{"type":"task_comp`)
+	is("half a line", "busy", "one")
+	add(`lete","turn_id":"one"}}`, "")
+	is("its end", "idle", "")
+	add(output, `{"type":"event_msg","payload":{"type":"task_started","turn_id":"two"}}`, "")
+	is("the next one", "busy", "two")
+}
+
 func TestClaudeActivity(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	writeLines(t, path,

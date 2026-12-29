@@ -54,7 +54,7 @@ func TestCodexLongTurn(t *testing.T) {
 	for _, c := range []struct {
 		size int
 		want string
-	}{{3, "busy"}, {9, "busy"}, {33, "unknown"}} {
+	}{{3, "busy"}, {9, "busy"}, {33, "busy"}} {
 		writeLines(t, path, `{"type":"session_meta","payload":{"id":"fixture"}}`, `{"type":"event_msg","payload":{"type":"task_started"}}`, strings.Repeat(" ", c.size<<20)+`{}`)
 		if _, state, _ := codexRollout(path); state != c.want {
 			t.Errorf("%d MiB: %s, want %s", c.size, state, c.want)

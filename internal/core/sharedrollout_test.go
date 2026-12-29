@@ -30,6 +30,8 @@ func TestPickSharedRollout(t *testing.T) {
 	elsewhere := rollout("elsewhere", "2026-11-30T06:00:00Z", other, `"cli"`)
 	sub := rollout("sub", "2026-11-30T06:10:00Z", cwd, `{"subagent":"review"}`)
 	first := rollout("first", "2026-11-30T06:00:00Z", cwd, `"cli"`)
+	side := filepath.Join(day, "rollout-side.jsonl")
+	writeLines(t, side, `{"type":"session_meta","payload":{"id":"side","timestamp":"2026-11-30T06:15:00Z","cwd":`+strconv.Quote(cwd)+`,"source":"vscode","thread_source":"tui_side_chat","forked_from_id":"before"}}`)
 	newer := rollout("newer", "2026-11-30T06:05:00Z", cwd, `"cli"`)
 	outside := filepath.Join(t.TempDir(), "rollout-outside.jsonl")
 	writeLines(t, outside, `{"type":"session_meta","payload":{"id":"x","timestamp":"2026-11-30T06:20:00Z","cwd":`+strconv.Quote(cwd)+`,"source":"cli"}}`)
@@ -42,6 +44,8 @@ func TestPickSharedRollout(t *testing.T) {
 		{"the thread after the window started", []string{before, elsewhere, first, "/dev/null"}, first},
 		{"two threads after the window: another client may own one", []string{first, newer}, ""},
 		{"a subagent thread is not the session's", []string{sub, first}, first},
+		{"a side chat is not the session's", []string{side, first}, first},
+		{"nor beside a thread that was resumed", []string{before, side}, before},
 		{"another Codex home is not this user's", []string{outside}, ""},
 		{"the only thread in the folder, resumed from before the window", []string{before}, before},
 		{"the same file listed twice counts once", []string{first, first}, first},

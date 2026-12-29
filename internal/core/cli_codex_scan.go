@@ -347,16 +347,13 @@ func sharedThreads(files []string, cwd string, started time.Time, homes ...strin
 		var m struct {
 			Type    string `json:"type"`
 			Payload struct {
-				Timestamp time.Time       `json:"timestamp"`
-				Cwd       string          `json:"cwd"`
-				Source    json.RawMessage `json:"source"`
+				Timestamp time.Time `json:"timestamp"`
+				Cwd       string    `json:"cwd"`
+				codexOrigin
 			} `json:"payload"`
 		}
-		if json.Unmarshal(firstLine(f), &m) != nil || m.Type != "session_meta" {
+		if json.Unmarshal(firstLine(f), &m) != nil || m.Type != "session_meta" || !m.Payload.main() {
 			continue
-		}
-		if len(m.Payload.Source) > 0 && m.Payload.Source[0] != '"' {
-			continue // a subagent's thread
 		}
 		if realPath(m.Payload.Cwd) != realPath(cwd) {
 			continue
@@ -369,20 +366,30 @@ func sharedThreads(files []string, cwd string, started time.Time, homes ...strin
 	return all, after
 }
 
+// codexOrigin says in a thread's session_meta line where it comes from.
+type codexOrigin struct {
+	Source       json.RawMessage `json:"source"`
+	ThreadSource string          `json:"thread_source"`
+}
+
+// main: the thread is a window's own conversation. A subagent's is not, and
+// neither is a side chat, which ends its turns while the window's goes on.
+func (o codexOrigin) main() bool {
+	return (len(o.Source) == 0 || o.Source[0] == '"') && o.ThreadSource != "tui_side_chat"
+}
+
 // rolloutSource reads the session_meta line: ok, and whether the thread is a
-// top-level session rather than a subagent.
+// window's own (main).
 func rolloutSource(path string) (bool, bool) {
 	line := firstLine(path)
 	var m struct {
-		Type    string `json:"type"`
-		Payload struct {
-			Source json.RawMessage `json:"source"`
-		} `json:"payload"`
+		Type    string      `json:"type"`
+		Payload codexOrigin `json:"payload"`
 	}
 	if json.Unmarshal(line, &m) != nil || m.Type != "session_meta" {
 		return false, false
 	}
-	return true, len(m.Payload.Source) == 0 || m.Payload.Source[0] == '"'
+	return true, m.Payload.main()
 }
 
 func rolloutCwd(path string) string {
