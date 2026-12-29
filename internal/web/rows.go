@@ -70,7 +70,7 @@ func arrange(from *State) *State {
 			if o.Detail != "" && o.Name == folder {
 				o.Label, o.Detail = o.Detail, ""
 			}
-			if o.Detail == o.Label {
+			if sameWords(strings.TrimPrefix(o.Detail, o.Team+"/"), o.Label) {
 				o.Detail = ""
 			}
 			if x.State != "live" {
@@ -115,6 +115,12 @@ func arrange(from *State) *State {
 		return strings.Compare(b.Active, a.Active)
 	})
 	return &s
+}
+
+// sameWords says that a and b differ in no letter and no digit: lead_docs and
+// lead:docs.
+func sameWords(a, b string) bool {
+	return strings.EqualFold(notWordRe.ReplaceAllString(a, ""), notWordRe.ReplaceAllString(b, ""))
 }
 
 // atOf is a session's tmux session, window and pane. One with no pane is after
@@ -317,6 +323,8 @@ func Questions(host string) ([]Question, error) {
 var (
 	colorRe = regexp.MustCompile(`\x1b\[[0-9;:]*m`)
 	wordRe  = regexp.MustCompile(`[\pL\pN]`)
+
+	notWordRe = regexp.MustCompile(`[^\pL\pN]+`)
 )
 
 // endOf is the last lines with words on a pane's screen.
