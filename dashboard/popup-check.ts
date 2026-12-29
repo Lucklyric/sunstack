@@ -45,7 +45,7 @@ chmodSync(join(bin, "sunstack"), 0o755)
 
 const servers = ["sunstack-popup-check", "sunstack-popup-check-client"]
 // Without it the real sunstack takes the user's own tmux server, and the keys go into its panes.
-const sockets = mkdtempSync("/tmp/ss-popup-") // a socket's path has to be short
+const sockets = mkdtempSync(join("/tmp", "ss-popup-")) // a socket's path has to be short
 const socket = join(sockets, `tmux-${process.getuid?.() ?? 0}`, servers[0] ?? "")
 const env: Record<string, string> = { TMUX_TMPDIR: sockets, SUNSTACK_TMUX_SOCKET: socket, PATH: `${bin}:${process.env.PATH}`, HOME: home, SUNSTACK_HOME: home, SUNSTACK_HOST_NAME: "studio", SUNSTACK_DASHBOARD: join(here, "sunstack-dashboard"), TERM: "xterm-256color", LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" }
 const run = (server: string, ...args: string[]) => spawnSync(real, ["-u", "-L", server, ...args], { encoding: "utf8", env })
