@@ -482,6 +482,31 @@ for (const size of ['phone', 'wide']) {
     say(await box.inputValue() === '' && sent.at(-1).text === `Look at <b>void</b> too${size === 'wide' ? '\nplease' : ''}`, 'one that is sent shows in the conversation')
     let bad = await fits(page)
     say(bad === '', `the message box fits ${bad}`)
+    // A picture of 2600 x 1300, which is made smaller and sent in parts.
+    const png = Buffer.from(await page.evaluate(async () => {
+      const c = document.createElement('canvas'), x = c.getContext('2d')
+      c.width = 2600
+      c.height = 1300
+      const all = x.createImageData(2600, 1300)
+      for (let i = 0; i < all.data.length; i++) all.data[i] = i % 4 === 3 ? 255 : (i * 7919) % 251
+      x.putImageData(all, 0, 0)
+      return c.toDataURL('image/png').split(',')[1]
+    }), 'base64')
+    const from = sent.length
+    await page.locator('.composer:visible input[type=file]').setInputFiles([{ name: 'a.png', mimeType: 'image/png', buffer: png }, { name: 'b.txt', mimeType: 'text/plain', buffer: Buffer.from('no picture') }])
+    await page.locator('.composer .why', { hasText: 'b.txt cannot be read' }).waitFor()
+    say(await page.locator('.picture').count() === 1 && await page.getByLabel('Send').isEnabled(), 'a picture shows small before it is sent, and what is none is told')
+    bad = await fits(page)
+    say(bad === '', `it fits ${bad}`)
+    await page.getByLabel('Remove picture 1').click()
+    say(await page.locator('.picture').count() === 0 && await page.getByLabel('Send').isDisabled(), 'it can be taken out')
+    await page.locator('.composer:visible input[type=file]').setInputFiles([{ name: 'a.png', mimeType: 'image/png', buffer: png }])
+    await page.locator('.picture').waitFor()
+    await page.getByLabel('Send').click()
+    await page.locator('.picture').waitFor({ state: 'detached' })
+    const parts = sent.slice(from).filter((r) => r.op === 'image').map((r) => r.part), whole = Buffer.concat(parts.map((p) => Buffer.from(p.data, 'base64')))
+    const shape = await page.evaluate(async (b) => { const i = await createImageBitmap(new Blob([Uint8Array.from(atob(b), (x) => x.charCodeAt(0))])); return [i.width, i.height] }, whole.toString('base64'))
+    say(parts.length > 1 && whole.length === parts[0].size && shape.join() === '2000,1000' && sent.at(-1).op === 'prompt' && sent.at(-1).images.join() === parts[0].id, `its parts come whole and in order, then the message ${parts.length} ${shape}`)
     const n = sent.length
     await page.getByLabel('Stop its turn').click()
     say(sent.length === n, 'a stop asks once more')

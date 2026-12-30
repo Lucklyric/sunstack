@@ -135,6 +135,9 @@ type PaneRequest struct {
 	// Prompt: what is typed, in no log. Start: the CLI.
 	Text string `json:"text,omitempty"`
 	Tool string `json:"tool,omitempty"`
+	// Image: a part of a picture. Prompt: the pictures that go with it.
+	Part   *ImagePart `json:"part,omitempty"`
+	Images []string   `json:"images,omitempty"`
 }
 
 // PaneOps are the operations and what each does, for the log.

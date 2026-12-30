@@ -39,6 +39,9 @@ func newSample(many bool) *sample {
 	for _, c := range core.ListCLIs() {
 		if d.state.Tools[c.Name] = c.Label; c.Supported {
 			d.state.Starts = append(d.state.Starts, c.Name)
+			if core.TakesImages(c.Name) {
+				d.state.Images = append(d.state.Images, c.Name)
+			}
 		}
 	}
 	clis := core.ListCLIs()

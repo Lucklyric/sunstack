@@ -26,6 +26,7 @@ func newClaude() *cliModule {
 		resumeWord: "--resume",
 		skillMark:  "/",
 		readFile:   claudeReadFile,
+		withImages: claudeWithImages,
 		question:   claudeQuestion,
 
 		scanned:   claudeScanned,

@@ -182,7 +182,7 @@ func Handler(from Source) http.Handler {
 
 // doable are the operations of the page. An answer has a request of its own.
 var doable = []string{"new-session", "new-window", "split", "run", "resize", "zoom", "swap", "move", "rename-window", "rename-session", "layout", "close", "hide", "undo",
-	"prompt", "stop", "start", "resume", "end"}
+	"prompt", "image", "stop", "start", "resume", "end"}
 
 // quiet is how long nothing is sent before a sign of life. A page that gets
 // none for longer says that the connection is lost.

@@ -247,8 +247,8 @@ func markEntering(socket, pane string, h *held, screen string) error {
 	}
 	// The generated path alone cannot prove the saved brief is unchanged.
 	if h.Text != "" && h.Line != h.Text {
-		path := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(h.Line, "Read the file "), "Read @"), " and follow the instructions in it.")
-		if filepath.Dir(path) != driveDir() {
+		path := promptFile(h.Line)
+		if path == "" {
 			return fail(ExitClaim, "changed", "unexpected prompt file. Enter was not pressed")
 		}
 		data, err := os.ReadFile(path)

@@ -45,17 +45,18 @@ type cliModule struct {
 	launcherHome bool // a launcher that sets homeVar has records of its own, which the default place does not show
 
 	// Start and resume.
-	access      map[string]string                    // the options for each access level it has
-	effortWords bool                                 // its models name effort levels of their own
-	modelFlags  func(model, effort string) string    // options for both, each empty when not asked for
-	titleFlag   func(name string) string             // starts it with a title; "" when this version cannot
-	nameStarted func(socket, pane, title string)     // titles it once it has started, for one that cannot at its start
-	envWords    func(env map[string]string) []string // options that carry a launcher's variables to the commands it runs
-	resumeWord  string                               // between the program and the session's ID
-	promptWord  string                               // before a first prompt, for one that takes it with an option
-	skillMark   string                               // before a skill's name in a prompt; none: it gets no messages and no agent
-	readFile    func(path string) string             // the prompt that has it read a file and follow it
-	commandRan  func(socket, pane, word string)      // after a slash command of its own ran
+	access      map[string]string                         // the options for each access level it has
+	effortWords bool                                      // its models name effort levels of their own
+	modelFlags  func(model, effort string) string         // options for both, each empty when not asked for
+	titleFlag   func(name string) string                  // starts it with a title; "" when this version cannot
+	nameStarted func(socket, pane, title string)          // titles it once it has started, for one that cannot at its start
+	envWords    func(env map[string]string) []string      // options that carry a launcher's variables to the commands it runs
+	resumeWord  string                                    // between the program and the session's ID
+	promptWord  string                                    // before a first prompt, for one that takes it with an option
+	skillMark   string                                    // before a skill's name in a prompt; none: it gets no messages and no agent
+	readFile    func(path string) string                  // the prompt that has it read a file and follow it
+	withImages  func(path string, images []string) string // the same, with pictures that the file names; none: not known to read them
+	commandRan  func(socket, pane, word string)           // after a slash command of its own ran
 
 	// Records.
 	record         func(sid string) string                                      // the file of a session
@@ -409,6 +410,7 @@ func (c *cliModule) can() []string {
 		{"title", c.title != nil},
 		{"usage", c.usage != nil},
 		{"type", c.screen != nil},
+		{"images", c.withImages != nil},
 		{"sessions", c.scan != nil},
 		{"background", c.attach != nil},
 	} {

@@ -7,7 +7,7 @@ import "strings"
 // agent has those commands, with their grants, and never this way.
 
 // SessionOps are the operations and what each does, for the log.
-var SessionOps = map[string]string{"prompt": "types", "stop": "types", "start": "starts", "resume": "starts", "end": "closes"}
+var SessionOps = map[string]string{"prompt": "types", "image": "types", "stop": "types", "start": "starts", "resume": "starts", "end": "closes"}
 
 func init() {
 	for op, class := range SessionOps {
@@ -43,7 +43,7 @@ func SessionAct(r PaneRequest, c PaneCaller) (res *PaneResult, err error) {
 		defer func() { EndOp(line, err) }()
 	}
 	switch r.Op {
-	case "prompt", "stop":
+	case "prompt", "stop", "image":
 		return res, res.drive(r)
 	case "end":
 		x, err := CloseSession(r.Session)
@@ -71,22 +71,32 @@ func SessionAct(r PaneRequest, c PaneCaller) (res *PaneResult, err error) {
 	return res, nil
 }
 
-// drive types a prompt or stops the turn, once the pane is proven to run the
+// drive types a prompt, stops the turn or keeps a picture, once the pane is proven to run the
 // session that the user looked at.
 func (res *PaneResult) drive(r PaneRequest) error {
 	if !strings.HasPrefix(r.Target, "%") || !IsSessionID(r.Session) {
 		return fail(ExitUsage, "usage", "name the pane and its session")
 	}
 	socket, _ := DefaultSocket()
-	if _, _, err := sessionInPane(socket, r.Target, r.Session); err != nil {
+	tool, _, err := sessionInPane(socket, r.Target, r.Session)
+	if err != nil {
 		return err
+	}
+	if (r.Op == "image" || len(r.Images) > 0) && !TakesImages(tool) {
+		return fail(ExitUsage, "no_images", "%s is not known to read pictures from a message", toolName(tool))
+	}
+	if r.Op == "image" {
+		return putImage(r.Part)
 	}
 	o := DriveOptions{Target: r.Target, Socket: socket, AllowAgent: true, Cancel: r.Op == "stop"}
 	if r.Op == "prompt" {
-		if strings.TrimSpace(r.Text) == "" || len(r.Text) > promptMost {
+		if strings.TrimSpace(r.Text) == "" && len(r.Images) == 0 || len(r.Text) > promptMost {
 			return fail(ExitUsage, "usage", "write a message of at most %d characters", promptMost)
 		}
-		o.Text, o.NoWait = strings.TrimSpace(r.Text), true
+		if o.Images, err = imagePaths(r.Images); err != nil {
+			return err
+		}
+		o.Text, o.NoWait = withImages(strings.TrimSpace(r.Text), o.Images), true
 	}
 	x, err := Drive(nil, o)
 	if err != nil {

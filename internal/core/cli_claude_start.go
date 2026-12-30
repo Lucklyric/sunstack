@@ -45,6 +45,12 @@ func claudeReadFile(path string) string {
 	return "Read @" + path + " and follow the instructions in it."
 }
 
+// claudeWithImages: it asks before it opens a picture outside the session's
+// folder that a file names, and not for an @ mention.
+func claudeWithImages(path string, images []string) string {
+	return "Read @" + path + " with the images @" + strings.Join(images, " @") + " and follow the instructions in it."
+}
+
 var claudeQuestion = &cliQuestion{
 	tool:  "AskUserQuestion",
 	shown: true,

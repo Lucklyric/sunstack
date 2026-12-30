@@ -29,6 +29,7 @@ func newCodex() *cliModule {
 		resumeWord:  "resume",
 		skillMark:   "$",
 		readFile:    codexReadFile,
+		withImages:  func(path string, _ []string) string { return codexReadFile(path) }, // it opens what the file names
 		commandRan:  codexCommandRan,
 		question:    codexQuestion,
 

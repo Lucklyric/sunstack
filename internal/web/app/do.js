@@ -15,7 +15,7 @@ export async function act(host, r) {
   try {
     const res = await fetch('api/do', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host, ...r }) })
     const v = await res.json()
-    if (r.op === 'prompt' || r.op === 'stop') Object.assign(v, plain(v, r.op))
+    if (r.op === 'prompt' || r.op === 'image' || r.op === 'stop') Object.assign(v, plain(v, r.op))
     return res.ok ? { ok: true, ...v } : v
   } catch {
     return { reason: 'lost', unsure: true, message: 'The connection was lost. Look whether it was done.' }
@@ -44,6 +44,8 @@ function words(reason, message, op) {
   if (reason === 'blocked') return 'It waits for an answer, or is still starting. Look at its screen first.'
   if (reason === 'read_only_viewer') return 'Someone looks at its tmux read-only, so nothing can be typed there.'
   if (reason === 'untrusted' || reason === 'no_control') return 'Its host does not let this one write to its sessions. That has to be allowed on that host first.'
+  if (reason === 'no_image') return 'A picture is no longer there. Send it again.'
+  if (reason === 'old_version') return 'Its host runs an older version of Sunstack. Upgrade it first.'
   if (reason === 'exited') return 'It no longer runs there.'
   return /sunstack |--[a-z]/.test(message) ? 'Its host refused it. Look at its screen.' : message
 }

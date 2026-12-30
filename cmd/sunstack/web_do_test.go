@@ -3,10 +3,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -86,6 +88,46 @@ func TestWebDo(t *testing.T) {
 	ok("laptop", say(far, "write the report"))
 	soon(t, "the prompt there", func() bool { return slices.Contains(submitted(t, far.tm.env), "write the report") })
 
+	// Pictures, in parts, to the host that has the session.
+	jpeg := append([]byte("\xff\xd8\xff\xe0"), bytes.Repeat([]byte("kite"), 50_000)...)
+	id := strings.Repeat("0a", 16)
+	part := func(id string, at, end int) core.PaneRequest {
+		return core.PaneRequest{Op: "image", Target: far.pane, Session: far.sid, Part: &core.ImagePart{ID: id, At: at, Size: len(jpeg), Data: jpeg[at:end]}}
+	}
+	look := say(far, "what is wrong here?")
+	look.Images = []string{id}
+	ok("laptop", part(id, 0, core.ImagePartMost))
+	no("laptop", look, "no_image") // half of it is no picture
+	ok("laptop", part(id, core.ImagePartMost, len(jpeg)))
+	kept := laptop.file("images/" + id + ".jpg")
+	if b, err := os.ReadFile(kept); err != nil || !bytes.Equal(b, jpeg) {
+		t.Errorf("the picture there: %d bytes %v", len(b), err)
+	}
+	if st, err := os.Stat(kept); err != nil || st.Mode().Perm() != 0o600 {
+		t.Errorf("who can read it: %v %v", st, err)
+	}
+	eventually(t, "the turn before it ends", func() bool { code, _, _ := do("laptop", look); return code == 200 })
+	soon(t, "the prompt with its picture", func() bool {
+		return slices.ContainsFunc(submitted(t, far.tm.env), func(l string) bool {
+			file, more, _ := strings.Cut(strings.TrimPrefix(l, "Read @"), " with the images @"+kept+" and follow")
+			b, _ := os.ReadFile(file)
+			return more != "" && strings.Contains(string(b), "what is wrong here?") && strings.Contains(string(b), kept)
+		})
+	})
+	soon(t, "the conversation with what was written", func() bool {
+		_, body := webGet(t, address+"/api/chat?host=laptop&turns=5&session="+far.sid)
+		return strings.Contains(body, `what is wrong here?\n\n[1 picture]`) && !strings.Contains(body, "Read @")
+	})
+	next := strings.Repeat("0b", 16)
+	no("laptop", part(next, core.ImagePartMost, len(jpeg)), "fs") // its beginning never came
+	no("laptop", part("../../"+next, 0, 1000), "usage")
+	text := part(next, 0, 1000)
+	text.Part.Data = []byte("#!/bin/sh")
+	no("laptop", text, "not_an_image")
+	other = part(next, 0, 1000)
+	other.Session = strings.Replace(far.sid, "4000", "4001", 1)
+	no("laptop", other, "not_proven")
+
 	// Windows, with the way back.
 	ok("laptop", core.PaneRequest{Op: "new-window", Target: "tests", Name: "scratch"})
 	windows := func() string {
@@ -120,7 +162,7 @@ func TestWebDo(t *testing.T) {
 	for _, h := range []*orgHost{hub, laptop} {
 		log := readText(t, h.file("log/ops.jsonl"))
 		requireContains(t, log, `"op":"prompt"`, `"op":"close"`, `"op":"end"`, `"by":"web:ana@example.com"`)
-		for _, text := range []string{"invoices", "report", "my draft"} {
+		for _, text := range []string{"invoices", "report", "my draft", "wrong here", "a2l0"} {
 			if strings.Contains(log, text) {
 				t.Errorf("text in a log: %s", log)
 			}

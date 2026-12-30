@@ -26,6 +26,7 @@ type DriveOptions struct {
 	Driver *SessionLink // local caller, only for work accepted by the target
 	Target string       // a free or plain session: label, session ID or pane
 	Text   string       // the prompt; empty with Wait, Reply or Cancel
+	Images []string     // the files of pictures that Text names
 	NoWait bool         // return once the prompt is accepted
 	Wait   bool         // send nothing: wait for the running turn
 	Reply  bool         // send nothing: the last finished turn's reply
@@ -101,8 +102,8 @@ func plainPrompt(text string) bool {
 // driveLine is what drive types for a prompt: the prompt itself when it is
 // plain, else one fixed line naming a file that holds it, as that CLI reads
 // one without asking.
-func driveLine(tool, text string) (string, error) {
-	if plainPrompt(text) {
+func driveLine(tool, text string, images ...string) (string, error) {
+	if len(images) == 0 && plainPrompt(text) {
 		return text, nil
 	}
 	if err := os.MkdirAll(driveDir(), 0o700); err != nil {
@@ -131,7 +132,24 @@ func driveLine(tool, text string) (string, error) {
 	if f == nil {
 		return "", CheckCLI(tool, "a session's CLI must be")
 	}
+	if len(images) > 0 {
+		return cliOf(tool).withImages(path, images), nil
+	}
 	return f(path), nil
+}
+
+// promptFile is the file that a line of driveLine names, "" for any other.
+func promptFile(line string) string {
+	path, ok := strings.CutSuffix(line, " and follow the instructions in it.")
+	for _, before := range []string{"Read the file ", "Read @"} {
+		if p, is := strings.CutPrefix(path, before); ok && is {
+			p, _, _ = strings.Cut(p, " with the images ")
+			if filepath.Dir(p) == driveDir() && filepath.Ext(p) == ".md" {
+				return p
+			}
+		}
+	}
+	return ""
 }
 
 // inputText is everything typed in the CLI's input box, with the lines a
@@ -660,7 +678,7 @@ func Drive(p *Project, o DriveOptions) (*DriveResult, error) {
 		}
 		return res, err
 	}
-	tr, note, _, err := sendPrompt(socket, pane, tool, o.Text, o.Target, o.AllowAgent && checkNudge(o.Text))
+	tr, note, _, err := sendPrompt(socket, pane, tool, o.Text, o.Target, o.AllowAgent && checkNudge(o.Text), o.Images...)
 	unlock()
 	res.Note = note
 	if err != nil {
@@ -727,7 +745,7 @@ func lineStart(path string, off int64) int64 {
 
 // The caller holds the pane's drive lock. Recover the original line before
 // generating a new prompt file, whose random name would never match it.
-func sendPrompt(socket, pane, tool, text, target string, nudge bool) (tr *transcript, note, stage string, err error) {
+func sendPrompt(socket, pane, tool, text, target string, nudge bool, images ...string) (tr *transcript, note, stage string, err error) {
 	if err := RefuseGrantReply(text); err != nil {
 		return nil, "", "", err
 	}
@@ -748,7 +766,7 @@ func sendPrompt(socket, pane, tool, text, target string, nudge bool) (tr *transc
 		}
 	}
 	if !nudge {
-		h.Line, err = driveLine(tool, text)
+		h.Line, err = driveLine(tool, text, images...)
 		if err != nil {
 			return nil, "", "", err
 		}

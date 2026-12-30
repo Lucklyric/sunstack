@@ -335,6 +335,11 @@ func SessionRecent(ref string, n int) (*SessionTurns, error) {
 		return nil, fail(ExitFail, "archived", "thread %s is archived and stored compressed; unarchive it in Codex to read it", s.ID)
 	}
 	out.Turns = append(out.Turns, ChatTurns(s.path, s.Tool, n)...)
+	for i, t := range out.Turns {
+		if t.Role == "user" {
+			out.Turns[i].Text = asWritten(t.Text)
+		}
+	}
 	return out, nil
 }
 

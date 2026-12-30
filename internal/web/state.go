@@ -22,6 +22,7 @@ type State struct {
 	Host    string            `json:"host"`   // where the app runs
 	Tools   map[string]string `json:"tools"`  // each CLI's name as the user reads it
 	Starts  []string          `json:"starts"` // the CLIs that can be started and written to
+	Images  []string          `json:"images"` // those that read pictures in a message
 	Hosts   []*Host           `json:"hosts"`
 	Waiting []Waiting         `json:"waiting"` // the longest wait first
 	News    int64             `json:"news"`    // the number of the newest thing that happened
@@ -162,6 +163,9 @@ func stateOf(w *hub.Watcher, since map[string]string, here *core.Org) *State {
 	for _, c := range core.ListCLIs() {
 		if s.Tools[c.Name] = c.Label; c.Supported {
 			s.Starts = append(s.Starts, c.Name)
+			if core.TakesImages(c.Name) {
+				s.Images = append(s.Images, c.Name)
+			}
 		}
 	}
 	v := hub.LoadView(now)
