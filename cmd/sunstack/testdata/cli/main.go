@@ -579,9 +579,12 @@ func held(name string, stop <-chan struct{}) bool {
 }
 
 // over closes when turn n ends: after its length, and, while the test holds
-// turns, once it wrote release-<n>.
-func (d *driver) over(n int, abort <-chan struct{}) <-chan struct{} {
+// turns, once it wrote release-<n>. "slow ..." runs until it is stopped.
+func (d *driver) over(n int, prompt string, abort <-chan struct{}) <-chan struct{} {
 	ch := make(chan struct{})
+	if strings.HasPrefix(prompt, "slow ") {
+		return ch
+	}
 	go func() {
 		select {
 		case <-abort:
@@ -628,7 +631,7 @@ func (d *driver) submit(prompt string, redraw func()) {
 			} else {
 				d.emit(msg("user", "[Request interrupted by user]"))
 			}
-		case <-d.over(d.turns, abort):
+		case <-d.over(d.turns, prompt, abort):
 			d.mu.Lock()
 			for n := 1; d.twist == "asks"; n++ {
 				a, record := readAsk(d.tool, n)

@@ -57,12 +57,12 @@ func TestWebDo(t *testing.T) {
 	say := func(a *askingCLI, text string) core.PaneRequest {
 		return core.PaneRequest{Op: "prompt", Target: a.pane, Session: a.sid, Text: text}
 	}
-	ok("hub-host", say(here, "sort the invoices"))
-	soon(t, "the prompt", func() bool { return slices.Contains(submitted(t, here.tm.env), "sort the invoices") })
+	ok("hub-host", say(here, "slow sort of the invoices"))
+	soon(t, "the prompt", func() bool { return slices.Contains(submitted(t, here.tm.env), "slow sort of the invoices") })
 	ok("hub-host", core.PaneRequest{Op: "stop", Target: here.pane, Session: here.sid})
 	soon(t, "the turn stopped", func() bool {
 		_, body := webGet(t, address+"/api/chat?host=hub-host&turns=5&session="+here.sid)
-		return strings.Contains(body, "sort the invoices") && !strings.Contains(body, "reply:")
+		return strings.Contains(body, "slow sort of the invoices") && !strings.Contains(body, "reply:")
 	})
 
 	// What the user has typed in the pane stays there.
