@@ -321,7 +321,10 @@ func claudeList(t *testing.T, env []string, entries ...map[string]any) {
 	}
 	b, err := json.Marshal(entries)
 	must(t, err)
-	must(t, os.WriteFile(envValue(env, "SUNSTACK_CLAUDE_AGENTS"), b, 0o600))
+	// Whole at once: a look in the middle of a write would find no session.
+	list := envValue(env, "SUNSTACK_CLAUDE_AGENTS")
+	must(t, os.WriteFile(list+".new", b, 0o600))
+	must(t, os.Rename(list+".new", list))
 }
 
 func privateSession(t *testing.T, s *tmuxFixture, sid, cwd string) map[string]any {

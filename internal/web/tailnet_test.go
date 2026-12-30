@@ -41,12 +41,19 @@ func TestFollowsTailscale(t *testing.T) {
 	localIPs = func() []string { return here }
 	defer func() { localIPs = real }()
 
-	l, err := net.Listen("tcp", "[::1]:0")
-	if err != nil {
-		t.Skip("no second loopback address here")
+	port := 0
+	for i := 0; port == 0 && i < 20; i++ { // free on both addresses
+		l, err := net.Listen("tcp", "[::1]:0")
+		if err != nil {
+			t.Skip("no second loopback address here")
+		}
+		at := l.Addr().(*net.TCPAddr).Port
+		if l4, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(at))); err == nil {
+			port = at
+			l4.Close()
+		}
+		l.Close()
 	}
-	port := l.Addr().(*net.TCPAddr).Port
-	l.Close()
 	c, err := TurnOn([]string{"ana@example.com"}, port, false, true)
 	if err != nil {
 		t.Fatal(err)
