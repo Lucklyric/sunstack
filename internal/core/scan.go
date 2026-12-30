@@ -145,6 +145,22 @@ type scanInput struct {
 	blocked map[string]string
 	panes   map[string]paneInfo
 	cfg     *LaunchConfig // nil when it cannot be read
+	procs   processTable
+}
+
+// processTable is ps's list of all processes, asked for once in a look: each
+// question costs the time of naming every process of the host.
+type processTable struct {
+	once  sync.Once
+	lines []string
+	err   error
+}
+
+// all gives a line for each process: its pid, its terminal, the five fields
+// of its start (Sat Oct 24 14:58:22 2026) and its name.
+func (t *processTable) all() ([]string, error) {
+	t.once.Do(func() { t.lines, t.err = psTTY("pid=,tty=,lstart=,comm=") })
+	return t.lines, t.err
 }
 
 // notListed follows a CLI's label in the note of a scan that could not list
@@ -198,7 +214,7 @@ func scanSessionsOf(in *scanInput, tools []string) ([]*HostSession, []string, []
 		}
 		out = append(out, list...)
 	}
-	ttys := processTTYs(out)
+	ttys := processTTYsIn(&in.procs, out)
 	for _, s := range out {
 		if s.TTY == "" && s.PID > 0 {
 			s.TTY = ttys[s.PID]
@@ -323,11 +339,10 @@ func openFiles(pid int) ([]string, string, error) {
 	return files, cwd, lerr
 }
 
-// cliProcesses are the processes of a CLI, each as pid, terminal, the five
-// fields of its start (Sat Oct 24 14:58:22 2026) and its name, and what gives
-// the files one holds open.
-func cliProcesses(c *cliModule) (rows [][]string, open func(pid int) ([]string, string, error), err error) {
-	lines, err := psTTY("pid=,tty=,lstart=,comm=")
+// cliProcesses are the processes of a CLI in a table, each as its fields, and
+// what gives the files one holds open.
+func cliProcesses(t *processTable, c *cliModule) (rows [][]string, open func(pid int) ([]string, string, error), err error) {
+	lines, err := t.all()
 	if err != nil {
 		return nil, nil, err
 	}
@@ -624,6 +639,31 @@ func processTTYs(ss []*HostSession) map[int]string {
 		}
 		if pid, err := strconv.Atoi(f[0]); err == nil {
 			out[pid] = strings.TrimPrefix(f[1], "/dev/")
+		}
+	}
+	return out
+}
+
+// processTTYsIn is processTTYs from a table that was read already. It asks
+// again only when a process is newer than the table.
+func processTTYsIn(t *processTable, ss []*HostSession) map[int]string {
+	at := map[string]string{}
+	lines, _ := t.all()
+	for _, l := range lines {
+		if f := strings.Fields(l); len(f) > 1 {
+			at[f[0]] = f[1]
+		}
+	}
+	out := map[int]string{}
+	for _, s := range ss {
+		if s.TTY != "" || s.PID <= 0 {
+			continue
+		}
+		switch tty, ok := at[strconv.Itoa(s.PID)]; {
+		case !ok:
+			return processTTYs(ss)
+		case tty != "??" && tty != "?":
+			out[s.PID] = strings.TrimPrefix(tty, "/dev/")
 		}
 	}
 	return out

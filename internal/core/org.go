@@ -146,7 +146,16 @@ func BuildOrg() *Org {
 		o.Issues = c
 	}
 	teams := teamsFor(sessions)
-	byAgent := classify(sessions, teams)
+	tm := newTmuxAsk()
+	for _, p := range teams {
+		p.once = &onLook{tm: tm}
+	}
+	defer func() {
+		for _, p := range teams {
+			p.once = nil // a later question is about then
+		}
+	}()
+	byAgent := classifyAsking(tm, sessions, teams)
 	today := time.Now()
 	for _, p := range teams {
 		t := p.orgTeam(sessions, byAgent[p.Root], today)
@@ -355,8 +364,11 @@ func discoverTeams(sessions []*HostSession, register bool) []*Project {
 // "not seen" entry for a claim no running process matches. Sessions holding
 // no claim are placed in the deepest team whose project holds their folder.
 func classify(sessions []*HostSession, teams []*Project) map[string]map[string][]*HostSession {
+	return classifyAsking(newTmuxAsk(), sessions, teams)
+}
+
+func classifyAsking(tm *tmuxAsk, sessions []*HostSession, teams []*Project) map[string]map[string][]*HostSession {
 	host := localHostName()
-	tm := newTmuxAsk()
 	out := map[string]map[string][]*HostSession{}
 	dup := DuplicateSessions(sessions)
 	for _, p := range teams {

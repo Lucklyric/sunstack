@@ -18,7 +18,9 @@ import (
 // codexSessions finds codex processes with a terminal and the thread each
 // holds open, or, for Codex 0.172 and later, the thread the shared
 // background process writes for it.
-func codexSessions() ([]*HostSession, error) { return codexSessionsIn(tmuxPanes(), nil, codexHome()) }
+func codexSessions() ([]*HostSession, error) {
+	return codexSessionsIn(&processTable{}, tmuxPanes(), nil, codexHome())
+}
 
 // codexScan looks in the home of every launcher too.
 func codexScan(in *scanInput) ([]*HostSession, error) {
@@ -26,15 +28,15 @@ func codexScan(in *scanInput) ([]*HostSession, error) {
 	if in.cfg != nil {
 		homes = in.cfg.codexHomes()
 	}
-	return codexSessionsIn(in.panes, in.blocked, homes...)
+	return codexSessionsIn(&in.procs, in.panes, in.blocked, homes...)
 }
 
-func codexSessionsIn(panes map[string]paneInfo, blocked map[string]string, homes ...string) ([]*HostSession, error) {
+func codexSessionsIn(procs *processTable, panes map[string]paneInfo, blocked map[string]string, homes ...string) ([]*HostSession, error) {
 	if runtime.GOOS == "windows" || os.Getenv("SUNSTACK_CODEX_SCAN") == "off" {
 		codexHeld.scanned(codexFacts{})
 		return nil, nil
 	}
-	pool, err := readCodexPool()
+	pool, err := codexPoolIn(procs)
 	if err != nil {
 		codexHeld.scanned(codexFacts{blind: true})
 		return nil, err
@@ -176,8 +178,10 @@ type codexPool struct {
 	failed  []string
 }
 
-func readCodexPool() (*codexPool, error) {
-	rows, open, err := cliProcesses(cliOf("codex"))
+func readCodexPool() (*codexPool, error) { return codexPoolIn(&processTable{}) }
+
+func codexPoolIn(t *processTable) (*codexPool, error) {
+	rows, open, err := cliProcesses(t, cliOf("codex"))
 	if err != nil {
 		return nil, err
 	}

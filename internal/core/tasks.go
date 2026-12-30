@@ -41,6 +41,17 @@ type TaskReply struct {
 
 // allMessages reads every message of the team: pending, taken and archived.
 func (p *Project) allMessages() []*Message {
+	l := p.once
+	if l == nil {
+		return p.messagesNow()
+	}
+	if !l.has.messages {
+		l.messages, l.has.messages = p.messagesNow(), true
+	}
+	return l.messages
+}
+
+func (p *Project) messagesNow() []*Message {
 	var out []*Message
 	read := func(dir, state string) {
 		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))

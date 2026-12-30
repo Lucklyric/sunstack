@@ -7,10 +7,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Claude Code keeps one login, its live sessions and its plugins per config
@@ -31,9 +31,9 @@ func claudeDirsFile() string { return filepath.Join(Home(), "claude-config-dirs.
 // ClaudeConfigDirs lists this host's Claude config folders other than the
 // default: those named by running Claude processes and those seen before.
 // Folders that no longer exist drop out; a newly seen one is remembered.
-func ClaudeConfigDirs() []string { return claudeConfigDirs(true) }
+func ClaudeConfigDirs() []string { return claudeConfigDirs(true, &processTable{}) }
 
-func claudeConfigDirs(remember bool) []string {
+func claudeConfigDirs(remember bool, procs *processTable) []string {
 	known := readClaudeDirs()
 	seen := map[string]bool{realPath(DefaultClaudeDir()): true}
 	out := []string{}
@@ -58,7 +58,7 @@ func claudeConfigDirs(remember bool) []string {
 		add(d)
 	}
 	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") == "" { // tests list their own folders
-		for _, d := range runningClaudeDirs() {
+		for _, d := range runningClaudeDirs(procs) {
 			if looksLikeClaudeDir(d) {
 				add(d)
 			}
@@ -95,9 +95,17 @@ func sameStrings(a, b []string) bool {
 	return true
 }
 
+// claudeEnvs keeps the folders of the claude processes that this process has
+// seen, by pid and start: the environment a process shows does not change, and
+// ps takes long to print them all.
+var claudeEnvs struct {
+	sync.Mutex
+	of map[string][]string
+}
+
 // runningClaudeDirs reads CLAUDE_CONFIG_DIR from the environment of each
 // running claude process of this user.
-func runningClaudeDirs() []string {
+func runningClaudeDirs(procs *processTable) []string {
 	switch runtime.GOOS {
 	case "windows":
 		return nil
@@ -123,41 +131,53 @@ func runningClaudeDirs() []string {
 	}
 	// macOS: find the claude processes by their full name, then read their
 	// environment, which ps prints after the command line.
-	cmd, done := quick("ps", "-axo", "pid=,comm=")
-	out, err := cmd.Output()
-	done()
+	lines, err := procs.all()
 	if err != nil {
 		return nil
 	}
-	pids := claudePIDs(string(out))
-	if len(pids) == 0 {
+	running := claudeProcs(lines) // pid -> pid and start
+	if len(running) == 0 {
 		return nil
+	}
+	claudeEnvs.Lock()
+	defer claudeEnvs.Unlock()
+	known := map[string][]string{} // only of those that run
+	for _, key := range running {
+		if dirs, ok := claudeEnvs.of[key]; ok {
+			known[key] = dirs
+		}
+	}
+	defer func() { claudeEnvs.of = known }()
+	all := func() (dirs []string) {
+		for _, d := range known {
+			dirs = append(dirs, d...)
+		}
+		return dirs
+	}
+	if len(known) == len(running) {
+		return all()
 	}
 	ec, edone := quick("ps", "axeww", "-o", "pid=,command=") // with a list of processes it is five times as slow (psTTY)
 	defer edone()
 	env, err := ec.Output()
 	if err != nil {
-		return nil
+		return all()
 	}
-	var theirs []string
 	for _, l := range strings.Split(string(env), "\n") {
-		if pid, _, _ := strings.Cut(strings.TrimSpace(l), " "); slices.Contains(pids, pid) {
-			theirs = append(theirs, l)
+		if pid, _, _ := strings.Cut(strings.TrimSpace(l), " "); running[pid] != "" {
+			known[running[pid]] = claudeDirsFromPS(l)
 		}
 	}
-	return claudeDirsFromPS(strings.Join(theirs, "\n"))
+	return all()
 }
 
-// claudePIDs picks the claude processes from ps lines of pid and full name.
-func claudePIDs(ps string) []string {
-	var out []string
-	for _, l := range strings.Split(ps, "\n") {
-		f := strings.Fields(l)
-		if len(f) < 2 || filepath.Base(strings.Join(f[1:], " ")) != "claude" {
-			continue
-		}
-		if _, err := strconv.Atoi(f[0]); err == nil {
-			out = append(out, f[0])
+// claudeProcs picks the claude processes from the lines of a processTable,
+// each pid with what tells it from a later process of that number.
+func claudeProcs(lines []string) map[string]string {
+	out := map[string]string{}
+	for _, l := range lines {
+		if f := strings.Fields(l); len(f) > 7 && filepath.Base(strings.Join(f[7:], " ")) == "claude" {
+			out[f[0]] = f[0] + " " + strings.Join(f[2:7], " ")
 		}
 	}
 	return out

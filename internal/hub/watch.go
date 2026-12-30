@@ -84,7 +84,7 @@ func (w *Watcher) Poll() (changes []core.Change, panes []core.PaneChange, hosts 
 			lost(me, reason)
 		}
 	}
-	v := LoadView(now)
+	v := LoadSeen(now)
 	if v == nil {
 		return changes, panes, hosts
 	}

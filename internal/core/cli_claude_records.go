@@ -270,7 +270,7 @@ var claudeUsage = &cliUsage{
 		return ""
 	},
 	places: func(*LaunchConfig) (out [][2]string) {
-		for _, d := range append([]string{DefaultClaudeDir()}, claudeConfigDirs(false)...) {
+		for _, d := range append([]string{DefaultClaudeDir()}, claudeConfigDirs(false, &processTable{})...) {
 			out = append(out, [2]string{d, "projects"})
 		}
 		return out

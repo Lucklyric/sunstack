@@ -31,11 +31,11 @@ func agyScanned() bool {
 // agyScan lists the agy processes with a terminal. One holds the lock of the
 // conversation it shows, and of no other, also after /clear. A window on a
 // shared server holds none, so its row has no session ID.
-func agyScan(*scanInput) (list []*HostSession, err error) {
+func agyScan(in *scanInput) (list []*HostSession, err error) {
 	if !agyScanned() {
 		return nil, nil
 	}
-	rows, open, err := cliProcesses(agyCLI)
+	rows, open, err := cliProcesses(&in.procs, agyCLI)
 	if err != nil {
 		return nil, err
 	}

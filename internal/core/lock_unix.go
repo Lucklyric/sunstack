@@ -96,6 +96,13 @@ func procGone(pid int, start string) bool {
 	if syscall.Kill(pid, 0) == syscall.ESRCH {
 		return true
 	}
+	if start == "" {
+		return false
+	}
+	if pid == os.Getpid() {
+		now := ownStart() // the connector reads its own look many times
+		return now != "" && now != start
+	}
 	now := ProcStart(pid)
 	return start != "" && now != "" && now != start
 }

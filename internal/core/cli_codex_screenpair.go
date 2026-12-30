@@ -305,7 +305,7 @@ func StatePairing(socket, pane, ref, by string) (*PairResult, error) {
 		return nil, fail(ExitFail, "no_cli", "pane %s runs no Codex on this tmux server; only a Codex pane is paired with a thread", pane)
 	}
 	fits := func(id string) bool { return id == ref || len(ref) >= 8 && strings.HasPrefix(id, ref) }
-	dirs := claudeConfigDirs(false)
+	dirs := claudeConfigDirs(false, &processTable{})
 	live, notes, issues := scanWithIssues(dirs, nil)
 	path, id := "", ""
 	ambiguous := false

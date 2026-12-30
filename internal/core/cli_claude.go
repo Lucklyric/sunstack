@@ -30,9 +30,9 @@ func newClaude() *cliModule {
 		question:   claudeQuestion,
 
 		scanned:   claudeScanned,
-		scan:      func(in *scanInput) ([]*HostSession, error) { return claudeSessionsFrom(in.dirs, 0) },
+		scan:      claudeScan,
 		records:   claudeRecords,
-		foundDirs: func() []string { return claudeConfigDirs(false) },
+		foundDirs: func() []string { return claudeConfigDirs(false, &processTable{}) },
 		keptDirs:  readClaudeDirs,
 		home:      DefaultClaudeDir,
 		running:   claudeRunning,

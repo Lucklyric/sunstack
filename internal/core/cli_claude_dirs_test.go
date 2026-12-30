@@ -22,9 +22,10 @@ func TestClaudeDirsFromPS(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	pids := claudePIDs("  101 /usr/local/bin/claude\n  102 /bin/zsh\n  103 claude\n  x claude\n")
-	if !reflect.DeepEqual(pids, []string{"101", "103"}) {
-		t.Fatalf("pids: %q", pids)
+	const at = " ttys001 Sat Oct 24 14:58:22 2026 "
+	procs := claudeProcs([]string{"101" + at + "/usr/local/bin/claude", "102" + at + "/bin/zsh", "103" + at + "claude", "104 ?? claude"})
+	if want := map[string]string{"101": "101 Sat Oct 24 14:58:22 2026", "103": "103 Sat Oct 24 14:58:22 2026"}; !reflect.DeepEqual(procs, want) {
+		t.Fatalf("processes: %q", procs)
 	}
 }
 

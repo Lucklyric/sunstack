@@ -1,11 +1,13 @@
 package hub
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Lucklyric/sunstack/internal/core"
@@ -41,7 +43,14 @@ type OrgView struct {
 }
 
 // LoadView reads the org view. It returns nil when this host is in no org.
-func LoadView(now time.Time) *OrgView {
+func LoadView(now time.Time) *OrgView { return loadView(now, true) }
+
+// LoadSeen is LoadView without this host's SSH view of the others: that asks
+// ssh, a process for each, and who follows the sessions reads this every
+// second.
+func LoadSeen(now time.Time) *OrgView { return loadView(now, false) }
+
+func loadView(now time.Time, ssh bool) *OrgView {
 	c, err := LoadConfig()
 	if err != nil || c == nil {
 		return nil
@@ -76,7 +85,7 @@ func LoadView(now time.Time) *OrgView {
 	}
 	for _, h := range r.Hosts {
 		hv := &HostView{ID: h.ID, Name: h.Name, Hub: h.Hub, You: h.ID == me, CanSend: h.CanSend, Managed: h.Managed, Waiting: h.Waiting, State: "not synced yet", Version: h.Version, Machine: h.Machine}
-		if !hv.You {
+		if !hv.You && ssh {
 			hv.SSH = core.SSHLine(h.ID)
 		}
 		if hv.You {
@@ -139,13 +148,34 @@ func loadSnap(c *Config, id string, now time.Time, hv *HostView) {
 		}
 	}
 	var o core.Org
-	if json.Unmarshal(cleanJSON(sn.Snapshot), &o) != nil {
+	if json.Unmarshal(cleanKept(id, sn.Snapshot), &o) != nil {
 		return
 	}
 	hv.Org, hv.HasSnap = &o, true
 	if t, ok := parseStamp(sn.ReceivedAt); ok {
 		hv.SnapAge = clampAge(hubTime.Sub(t) + now.Sub(localTime))
 	}
+}
+
+// cleaned is the last snapshot of each host and what cleanJSON made of it: a
+// connector reads them every second, and most have not changed.
+var cleaned struct {
+	sync.Mutex
+	of map[string][2][]byte
+}
+
+func cleanKept(id string, raw []byte) []byte {
+	cleaned.Lock()
+	defer cleaned.Unlock()
+	if k, ok := cleaned.of[id]; ok && bytes.Equal(k[0], raw) {
+		return k[1]
+	}
+	out := cleanJSON(raw)
+	if cleaned.of == nil || len(cleaned.of) > 100 {
+		cleaned.of = map[string][2][]byte{}
+	}
+	cleaned.of[id] = [2][]byte{bytes.Clone(raw), out}
+	return out
 }
 
 // cleanJSON makes terminal control characters in every string of another

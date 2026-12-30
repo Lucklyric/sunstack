@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // The host layer (org design, v0.8): ~/.sunstack/ holds this host's ID and
@@ -41,6 +43,24 @@ func MachineName() string {
 	if n := os.Getenv("SUNSTACK_MACHINE_NAME"); n != "" {
 		return n
 	}
+	k := &machineKept
+	k.Lock()
+	defer k.Unlock()
+	if k.name == "" || time.Since(k.at) > time.Minute {
+		k.name, k.at = machineName(), time.Now()
+	}
+	return k.name
+}
+
+// machineKept is the name for a minute: every look at the org asks for it, and
+// macOS gives it by a command.
+var machineKept struct {
+	sync.Mutex
+	name string
+	at   time.Time
+}
+
+func machineName() string {
 	// On macOS the host name follows the network when HostName is not set
 	// (it can read "Mac"); LocalHostName stays put.
 	if runtime.GOOS == "darwin" {

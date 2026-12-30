@@ -691,6 +691,15 @@ type tmuxAsk struct {
 	panes   map[string]map[string]string // by socket, nil when it gave none
 }
 
+// onLook is what the parts of one snapshot read of a team, read once: they
+// each ask for its agents and its messages.
+type onLook struct {
+	tm       *tmuxAsk
+	status   []AgentStatus
+	messages []*Message
+	has      struct{ status, messages bool }
+}
+
 func newTmuxAsk() *tmuxAsk {
 	return &tmuxAsk{map[string]string{}, map[string]map[string]string{}}
 }
@@ -746,8 +755,18 @@ func (t *tmuxAsk) where(c *Live) string {
 
 // Status collects the team view (design §6 team).
 func (p *Project) Status() []AgentStatus {
+	l := p.once
+	if l == nil {
+		return p.statusNow(newTmuxAsk())
+	}
+	if !l.has.status {
+		l.status, l.has.status = p.statusNow(l.tm), true
+	}
+	return l.status
+}
+
+func (p *Project) statusNow(tm *tmuxAsk) []AgentStatus {
 	var out []AgentStatus
-	tm := newTmuxAsk()
 	for _, id := range p.Agents() {
 		agent, _ := os.ReadFile(p.RolePath(id))
 		ctx, _ := os.ReadFile(filepath.Join(p.AgentDir(id), "context.md"))

@@ -85,6 +85,8 @@ func safeID(id string) bool {
 type Project struct {
 	Root string // project root (absolute, symlinks resolved)
 	Dir  string // <root>/sunstack
+
+	once *onLook // set while a snapshot is made
 }
 
 // FindProject walks up from start to the nearest directory holding a

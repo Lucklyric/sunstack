@@ -25,10 +25,8 @@ func claudeSessions() ([]*HostSession, error) { return claudeSessionsFrom(nil, 0
 // claudeSessionsFrom lists the sessions of the default folder and dirs: all,
 // or only that of the process only.
 func claudeSessionsFrom(dirs []string, only int) ([]*HostSession, error) {
-	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") == "" {
-		if _, err := exec.LookPath("claude"); err != nil {
-			return nil, nil
-		}
+	if !claudeListed() {
+		return nil, nil
 	}
 	out, defErr := claudeSessionsIn("", only)
 	failed := 0
@@ -52,6 +50,23 @@ func claudeSessionsFrom(dirs []string, only int) ([]*HostSession, error) {
 		return out, fmt.Errorf("%d other Claude config folder(s) could not be listed", failed)
 	}
 	return out, nil
+}
+
+func claudeScan(in *scanInput) ([]*HostSession, error) {
+	dirs := in.dirs
+	if dirs == nil && claudeListed() {
+		dirs = claudeConfigDirs(true, &in.procs)
+	}
+	return claudeSessionsFrom(dirs, 0)
+}
+
+// claudeListed says whether there is a claude to ask for its sessions.
+func claudeListed() bool {
+	if os.Getenv("SUNSTACK_CLAUDE_AGENTS") != "" {
+		return true
+	}
+	_, err := exec.LookPath("claude")
+	return err == nil
 }
 
 const backgroundStaleAfter = 7 * 24 * time.Hour
