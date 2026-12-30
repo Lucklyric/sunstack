@@ -32,13 +32,28 @@ export const sessionAt = (host, pane) => host?.sessions.find((s) => s.pane === p
 // sessions are those of every host, each with its host and, when it waits,
 // since when.
 export function sessions() {
+  return once('sessions', allSessions)
+}
+
+// once keeps what was made of a state until the next one: a page asks for the
+// same lists many times while it is drawn.
+let made = new Map(), madeOf
+function once(what, make) {
+  if (madeOf !== model.state) { made = new Map(); madeOf = model.state }
+  if (!made.has(what)) made.set(what, make())
+  return made.get(what)
+}
+
+function allSessions() {
   const since = new Map((model.state?.waiting ?? []).map((w) => [`${w.host} ${w.session}`, w.since]))
   return hosts().flatMap((host) => host.sessions.map((s) => ({ ...s, host, since: since.get(`${host.name} ${s.id}`) })))
 }
 
 // rows are the sessions of the connected hosts in the order of Activity, which
 // is the host's: the tmux popup has the same.
-export function rows() {
+export const rows = () => once('rows', allRows)
+
+function allRows() {
   const at = new Map(sessions().map((s) => [`${s.host.name} ${s.id} ${s.pane}`, s]))
   return (model.state?.rows ?? []).map((r) => ({ ...at.get(`${r.host} ${r.session} ${r.pane}`), sub: r.sub }))
 }
@@ -64,6 +79,16 @@ export function missing(host, route) {
 // places come from the host's own answer. Until it is there, or when the
 // host does not give it, the panes of a window stand side by side.
 export function windows(host) {
+  const panes = model.trees.get(host.name)?.panes, had = grouped.get(host)
+  if (had && had.panes === panes) return had.windows
+  const all = group(host)
+  grouped.set(host, { panes, windows: all })
+  return all
+}
+
+const grouped = new WeakMap() // a host of a state -> its windows, with the answer they come from
+
+function group(host) {
   const tree = model.trees.get(host.name)?.panes
   const known = new Map((tree ?? []).map((p) => [p.pane, p]))
   const out = new Map()
@@ -122,7 +147,7 @@ function nowIn(w) {
 // sorter gives each session its place in the one order of all lists, which is
 // that of the rows. One on a host that is not connected has none: Infinity.
 function sorter() {
-  const at = new Map((model.state?.rows ?? []).map((r, i) => [`${r.host} ${r.session} ${r.pane}`, i]))
+  const at = once('places', () => new Map((model.state?.rows ?? []).map((r, i) => [`${r.host} ${r.session} ${r.pane}`, i])))
   return (sessions) => Math.min(...sessions.map((s) => at.get(`${s.host.name} ${s.id} ${s.pane}`) ?? Infinity))
 }
 const inOrder = (a, b) => (a === b ? 0 : a - b) // two that have none are equal
@@ -150,21 +175,22 @@ export function projects() {
 export const hasAgent = (w) => w.panes.some((p) => p.session)
 
 // parts are the one list of all machines, by how much it needs the user, in
-// the order of the rows: what waits, what works, what is idle, what is idle
+// the order of the rows: what waits, what is pinned, what works, what is idle, what is idle
 // for more than a day, and the rest, which stays by place: machine, tmux
 // session, window.
-const PARTS = [['pending', 'Needs you'], ['active', 'Working'], ['idle', 'Idle'], ['older', 'Older'], ['other', 'Other']]
+const PARTS = [['pending', 'Needs you'], ['pinned', 'Pinned'], ['active', 'Working'], ['idle', 'Idle'], ['older', 'Older'], ['other', 'Other']]
 const DAY = 24 * 3600 * 1000
 
 function partOf(x) {
   if (x.state === 'pending') return 'pending'
+  if (x.pinned && !x.hidden) return 'pinned'
   if (x.hidden || !['active', 'idle'].includes(x.state)) return 'other'
   return x.state === 'idle' && Date.now() - Date.parse(x.last) > DAY ? 'older' : x.state
 }
 
 function sorted() {
   const at = sorter()
-  const item = (host, sessions, more) => ({ host, last: sessions.map((s) => s.last_active ?? '').sort().at(-1) ?? '', at: at(sessions.map((s) => ({ ...s, host }))), ...more })
+  const item = (host, sessions, more) => ({ host, pinned: sessions.some((s) => s.pinned), last: sessions.map((s) => s.last_active ?? '').sort().at(-1) ?? '', at: at(sessions.map((s) => ({ ...s, host }))), ...more })
   const of = (host) => [
     ...windows(host).filter((w) => hasAgent(w) || w.hidden || host.state !== 'live').map((w) => item(host, w.panes.flatMap((p) => p.session ?? []), { key: w.id, w, state: summary(w)[0], hidden: w.hidden })),
     ...host.sessions.filter((s) => !s.pane || !panesOf(host)).map((s) => item(host, [s], { key: `${host.name} ${s.id} ${s.pane}`, s: { ...s, host }, state: s.state, hidden: s.hidden })),

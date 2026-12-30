@@ -157,6 +157,32 @@ func (d *sample) change(name string) {
 	d.bell = make(chan struct{})
 }
 
+func (d *sample) Pin(host, session string, on bool) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	s := *d.state
+	s.Hosts = append([]*web.Host{}, s.Hosts...)
+	for i, h := range s.Hosts {
+		x, last := *h, 0
+		x.Sessions = append([]web.Session{}, h.Sessions...)
+		for _, one := range x.Sessions {
+			last = max(last, one.Pinned)
+		}
+		for j := range x.Sessions {
+			if one := &x.Sessions[j]; h.Name == host && one.ID == session {
+				if one.Pinned = 0; on {
+					one.Pinned = last + 1
+				}
+			}
+		}
+		s.Hosts[i] = &x
+	}
+	d.state = &s
+	close(d.bell)
+	d.bell = make(chan struct{})
+	return nil
+}
+
 func (d *sample) States(stop <-chan struct{}, show func(*web.State)) {
 	for {
 		d.mu.Lock()

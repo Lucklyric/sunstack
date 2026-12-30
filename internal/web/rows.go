@@ -35,6 +35,7 @@ type Row struct {
 	Where   string `json:"where,omitempty"` // tmux session:window.pane
 	Active  string `json:"last_active,omitempty"`
 	Since   string `json:"since,omitempty"` // it waits since then
+	Pinned  int    `json:"pinned,omitempty"`
 
 	at []string // its place on its host, to sort by
 }
@@ -85,7 +86,7 @@ func arrange(from *State) *State {
 				sub = folder + ", " + sub
 			}
 			rows = append(rows, Row{Host: x.Name, You: x.You, Session: o.ID, Pane: o.Pane, Tool: o.Tool, State: o.State, Name: o.Label, Title: o.Detail,
-				Sub: sub, Place: placeOf(&x, o), Folder: o.Folder, Where: o.Where, Active: o.Active, Since: since[x.Name+" "+o.ID], at: atOf(o)})
+				Sub: sub, Place: placeOf(&x, o), Folder: o.Folder, Where: o.Where, Active: o.Active, Since: since[x.Name+" "+o.ID], Pinned: o.Pinned, at: atOf(o)})
 		}
 		slices.SortStableFunc(rows, func(a, b Row) int { return slices.Compare(a.at, b.at) })
 		s.Rows = append(s.Rows, rows...)
@@ -94,10 +95,13 @@ func arrange(from *State) *State {
 		s.Hosts = []*Host{}
 	}
 	// The one order of every list: what waits, the longest wait first, what
-	// works, by its place, which does not change all the time, and what is
-	// idle, the most recent first.
-	order := []string{"pending", "active", "idle"}
+	// the user pinned, as they pinned it, what works, by its place, which does
+	// not change all the time, and what is idle, the most recent first.
+	order := []string{"pending", "pinned", "active", "idle"}
 	rank := func(r Row) int {
+		if r.Pinned > 0 && r.State != "pending" {
+			return 1
+		}
 		if i := slices.Index(order, r.State); i >= 0 {
 			return i
 		}
@@ -107,10 +111,12 @@ func arrange(from *State) *State {
 		if c := cmp.Compare(rank(a), rank(b)); c != 0 {
 			return c
 		}
-		switch a.State {
-		case "pending":
+		switch {
+		case rank(a) == 1:
+			return cmp.Compare(a.Pinned, b.Pinned)
+		case a.State == "pending":
 			return strings.Compare(cmp.Or(a.Since, "9"), cmp.Or(b.Since, "9"))
-		case "active":
+		case a.State == "active":
 			return 0
 		}
 		return strings.Compare(b.Active, a.Active)

@@ -1417,6 +1417,7 @@ function askShell(one: Seen) {
 
 /** Remembers this host's running sessions, notices the ones that left, and keeps the pins' IDs current. */
 function remember(map: Map<string, Node>) {
+  freshPins()
   const running = new Set<string>()
   const runningIds = new Set<string>()
   let changed = false
@@ -1466,7 +1467,7 @@ function remember(map: Map<string, Node>) {
     }
   }
   if (changed) {
-    saveOrder()
+    saveOrder(true)
   }
 }
 
@@ -1482,13 +1483,14 @@ function isPinnedSeen(one: Seen) {
 const PIN_HINT = "nothing pinned: click ⚑ on a session, or press p"
 
 /** Pins or unpins a session row of this host. */
-function togglePin(node: Node | undefined) {
-  if (!node?.session || !node.host.local) {
+function togglePin(node: Node | undefined, anyHost = false) {
+  if (!node?.session || (!node.host.local && !anyHost)) {
     say(node?.session ? "only a session on this host can be pinned" : "only a session can be pinned")
     return
   }
+  freshPins()
   const list = order.pins[node.host.id] ?? []
-  const was = pinOf(node)
+  const was = node.host.local ? pinOf(node) : list.find((pin) => !!pin.id && pin.id === node.session?.session_id)
   if (was) {
     order.pins[node.host.id] = list.filter((pin) => pin !== was)
     if (order.pins[node.host.id]?.length === 0) {
@@ -1501,7 +1503,8 @@ function togglePin(node: Node | undefined) {
     order.pins[node.host.id] = list
     say(`pinned ${node.label}`)
   }
-  saveOrder()
+  saveOrder(true)
+  pinRow(node, was ? 0 : list.length)
   rebuild()
 }
 
@@ -2409,6 +2412,30 @@ function takeNow(rows: NonNullable<Now["sessions"]>) {
   }
 }
 
+/**
+ * The pins as the file has them now: the web app writes them too, and what this run read when it
+ * began is written back whole. While a save of its own is under way, this run has the newest.
+ */
+function freshPins() {
+  if (saving) {
+    return
+  }
+  try {
+    order.pins = (JSON.parse(readFileSync(orderPath, "utf8")) as SavedOrder).pins ?? {}
+  } catch {
+    // No file, or none that can be read: what this run has stays.
+  }
+}
+
+/** The connector tells of a pin some seconds later: until then the rows of Activity have it from here. */
+function pinRow(node: Node, place: number) {
+  for (const row of [...rows, ...(kept?.rows ?? [])]) {
+    if (row.host === node.host.name && row.session && row.session === node.session?.session_id) {
+      row.pinned = place
+    }
+  }
+}
+
 function loadOrder() {
   try {
     const saved = JSON.parse(readFileSync(orderPath, "utf8")) as SavedOrder
@@ -2441,10 +2468,14 @@ function loadOrder() {
 let saving = false
 let saveAgain = false
 
-function saveOrder() {
+/** `pinsToo`: this run changed the pins, after freshPins. */
+function saveOrder(pinsToo = false) {
   if (saving) {
     saveAgain = true
     return
+  }
+  if (!pinsToo) {
+    freshPins()
   }
   saving = true
   // Only what differs from the defaults: an old file and a new one read the same. Each object is
@@ -2478,7 +2509,7 @@ function saveOrder() {
     saving = false
     if (saveAgain) {
       saveAgain = false
-      saveOrder()
+      saveOrder(true) // the newest pins are this run's
     }
   }
   const data = `${JSON.stringify(saved, null, 2)}\n`
@@ -2777,7 +2808,7 @@ function tickRows() {
 
 /** Whether the user hid this row in the dashboard. One that waits or works is shown all the same. */
 function rowHidden(row: Row) {
-  if (order.settings.showHidden || row.state === "pending" || row.state === "active" || !row.session) {
+  if (order.settings.showHidden || row.pinned || row.state === "pending" || row.state === "active" || !row.session) {
     return false
   }
   const entry = order.hidden.find((one) => one.id === row.session)
@@ -2946,7 +2977,7 @@ function rowKeys(key: Key) {
   } else if (key.text === "." || key.text === "n" || key.text === "/") {
     actRow(key.text === "." ? "menu" : key.text === "n" ? "next" : "find")
   } else if (key.text === "p") {
-    withNode(rowNow(), togglePin)
+    withNode(rowNow(), (node) => togglePin(node, true))
   } else if (key.text === "-") {
     withNode(rowNow(), toggleHidden)
   } else if (key.text === "N") {
@@ -5402,6 +5433,7 @@ function endDrag(keep: boolean) {
   const onto = drag?.kind === "pin" ? nodes.get(drag.over) : undefined
   if (drag && moved && keep && onto) {
     // A pin lands before or after the pin it was released on.
+    freshPins()
     const list = order.pins[moved.host.id] ?? []
     const mine = pinOf(moved)
     const rest = list.filter((pin) => pin !== mine)
@@ -5409,7 +5441,7 @@ function endDrag(keep: boolean) {
     if (mine && there) {
       rest.splice(rest.indexOf(there) + (drag.after ? 1 : 0), 0, mine)
       order.pins[moved.host.id] = rest
-      saveOrder()
+      saveOrder(true)
     }
   }
   if (drag?.kind === "pin") {

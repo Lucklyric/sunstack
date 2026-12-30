@@ -922,6 +922,47 @@ for (const counts of ['0,2,40', '3,12,5', '0,0,0']) {
     say(!t.includes('lead:') && (counts !== '0,2,40' || t.includes('Checkout under load')), 'a second name is there only when it says more')
   }, '-counts', counts))
 }
+for (const size of ['phone', 'wide']) {
+  all.push(scenario('pin', size, async ({ page, open, say }) => {
+    const group = (name) => page.locator('.now .group').filter({ has: page.locator('h2', { hasText: new RegExp(`^${name}`) }) })
+    const names = async (name) => (await group(name).locator('.row b').allInnerTexts()).join()
+    // On a phone the menu has it, and a session with no pane its own button.
+    const press = async (words, menu) => {
+      if (size === 'phone' && menu) {
+        await page.getByLabel(/^More for/).first().click()
+        await page.locator('#sheet .item', { hasText: words }).click()
+      } else await page.locator('.head [data-k="pin"]').click()
+    }
+    await open('now')
+    await group('Idle').waitFor()
+    say(await group('Pinned').count() === 0, 'with nothing pinned there is no such part')
+    await open('p/studio/%254')
+    await press('Pin it', true)
+    await page.locator('#notice', { hasText: 'Pinned' }).waitFor()
+    say((await page.locator('#notice').innerText()).trim() === 'Pinned to the top of the lists.', 'a notice says that, and nothing else')
+    await open('s/kite/00000000-0000-4000-8000-000000000900')
+    await press('Pin', false)
+    await page.locator('.head [data-k="pin"][aria-pressed="true"]').waitFor()
+    let bad = await fits(page)
+    say(bad === '', `the button fits ${bad}`)
+    await open('now')
+    await group('Pinned').locator('.row').nth(1).waitFor()
+    say(await names('Pinned') === 'shop-ui,Payment providers' && !(await names('Working')).includes('Payment providers') && !(await names('Idle')).includes('shop-ui'), `Activity has them on top, and only there: ${await names('Pinned')}`)
+    say((await group('Pinned').innerText()).includes('Idle') && await group('Pinned').evaluate((el) => el.compareDocumentPosition(document.querySelector('.asks')) & Node.DOCUMENT_POSITION_PRECEDING) > 0, 'below what waits, with the state of each')
+    bad = await fits(page)
+    say(bad === '', `they fit ${bad}`)
+    if (size === 'wide') say((await page.locator('#side [data-part="pinned"] .row b').allInnerTexts()).join() === 'cart,Payment providers', 'so does the list on the left')
+    await open('projects')
+    await page.locator('.row [aria-label="Pinned"]').first().waitFor()
+    say(await page.locator('#main .row [aria-label="Pinned"]').count() === 2, 'Projects marks them')
+    await open('p/studio/%254')
+    await press('Unpin it', true)
+    await page.locator('#notice', { hasText: 'No longer pinned' }).waitFor()
+    await open('now')
+    await group('Idle').locator('.row', { hasText: 'shop-ui' }).waitFor()
+    say(await names('Pinned') === 'Payment providers', 'and one can be taken out')
+  }))
+}
 all.push(scenario('connection', 'phone', async ({ page, open, say, hook }) => {
   await open('now')
   await page.route('**/api/events', (r) => r.abort())

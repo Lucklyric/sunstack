@@ -37,9 +37,9 @@ function where(s) {
 }
 
 // row is one agent session.
-function row(s, withState) {
+function row(s, withState, among) {
   return h('a.row', { href: goTo(s), 'data-k': `${s.host.name} ${s.id} ${s.pane}` }, mark(s),
-    h('span.words', {}, h('b', {}, s.label), s.detail && h('span.title', { title: s.detail }, s.detail), h('span.sub', {}, s.sub ?? on(s), where(s))),
+    h('span.words', {}, h('b', {}, s.pinned && !among && h('span.pinned', { role: 'img', 'aria-label': 'Pinned' }, icon('pin')), s.label), s.detail && h('span.title', { title: s.detail }, s.detail), h('span.sub', {}, s.sub ?? on(s), where(s))),
     h('span.end', {}, withState && stateTag(s.state, s.host.state !== 'live' && s.host.seen_at), age(s.last_active)))
 }
 
@@ -63,14 +63,16 @@ export function now() {
   const every = waiting(), wait = every.filter(sessionFound)
   const live = rows()
   const shown = live.filter(sessionFound)
+  const top = shown.filter((s) => s.pinned && s.state !== 'pending')
   const group = (state) => {
-    const list = shown.filter((s) => s.state === state)
+    const list = shown.filter((s) => s.state === state && !s.pinned)
     return list.length > 0 && h('section.group', {}, h('h2', {}, STATES[state].word, h('span.num', {}, list.length)), h('div.card', {}, list.map((s) => row(s))))
   }
   const away = hosts().filter((x) => x.state !== 'live' && found(x.name))
   return h('div.now', {},
     h('div.top', {}, h('h1', {}, every.length ? `${every.length} waiting for you` : 'Nothing waits for you')),
     wait.length > 0 && h('div.asks', {}, wait.map(askCard)),
+    top.length > 0 && h('section.group', {}, h('h2', {}, 'Pinned', h('span.num', {}, top.length)), h('div.card', {}, top.map((s) => row(s, true, true)))),
     group('active'), group('idle'), group('unknown'),
     live.length === 0 && h('p.soft', {}, 'No agent session runs on a connected host.'),
     shown.length === 0 && nothing(),

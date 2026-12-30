@@ -60,6 +60,8 @@ type Session struct {
 	Active string           `json:"last_active,omitempty"`
 	// Background: idle, and a command it started still runs (it ends with it).
 	Background bool `json:"background,omitempty"`
+	// Pinned: the user keeps it on top. Its place among those of its host.
+	Pinned int `json:"pinned,omitempty"`
 }
 
 // Waiting is one session that waits for the user, and since when it was seen.
@@ -88,6 +90,8 @@ type Source interface {
 	Do(host, login string, r core.PaneRequest) (*core.PaneResult, error)
 	// Terminal opens a pane's tmux for the user to type in.
 	Terminal(host, login string, a hub.StreamAsk) (hub.Terminal, *core.ViewPane, error)
+	// Pin keeps a session on top of the lists, or no more.
+	Pin(host, session string, on bool) error
 	// News is what happened, the newest first, before one when it is not 0.
 	// Seen is the last that a login has looked at; upTo sets it.
 	News(before int64) []News
@@ -168,16 +172,17 @@ func stateOf(w *hub.Watcher, since map[string]string, here *core.Org) *State {
 			}
 		}
 	}
-	v := hub.LoadView(now)
+	v := hub.LoadSeen(now)
 	if v == nil { // in no org
-		v = &hub.OrgView{Hosts: []*hub.HostView{{Name: s.Host, You: true, State: "live"}}}
+		v = &hub.OrgView{Hosts: []*hub.HostView{{ID: core.ThisHost().ID, Name: s.Host, You: true, State: "live"}}}
 	}
+	pins, _, _ := readPins()
 	for _, h := range v.Hosts {
 		o := h.Org
 		if h.You {
 			o = here
 		}
-		x := hostOf(h, o)
+		x := hostOf(h, o, pins[h.ID])
 		if !h.You && o != nil {
 			x.SeenAt = stamp(now.Add(-max(h.ContactAge, 0)))
 		}
@@ -194,36 +199,23 @@ func stateOf(w *hub.Watcher, since map[string]string, here *core.Org) *State {
 
 func stamp(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
-func hostOf(h *hub.HostView, o *core.Org) *Host {
+func hostOf(h *hub.HostView, o *core.Org, pins []pin) *Host {
 	x := &Host{Name: h.Name, You: h.You, State: h.State, Version: h.Version, Sessions: []Session{}}
 	if o == nil {
 		return x
 	}
 	x.Notes, x.Panes = o.Notes, o.Panes
-	add := func(ss []*core.HostSession, team string) {
-		for _, s := range ss {
-			if s.Headless || s.Status == "not seen" {
-				continue
-			}
-			name, _, _ := strings.Cut(s.Label, "@")
-			name = cmp.Or(name, filepath.Base(s.Cwd))
-			title := s.Name
-			if title == name || title == s.Label {
-				title = ""
-			}
-			x.Sessions = append(x.Sessions, Session{ID: s.SessionID, Tool: s.Tool, Name: name, Title: title, State: core.StateOf(s.Status), Folder: s.Cwd, Team: team,
-				Pane: s.Pane, Where: s.Where, Hidden: s.Hidden, Active: s.Activity.LastActive, Background: s.BackgroundCommand})
+	here := sessionIDs(o)
+	eachSession(o, func(s *core.HostSession, team string) {
+		name, _, _ := strings.Cut(s.Label, "@")
+		name = cmp.Or(name, filepath.Base(s.Cwd))
+		title := s.Name
+		if title == name || title == s.Label {
+			title = ""
 		}
-	}
-	for _, t := range o.Teams {
-		for _, a := range t.Agents {
-			add(a.Sessions, t.Name)
-		}
-		add(t.Free, t.Name)
-	}
-	for _, g := range o.Free {
-		add(g.Sessions, "")
-	}
+		x.Sessions = append(x.Sessions, Session{ID: s.SessionID, Tool: s.Tool, Name: name, Title: title, State: core.StateOf(s.Status), Folder: s.Cwd, Team: team,
+			Pane: s.Pane, Where: s.Where, Hidden: s.Hidden, Active: s.Activity.LastActive, Background: s.BackgroundCommand, Pinned: pinned(pins, here, s)})
+	})
 	slices.SortStableFunc(x.Sessions, func(a, b Session) int { return strings.Compare(a.Name+a.ID, b.Name+b.ID) })
 	return x
 }

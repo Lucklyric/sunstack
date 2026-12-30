@@ -9,7 +9,7 @@ import { place as placeOf } from './lists.js'
 import { liveScreen, tail } from './screen.js'
 import { loadTerminal, typing } from './term.js'
 import { question } from './asks.js'
-import { can, closePane, paneMenu, renameWindow, stopTurn } from './do.js'
+import { can, closePane, paneMenu, renameWindow, setPin, stopTurn } from './do.js'
 
 const desk = matchMedia('(min-width: 900px)')
 const cli = (s) => h(`span.cli.${s.tool}`, { 'aria-hidden': 'true' }, tool(s.tool, toolName(s.tool)))
@@ -140,6 +140,8 @@ export function openPane(route) {
       h(`div.names${w && !loose && !w.hidden ? '.short' : ''}`, {}, h('h1', {}, s && h('span.phone', { role: 'img', 'aria-label': toolName(s.tool) }, cli(s)), name), state, title && h('span.title.desk', {}, title),
         h('p.sub', {}, h('span.what', {}, project !== name && project && `${project}, `, s && `${toolName(s.tool)} `), `on ${host.name}`, h(w && !loose && !w.hidden ? 'span.desk' : 'span', {}, `, ${at}`))),
       h('div.acts', {},
+        // With no window there is no menu that has it on a phone.
+        live && can() && s?.id && h(`button.pill${w && !loose ? '.desk' : ''}`, { 'aria-label': s.pinned ? 'Unpin' : 'Pin', title: s.pinned ? 'Unpin' : 'Pin it to the top of the lists', 'aria-pressed': String(Boolean(s.pinned)), 'data-k': 'pin', onclick: () => setPin(host.name, s, !s.pinned) }, icon('pin'), h('span', {}, s.pinned ? 'Unpin' : 'Pin')),
         yes && s?.state === 'active' && does('stop', 'Stop', () => stopTurn(host.name, p)),
         yes && does('rename', 'Rename', () => renameWindow(host.name, w, p)),
         yes && does('close', 'Close', () => closePane(host.name, p)),

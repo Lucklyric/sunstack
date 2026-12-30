@@ -17,6 +17,8 @@ export interface Row {
   where?: string
   last_active?: string
   since?: string
+  /** The user keeps it on top: its place among those of its host, from 1. */
+  pinned?: number
 }
 export interface Away {
   name: string
@@ -123,6 +125,11 @@ export function settle(shown: readonly Row[], next: readonly Row[]) {
   return out
 }
 
+/** Whether it is in the part of the pinned ones. One that waits is with those that wait. */
+function onTop(row: Row) {
+  return (row.pinned ?? 0) > 0 && row.state !== "pending"
+}
+
 /** What the row's session works on: its folder. */
 export function projectOf(row: Row) {
   return (row.folder ?? "").replace(/\/+$/, "").split("/").pop() ?? ""
@@ -135,12 +142,13 @@ function placeKey(row: Row) {
 }
 
 /**
- * The rows as they are on the page: those that wait first, as they are, then this host and the
- * others, each by project and place. `seen` keeps the hosts and projects in the order in which they
+ * The rows as they are on the page: those that wait first, as they are, then the pinned ones as the
+ * user pinned them, then this host and the others, each by project and place. `seen` keeps the hosts and projects in the order in which they
  * came, the busiest first, so that none moves while the page is open.
  */
 export function arrange(rows: readonly Row[], seen: string[]) {
-  const rest = rows.filter((row) => row.state !== "pending")
+  const top = rows.filter(onTop).sort((a, b) => Number(b.you === true) - Number(a.you === true) || (a.host < b.host ? -1 : a.host > b.host ? 1 : 0) || (a.pinned ?? 0) - (b.pinned ?? 0))
+  const rest = rows.filter((row) => row.state !== "pending" && !onTop(row))
   for (const mine of [true, false]) {
     for (const row of rows) {
       for (const one of [row.host, `${row.host} ${projectOf(row)}`]) {
@@ -156,7 +164,7 @@ export function arrange(rows: readonly Row[], seen: string[]) {
     const two = at.get(b)
     return !one || !two ? 0 : one.host - two.host || one.project - two.project || (one.place < two.place ? -1 : one.place > two.place ? 1 : 0)
   })
-  return [...rows.filter((row) => row.state === "pending"), ...rest]
+  return [...rows.filter((row) => row.state === "pending"), ...top, ...rest]
 }
 
 /** What the sessions do, in words: "2 working, 5 idle". */
@@ -283,18 +291,20 @@ export function lay(page: Page, wide: number, high: number): Shown[] {
   const first = fits(rest.map(projectOf), Math.floor(wide * 0.22))
   const second = wide < 76 ? 0 : fits(rest.map(windowOf), Math.floor(wide * 0.2))
   const from = 2 + first + 2 + (second > 0 ? second + 2 : 0)
+  const several = rest.some((row) => row.host !== rest[0]?.host)
   let host = ""
   let project = ""
   let window = ""
   for (const row of rest) {
-    if (row.host !== host) {
+    const part = onTop(row) ? "Pinned" : row.host
+    if (`${onTop(row)} ${part}` !== host) {
       if (host !== "") {
         gap()
       }
-      host = row.host
+      host = `${onTop(row)} ${part}`
       project = ""
-      const all = tally(rest.filter((one) => one.host === host))
-      const title = cut(host, wide - widthOf(all) - 5)
+      const all = onTop(row) ? "" : tally(rest.filter((one) => one.host === part && !onTop(one)))
+      const title = cut(part, wide - widthOf(all) - 5)
       out.push({ key: "", parts: [{ x: 1, text: title, fg: INK, bold: true }, { x: widthOf(title) + 3, text: all, fg: REST, bold: false }] })
     }
     const state = stateOf(row)
@@ -311,7 +321,7 @@ export function lay(page: Page, wide: number, high: number): Shown[] {
     project = mine
     window = inside
     const offered = state === "idle" ? (page.offers.get(key)?.length ?? 0) : 0
-    const end = `${offered > 0 ? `${offered} options  ` : ""}${age(row.last_active, page.now)}`
+    const end = `${onTop(row) && several ? `${cut(row.host, 16)}  ` : ""}${offered > 0 ? `${offered} options  ` : ""}${age(row.last_active, page.now)}`
     const room = wide - from - 4 - widthOf(end) - 3
     const name = cut(row.name, room)
     parts.push({ x: from, text: signs[state] ?? "?", fg: state === "active" ? WORK : REST, bold: true })

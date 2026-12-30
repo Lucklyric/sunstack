@@ -220,6 +220,7 @@ div.row.event:hover{background:none}
 .names .state{font-size:.875rem}
 .acts{display:flex;gap:8px}
 .pill{align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:22px;background:var(--raise);font-size:.875rem;font-weight:500;white-space:nowrap}
+.pill:not(.desk){display:flex}.pill[aria-pressed=true]{background:var(--ink);color:var(--bg)}.pinned .icon{width:14px;height:14px;margin-right:5px;vertical-align:-2px;color:var(--soft)}
 .pill:hover{background:var(--press)}.pill .icon{width:18px;height:18px}
 .seg{display:grid;grid-template-columns:1fr 1fr;width:max-content;padding:3px;border-radius:25px;background:var(--surface)}
 .shows{position:relative;display:flex;justify-content:center;align-items:center;min-height:50px;margin-bottom:10px}

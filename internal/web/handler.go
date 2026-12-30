@@ -150,6 +150,23 @@ func Handler(from Source) http.Handler {
 		}
 		answer(w, res)
 	})
+	mux.HandleFunc("POST /api/pin", func(w http.ResponseWriter, r *http.Request) {
+		var q struct {
+			Host, Session string
+			On            bool
+		}
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		d.DisallowUnknownFields()
+		if d.Decode(&q) != nil || !hostRe.MatchString(q.Host) || !core.IsSessionID(q.Session) {
+			failed(w, &core.Error{Reason: "usage", Msg: "name the host and the session"})
+			return
+		}
+		if err := from.Pin(q.Host, q.Session, q.On); err != nil {
+			failed(w, err)
+			return
+		}
+		answer(w, map[string]any{"schema": 1, "result": "done"})
+	})
 	mux.HandleFunc("GET /api/terminal", terminal(from))
 	mux.HandleFunc("GET /api/news", func(w http.ResponseWriter, r *http.Request) {
 		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
@@ -177,7 +194,7 @@ func Handler(from Source) http.Handler {
 		answer(w, map[string]any{"schema": 1, "login": r.Header.Get(loginHeader), "host": core.LocalHostName(), "read_only": r.Header.Get(readOnlyHeader) != ""})
 	})
 	mux.HandleFunc("GET /", asset)
-	return mux
+	return zipped(mux)
 }
 
 // doable are the operations of the page. An answer has a request of its own.
@@ -308,9 +325,15 @@ func asset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	etag := ""
+	if ext := path.Ext(name); ext != ".png" && ext != ".woff2" && takesZip(r) {
+		b, etag = zippedFile(name, b), "-gz"
+		w.Header().Set("Content-Encoding", "gzip")
+	}
+	w.Header().Set("Vary", "Accept-Encoding")
 	sum := sha256.Sum256(b)
 	w.Header().Set("Content-Type", types[path.Ext(name)])
 	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:8])+`"`)
+	w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:8])+etag+`"`)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
 }

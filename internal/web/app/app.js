@@ -24,7 +24,7 @@ const LISTS = { now, projects, machines, news: notifications }
 let open, openAt // the pane or session that is shown
 
 function draw() {
-  if (!model.state) return
+  if (!model.state || document.hidden) return // nobody sees it: it is drawn when it is looked at
   const r = route(), list = Boolean(LISTS[r.page])
   if (list) model.list = r.page
   document.body.classList.toggle('inside', !list)
@@ -156,6 +156,7 @@ function connect() {
 
 // A phone that slept, or a network that went away, says nothing by itself.
 setInterval(() => { if (Date.now() - heard > 25000) { lost(true); connect() } }, 5000)
+document.addEventListener('visibilitychange', redraw)
 document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - heard > 12000) connect() })
 
 readMe()

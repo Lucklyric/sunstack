@@ -71,6 +71,7 @@ interface One {
   where?: string
   last_active?: string
   since?: string
+  pinned?: number
 }
 let list: One[] = []
 /** As the connector orders them: the longest wait first, what works by place, and else the latest first. */
@@ -300,6 +301,38 @@ try {
   press("C-u")
   press("C-]")
   await until("the list again", () => at("Which currency") > 0)
+
+  // p pins the selected row: it goes on top of the others, and the file that the web app reads has it.
+  // The web app's own pin, made while the popup is open, stays in it.
+  const pinFile = join(home, "dashboard.json")
+  const pins = () => (existsSync(pinFile) ? ((JSON.parse(readFileSync(pinFile, "utf8")) as { pins?: Record<string, { id: string; name: string }[]> }).pins ?? {}) : {})
+  await open("Which currency")
+  must(at("Pinned") < 0, "with nothing pinned there is no such part")
+  writeFileSync(pinFile, JSON.stringify({ pins: { studio: [{ folder: "/work", role: "", name: "Setup page", id: id(7), pane: "", tool: "claude", launcher: "" }] } }))
+  type("s")
+  await until("shop-ui", () => selected()[0]?.includes("shop-ui") === true)
+  type("p")
+  await until("the part of the pinned ones", () => at("Pinned") > 0 && at("shop-ui ") > at("Pinned") && at("shop-ui ") < at("studio  1 working, 1 idle"))
+  await until("the file", () => pins().studio?.length === 2)
+  must((pins().studio ?? []).map((pin) => pin.id).join() === [id(7), id(3)].join() && selected()[0]?.includes("shop-ui") === true, "p pins the selected row, keeps it selected, and keeps the pin of the web app")
+  const pinning = list.find((one) => one.name === "shop-ui")
+  if (pinning) {
+    pinning.pinned = 2
+  }
+  put()
+  await wait(2500)
+  must(at("Pinned") > 0, "it stays there when the connector's rows have it too")
+  if (keep) {
+    writeFileSync(join(keep, "popup-pinned.txt"), inside().join("\n") + "\n")
+  }
+  type("p")
+  await until("it is with the others again", () => at("Pinned") < 0)
+  await until("the file", () => pins().studio?.length === 1)
+  if (pinning) {
+    pinning.pinned = undefined
+  }
+  rmSync(pinFile)
+  put()
 
   // The options that the last reply of shop-ui ends with.
   await open("3 options")

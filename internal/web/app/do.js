@@ -50,6 +50,15 @@ function words(reason, message, op) {
   return /sunstack |--[a-z]/.test(message) ? 'Its host refused it. Look at its screen.' : message
 }
 
+// setPin keeps a session on top of every list, or no more. The dashboard on
+// that machine has the same pins.
+export async function setPin(host, s, on) {
+  try {
+    const res = await fetch('api/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host, session: s.id, on }) })
+    notice(res.ok ? (on ? 'Pinned to the top of the lists.' : 'No longer pinned.') : `Not done. ${(await res.json()).message}`)
+  } catch { notice('The connection was lost. Try again when it is back.') }
+}
+
 // ---- the notice ----
 
 const UNDO = 10 * 60 * 1000 // as long as the host keeps a closed pane
@@ -59,9 +68,9 @@ export function notice(text, undo) {
   const el = document.getElementById('notice')
   clearTimeout(until)
   const close = () => { el.hidden = true; el.replaceChildren() }
-  el.replaceChildren(h('span', {}, text),
+  el.replaceChildren(...[h('span', {}, text),
     undo && h('button.undo', { onclick: async () => { close(); const v = await undo(); notice(v.ok ? 'It is back.' : `Not brought back. ${v.message}`) } }, 'Undo'),
-    h('button.quiet', { 'aria-label': 'Close this notice', onclick: close }, icon('close')))
+    h('button.quiet', { 'aria-label': 'Close this notice', onclick: close }, icon('close'))].filter(Boolean))
   el.hidden = false
   until = setTimeout(close, undo ? UNDO : 8000)
 }
@@ -122,7 +131,8 @@ export function paneMenu(host, w, p, others) {
       asking('End it now', `End ${p.name}?`, 'Its program stops. This cannot be undone.', 'End it', x, { op: 'close', target: p.id, now: true })))
   }
   open(p.name,
-    s && part('Session', s.state === 'active' && item('Stop its turn', () => stopTurn(x, p)),
+    s && part('Session', s.id && item(s.pinned ? 'Unpin it' : 'Pin it to the top', () => { sheet().close(); setPin(x, s, !s.pinned) }),
+      s.state === 'active' && item('Stop its turn', () => stopTurn(x, p)),
       s.id && (s.state === 'active' || s.state === 'pending'
         ? asking('End the session', `End ${p.name}?`, 'It is at work. Its pane closes, and what is not saved is lost. The conversation can be resumed.', 'End the session', x, { op: 'end', session: s.id })
         : s.background ? asking('End the session', `End ${p.name}?`, 'A command it started still runs in the background and ends with it. The conversation can be resumed.', 'End the session', x, { op: 'end', session: s.id })
