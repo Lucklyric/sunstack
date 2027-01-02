@@ -115,6 +115,7 @@ footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
   <a href="#s-hr">hr</a>
   <a href="#s-issues">issues</a>
   <a href="#s-next">next</a>
+  <a href="#s-no-shortcuts">no-shortcuts</a>
   <a href="#s-org">org</a>
   <a href="#s-pickup">pickup</a>
   <a href="#s-release">release</a>
@@ -297,7 +298,7 @@ scripts/build-dashboard.sh dist/sunstack-dashboard   # Node 24 and yarn; see das
 </section>
 
   <h2 id="commands">Commands</h2>
-  <div class="prose"><p>Each skill has the name of the command it runs: sunstack &lt;name&gt;, /sunstack:&lt;name&gt; in Claude Code, $sunstack:&lt;name&gt; in Codex; ask, save, wrap, verify and formal-verify are skills only.</p></div>
+  <div class="prose"><p>Each skill has the name of the command it runs: sunstack &lt;name&gt;, /sunstack:&lt;name&gt; in Claude Code, $sunstack:&lt;name&gt; in Codex; ask, save, wrap, verify, formal-verify and no-shortcuts are skills only.</p></div>
   
   <section class="group" id="g-agent-identity">
     <h3>Agent identity</h3><p class="note">used by the plugin&#39;s skills</p>
@@ -759,6 +760,7 @@ paid-session consent, user-only commands and one item per yes. Stop at a refusal
 <li>Start, name, dismiss or close a session — spawn. Bulk cleanup — clean.</li>
 <li>Verify a delivery, agree on expected results or write a run map — verify.
 Prove a property that must always hold — formal-verify.</li>
+<li>Fix a root cause without workarounds, or push a hot path to the hardware limit — no-shortcuts.</li>
 <li>Objectives, board asks, answers or alignment — board. Team directive — direct.</li>
 <li>Attach to a session, read one step by step, settle a pane with no proven thread or
 work across hosts — org. Rank next steps — next with
@@ -1908,6 +1910,46 @@ a question to the owner</li>
 message, the check skill</li>
 </ul>
 <p>After the item is done, run <code>sunstack next</code> again and offer the new first item.</p>
+</div>
+  </details>
+  <details class="skill" id="s-no-shortcuts" data-text="no-shortcuts do the hard, right thing: fix the root cause instead of working around it, and push hot paths toward the limits of the hardware, keeping only measured gains. works in any session, with or without a sunstack team. use for &#34;sunstack no-shortcuts&#34;, &#34;/sunstack:no-shortcuts&#34;, &#34;no shortcuts&#34;, &#34;no workarounds&#34;, &#34;do the hard, right thing&#34;, &#34;fix the root cause, not the symptom&#34;, &#34;push it to the limits of physics&#34;, &#34;as fast as the hardware allows&#34;, &#34;how close is this to the hardware limit&#34;, or when a fix would add a cache, a timeout, a limit, a cap or a retry to hide slow or wrong code. a cold bug gets its root cause fixed simply, with no performance work.">
+    <summary><span class="name">no-shortcuts</span><span class="inv">/sunstack:no-shortcuts</span><p>Do the hard, right thing: fix the root cause instead of working around it, and push hot paths toward the limits of the hardware, keeping only measured gains. Works in any session, with or without a Sunstack team.</p></summary>
+    <div class="body"><p>Skill only: <code>/sunstack:no-shortcuts</code> in Claude Code, <code>$sunstack:no-shortcuts</code> in Codex. It has no command of its own.</p>
+<p>Do the hard, right thing. Reject workarounds, embrace the pain, and fix root causes. Caching, timeouts, limits and caps are a crutch until the code is fast.</p>
+<p>Push to the limits of physics. On hot paths and at scale, never accept the first working result. Compute the hardware limit, iterate hard until near it, and keep only measured gains. Leave cold bugfixes simple.</p>
+<h2>Which part applies</h2>
+<ul>
+<li><strong>A bug, or a cold path:</strong> fix the root cause, with the smallest change that removes it. Stop there.</li>
+<li><strong>A hot path, or work that grows with scale:</strong> fix the root cause, then push to the limit.</li>
+<li><strong>Not sure:</strong> measure how often it runs and what share of the time it takes. Do not guess that a path is hot.</li>
+</ul>
+<h2>Fix the root cause</h2>
+<ol>
+<li><strong>Reproduce it.</strong> See the failure or the slowness yourself before you change anything.</li>
+<li><strong>Follow the cause down</strong> until you reach the line, the design or the assumption that is wrong. Prove it: predict what changes when the cause is removed, then check the prediction. A cause you did not prove is a guess, so call it one.</li>
+<li><strong>Fix it there,</strong> even when that is the harder place: another module, a data layout, an interface. When the right fix goes beyond what the user asked for, or changes a public interface or stored data, say what it needs and ask first. Do not ship the workaround silently in its place.</li>
+<li><strong>Take out the crutches</strong> that the cause made necessary, once you know who added them and why.</li>
+</ol>
+<p>These are workarounds when they hide the cause: a cache over slow code, a longer timeout, a retry, a sleep, a limit or a cap on the work, a swallowed error, a special case for the one failing input, a skipped or loosened test.</p>
+<p>They are right when the world outside needs them: a deadline on a peer that may never answer, a bound on input you do not trust, a cache for work that is already near its limit. Say which reason holds.</p>
+<h2>Push to the limit</h2>
+<ol>
+<li><strong>Measure the baseline</strong> on a real workload, on a named machine, often enough to know the noise. Profile to see where the time goes.</li>
+<li><strong>Compute the limit.</strong> Name the resource that bounds the work and do the arithmetic: bytes over bandwidth (memory, disk, network), operations over cycles and cores, round trips times latency, or the frame time. Measure or look up this machine's numbers, and say where each came from.</li>
+<li><strong>State the gap:</strong> now, the limit, and the factor between them. The factor says what to look for. At 100 times, the algorithm, the data layout or repeated work is wrong. At 2 times, it is the details.</li>
+<li><strong>Close the biggest gap first:</strong> do not do the work, do it once, do it in one batch, keep the data close, then use all cores and wide instructions.</li>
+<li><strong>Change one thing, measure again.</strong> Keep it only when the gain is larger than the noise and the results are still right. Undo everything else, also the clever parts.</li>
+<li><strong>Repeat</strong> until the result is near the limit, or the next step costs more than it gives. The first version that works is a starting point, not the end. When you stop short, name what holds the rest.</li>
+</ol>
+<p>Never trade away correct results, safety or data to get a number. Keep the load of a measurement off machines and services that other people use.</p>
+<h2>Report</h2>
+<ul>
+<li><strong>Cause:</strong> what was wrong, and the evidence.</li>
+<li><strong>Fix:</strong> what changed, and which crutches went.</li>
+<li><strong>Numbers, for a hot path:</strong> before, after and the limit, with the machine, the workload and the command that measures it.</li>
+<li><strong>Dropped:</strong> what you tried that gained nothing.</li>
+<li><strong>Left:</strong> any workaround still in place, with its reason, and the gap that remains.</li>
+</ul>
 </div>
   </details>
   <details class="skill" id="s-org" data-text="org show the user&#39;s whole sunstack org across teams and hosts (what needs the user, work by team, people, hosts), read any session on any host, and how to reach one or work on another host. use for &#34;sunstack org&#34;, &#34;/sunstack:org&#34;, &#34;what needs me across all teams&#34;, &#34;what is x doing&#34;, &#34;which projects are active&#34;, &#34;peek at a session&#34;, &#34;read a session&#39;s chat&#34;, &#34;show that session&#39;s transcript&#34;, &#34;can i reach that session&#34;, &#34;ask for a grant&#34;, &#34;sunstack grant&#34;, &#34;which thread is this codex pane&#34;, &#34;a codex pane with no proven thread&#34;, &#34;work on another host&#34;. use for arranging tmux windows and panes, opening a workspace, and finding or restoring a session anywhere in the org. a request addressed to sunstack goes to the ask skill first. starting new workers directly uses the spawn skill.">

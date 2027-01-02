@@ -60,13 +60,13 @@ Ask in plain words with /sunstack:ask <need> in Claude Code or $sunstack:ask <ne
 
 Skills have the command's name: /sunstack:<name> in Claude Code, $sunstack:<name> in Codex
 (as, board, check, clean, direct, drive, fire, health, hire, hr, issues, next, org, pickup, release, send, spawn;
-ask, save, wrap, verify and formal-verify are skills only). Every command and flag: sunstack help all
+ask, save, wrap, verify, formal-verify and no-shortcuts are skills only). Every command and flag: sunstack help all
 `
 
 const usage = `sunstack — agent-team layer for Claude Code and Codex
 
 Each skill has the name of the command it runs: sunstack <name>, /sunstack:<name> in Claude Code,
-$sunstack:<name> in Codex; ask, save, wrap, verify and formal-verify are skills only.
+$sunstack:<name> in Codex; ask, save, wrap, verify, formal-verify and no-shortcuts are skills only.
 
 Agent identity (used by the plugin's skills):
   sunstack as <id|title> [--task LABEL] [--join] [--token T] [--takeover --expect CLAIM] [--tool claude|codex] [--root DIR]
@@ -927,7 +927,7 @@ func tmuxServer() string {
 }
 
 // skillOnly names the plugin's skills that have no command of their own.
-var skillOnly = map[string]bool{"ask": true, "save": true, "wrap": true, "verify": true, "formal-verify": true}
+var skillOnly = map[string]bool{"ask": true, "save": true, "wrap": true, "verify": true, "formal-verify": true, "no-shortcuts": true}
 
 func missing(what string) error {
 	return &core.Error{Code: core.ExitUsage, Reason: "missing_arguments", Msg: "missing " + what, Stdout: "missing_arguments: " + what + "\n"}

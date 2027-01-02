@@ -675,7 +675,9 @@ func TestDriveCommandTurn(t *testing.T) {
 				t.Fatalf("the prompt after the cancel: %q", r.out)
 			}
 			// A command that starts none says so.
-			requireContains(t, sh(t, p, s.env, "drive", w, "--command", "/rename demo").out, "it started no turn within 3 seconds")
+			r = sh(t, p, s.env, "drive", w, "--command", "/rename demo")
+			expect(t, r, 0, "a command that starts no turn")
+			requireContains(t, r.out, "it started no turn within 3 seconds")
 		})
 	}
 }

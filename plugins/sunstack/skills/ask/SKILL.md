@@ -140,6 +140,7 @@ paid-session consent, user-only commands and one item per yes. Stop at a refusal
 - Start, name, dismiss or close a session — spawn. Bulk cleanup — clean.
 - Verify a delivery, agree on expected results or write a run map — verify.
   Prove a property that must always hold — formal-verify.
+- Fix a root cause without workarounds, or push a hot path to the hardware limit — no-shortcuts.
 - Objectives, board asks, answers or alignment — board. Team directive — direct.
 - Attach to a session, read one step by step, settle a pane with no proven thread or
   work across hosts — org. Rank next steps — next with
