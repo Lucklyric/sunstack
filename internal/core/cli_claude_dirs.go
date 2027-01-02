@@ -154,6 +154,15 @@ func runningClaudeDirs(procs *processTable) []string {
 		}
 		return dirs
 	}
+	for pid, key := range running {
+		n, _ := strconv.Atoi(pid)
+		if _, ok := known[key]; ok {
+			continue
+		}
+		if env, ok := kernelEnv(n); ok {
+			known[key] = claudeDirsFromEnv(env)
+		}
+	}
 	if len(known) == len(running) {
 		return all()
 	}
@@ -181,6 +190,15 @@ func claudeProcs(lines []string) map[string]string {
 		}
 	}
 	return out
+}
+
+func claudeDirsFromEnv(env []string) []string {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "CLAUDE_CONFIG_DIR="); ok && v != "" {
+			return []string{v}
+		}
+	}
+	return nil
 }
 
 var envStart = regexp.MustCompile(` [A-Za-z_][A-Za-z0-9_]*=`)
@@ -296,6 +314,9 @@ func processClaudeDir(pid int) string {
 			}
 		}
 		return ""
+	}
+	if env, ok := kernelEnv(pid); ok {
+		return strings.Join(claudeDirsFromEnv(env), "")
 	}
 	cmd, done := quick("ps", "eww", "-o", "pid=,command=", "-p", strconv.Itoa(pid))
 	defer done()

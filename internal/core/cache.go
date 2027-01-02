@@ -151,6 +151,22 @@ func cachedLook() (sessions []*HostSession, notes []string, issues []ScanIssue, 
 	return l.hostSessions(), l.Notes, l.Issues, l.At, true
 }
 
+var looksSeen fileMemo[time.Time]
+
+// lookSeen is when the connector last knew the state that it keeps.
+func lookSeen() time.Time {
+	path := cacheFile("live.json")
+	return looksSeen.get(path, func() time.Time {
+		var l struct {
+			Seen time.Time `json:"seen"`
+		}
+		if b, err := os.ReadFile(path); err != nil || json.Unmarshal(b, &l) != nil {
+			return time.Time{}
+		}
+		return l.Seen
+	})
+}
+
 // keptLook is the connector's look, or nil when it is too old, another
 // version's or its writer is gone, or when fits says that it does not fit
 // with Sunstack's last action on a pane.
@@ -212,15 +228,21 @@ type memoOf[T any] struct {
 }
 
 func (f *fileMemo[T]) get(path string, read func() T) T {
+	v, _ := f.at(path, read)
+	return v
+}
+
+// at is get, and what the file was like: nil when it could not be seen.
+func (f *fileMemo[T]) at(path string, read func() T) (T, os.FileInfo) {
 	st, err := os.Stat(path)
 	if err != nil {
-		return read()
+		return read(), nil
 	}
 	f.mu.Lock()
 	m, ok := f.read[path]
 	f.mu.Unlock()
 	if ok && m.size == st.Size() && m.at.Equal(st.ModTime()) {
-		return m.v
+		return m.v, st
 	}
 	v := read()
 	f.mu.Lock()
@@ -229,7 +251,7 @@ func (f *fileMemo[T]) get(path string, read func() T) T {
 		f.read = map[string]memoOf[T]{}
 	}
 	f.read[path] = memoOf[T]{st.Size(), st.ModTime(), v}
-	return v
+	return v, st
 }
 
 // ---- record facts ----

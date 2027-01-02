@@ -54,16 +54,19 @@ func (p *Project) allMessages() []*Message {
 func (p *Project) messagesNow() []*Message {
 	var out []*Message
 	read := func(dir, state string) {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.md"))
-		for _, f := range files {
-			if m := messagesRead.get(f, func() *Message { m, _ := parseMessage(f); return m }); m != nil {
+		for _, n := range dirNames(dir) {
+			if !strings.HasSuffix(n, ".md") {
+				continue
+			}
+			f := filepath.Join(dir, n)
+			if m, st := messagesRead.at(f, func() *Message { return readMessage(f) }); m != nil {
 				one := *m
 				m := &one
 				m.State = state
 				if state == "taken" {
 					m.takenBy = filepath.Base(dir)
 				}
-				if st, err := os.Stat(f); err == nil {
+				if st != nil {
 					m.mod = st.ModTime()
 				}
 				out = append(out, m)
@@ -88,6 +91,31 @@ func (p *Project) messagesNow() []*Message {
 // messagesRead: a message does not change, and the connector reads them all
 // at every look.
 var messagesRead fileMemo[*Message]
+
+// told is what the task list takes from a message's body.
+type told struct {
+	goal, rev string
+	verified  bool
+}
+
+func readMessage(path string) *Message {
+	m, _ := parseMessage(path)
+	if m == nil {
+		return nil
+	}
+	m.told = told{rev: verifiedRev(m.Body), verified: hasVerifiedLine(m.Body)}
+	if m.Type != "question" {
+		m.told.goal = BriefGoal(m.Body)
+		return m
+	}
+	for _, l := range strings.Split(m.Body, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			m.told.goal = l // its first line stands in for the Goal
+			break
+		}
+	}
+	return m
+}
 
 // findMessage finds one message of the team by ID, wherever it is.
 func (p *Project) findMessage(id string) *Message {
@@ -128,7 +156,7 @@ func (p *Project) Tasks() []*TaskInfo {
 			ok = (m.Type == "done" || m.Type == "fyi") && (m.From == to[m.ReplyTo] || SameSender(m.From, m.FromSession, sender[m.ReplyTo], senderSession[m.ReplyTo]))
 		}
 		if ok {
-			replies[m.ReplyTo] = append(replies[m.ReplyTo], TaskReply{ID: m.ID, At: m.At, Verified: hasVerifiedLine(m.Body), Rev: verifiedRev(m.Body), mod: m.mod})
+			replies[m.ReplyTo] = append(replies[m.ReplyTo], TaskReply{ID: m.ID, At: m.At, Verified: m.told.verified, Rev: m.told.rev, mod: m.mod})
 		}
 	}
 	for id := range replies {
@@ -147,16 +175,7 @@ func (p *Project) Tasks() []*TaskInfo {
 		if !ledgerType(m.Type) {
 			continue
 		}
-		t := &TaskInfo{ID: m.ID, Type: m.Type, From: m.From, To: m.To, Session: m.Session, FromSession: m.FromSession, At: m.At, Follows: m.Follows, State: m.State, Returned: m.Returned, Replies: replies[m.ID]}
-		for _, l := range strings.Split(m.Body, "\n") {
-			if m.Type == "question" && strings.TrimSpace(l) != "" {
-				t.Goal = strings.TrimSpace(l) // its first line stands in for the Goal
-				break
-			}
-		}
-		if m.Type != "question" {
-			t.Goal = BriefGoal(m.Body)
-		}
+		t := &TaskInfo{ID: m.ID, Type: m.Type, From: m.From, To: m.To, Session: m.Session, FromSession: m.FromSession, At: m.At, Follows: m.Follows, State: m.State, Returned: m.Returned, Replies: replies[m.ID], Goal: m.told.goal}
 		ownSender := p.HasAgent(m.From)
 		t.Open = len(t.Replies) == 0 && (ownSender || m.State != "acked")
 		out = append(out, t)

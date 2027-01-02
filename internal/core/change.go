@@ -286,6 +286,9 @@ func (s SeenSession) Place() (pane, socket string) {
 func LookHere(before []SeenSession, last time.Time, own, history bool) (l Look, failed []string, ok bool) {
 	lookMu.Lock()
 	defer lookMu.Unlock()
+	if !own && !lookSeen().After(last) {
+		return Look{}, nil, false // a follower asks every second
+	}
 	kept := keptLook(func(l *liveLook, changed time.Time) bool {
 		// What tmux told of is in it at once, and the state of a session
 		// that was typed into once its CLI had the time to start.

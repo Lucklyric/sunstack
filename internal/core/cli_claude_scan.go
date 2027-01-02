@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -95,9 +97,83 @@ func backgroundUpdated(dir, job, sid string) time.Time {
 	return state.UpdatedAt
 }
 
-// claudeActivities: most sessions rest, and each look reads the end of all
-// their transcripts.
-var claudeActivities fileMemo[Activity]
+// activities: most sessions rest, and each look reads the end of all their
+// transcripts.
+var activities fileMemo[Activity]
+
+// claudeLists keeps, in this process only, the list that claude gave for a
+// config folder, with the files it is made from as they were before. To start
+// claude costs about 100 ms of CPU, and most looks find nothing changed.
+var claudeLists struct {
+	sync.Mutex
+	of map[string]claudeList
+}
+
+type claudeList struct {
+	from string
+	at   time.Time
+	data []byte
+}
+
+// claudeListFor is how long a list holds when its files stay as they are:
+// Claude Code does not say what else it may look at.
+const claudeListFor = time.Minute
+
+// claudeAgents is the output of claude agents --json for a config folder.
+func claudeAgents(dir string) ([]byte, error) {
+	from := claudeListFrom(dir)
+	claudeLists.Lock()
+	l, ok := claudeLists.of[dir]
+	claudeLists.Unlock()
+	if ok && l.from == from && time.Since(l.at) < claudeListFor {
+		return l.data, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "claude", "agents", "--json")
+	cmd.Env = claudeEnv(dir)    // never only the folder the caller runs on
+	cmd.WaitDelay = time.Second // a child holding the pipe open must not hold the scan
+	began := time.Now()
+	b, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	claudeLists.Lock()
+	defer claudeLists.Unlock()
+	if claudeLists.of == nil {
+		claudeLists.of = map[string]claudeList{}
+	}
+	claudeLists.of[dir] = claudeList{from, began, b}
+	return b, nil
+}
+
+// claudeListFrom tells one state of the files behind a config folder's list
+// from another: the file of each process and whether it runs, and the state of
+// each background job.
+func claudeListFrom(dir string) string {
+	if dir == "" {
+		dir = DefaultClaudeDir()
+	}
+	var b strings.Builder
+	add := func(path string) {
+		if st, err := os.Stat(path); err == nil {
+			fmt.Fprintf(&b, "%s %d %d\n", path, st.Size(), st.ModTime().UnixNano())
+		}
+	}
+	for _, n := range dirNames(filepath.Join(dir, "sessions")) {
+		if pid, ok := strings.CutSuffix(n, ".json"); ok {
+			add(filepath.Join(dir, "sessions", n))
+			if p, err := strconv.Atoi(pid); err == nil {
+				fmt.Fprintln(&b, processRuns(p))
+			}
+		}
+	}
+	for _, n := range dirNames(filepath.Join(dir, "jobs")) {
+		add(filepath.Join(dir, "jobs", n, "state.json"))
+	}
+	add(filepath.Join(dir, "daemon.status.json"))
+	return b.String()
+}
 
 // claudeSessionsIn lists the sessions of one config folder ("" the default):
 // all, or only that of the process only.
@@ -116,12 +192,7 @@ func claudeSessionsIn(dir string, only int) ([]*HostSession, error) {
 		}
 		data = b
 	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "claude", "agents", "--json")
-		cmd.Env = claudeEnv(dir)    // never only the folder the caller runs on
-		cmd.WaitDelay = time.Second // a child holding the pipe open must not hold the scan
-		b, err := cmd.Output()
+		b, err := claudeAgents(dir)
 		if err != nil {
 			return nil, err
 		}
@@ -162,7 +233,7 @@ func claudeSessionsIn(dir string, only int) ([]*HostSession, error) {
 		if s.SessionID != "" {
 			if t := claudeTranscriptIn(dir, s.SessionID); t != "" {
 				s.Transcript = t
-				s.Activity = claudeActivities.get(t, func() Activity { return claudeActivity(t) })
+				s.Activity = activities.get(t, func() Activity { return claudeActivity(t) })
 			}
 		}
 		if s.Kind == "background" {

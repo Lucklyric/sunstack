@@ -40,6 +40,7 @@ type Message struct {
 	path                                          string
 	mod                                           time.Time // the file's time, to order messages sent in the same second
 	takenBy                                       string    // the claim token whose taken folder holds it
+	told                                          told      // what its body tells the task list; set by messagesNow
 }
 
 var msgIDRe = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-[a-z0-9._-]+-[0-9a-f]{6}$`)
@@ -528,13 +529,17 @@ func paneTool(socket, pane, tool string) (runs, known bool) {
 	if err != nil || tty == "" {
 		return false, ctx.Err() == nil && !errors.Is(err, exec.ErrWaitDelay)
 	}
-	pc := exec.CommandContext(ctx, "ps", "-o", "stat=,comm=", "-t", tty)
-	pc.WaitDelay = time.Second
-	ps, err := pc.Output()
-	if err != nil {
-		return false, ctx.Err() == nil && !errors.Is(err, exec.ErrWaitDelay)
+	lines, ok := kernelPSOn(tty, "stat=,comm=")
+	if !ok {
+		pc := exec.CommandContext(ctx, "ps", "-o", "stat=,comm=", "-t", tty)
+		pc.WaitDelay = time.Second
+		ps, err := pc.Output()
+		if err != nil {
+			return false, ctx.Err() == nil && !errors.Is(err, exec.ErrWaitDelay)
+		}
+		lines = strings.Split(string(ps), "\n")
 	}
-	for _, l := range strings.Split(string(ps), "\n") {
+	for _, l := range lines {
 		f := strings.Fields(l)
 		if len(f) >= 2 && strings.Contains(f[0], "+") && filepath.Base(f[len(f)-1]) == tool {
 			return true, true
@@ -1307,14 +1312,18 @@ func paneToolProc(socket, pane, tool string) (int, time.Time, bool) {
 	if err != nil || tty == "" {
 		return 0, time.Time{}, false
 	}
-	pc := exec.CommandContext(ctx, "ps", "-o", "stat=,pid=,lstart=,comm=", "-t", tty)
-	pc.Env = append(os.Environ(), "TZ=UTC", "LC_ALL=C") // one format to parse, as ProcStart does
-	pc.WaitDelay = time.Second
-	ps, err := pc.Output()
-	if err != nil {
-		return 0, time.Time{}, false
+	lines, ok := kernelPSOn(tty, "stat=,pid=,lstart=,comm=")
+	if !ok {
+		pc := exec.CommandContext(ctx, "ps", "-o", "stat=,pid=,lstart=,comm=", "-t", tty)
+		pc.Env = append(os.Environ(), "TZ=UTC", "LC_ALL=C") // one format to parse, as ProcStart does
+		pc.WaitDelay = time.Second
+		ps, err := pc.Output()
+		if err != nil {
+			return 0, time.Time{}, false
+		}
+		lines = strings.Split(string(ps), "\n")
 	}
-	for _, l := range strings.Split(string(ps), "\n") {
+	for _, l := range lines {
 		f := strings.Fields(l)
 		// stat, pid, lstart as five fields (Sat Oct 24 14:58:22 2026), comm.
 		if len(f) >= 8 && strings.Contains(f[0], "+") && filepath.Base(f[len(f)-1]) == tool {

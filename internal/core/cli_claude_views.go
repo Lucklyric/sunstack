@@ -46,9 +46,13 @@ func attachViews(sessions []*HostSession, panes map[string]paneInfo) {
 	if len(bg) == 0 || len(panes) == 0 {
 		return
 	}
-	lines, err := psTTY("tty=,pid=,pgid=,tpgid=,stat=,command=")
-	if err != nil {
-		return
+	const columns = "tty=,pid=,pgid=,tpgid=,stat=,command="
+	lines, ok := kernelPSTerminals(columns)
+	if !ok {
+		var err error
+		if lines, err = psTTY(columns); err != nil {
+			return
+		}
 	}
 	type view struct {
 		order int

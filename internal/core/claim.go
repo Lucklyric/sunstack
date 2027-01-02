@@ -531,11 +531,10 @@ func (p *Project) HeldBy(session, pane, socket string) []Held {
 }
 
 func listNames(dir, suffix string) []string {
-	entries, _ := os.ReadDir(dir)
+	l := dirListing(dir)
 	var out []string
-	for _, e := range entries {
-		n := e.Name()
-		if !e.IsDir() && strings.HasSuffix(n, suffix) && !strings.HasPrefix(n, ".") {
+	for _, n := range l.names {
+		if !l.folders[n] && strings.HasSuffix(n, suffix) && !strings.HasPrefix(n, ".") {
 			out = append(out, n)
 		}
 	}

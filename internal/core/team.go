@@ -697,6 +697,7 @@ type onLook struct {
 	tm       *tmuxAsk
 	status   []AgentStatus
 	messages []*Message
+	agents   map[string]bool // HasAgent's answers
 	has      struct{ status, messages bool }
 }
 

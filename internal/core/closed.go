@@ -137,7 +137,7 @@ func closedRows(rows []*Session) []*HostSession {
 		}
 		s := &HostSession{Tool: r.Tool, SessionID: r.ID, Status: legacyStatus(r), Cwd: r.Folder, Transcript: r.path}
 		if f := cliOf(r.Tool).activity; f != nil {
-			s.Activity = f(r.path)
+			s.Activity = activities.get(r.path, func() Activity { return f(r.path) })
 		}
 		s.EndedAt = s.Activity.LastActive
 		rec := readRan(r.ID) // what the prompt hook saw while it ran

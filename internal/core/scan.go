@@ -310,6 +310,9 @@ func openFiles(pid int) ([]string, string, error) {
 		}
 		return files, cwd, ferr
 	}
+	if files, cwd, ok := kernelOpenFiles(pid); ok {
+		return files, cwd, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	lc := exec.CommandContext(ctx, "lsof", "-p", strconv.Itoa(pid), "-Fftn")
@@ -358,14 +361,24 @@ func cliProcesses(t *processTable, c *cliModule) (rows [][]string, open func(pid
 	return rows, openFilesOf(pids), nil
 }
 
-// openFilesOf is openFiles for several processes. On macOS lsof is started
-// once for all of them, and again for each one that it did not answer for.
+// openFilesOf is openFiles for several processes. On macOS, lsof is started
+// once for all that the kernel did not answer for, and again for each one that
+// lsof did not.
 func openFilesOf(pids []int) func(pid int) ([]string, string, error) {
 	type open struct {
 		files []string
 		cwd   string
 	}
 	found := map[int]*open{}
+	asked := pids
+	pids = nil
+	for _, pid := range asked {
+		if files, cwd, ok := kernelOpenFiles(pid); ok {
+			found[pid] = &open{files, cwd}
+		} else {
+			pids = append(pids, pid)
+		}
+	}
 	if runtime.GOOS == "darwin" && len(pids) > 1 {
 		var list []string
 		for _, pid := range pids {
@@ -419,7 +432,7 @@ func firstLine(path string) []byte {
 		return nil
 	}
 	defer f.Close()
-	r := bufio.NewReaderSize(f, 1<<20)
+	r := bufio.NewReaderSize(f, 16<<10) // a longer line takes more reads, no error
 	l, _ := r.ReadBytes('\n')
 	return l
 }
@@ -561,6 +574,9 @@ func tmuxPanes() map[string]paneInfo {
 // takes half a second of CPU to name terminals or to pick processes: it is
 // asked for all, with the numbers of the terminals.
 func psTTY(format string, pids ...string) ([]string, error) {
+	if lines, ok := kernelPS(format, pids...); ok {
+		return lines, nil
+	}
 	run := func(format string, pids ...string) ([]string, error) {
 		args := []string{"-axo", format}
 		if len(pids) > 0 {

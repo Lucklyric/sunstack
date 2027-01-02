@@ -161,7 +161,18 @@ func (p *Project) HasAgent(id string) bool {
 	if !safeID(id) {
 		return false
 	}
+	if p.once != nil {
+		if has, ok := p.once.agents[id]; ok {
+			return has
+		}
+	}
 	_, err := os.Stat(p.RolePath(id))
+	if p.once != nil {
+		if p.once.agents == nil {
+			p.once.agents = map[string]bool{}
+		}
+		p.once.agents[id] = err == nil
+	}
 	return err == nil
 }
 

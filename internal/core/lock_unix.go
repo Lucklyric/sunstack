@@ -61,6 +61,9 @@ func ownerDead(owner []byte) bool {
 	return local != "" && local != start // unknown is not dead
 }
 
+// processRuns reports whether a process has that pid.
+func processRuns(pid int) bool { return syscall.Kill(pid, 0) != syscall.ESRCH }
+
 func procStartLocal(pid int) string {
 	cmd, done := quick("ps", "-o", "lstart=", "-p", strconv.Itoa(pid))
 	defer done()
@@ -74,6 +77,9 @@ func procStartLocal(pid int) string {
 // ProcStart is a process's start time as one token, or "" if unknown. With
 // the pid it tells a live process from a later one that reused its pid.
 func ProcStart(pid int) string {
+	if lines, ok := kernelPS("lstart=", strconv.Itoa(pid)); ok {
+		return strings.ReplaceAll(strings.Join(lines, ""), " ", "_")
+	}
 	// ps prints the start time in local time and the locale's words; fix
 	// both, so every caller writes and compares the same text.
 	cmd, done := quick("ps", "-o", "lstart=", "-p", strconv.Itoa(pid))

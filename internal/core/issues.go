@@ -105,22 +105,32 @@ func ReadIssues(since time.Time) []IssueEntry {
 		}
 	}
 	for _, name := range []string{"issues.1.jsonl", "issues.jsonl"} {
-		f, err := os.Open(filepath.Join(dir, name))
-		if err != nil {
-			continue
-		}
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 64<<10), issueMax) // any entry the writer accepts
-		for sc.Scan() {
-			var e IssueEntry
-			if json.Unmarshal(sc.Bytes(), &e) != nil {
-				continue
-			}
+		path := filepath.Join(dir, name)
+		for _, e := range issuesRead.get(path, func() []IssueEntry { return issuesIn(path) }) {
 			if t, err := time.Parse(time.RFC3339, e.At); err == nil && !t.Before(since) {
 				out = append(out, e)
 			}
 		}
-		f.Close()
+	}
+	return out
+}
+
+// issuesRead: the connector counts the issues at every look.
+var issuesRead fileMemo[[]IssueEntry]
+
+func issuesIn(path string) (out []IssueEntry) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64<<10), issueMax) // any entry the writer accepts
+	for sc.Scan() {
+		var e IssueEntry
+		if json.Unmarshal(sc.Bytes(), &e) == nil {
+			out = append(out, e)
+		}
 	}
 	return out
 }
